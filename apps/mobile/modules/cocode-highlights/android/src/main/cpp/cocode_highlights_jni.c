@@ -8,7 +8,7 @@
 static const uint32_t* last_records = NULL;
 static int64_t last_count = 0;
 
-JNIEXPORT jint JNICALL Java_expo_modules_t3highlights_HighlightsNative_nativeTokenize(
+JNIEXPORT jint JNICALL Java_expo_modules_cocodehighlights_HighlightsNative_nativeTokenize(
     JNIEnv* env, jclass clazz, jbyteArray source, jint language) {
   (void)clazz;
   last_records = NULL;
@@ -30,7 +30,7 @@ JNIEXPORT jint JNICALL Java_expo_modules_t3highlights_HighlightsNative_nativeTok
   return (jint)count;
 }
 
-JNIEXPORT void JNICALL Java_expo_modules_t3highlights_HighlightsNative_nativeCopyRecords(
+JNIEXPORT void JNICALL Java_expo_modules_cocodehighlights_HighlightsNative_nativeCopyRecords(
     JNIEnv* env, jclass clazz, jobject destination) {
   (void)clazz;
   void* address = (*env)->GetDirectBufferAddress(env, destination);

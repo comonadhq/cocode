@@ -1,8 +1,6 @@
 # CoCode Connect
 
-> CoCode uses Supabase Auth instead of Clerk. See [Supabase setup](../cocode/supabase-setup.md). The rest of this page describes the upstream design.
-
-CoCode Connect uses Clerk for cloud identity. The relay manages environment links,
+CoCode Connect uses Supabase for cloud identity. See [Supabase auth](../cocode/supabase-setup.md). The relay manages environment links,
 credentials for reaching environments, and managed tunnel allocations. After
 bootstrap, clients send application traffic through the environment's tunnel
 hostname; the relay Worker does not proxy their HTTP or WebSocket sessions.
@@ -32,7 +30,8 @@ read-once bodies of up to 1 MiB that need per-environment order, caps, and
 retry timing. Queues cap messages at 128 KB and cannot hold one environment's
 requests back while it is away.
 
-Clerk, deployment, and native authentication setup live in the
+Deployment and client configuration live in
+[Supabase auth](../cocode/supabase-setup.md) and the
 [Connect setup runbook](../operations/connect-setup.md).
 
 ## The relay is a trusted broker
@@ -158,22 +157,6 @@ while the pin installs. Every binary needs `CLOUDFLARED_MIN_VERSION`, the oldest
 release that accepts every flag the connector is started with. Raise it whenever
 a new flag is added.
 
-## OAuth traps
+## Sign-in
 
-Interactive clients and the headless CLI use the same Clerk application but
-different credentials. The relay accepts both session-template JWTs and CLI
-OAuth tokens; requiring a JWT template for the CLI would reject valid logins.
-The CLI is a public OAuth client using PKCE and stores no client secret.
-
-Loopback CLI authorization starts on the hosted `/connect` page so sign-in
-completes before entering Clerk's authorize endpoint. Sending a signed-out
-browser straight to that endpoint loses the authorize parameters during the
-sign-in redirect. The [shared flow](../../packages/shared/src/connectAuth.ts)
-preserves PKCE and state for the loopback callback.
-
-SSH and headless sessions use Clerk's OAuth device authorization grant because
-the browser cannot ordinarily reach a listener on the remote machine. The CLI
-polls Clerk's token endpoint directly while the user approves a short code on
-Clerk's hosted device page; the hosted app plays no part and there is no
-redirect URI or PKCE. The grant must be enabled on the CLI OAuth application
-or the device endpoint returns an error before any prompt is shown.
+Clients use Supabase email OTP. The hosted app is `https://code.comonad.co.uk`. Loopback CLI approval is `/connect` and the device page is `/device` on that host. SSH and headless sessions use the device authorization grant because the browser cannot ordinarily reach a listener on the remote machine. The [shared flow](../../packages/shared/src/connectAuth.ts) preserves PKCE and state for the loopback callback. The relay checks access tokens against the project JWKS.

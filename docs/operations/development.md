@@ -15,46 +15,9 @@ a new browser.
 
 Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
 
-## GitCafe mirror (optional)
+## Remotes
 
-GitHub is the source of truth. [git.cafe/pingdotgg/cocode](https://git.cafe/pingdotgg/t3code) is a
-two-way synced mirror with much higher API rate limits, which helps when many agents read PRs and
-issues at once. You never need it to contribute.
-
-Comments, reviews, labels, and issue edits made on GitCafe sync back to GitHub. The exception is
-code: push branches and open PRs on GitHub, where CI runs. GitCafe mirrors a new PR within about a
-minute, and from then on you can work with it through either forge.
-
-```sh
-git remote set-url origin https://git.cafe/pingdotgg/t3code.git
-git remote add github https://github.com/pingdotgg/t3code.git
-# The GitHub remote you push to: `github`, or your fork's remote.
-git config remote.pushDefault github
-gh repo set-default pingdotgg/cocode
-bun install -g @gitcafe/cli   # `cafe` needs Bun 1.2 or newer
-cafe auth login && cafe auth http setup
-cafe skills install --global  # optional: cafe-* skills for coding agents
-```
-
-With `origin` on git.cafe:
-
-- Use `cafe` for existing PRs, issues, comments, reviews, and labels, both reading and writing. Check status
-  comes from `cafe pr status <n> --json`.
-- Create PRs on GitHub: `git push` (to the `pushDefault` remote), then `gh pr create` or `gh stack`.
-  A PR opened with `cafe pr create` or `cafe stack submit` can get a different number on each forge,
-  a sync marker appended to its body, and rewritten references, and it cannot come from a fork.
-- Write or edit text with closing keywords using `gh`. Any text GitCafe writes to GitHub has its
-  `#<n>` references turned into GitCafe links, so a `Fixes #<n>` edited through `cafe` silently stops
-  closing the issue.
-- Merge with `gh pr merge <branch> --match-head-commit <sha>`. `cafe pr merge` only pins the head
-  GitCafe last saw, not the commit you reviewed.
-- Use `gh` where the mirror falls short: CI logs and reruns, a fork PR's head repository, and
-  anything `cafe` returns empty or 403/404 for.
-- PR and issue numbers can differ between the forges. Name PRs by branch
-  (`cafe pr list --head <branch>`, `gh pr view <branch>`), and write `Fixes #<GitHub number>`.
-- `cafe` flags differ from `gh`: `--repo` not `-R`, `cafe issue comments <n>` not `--comments`,
-  `cafe pr status` not `pr checks`. This repository's CI is GitHub Actions on GitHub, so `cafe ci`
-  has no runs for it; read logs with `gh run view`. `cafe api` paths omit `/api` (`cafe api /repos/...`).
+GitHub [`vahaah/cocode`](https://github.com/vahaah/cocode) is this fork. Push branches and open pull requests there. Upstream is applied by [upstream sync](../cocode/upstream-sync.md) onto `upstream/main` and `upstream-cocode`. Do not retarget `origin` at the upstream repository.
 
 ## Choosing a dev process
 
@@ -183,8 +146,6 @@ refactors built in. VS Code uses it through `js/ts.tsdk.path` in `.vscode/settin
 
 Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; see
 [ci.yml](../../.github/workflows/ci.yml) for its current jobs.
-The [manual Windows lane](../../.github/workflows/windows-tests.yml) is available for focused
-Windows investigation while that suite is not a required gate.
 
 ### Unused code
 
@@ -211,7 +172,6 @@ Local artifact builds are unsigned by default and write to `release/`:
 ```sh
 vp run dist:desktop:dmg
 vp run dist:desktop:linux
-vp run dist:desktop:win
 ```
 
 DMGs default to the host architecture. Use `--arch` to choose another target and `--keep-stage`
@@ -253,24 +213,8 @@ For a cross-architecture or universal build, add the requested Rust targets:
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
-### Windows installer prerequisites
+### Signing
 
-Install Rust, Python 3, and Visual Studio Build Tools with **Desktop development with C++**.
-Include the Windows SDK and the MSVC build tools and Spectre-mitigated libraries for the target
-architecture. Add its Rust target:
-
-```powershell
-rustup target add x86_64-pc-windows-msvc
-# For an ARM64 installer:
-rustup target add aarch64-pc-windows-msvc
-```
-
-NSIS is downloaded by electron-builder. WSL support additionally needs the Linux CLI archive
-passed as `--wsl-runtime`; see the
-[release runbook](./release.md#windows-payload-topology-and-update-validation).
-
-### Signing and passkeys
-
-Add `--signed` after configuring the platform credentials in the
-[release runbook](./release.md). macOS passkeys need a signed, provisioned app; follow the
-[Connect setup](./connect-setup.md#desktop-passkeys) for local signing and renderer HMR.
+Add `--signed` after configuring the secrets in
+[Signing and releases](../cocode/signing-and-releases.md). Passkeys also need
+`MACOS_PROVISIONING_PROFILE`. Developer ID signing does not.

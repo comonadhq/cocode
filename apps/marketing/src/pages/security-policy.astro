@@ -14,9 +14,9 @@ const sections = [
 
 <LegalPage
   title="Security Policy | CoCode"
-  description="How to report security issues in CoCode and how CoCode Tools approaches product security."
+  description="How to report security issues in CoCode and how Comonad approaches product security."
   heading="CoCode Security Policy"
-  lede="Security is a shared responsibility. This policy explains how to report a vulnerability, how we protect CoCode Tools-operated services, and how you can secure the environments and providers you connect to CoCode."
+  lede="Security is a shared responsibility. This policy explains how to report a vulnerability, how we protect Comonad-operated services, and how you can secure the environments and providers you connect to CoCode."
   effectiveDate="2026-07-15"
   lastUpdated="2026-07-15"
   sections={sections}
@@ -35,7 +35,7 @@ const sections = [
     <p>
       CoCode connects software running on your devices and in environments you control with
       coding-agent harnesses and providers you choose. We secure the software and infrastructure
-      operated by CoCode Tools, but we do not control the security of your devices, environments,
+      operated by Comonad, but we do not control the security of your devices, environments,
       repositories, networks, credentials, or third-party providers. Please review the shared
       responsibilities below when assessing risk.
     </p>
@@ -45,8 +45,8 @@ const sections = [
     <p class="section-number">02</p>
     <h2>Reporting Security Issues</h2>
     <p>
-      If you believe you have found a security vulnerability affecting CoCode or CoCode Tools-operated
-      infrastructure, email{" "}<a href="mailto:security@ping.gg">security@ping.gg</a>. Please do not
+      If you believe you have found a security vulnerability affecting CoCode or Comonad-operated
+      infrastructure, open a{" "}<a href="https://github.com/vahaah/cocode/security/advisories/new">GitHub security advisory</a>. Please do not
       disclose the issue publicly until we have had a reasonable opportunity to investigate and
       remediate it.
     </p>
@@ -82,12 +82,12 @@ const sections = [
       <li>Access only the minimum information needed to demonstrate the issue;</li>
       <li>Avoid disrupting availability, degrading performance, or damaging or deleting data;</li>
       <li>Not use social engineering, phishing, physical attacks, or denial-of-service testing;</li>
-      <li>Not test third-party services or infrastructure outside CoCode Tools’ control; and</li>
+      <li>Not test third-party services or infrastructure outside Comonad’ control; and</li>
       <li>Give us reasonable time to address the issue before public disclosure.</li>
     </ul>
     <p>
       This safe harbor does not authorize violations of law or activity outside the scope of this
-      policy. Vulnerability rewards are not guaranteed and, if offered, are determined by CoCode Tools
+      policy. Vulnerability rewards are not guaranteed and, if offered, are determined by Comonad
       in its discretion.
     </p>
   </section>
@@ -97,17 +97,17 @@ const sections = [
     <h2>Our Security Practices</h2>
     <p>
       We use administrative, technical, and organizational safeguards designed for the nature of CoCode
-      Code and the information processed by CoCode Tools-operated services. These practices include:
+      Code and the information processed by Comonad-operated services. These practices include:
     </p>
     <ul>
       <li>
         <strong>Data minimization.</strong> CoCode is designed so coding-session content can remain
         between your clients, your environment, and the harnesses and providers you configure. We
-        process information through CoCode Tools-operated infrastructure only when needed for a feature
+        process information through Comonad-operated infrastructure only when needed for a feature
         you enable.
       </li>
       <li>
-        <strong>Encrypted transport.</strong> CoCode Tools-operated network services use encrypted
+        <strong>Encrypted transport.</strong> Comonad-operated network services use encrypted
         transport. Supported connection flows use scoped credentials and security controls designed
         to reduce unauthorized reuse.
       </li>
@@ -122,7 +122,7 @@ const sections = [
         controls.
       </li>
       <li>
-        <strong>Maintenance and monitoring.</strong> We monitor CoCode Tools-operated services for
+        <strong>Maintenance and monitoring.</strong> We monitor Comonad-operated services for
         reliability and security events, review dependencies, and deploy updates and mitigations as
         appropriate.
       </li>
@@ -175,13 +175,12 @@ const sections = [
     <p class="section-number">07</p>
     <h2>Contact Us</h2>
     <p>
-      Report security issues or ask security-related questions at{" "}<a
-        href="mailto:security@ping.gg">security@ping.gg</a
+      Report security issues through a{" "}<a
+        href="https://github.com/vahaah/cocode/security/advisories/new">GitHub security advisory</a
       >.
     </p>
     <p>
-      For general legal questions, contact{" "}<a href="mailto:legal@cocode.tools">legal@cocode.tools</a>.
-      For privacy requests, contact{" "}<a href="mailto:privacy@cocode.tools">privacy@cocode.tools</a>.
+      For general questions, open an issue on{" "}<a href="https://github.com/vahaah/cocode">vahaah/cocode</a>.
     </p>
   </section>
 </LegalPage>

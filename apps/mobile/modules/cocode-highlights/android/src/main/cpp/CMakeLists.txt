@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(t3highlights LANGUAGES C)
+project(cocodehighlights LANGUAGES C)
 
 set(COCODE_HIGHLIGHTS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
 
 add_library(
-  t3highlights SHARED
+  cocodehighlights SHARED
   cocode_highlights_jni.c
   "${COCODE_HIGHLIGHTS_ROOT}/cpp/cocode_highlights.c"
   "${COCODE_HIGHLIGHTS_ROOT}/Vendor/highlights/highlights.c"
@@ -14,7 +14,7 @@ add_library(
 )
 
 target_include_directories(
-  t3highlights
+  cocodehighlights
   PRIVATE "${COCODE_HIGHLIGHTS_ROOT}/cpp" "${COCODE_HIGHLIGHTS_ROOT}/Vendor"
           "${COCODE_HIGHLIGHTS_ROOT}/Vendor/highlights" "${COCODE_HIGHLIGHTS_ROOT}/Vendor/wasm2c"
 )
@@ -22,13 +22,13 @@ target_include_directories(
 # Plain malloc memory with explicit bounds checks: no guard-page signal
 # handlers competing with ART's.
 target_compile_definitions(
-  t3highlights PRIVATE WASM_RT_USE_MMAP=0 WASM_RT_MEMCHECK_BOUNDS_CHECK=1
+  cocodehighlights PRIVATE WASM_RT_USE_MMAP=0 WASM_RT_MEMCHECK_BOUNDS_CHECK=1
                        WASM_RT_SKIP_SIGNAL_RECOVERY=1
 )
 
 # The lexers are generated code; keep them fast in debug builds too.
-target_compile_options(t3highlights PRIVATE -O2)
+target_compile_options(cocodehighlights PRIVATE -O2)
 
 target_link_options(
-  t3highlights PRIVATE "-Wl,-z,common-page-size=16384" "-Wl,-z,max-page-size=16384"
+  cocodehighlights PRIVATE "-Wl,-z,common-page-size=16384" "-Wl,-z,max-page-size=16384"
 )

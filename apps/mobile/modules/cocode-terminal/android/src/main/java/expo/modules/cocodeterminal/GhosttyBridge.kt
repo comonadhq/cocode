@@ -3,7 +3,7 @@ package expo.modules.cocodeterminal
 internal object GhosttyBridge {
   init {
     System.loadLibrary("ghostty-vt")
-    System.loadLibrary("t3terminal")
+    System.loadLibrary("cocodeterminal")
   }
 
   @JvmStatic

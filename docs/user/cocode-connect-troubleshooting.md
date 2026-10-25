@@ -144,7 +144,7 @@ If CoCode on the host disappears when SSH closes, see
 ## Report a problem
 
 If none of this helps, open an issue on
-[GitHub](https://github.com/pingdotgg/cocode/issues). Include:
+[GitHub](https://github.com/vahaah/cocode/issues). Include:
 
 - The text from **Copy diagnostics** in the environment's **Details**.
 - The output of `cocode connect status` on the host.

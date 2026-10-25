@@ -43,10 +43,10 @@ Node.js for `npx`).
 
 There is no `cocode` executable for Intel Macs (the desktop app is available). To
 run a server there, build it from source with `vp`, which provides the Node version it needs
-([Install vp](https://github.com/pingdotgg/t3code#install-vp)):
+([development](../operations/development.md)):
 
 ```bash
-git clone https://github.com/pingdotgg/t3code
+git clone https://github.com/vahaah/cocode
 cd cocode && vp i && vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
@@ -90,18 +90,8 @@ command cannot reach the app, start or update the desktop app and try again.
 
 ## Mobile app
 
-Install CoCode from the
-[App Store](https://apps.apple.com/us/app/cocode-remote-claude-more/id6787819824) or
-[Google Play](https://play.google.com/store/apps/details?id=com.cocode.cocode).
-The phone connects to a server on another machine. Follow
+iOS and Android builds come from EAS for the Expo organization `comonad`. The bundle id is `uk.co.comonad.cocode`. The phone connects to a server on another machine. Follow
 [remote access](./remote-access.md) to link it through CoCode Connect or a pairing URL.
-
-Store links and QR codes are also available in **Settings → General → Mobile app**
-on web and desktop. The store apps work with both stable and Nightly servers. Test builds are optional:
-
-- **iPhone and iPad:** TestFlight is invite-only.
-- **Android:** download an APK from the
-  [Android beta releases](https://github.com/pingdotgg/cocode/releases?q=android-beta-).
 
 If the app crashes during launch, open Settings → Diagnostics on the next launch
 that succeeds. It lists startup crashes from the last 7 days with the error and

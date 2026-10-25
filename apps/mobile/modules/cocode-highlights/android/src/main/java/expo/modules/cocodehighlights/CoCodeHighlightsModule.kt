@@ -18,7 +18,7 @@ class CoCodeHighlightsModule : Module() {
 
 internal object HighlightsNative {
   init {
-    System.loadLibrary("t3highlights")
+    System.loadLibrary("cocodehighlights")
   }
 
   // The records live in the lexer's memory until its next run.

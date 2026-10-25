@@ -4,7 +4,7 @@ CoCode is Comonad's agent harness. The hosted web app is [https://code.comonad.c
 
 It drives the provider CLIs already installed on that machine: Claude Code, Codex, Cursor, Grok Build, OpenCode, and Google Antigravity.
 
-This repository is a fork of CoCode. The MIT license and its copyright notice stay in `LICENSE`. Upstream history is mirrored on `upstream/main` and renamed onto `upstream-cocode`. See [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
+This repository is Comonad's fork. The MIT license and its copyright notice stay in `LICENSE`. Upstream history is mirrored on `upstream/main` and renamed onto `upstream-cocode`. See [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
 
 ## Run
 
@@ -15,9 +15,9 @@ vp i
 vp run dev
 ```
 
-The dev server prints a pairing URL. Open it before the web UI can talk to the server. State lives under `~/.cocode` (or the worktree `.cocode` when `vp run dev` is used). An existing `~/.cocode` directory is renamed to `~/.cocode` on first launch when `~/.cocode` is absent. `COCODE_*` environment variables fill unset `COCODE_*` variables.
+The dev server prints a pairing URL. Open it before the web UI can talk to the server. State lives under `~/.cocode` (or the worktree `.cocode` when `vp run dev` is used). On first launch, a previous home directory is renamed to `~/.cocode` when that path is absent and it is the only copy. Previous environment variables are copied into unset `COCODE_*` variables.
 
-`cocode` is the server binary. There is no `cocode` alias.
+The server binary is `cocode`.
 
 ## Docs
 
