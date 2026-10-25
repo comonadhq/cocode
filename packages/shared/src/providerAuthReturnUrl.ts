@@ -1,13 +1,17 @@
+import { BRAND_HOSTED_APP_URL, BRAND_PROTOCOL, BRAND_PROTOCOL_DEV } from "./brand.ts";
 import { isLoopbackHost } from "./preview.ts";
 
 export function providerAuthReturnUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    const desktop = ["t3code:", "t3code-dev:"].includes(url.protocol) && url.host === "app";
+    const desktop =
+      [`${BRAND_PROTOCOL}:`, `${BRAND_PROTOCOL_DEV}:`, "t3code:", "t3code-dev:"].includes(
+        url.protocol,
+      ) && url.host === "app";
     const web =
       ["http:", "https:"].includes(url.protocol) &&
-      (isLoopbackHost(url.hostname) || url.origin === "https://app.t3.codes");
+      (isLoopbackHost(url.hostname) || url.origin === BRAND_HOSTED_APP_URL);
     if (
       url.username ||
       url.password ||
