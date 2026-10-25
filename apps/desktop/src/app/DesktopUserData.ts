@@ -1,3 +1,9 @@
+import {
+  LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DEV_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_V2_DIRECTORY,
+} from "@cocode/shared/legacyNames";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -40,8 +46,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
-      ? { current: "cocode-dev", legacy: "CoCode (Dev)" }
-      : { current: "cocode", legacy: "CoCode (Alpha)" };
+      ? { current: "cocode-dev", legacy: LEGACY_ELECTRON_PROFILE_DEV_DIRECTORY }
+      : { current: "cocode", legacy: LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -61,11 +67,11 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const destinationState = path.join(destinationPath, "Local State");
     if (yield* inspect(destinationState)) return destinationPath;
     const legacyState = path.join(legacyPath, "Local State");
-    // The profile this fork replaces is cocode-v2. Older names are only fallbacks.
+    // The profile this fork replaces is the previous v2 directory. Older names are only fallbacks.
     const sourceCandidates = [
-      path.join(input.appDataDirectory, "cocode-v2", "Local State"),
+      path.join(input.appDataDirectory, LEGACY_ELECTRON_PROFILE_V2_DIRECTORY, "Local State"),
       legacyState,
-      path.join(input.appDataDirectory, "cocode", "Local State"),
+      path.join(input.appDataDirectory, LEGACY_ELECTRON_PROFILE_DIRECTORY, "Local State"),
     ];
     let sourceState: string | undefined;
     for (const candidate of sourceCandidates) {

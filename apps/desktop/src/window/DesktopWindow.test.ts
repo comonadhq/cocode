@@ -1023,7 +1023,7 @@ describe("DesktopWindow", () => {
   it.effect("delivers capture completion and late errors without taking focus back", () =>
     Effect.gen(function* () {
       const operations: Array<string> = [];
-      let foreground = "Discord";
+      let foreground = "Messages";
       const fakeWindow = makeFakeBrowserWindow();
       fakeWindow.send.mockImplementation(() => {
         operations.push("send");

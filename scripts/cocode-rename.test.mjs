@@ -115,3 +115,17 @@ it("renames files and is idempotent on a fixture tree", () => {
     NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("rejects a discord reference", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
+  try {
+    NodeFS.writeFileSync(NodePath.join(root, "note.md"), "https://discord.gg/cocode\n");
+    const violations = findViolations(root, rules);
+    NodeAssert.equal(
+      violations.some((violation) => violation.includes("discord")),
+      true,
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});

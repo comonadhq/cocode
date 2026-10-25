@@ -1,3 +1,7 @@
+import {
+  LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DIRECTORY,
+} from "@cocode/shared/legacyNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,7 +25,10 @@ export class DesktopLegacyLocalStorage extends Context.Service<
 >()("@cocode/desktop/app/DesktopLegacyLocalStorage") {}
 
 const MARKER_FILE_NAME = "v1-local-storage-imported";
-const V1_PROFILE_NAMES = ["CoCode (Alpha)", "cocode"];
+const V1_PROFILE_NAMES = [
+  LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DIRECTORY,
+];
 
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;

@@ -184,6 +184,11 @@
     {
       "id": "android-module-package",
       "pattern": "(?<![A-Za-z0-9])t3(?:agentnotifications|composereditor|highlights|nativecontrols|reviewdiff|terminal|widgetexpiry)(?![A-Za-z0-9])"
+    },
+    {
+      "id": "discord",
+      "pattern": "discord",
+      "flags": "i"
     }
   ]
 }

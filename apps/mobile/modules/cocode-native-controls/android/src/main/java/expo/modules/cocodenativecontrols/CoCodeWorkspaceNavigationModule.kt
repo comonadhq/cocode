@@ -67,13 +67,17 @@ class CoCodeWorkspaceNavigationModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CoCodeWorkspaceNavigation")
     View(CoCodeWorkspaceNavigationView::class) {
-      Prop("tabs") { view: CoCodeWorkspaceNavigationView, value: List<String> -> view.tabs = value }
+      Prop("tabs") { view: CoCodeWorkspaceNavigationView, value: List<String> ->
+        view.tabs = value
+      }
       Prop("selectedTab") { view: CoCodeWorkspaceNavigationView, value: String ->
         view.selectedTab = value
       }
       Prop("rail") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.dark = value }
-      Prop("textScale") { view: CoCodeWorkspaceNavigationView, value: Float -> view.textScale = value }
+      Prop("textScale") { view: CoCodeWorkspaceNavigationView, value: Float ->
+        view.textScale = value
+      }
       Prop("newEnabled") { view: CoCodeWorkspaceNavigationView, value: Boolean ->
         view.newEnabled = value
       }

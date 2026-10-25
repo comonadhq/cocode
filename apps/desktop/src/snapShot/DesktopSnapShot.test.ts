@@ -545,7 +545,7 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
     shouldRenderRichAnimation: true,
   });
   flashWindows.length = 0;
-  const captures = ["Discord", "File Explorer", "Terminal"].map((title, index) => ({
+  const captures = ["Messages", "File Explorer", "Terminal"].map((title, index) => ({
     title,
     id: index + 42,
     processId: index + 100,
@@ -909,7 +909,7 @@ it.effect.each([
         fixture.second.context.resolve({ accessibleText: "Explorer accessibility" });
         yield* Fiber.join(second);
         assert.lengthOf(fixture.readyIds, 1);
-        fixture.first.context.resolve({ accessibleText: "Discord accessibility" });
+        fixture.first.context.resolve({ accessibleText: "Messages accessibility" });
         yield* Fiber.join(first);
         assert.lengthOf(fixture.readyIds, 2);
         assert.equal(new Set(fixture.readyIds).size, 2);
@@ -923,7 +923,7 @@ it.effect.each([
           `data:image/png;base64,${fixture.second.png.toString("base64")}`,
         );
         assert.equal(older.source.windowTitle, fixture.first.title);
-        assert.equal(older.source.accessibleText, "Discord accessibility");
+        assert.equal(older.source.accessibleText, "Messages accessibility");
         assert.equal(
           older.dataUrl,
           `data:image/png;base64,${fixture.first.png.toString("base64")}`,
@@ -963,7 +963,7 @@ it.effect.each(["succeeds", "fails"] as const)(
         yield* TestClock.adjust("200 millis");
         yield* Effect.promise(fixture.trigger);
         assert.equal(fixture.state.snapshots, 2);
-        fixture.first.context.resolve({ accessibleText: "Discord accessibility" });
+        fixture.first.context.resolve({ accessibleText: "Messages accessibility" });
         yield* Fiber.join(first);
         assert.lengthOf(fixture.readyIds, outcome === "succeeds" ? 1 : 0);
         yield* TestClock.adjust("200 millis");
