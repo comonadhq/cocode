@@ -22,7 +22,11 @@ export function NoProjectsHero() {
         <Empty size="hero" className="flex-1">
           <div className="w-full max-w-lg px-8 py-12">
             <EmptyHeader className="max-w-none">
-              <EmptyTitle>What should we work on?</EmptyTitle>
+              <p className="brand-tag mb-3 flex items-center justify-center gap-2 text-muted-foreground">
+                <span className="size-1.5 rounded-full bg-foreground" aria-hidden />
+                CoCode
+              </p>
+              <EmptyTitle>What are we working on?</EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
                   ? "Add a project to start your first thread."

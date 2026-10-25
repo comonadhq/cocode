@@ -33,13 +33,9 @@
           }
         }
       ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
       "translucency": {
-        "enabled": true,
-        "value": 0.2
+        "enabled": false,
+        "value": 0
       }
     }
   ],

@@ -48,12 +48,12 @@ const DEVELOPMENT_ASSETS = {
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.developmentIconComposerProject),
   splashIcon: fromRepoRoot(BRAND_ASSET_PATHS.developmentIosIconPng),
   androidAdaptiveForeground,
-  androidAdaptiveBackgroundColor: "#347FF8",
+  androidAdaptiveBackgroundColor: "#000000",
   androidAdaptiveBackgroundImage: "./assets/android-icon-background-dev.png",
   androidSplashIcon: "./assets/android-splash-icon-dev.png",
   androidMonochromeIcon: "./assets/android-icon-mark.png",
   androidNotificationIcon: "./assets/android-notification-icon.png",
-  androidNotificationColor: "#00639B",
+  androidNotificationColor: "#FFFFFF",
 } as const;
 
 const PREVIEW_ASSETS = {
@@ -61,12 +61,12 @@ const PREVIEW_ASSETS = {
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.nightlyIconComposerProject),
   splashIcon: fromRepoRoot(BRAND_ASSET_PATHS.nightlyIosIconPng),
   androidAdaptiveForeground,
-  androidAdaptiveBackgroundColor: "#111533",
+  androidAdaptiveBackgroundColor: "#000000",
   androidAdaptiveBackgroundImage: "./assets/android-icon-background-nightly.png",
   androidSplashIcon: "./assets/android-splash-icon-nightly.png",
   androidMonochromeIcon: "./assets/android-icon-mark.png",
   androidNotificationIcon: "./assets/android-notification-icon.png",
-  androidNotificationColor: "#7565C7",
+  androidNotificationColor: "#FFFFFF",
 } as const;
 
 const RELEASE_ASSETS = {
@@ -125,10 +125,11 @@ const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
 
-const dmSansFonts = {
+const geistFonts = {
   regular: BRAND_MOBILE_FONTS.regular.asset,
   medium: BRAND_MOBILE_FONTS.medium.asset,
   bold: BRAND_MOBILE_FONTS.bold.asset,
+  mono: BRAND_MOBILE_FONTS.mono.asset,
 } as const;
 
 const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
@@ -240,7 +241,7 @@ const config: ExpoConfig = {
   },
   orientation: "portrait",
   icon: variant.assets.appIcon,
-  userInterfaceStyle: "automatic",
+  userInterfaceStyle: "dark",
   updates: {
     enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
     url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
@@ -318,21 +319,25 @@ const config: ExpoConfig = {
       "expo-font",
       {
         ios: {
-          fonts: [dmSansFonts.regular, dmSansFonts.medium, dmSansFonts.bold],
+          fonts: [geistFonts.regular, geistFonts.medium, geistFonts.bold, geistFonts.mono],
         },
         android: {
           fonts: [
             {
               fontFamily: BRAND_MOBILE_FONTS.regular.family,
-              fontDefinitions: [{ path: dmSansFonts.regular, weight: 400 }],
+              fontDefinitions: [{ path: geistFonts.regular, weight: 400 }],
             },
             {
               fontFamily: BRAND_MOBILE_FONTS.medium.family,
-              fontDefinitions: [{ path: dmSansFonts.medium, weight: 500 }],
+              fontDefinitions: [{ path: geistFonts.medium, weight: 500 }],
             },
             {
               fontFamily: BRAND_MOBILE_FONTS.bold.family,
-              fontDefinitions: [{ path: dmSansFonts.bold, weight: 700 }],
+              fontDefinitions: [{ path: geistFonts.bold, weight: 700 }],
+            },
+            {
+              fontFamily: BRAND_MOBILE_FONTS.mono.family,
+              fontDefinitions: [{ path: geistFonts.mono, weight: 400 }],
             },
           ],
         },
@@ -392,11 +397,11 @@ const config: ExpoConfig = {
       {
         image: variant.assets.splashIcon,
         resizeMode: "contain",
-        backgroundColor: "#ffffff",
+        backgroundColor: "#000000",
         imageWidth: 220,
         dark: {
           image: variant.assets.splashIcon,
-          backgroundColor: "#0a0a0a",
+          backgroundColor: "#000000",
         },
         android: {
           // Android 12+ masks the central two thirds of the 288dp canvas; adaptive layers avoid clipped corners.

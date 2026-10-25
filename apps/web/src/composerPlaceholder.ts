@@ -1,2 +1,2 @@
 export const DISCONNECTED_COMPOSER_PLACEHOLDER =
-  "Ask for changes, send follow-ups, or attach images";
+  "The provider is disconnected. Write a message once it is back.";

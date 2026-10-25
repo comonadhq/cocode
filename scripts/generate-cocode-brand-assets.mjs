@@ -1,15 +1,13 @@
 #!/usr/bin/env node
-// Placeholder CoCode marks for the existing brand-asset paths. No Icon Composer required.
+// Rasterise the Comonad mark (white on black) into the existing brand-asset paths.
 
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 import {
-  BRAND_FONTS,
   BRAND_LOGOS,
   BRAND_MARK_COLORS,
-  BRAND_NAME,
   renderBrandThemeCss,
 } from "../packages/shared/src/brand.ts";
 
@@ -32,6 +30,29 @@ const VARIANTS = Object.fromEntries(
   ]),
 );
 
+// 32-grid mark and the optically adjusted 16px favicon. Centres sit left of the
+// chord so the major arc opens to the right.
+const GEOM_32 = geometry(23, 9, 23, 23, 10, 4, 18.5, 16, 3);
+const GEOM_16 = geometry(11.5, 4.5, 11.5, 11.5, 5, 2.25, 9.25, 8, 1.75);
+
+function geometry(x0, y0, x1, y1, radius, stroke, dotX, dotY, dotR) {
+  const midY = (y0 + y1) / 2;
+  const halfChord = (y1 - y0) / 2;
+  return {
+    view: x0 > 16 ? 32 : 16,
+    cx: x0 - Math.sqrt(radius * radius - halfChord * halfChord),
+    cy: midY,
+    r: radius,
+    stroke,
+    gap: Math.atan2(halfChord, Math.sqrt(radius * radius - halfChord * halfChord)),
+    caps: [
+      [x0, y0],
+      [x1, y1],
+    ],
+    dot: [dotX, dotY, dotR],
+  };
+}
+
 function crc32(buffer) {
   let crc = ~0;
   for (const byte of buffer) {
@@ -52,12 +73,12 @@ function chunk(type, data) {
   return Buffer.concat([length, body, checksum]);
 }
 
-function encodePng(width, height, rgba) {
+function encodePng(width, height, pixels) {
   const raw = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y += 1) {
     const row = y * (width * 4 + 1);
     raw[row] = 0;
-    rgba.copy(raw, row + 1, y * width * 4, (y + 1) * width * 4);
+    pixels.copy(raw, row + 1, y * width * 4, (y + 1) * width * 4);
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -84,33 +105,83 @@ function inRoundRect(x, y, size, radius) {
   return dx * dx + dy * dy <= radius * radius;
 }
 
+function onMark(geom, x, y) {
+  const dx = x - geom.cx;
+  const dy = y - geom.cy;
+  const dist = Math.hypot(dx, dy);
+  const half = geom.stroke / 2;
+  if (dist >= geom.r - half && dist <= geom.r + half && Math.abs(Math.atan2(dy, dx)) > geom.gap) {
+    return true;
+  }
+  for (const [px, py] of geom.caps) {
+    const ex = x - px;
+    const ey = y - py;
+    if (ex * ex + ey * ey <= half * half) return true;
+  }
+  const [dotX, dotY, dotR] = geom.dot;
+  const fx = x - dotX;
+  const fy = y - dotY;
+  return fx * fx + fy * fy <= dotR * dotR;
+}
+
+const rendered = new Map();
+
 function renderIcon(size, palette, mode) {
-  const rgba = Buffer.alloc(size * size * 4);
+  const key = `${size}:${mode}:${palette.bg.join(",")}:${palette.fg.join(",")}`;
+  const cached = rendered.get(key);
+  if (cached) return cached;
+
+  const pixels = Buffer.alloc(size * size * 4);
+  if (mode === "solid") {
+    for (let i = 0; i < size * size; i += 1) {
+      const offset = i * 4;
+      pixels[offset] = palette.bg[0];
+      pixels[offset + 1] = palette.bg[1];
+      pixels[offset + 2] = palette.bg[2];
+      pixels[offset + 3] = 255;
+    }
+    const png = encodePng(size, size, pixels);
+    rendered.set(key, png);
+    return png;
+  }
+
+  const geom = size <= 16 ? GEOM_16 : GEOM_32;
+  // Foreground layers sit inside the adaptive-icon safe zone. Tiles fill the viewBox.
+  const fit = mode === "mark" ? 0.78 : 1;
+  const scale = (size * fit) / geom.view;
+  const origin = (size - geom.view * scale) / 2;
   const radius = size * 0.22;
-  const cx = size / 2;
-  const cy = size / 2;
-  const outer = size * (mode === "mark" ? 0.3 : 0.26);
-  const inner = outer * 0.58;
-  const gap = 1.05;
+  const samples = size >= 256 ? 2 : 4;
+  const sampleCount = samples * samples;
+
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const sampleX = x + 0.5;
-      const sampleY = y + 0.5;
+      let cover = 0;
+      let plate = 0;
+      for (let sy = 0; sy < samples; sy += 1) {
+        for (let sx = 0; sx < samples; sx += 1) {
+          const px = x + (sx + 0.5) / samples;
+          const py = y + (sy + 0.5) / samples;
+          if (onMark(geom, (px - origin) / scale, (py - origin) / scale)) cover += 1;
+          if (mode === "tile" && inRoundRect(px, py, size, radius)) plate += 1;
+        }
+      }
+      const fgA = cover / sampleCount;
+      const bgA = mode === "tile" ? plate / sampleCount : 0;
+      const alpha = fgA + bgA * (1 - fgA);
       const offset = (y * size + x) * 4;
-      const onTile = mode === "mark" || inRoundRect(sampleX, sampleY, size, radius);
-      const dx = sampleX - cx;
-      const dy = sampleY - cy;
-      const distance = Math.hypot(dx, dy);
-      const angle = Math.atan2(dy, dx);
-      const onLetter = distance >= inner && distance <= outer && !(angle > -gap && angle < gap);
-      const color = onLetter ? palette.fg : onTile && mode !== "mark" ? palette.bg : [0, 0, 0, 0];
-      rgba[offset] = color[0];
-      rgba[offset + 1] = color[1];
-      rgba[offset + 2] = color[2];
-      rgba[offset + 3] = color[3];
+      if (alpha <= 0) continue;
+      const mix = fgA / alpha;
+      pixels[offset] = Math.round(palette.fg[0] * mix + palette.bg[0] * (1 - mix));
+      pixels[offset + 1] = Math.round(palette.fg[1] * mix + palette.bg[1] * (1 - mix));
+      pixels[offset + 2] = Math.round(palette.fg[2] * mix + palette.bg[2] * (1 - mix));
+      pixels[offset + 3] = Math.round(alpha * 255);
     }
   }
-  return encodePng(size, size, rgba);
+
+  const png = encodePng(size, size, pixels);
+  rendered.set(key, png);
+  return png;
 }
 
 function encodeIco(images) {
@@ -138,6 +209,17 @@ function write(relativePath, contents) {
   const target = NodePath.join(repoRoot, relativePath);
   NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true });
   NodeFS.writeFileSync(target, contents);
+}
+
+function assertSourceMarks() {
+  const mark = NodeFS.readFileSync(NodePath.join(repoRoot, BRAND_LOGOS.mark), "utf8");
+  const mark16 = NodeFS.readFileSync(NodePath.join(repoRoot, BRAND_LOGOS.mark16), "utf8");
+  if (!mark.includes("M23 9A10 10 0 1 0 23 23") || !mark.includes('cx="18.5"')) {
+    throw new Error(`${BRAND_LOGOS.mark} is not the Comonad 32-grid mark`);
+  }
+  if (!mark16.includes("M11.5 4.5A5 5 0 1 0 11.5 11.5") || !mark16.includes('cx="9.25"')) {
+    throw new Error(`${BRAND_LOGOS.mark16} is not the Comonad 16px mark`);
+  }
 }
 
 const OUTPUTS = {
@@ -175,11 +257,14 @@ const OUTPUTS = {
 
 const WINDOWS_SIZES = [16, 24, 32, 48, 64, 128, 256];
 
+assertSourceMarks();
+
 for (const [name, palette] of Object.entries(VARIANTS)) {
   const paths = OUTPUTS[name];
-  write(paths.ios, renderIcon(1024, palette, "tile"));
-  write(paths.mac, renderIcon(1024, palette, "tile"));
-  write(paths.universal, renderIcon(1024, palette, "tile"));
+  const tile1024 = renderIcon(1024, palette, "tile");
+  write(paths.ios, tile1024);
+  write(paths.mac, tile1024);
+  write(paths.universal, tile1024);
   write(paths.appleTouch, renderIcon(180, palette, "tile"));
   const favicon16 = renderIcon(16, palette, "tile");
   const favicon32 = renderIcon(32, palette, "tile");
@@ -216,57 +301,58 @@ write("apps/mobile/assets/android-icon-mark.png", renderIcon(432, foreground, "m
 write("apps/mobile/assets/android-notification-icon.png", renderIcon(96, foreground, "mark"));
 write(
   "apps/mobile/assets/android-icon-background-dev.png",
-  renderIcon(432, VARIANTS.development, "tile"),
+  renderIcon(432, VARIANTS.development, "solid"),
 );
 write(
   "apps/mobile/assets/android-icon-background-nightly.png",
-  renderIcon(432, VARIANTS.nightly, "tile"),
+  renderIcon(432, VARIANTS.nightly, "solid"),
 );
-write(
-  "apps/mobile/assets/android-splash-icon-dev.png",
-  renderIcon(1152, VARIANTS.development, "tile"),
-);
-write(
-  "apps/mobile/assets/android-splash-icon-nightly.png",
-  renderIcon(1152, VARIANTS.nightly, "tile"),
-);
-write(
-  "apps/mobile/assets/android-splash-icon-prod.png",
-  renderIcon(1152, VARIANTS.production, "tile"),
-);
+write("apps/mobile/assets/android-splash-icon-dev.png", renderIcon(1152, foreground, "mark"));
+write("apps/mobile/assets/android-splash-icon-nightly.png", renderIcon(1152, foreground, "mark"));
+write("apps/mobile/assets/android-splash-icon-prod.png", renderIcon(1152, foreground, "mark"));
 
-const markColor = BRAND_MARK_COLORS.production;
-const fontFamily = BRAND_FONTS.sans.replaceAll('"', "&quot;");
-const monogram = BRAND_NAME.slice(0, 1);
-const wordmark = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="280" height="64" viewBox="0 0 280 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="${markColor.background}"/>
-  <text x="32" y="44" text-anchor="middle" font-family="${fontFamily}" font-size="36" font-weight="700" fill="${markColor.foreground}">${monogram}</text>
-  <text x="80" y="44" font-family="${fontFamily}" font-size="36" font-weight="700" fill="${markColor.background}">${BRAND_NAME}</text>
-</svg>
-`;
-const mark = `<?xml version="1.0" encoding="UTF-8"?>
+const iconMark = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
-  <rect width="128" height="128" rx="28" fill="${markColor.background}"/>
-  <text x="64" y="86" text-anchor="middle" font-family="${fontFamily}" font-size="78" font-weight="700" fill="${markColor.foreground}">${monogram}</text>
+  <g transform="scale(4)">
+    <path d="M23 9A10 10 0 1 0 23 23" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="18.5" cy="16" r="3" fill="#fff"/>
+  </g>
 </svg>
 `;
 const widgetMark = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="111" height="74" viewBox="0 0 111 74" fill="none">
-  <text x="55" y="58" text-anchor="middle" font-family="${fontFamily}" font-size="64" font-weight="700" fill="currentColor">${monogram}</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 48 32" fill="none">
+  <g transform="translate(8 0)">
+    <path d="M23 9A10 10 0 1 0 23 23" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="18.5" cy="16" r="3" fill="currentColor"/>
+  </g>
 </svg>
 `;
-write(BRAND_LOGOS.wordmark, wordmark);
-write(BRAND_LOGOS.mark, mark);
+
 write("apps/web/src/brand-theme.css", renderBrandThemeCss());
-write("assets/prod/logo.svg", mark);
+write("assets/prod/logo.svg", NodeFS.readFileSync(NodePath.join(repoRoot, BRAND_LOGOS.mark)));
 for (const iconText of [
   "assets/prod/app-icon.icon/Assets/text.svg",
   "assets/nightly/app-icon.icon/Assets/text.svg",
   "assets/dev/app-icon.icon/Assets/text.svg",
 ]) {
-  write(iconText, mark);
+  write(iconText, iconMark);
 }
 write("apps/mobile/assets/widget/T3Mark.svg", widgetMark);
 
-console.log("Wrote CoCode placeholder brand assets.");
+for (const iconJson of [
+  "assets/prod/app-icon.icon/icon.json",
+  "assets/nightly/app-icon.icon/icon.json",
+  "assets/dev/app-icon.icon/icon.json",
+]) {
+  const icon = JSON.parse(NodeFS.readFileSync(NodePath.join(repoRoot, iconJson), "utf8"));
+  for (const group of icon.groups ?? []) {
+    delete group.shadow;
+    if (group.translucency) {
+      group.translucency.enabled = false;
+      group.translucency.value = 0;
+    }
+  }
+  write(iconJson, `${JSON.stringify(icon, null, 2)}\n`);
+}
+
+console.log("Wrote Comonad brand assets.");
