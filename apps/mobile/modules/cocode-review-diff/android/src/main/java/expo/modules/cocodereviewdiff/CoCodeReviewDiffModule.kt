@@ -24,11 +24,8 @@ class CoCodeReviewDiffModule : Module() {
       Prop("selectedRowIdsJson") { view: CoCodeReviewDiffView, selectedRowIdsJson: String ->
         view.setSelectedRowIdsJson(selectedRowIdsJson)
       }
-      Prop("collapsedCommentIdsJson") {
-          view: CoCodeReviewDiffView,
-          collapsedCommentIdsJson: String
-        ->
-        view.setCollapsedCommentIdsJson(collapsedCommentIdsJson)
+      Prop("collapsedCommentIdsJson") { view: CoCodeReviewDiffView, json: String ->
+        view.setCollapsedCommentIdsJson(json)
       }
       Prop("appearanceScheme") { view: CoCodeReviewDiffView, appearanceScheme: String ->
         view.setAppearanceScheme(appearanceScheme)
@@ -66,12 +63,8 @@ class CoCodeReviewDiffModule : Module() {
         "onToggleComment",
       )
 
-      AsyncFunction("scrollToFile") {
-          view: CoCodeReviewDiffView,
-          fileId: String,
-          animated: Boolean
-        ->
-        view.scrollToFile(fileId, animated)
+      AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, id: String, animated: Boolean ->
+        view.scrollToFile(id, animated)
       }
       AsyncFunction("scrollToTop") { view: CoCodeReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)

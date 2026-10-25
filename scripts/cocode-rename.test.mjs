@@ -33,6 +33,7 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "const integrity = 'sha512-YlvmT3DwXa4jxZnQc==';",
     "const extensions = 'sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=';",
     '"bin": { "cocode": "./dist/bin.mjs", "t3": "./dist/bin.mjs" }',
+    "await run(`${source}\\nt3McpExtension(pi)`);",
   ].join("\n");
 
   const once = rewriteText(source, rules);
@@ -65,6 +66,8 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   NodeAssert.equal(once.includes("T3CODE_"), false);
   NodeAssert.match(once, /"cocode": "\.\/dist\/bin\.mjs" \}/);
   NodeAssert.equal(once.match(/"cocode": "\.\/dist\/bin\.mjs"/g)?.length, 1);
+  NodeAssert.match(once, /\\ncocodeMcpExtension\(pi\)/);
+  NodeAssert.equal(once.includes("t3McpExtension"), false);
 });
 
 it("renames files and is idempotent on a fixture tree", () => {

@@ -1,5 +1,9 @@
 // No CoCode imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { COCODE_ORCHESTRATION_INSTRUCTIONS } from "@cocode/provider-core/server/orchestrationInstructions";
+import { LEGACY_PI_MCP_HIDDEN_PREFIX } from "@cocode/shared/legacyNames";
+
+export const PI_MCP_PUBLIC_PREFIX = "mcp__cocode__";
+export const PI_MCP_HIDDEN_PREFIX = LEGACY_PI_MCP_HIDDEN_PREFIX;
 
 export const PI_COCODE_MCP_EXTENSION_FILENAME = "pi-cocode-mcp-extension.ts";
 
@@ -358,13 +362,13 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
   const registerTools = () => {
     // Preserve public names for saved loadouts and tool selectors. Hidden
     // canonical names reserve ownership against Pi's configured MCP servers.
-    const prefixes = supportsExposure ? ["mcp__cocode__", "mcp__cocode__"] : ["mcp__cocode__"];
+    const prefixes = supportsExposure ? [${JSON.stringify(PI_MCP_PUBLIC_PREFIX)}, ${JSON.stringify(PI_MCP_HIDDEN_PREFIX)}] : [${JSON.stringify(PI_MCP_PUBLIC_PREFIX)}];
     readOnlyMcpTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
       for (const prefix of prefixes) {
         if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(\`\${prefix}\${name}\`);
-        const exposure = prefix === "mcp__cocode__" ? "hidden" :
+        const exposure = prefix === ${JSON.stringify(PI_MCP_HIDDEN_PREFIX)} ? "hidden" :
           deferOptionalTools && !directTools.has(name) ? "deferred" : "direct";
         pi.registerTool({
           name: \`\${prefix}\${name}\`,
@@ -429,7 +433,7 @@ export default async function cocodeMcpExtension(pi: ExtensionAPI) {
     // Pi still applies --tools/--exclude-tools to this active loadout.
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => "mcp__cocode__" + tool.name) : []),
+      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => ${JSON.stringify(PI_MCP_PUBLIC_PREFIX)} + tool.name) : []),
     ];
     const missing = required.filter((name) => !active.includes(name));
     if (missing.length > 0) pi.setActiveTools([...active, ...missing]);

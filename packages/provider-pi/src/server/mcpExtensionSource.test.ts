@@ -6,7 +6,11 @@ import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 
-import { PI_COCODE_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import {
+  PI_COCODE_MCP_EXTENSION_SOURCE,
+  PI_MCP_HIDDEN_PREFIX,
+  PI_MCP_PUBLIC_PREFIX,
+} from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -33,7 +37,7 @@ async function loadHooks(commands: ReadonlyArray<SkillCommand> = []) {
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\ncocodeMcpExtension(pi)`, {
     process: { env: {} },
     NodeFSP,
     NodePath,
@@ -151,19 +155,19 @@ describe("Pi MCP tool exposure", () => {
         .filter((tool) => tool.exposure !== "hidden")
         .map((tool) => [tool.name, tool.exposure]),
       [
-        ["mcp__cocode__orchestrator_capabilities", "direct"],
-        ["mcp__cocode__delegate_task", "direct"],
-        ["mcp__cocode__task_status", "direct"],
-        ["mcp__cocode__preview_snapshot", "deferred"],
+        [`${PI_MCP_PUBLIC_PREFIX}orchestrator_capabilities`, "direct"],
+        [`${PI_MCP_PUBLIC_PREFIX}delegate_task`, "direct"],
+        [`${PI_MCP_PUBLIC_PREFIX}task_status`, "direct"],
+        [`${PI_MCP_PUBLIC_PREFIX}preview_snapshot`, "deferred"],
       ],
     );
     assert.deepEqual(
       bridge.tools.filter((tool) => tool.exposure === "hidden").map((tool) => tool.name),
       [
-        "mcp__cocode__orchestrator_capabilities",
-        "mcp__cocode__delegate_task",
-        "mcp__cocode__task_status",
-        "mcp__cocode__preview_snapshot",
+        `${PI_MCP_HIDDEN_PREFIX}orchestrator_capabilities`,
+        `${PI_MCP_HIDDEN_PREFIX}delegate_task`,
+        `${PI_MCP_HIDDEN_PREFIX}task_status`,
+        `${PI_MCP_HIDDEN_PREFIX}preview_snapshot`,
       ],
     );
     const result = await bridge.tools
@@ -282,7 +286,7 @@ describe("Pi tool discovery permissions", () => {
           },
         },
       };
-      for (const prefix of ["mcp__cocode__", "mcp__cocode__"]) {
+      for (const prefix of [PI_MCP_PUBLIC_PREFIX, PI_MCP_HIDDEN_PREFIX]) {
         assert.isUndefined(
           await hook({ toolName: prefix + "orchestrator_capabilities", input: {} }, ctx),
         );
@@ -331,7 +335,7 @@ describe("Pi tool discovery permissions", () => {
         "async function",
       ),
     );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await NodeVM.runInNewContext(`${source}\ncocodeMcpExtension(pi)`, {
       process: { env: { COCODE_PI_RUNTIME_MODE: "approval-required" } },
       pi: {
         on: (name: string, handler: ToolCallHook) => {
@@ -376,7 +380,7 @@ async function loadRequestHook(): Promise<RequestHook> {
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\ncocodeMcpExtension(pi)`, {
     process: { env: {} },
     pi: { on: (name: string, handler: RequestHook) => handlers.set(name, handler) },
   });

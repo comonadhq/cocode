@@ -162,6 +162,7 @@
     { "kind": "regex", "pattern": "(?<![A-Za-z0-9])T3(?=[A-Z][a-z])", "to": "CoCode" },
     { "kind": "regex", "pattern": "(?<=[a-z])T3(?=[A-Z][a-z])", "to": "CoCode" },
     { "kind": "regex", "pattern": "(?<![A-Za-z0-9])t3(?=[A-Z])", "to": "cocode" },
+    { "kind": "regex", "pattern": "\\\\nt3(?=[A-Z])", "to": "\\\\ncocode" },
     { "kind": "regex", "pattern": "(?<![A-Za-z0-9])t3_", "to": "cocode_" },
     { "kind": "regex", "pattern": "(?<![A-Za-z0-9_])t3(?![A-Za-z0-9_])", "to": "cocode" },
     { "kind": "regex", "pattern": "(?<![A-Za-z0-9_])T3(?![A-Za-z0-9_])", "to": "CoCode" }
@@ -177,6 +178,7 @@
     { "id": "T3-pascal", "pattern": "(?<![A-Za-z0-9])T3(?=[A-Z][a-z])" },
     { "id": "T3-camel", "pattern": "(?<=[a-z])T3(?=[A-Z][a-z])" },
     { "id": "t3-camel", "pattern": "(?<![A-Za-z0-9])t3(?=[A-Z])" },
+    { "id": "t3-camel-escaped-newline", "pattern": "\\\\nt3(?=[A-Z])" },
     { "id": "t3-snake", "pattern": "(?<![A-Za-z0-9])t3_" },
     { "id": "bare-t3", "pattern": "(?<![A-Za-z0-9_])t3(?![A-Za-z0-9_])" },
     { "id": "bare-T3", "pattern": "(?<![A-Za-z0-9_])T3(?![A-Za-z0-9_])" },
