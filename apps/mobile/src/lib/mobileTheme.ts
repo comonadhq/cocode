@@ -113,7 +113,8 @@ function oklabToSrgb(lightness: number, a: number, b: number) {
 /** React Native does not accept OKLCH ColorValues, so palettes cross the app boundary as sRGB. */
 export function themeColorToNativeColor(value: string): string {
   const match = OKLCH_PATTERN.exec(value);
-  if (!match) return value;
+  // Stylesheet formatting rewrites hex to lowercase, and theme tests compare the strings.
+  if (!match) return value.startsWith("#") ? value.toLowerCase() : value;
 
   const lightness = Number(match[1]);
   const chroma = Number(match[2]);

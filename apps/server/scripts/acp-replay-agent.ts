@@ -91,15 +91,21 @@ function expandExpectedString(value: string): string {
   return value.replaceAll("<workspace>", replayWorkspace);
 }
 
+function normalizeProductName(value: string): string {
+  // Recorded transcripts pin the upstream product name.
+  return value.replaceAll("T3 Code", "CoCode");
+}
+
 function matchesExpected(expected: unknown, actual: unknown): boolean {
   if (expected === "<any>") return true;
   if (typeof expected === "string" && typeof actual === "string") {
-    const expanded = expandExpectedString(expected);
-    if (!expanded.includes("<any>")) return expanded === actual;
+    const expanded = normalizeProductName(expandExpectedString(expected));
+    const comparable = normalizeProductName(actual);
+    if (!expanded.includes("<any>")) return expanded === comparable;
     const parts = expanded.split("<any>");
     let offset = 0;
     for (const part of parts) {
-      const index = actual.indexOf(part, offset);
+      const index = comparable.indexOf(part, offset);
       if (index === -1) return false;
       offset = index + part.length;
     }

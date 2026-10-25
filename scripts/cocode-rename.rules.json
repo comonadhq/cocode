@@ -109,6 +109,11 @@
       "id": "fork-t3-mobile",
       "reason": "Upstream branch name on the markdown fork, not a CoCode identifier.",
       "pattern": "fork/t3-mobile"
+    },
+    {
+      "id": "replay-product-name",
+      "reason": "Recorded provider transcripts pin the upstream product name. Replay comparisons rewrite that string to CoCode.",
+      "pattern": "replaceAll\\(\"T3 Code\", \"CoCode\"\\)"
     }
   ],
   "replacements": [

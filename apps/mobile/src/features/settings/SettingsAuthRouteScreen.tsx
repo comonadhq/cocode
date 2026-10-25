@@ -68,10 +68,9 @@ function ConfiguredSettingsAuthRouteScreen() {
       await task();
     } catch (caught) {
       setError(errorMessage(caught));
-    } finally {
-      pendingRef.current = null;
-      setPending(null);
     }
+    pendingRef.current = null;
+    setPending(null);
   };
 
   const handleSendCode = () => {
