@@ -315,6 +315,7 @@ const exchangeToken = Effect.fn("cloud.cli_token.exchange")(function* (
   request: {
     readonly endpoint: string;
     readonly headers?: ReadonlyArray<readonly [string, string]>;
+    readonly body?: "form" | "json";
   },
   params: Record<string, string>,
 ) {
@@ -324,8 +325,13 @@ const exchangeToken = Effect.fn("cloud.cli_token.exchange")(function* (
     (current, [name, value]) => HttpClientRequest.setHeader(current, name, value),
     HttpClientRequest.post(request.endpoint),
   );
+  // Supabase token refresh rejects form bodies. Relay device and loopback grants stay form-encoded.
+  const encoded =
+    request.body === "json"
+      ? HttpClientRequest.bodyJsonUnsafe(params)
+      : HttpClientRequest.bodyUrlParams(params);
   return yield* withHeaders.pipe(
-    HttpClientRequest.bodyUrlParams(params),
+    encoded,
     httpClient.execute,
     Effect.flatMap((response) => readTokenResponse(response, params)),
     Effect.timeout(OAUTH_REQUEST_TIMEOUT),
@@ -505,6 +511,7 @@ export const make = Effect.gen(function* () {
     const { token: refreshed } = yield* exchangeToken(
       {
         endpoint: metadata.refreshEndpoint,
+        body: "json",
         headers: [
           ["apikey", metadata.publishableKey],
           ["Authorization", `Bearer ${metadata.publishableKey}`],

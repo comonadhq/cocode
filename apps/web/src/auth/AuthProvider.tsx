@@ -1,6 +1,6 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { desktopAuthRedirect } from "@t3tools/shared/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { Button } from "../components/ui/button";
@@ -63,10 +63,14 @@ function isDesktopShell(): boolean {
 
 function tokensFromSession(session: Session | null): AuthSessionTokens | null {
   if (!session) return null;
+  const expiresIn =
+    typeof session.expires_at === "number"
+      ? Math.max(0, session.expires_at - Math.floor(Date.now() / 1000))
+      : (session.expires_in ?? 3600);
   return {
     accessToken: session.access_token,
     refreshToken: session.refresh_token,
-    expiresIn: session.expires_in ?? 3600,
+    expiresIn,
   };
 }
 
@@ -158,17 +162,20 @@ function SignInDialog({
 
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const config = resolveCloudPublicConfig();
-  const client =
-    config.supabaseUrl && config.supabasePublishableKey
-      ? createClient(config.supabaseUrl, config.supabasePublishableKey, {
-          auth: {
-            flowType: "pkce",
-            detectSessionInUrl: !isDesktopShell(),
-            persistSession: true,
-            autoRefreshToken: true,
-          },
-        })
-      : null;
+  const client = useMemo(
+    () =>
+      config.supabaseUrl && config.supabasePublishableKey
+        ? createClient(config.supabaseUrl, config.supabasePublishableKey, {
+            auth: {
+              flowType: "pkce",
+              detectSessionInUrl: !isDesktopShell(),
+              persistSession: true,
+              autoRefreshToken: true,
+            },
+          })
+        : null,
+    [config.supabaseUrl, config.supabasePublishableKey],
+  );
   const [session, setSession] = useState<Session | null>(null);
   const [loaded, setLoaded] = useState(client === null);
   const [signInOpen, setSignInOpen] = useState(false);

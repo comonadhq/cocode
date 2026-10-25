@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -125,6 +125,37 @@ const saveRecord = Effect.fn("CliLogin.saveRecord")(function* (record: LoginCode
     });
 });
 
+const transitionFrom = Effect.fn("CliLogin.transitionFrom")(function* (
+  expectedStatus: LoginCodeRecord["status"],
+  next: LoginCodeRecord,
+) {
+  const db = yield* RelayDb.RelayDb;
+  const row = toRow(next);
+  const updated = yield* db
+    .update(relayCliLoginCodes)
+    .set({
+      kind: row.kind,
+      userCode: row.userCode,
+      codeChallenge: row.codeChallenge,
+      status: row.status,
+      userId: row.userId,
+      accessToken: row.accessToken,
+      refreshToken: row.refreshToken,
+      expiresIn: row.expiresIn,
+      expiresAtEpochMs: row.expiresAtEpochMs,
+      pollIntervalSeconds: row.pollIntervalSeconds,
+      nextPollAtEpochMs: row.nextPollAtEpochMs,
+    })
+    .where(
+      and(
+        eq(relayCliLoginCodes.codeHash, row.codeHash),
+        eq(relayCliLoginCodes.status, expectedStatus),
+      ),
+    )
+    .returning({ codeHash: relayCliLoginCodes.codeHash });
+  return updated.length > 0;
+});
+
 const loadByHash = Effect.fn("CliLogin.loadByHash")(function* (codeHash: string) {
   const db = yield* RelayDb.RelayDb;
   const rows = yield* db
@@ -206,23 +237,31 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
   if (grant === "urn:ietf:params:oauth:grant-type:device_code") {
     const deviceCode = formValue(params, "device_code");
     if (!deviceCode) return oauthError("invalid_request");
-    const record = yield* loadByHash(yield* Effect.promise(() => sha256Hex(deviceCode)));
-    if (!record) return oauthError("expired_token");
-    const polled = pollDeviceCode(record, now);
-    yield* saveRecord(polled.record);
-    if (polled.error !== null) return oauthError(polled.error);
-    return tokenResponse(polled.accessToken, polled.refreshToken, polled.expiresIn);
+    const codeHash = yield* Effect.promise(() => sha256Hex(deviceCode));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const record = yield* loadByHash(codeHash);
+      if (!record) return oauthError("expired_token");
+      const polled = pollDeviceCode(record, now);
+      if (!(yield* transitionFrom(record.status, polled.record))) continue;
+      if (polled.error !== null) return oauthError(polled.error);
+      return tokenResponse(polled.accessToken, polled.refreshToken, polled.expiresIn);
+    }
+    return oauthError("slow_down");
   }
   if (grant === "authorization_code") {
     const code = formValue(params, "code");
     const verifier = formValue(params, "code_verifier");
     if (!code || !verifier) return oauthError("invalid_request");
-    const record = yield* loadByHash(yield* Effect.promise(() => sha256Hex(code)));
-    if (!record) return oauthError("invalid_grant");
-    const redeemed = yield* Effect.promise(() => redeemLoopbackCode(record, verifier, now));
-    if (redeemed.ok) yield* saveRecord(redeemed.record);
-    if (!redeemed.ok) return oauthError("invalid_grant");
-    return tokenResponse(redeemed.accessToken, redeemed.refreshToken, redeemed.expiresIn);
+    const codeHash = yield* Effect.promise(() => sha256Hex(code));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const record = yield* loadByHash(codeHash);
+      if (!record) return oauthError("invalid_grant");
+      const redeemed = yield* Effect.promise(() => redeemLoopbackCode(record, verifier, now));
+      if (!redeemed.ok) return oauthError("invalid_grant");
+      if (!(yield* transitionFrom(record.status, redeemed.record))) continue;
+      return tokenResponse(redeemed.accessToken, redeemed.refreshToken, redeemed.expiresIn);
+    }
+    return oauthError("invalid_grant");
   }
   return oauthError("unsupported_grant_type");
 });
@@ -281,21 +320,37 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
     return oauthError("invalid_request");
   }
   const now = yield* Clock.currentTimeMillis;
-  const record = yield* loadByUserCode(payload.user_code);
-  if (!record) return oauthError("expired_token");
   if (payload.deny === true) {
-    const denied = denyDeviceCode(record, now);
-    if (denied === "expired") return oauthError("expired_token");
-    yield* saveRecord(denied);
-    return HttpServerResponse.jsonUnsafe({ ok: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const record = yield* loadByUserCode(payload.user_code);
+      if (!record) return oauthError("expired_token");
+      if (record.status === "denied") return HttpServerResponse.jsonUnsafe({ ok: true });
+      if (record.status !== "pending") return oauthError("invalid_request");
+      const denied = denyDeviceCode(record, now);
+      if (denied === "expired") return oauthError("expired_token");
+      if (yield* transitionFrom(record.status, denied)) {
+        return HttpServerResponse.jsonUnsafe({ ok: true });
+      }
+    }
+    return oauthError("slow_down");
   }
   const session = sessionFromBody({ ...payload, userId: verified.sub });
   if (!session) return oauthError("invalid_request");
-  const approved = approveDeviceCode(record, session, now);
-  if (approved === "expired") return oauthError("expired_token");
-  if (approved === "not_pending") return oauthError("invalid_request");
-  yield* saveRecord(approved);
-  return HttpServerResponse.jsonUnsafe({ ok: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const record = yield* loadByUserCode(payload.user_code);
+    if (!record) return oauthError("expired_token");
+    const approved = approveDeviceCode(record, session, now);
+    if (approved === "expired") return oauthError("expired_token");
+    if (approved === "not_pending") {
+      return record.status === "approved"
+        ? HttpServerResponse.jsonUnsafe({ ok: true })
+        : oauthError("invalid_request");
+    }
+    if (yield* transitionFrom(record.status, approved)) {
+      return HttpServerResponse.jsonUnsafe({ ok: true });
+    }
+  }
+  return oauthError("slow_down");
 });
 
 const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

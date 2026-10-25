@@ -249,6 +249,41 @@ it.effect.each([
     ),
 );
 
+it.effect("refreshes a Supabase session with a JSON body", () =>
+  Effect.gen(function* () {
+    let contentType: string | undefined;
+    let raw = "";
+    const httpClient = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const body = request.body;
+        if (body._tag === "Uint8Array") {
+          contentType = body.contentType;
+          raw = body.text ?? new TextDecoder().decode(body.body);
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            access_token: "rotated-access",
+            refresh_token: "rotated-refresh",
+            expires_in: 3600,
+            token_type: "bearer",
+          }),
+        );
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const manager = yield* CliTokenManager.CloudCliTokenManager;
+      const token = Option.getOrThrow(yield* manager.getExisting);
+      assert.equal(token.accessToken, "rotated-access");
+      assert.equal(contentType, "application/json");
+      assert.deepEqual(JSON.parse(raw), {
+        grant_type: "refresh_token",
+        refresh_token: "refresh-token-1",
+      });
+    }).pipe(provideRefreshManager(httpClient));
+  }),
+);
+
 it.layer(NodeServices.layer)("CliTokenManager.deviceAuthorizationLogin", (it) => {
   it.effect("requests a device code, shows it, and polls until Clerk grants the token", () =>
     Effect.gen(function* () {
