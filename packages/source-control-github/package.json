@@ -25,10 +25,10 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@cocode/source-control-testing": "workspace:*",
     "@effect/graphql-generator": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@cocode/source-control-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

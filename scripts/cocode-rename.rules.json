@@ -1,6 +1,7 @@
 {
   "skipDirectoryNames": [
     ".git",
+    ".generated",
     ".repos",
     ".turbo",
     ".vite-plus",
@@ -43,6 +44,7 @@
     "scripts/sync-upstream.sh",
     "packages/shared/src/legacyIdentity.ts",
     "packages/shared/src/legacyIdentity.test.ts",
+    "packages/shared/src/legacyNames.ts",
     "packages/contracts/src/legacyWire.ts",
     "packages/contracts/src/legacyWire.test.ts",
     "scripts/legacy-env.test.mjs",
@@ -64,6 +66,11 @@
       "id": "upstream-ssh",
       "reason": "The upstream git remote URL.",
       "pattern": "git@github\\.com:pingdotgg/t3code(?:\\.git)?(?![\\w/])"
+    },
+    {
+      "id": "upstream-ssh-scheme",
+      "reason": "ssh:// forms of the upstream git remote. Transport variants stay the same repository as the https and git@ forms.",
+      "pattern": "ssh://(?:git@)?github\\.com(?::22)?/pingdotgg/t3code(?:\\.git)?(?![\\w/])"
     },
     {
       "id": "upstream-cafe",
@@ -114,6 +121,11 @@
       "id": "replay-product-name",
       "reason": "Recorded provider transcripts pin the upstream product name. Replay comparisons rewrite that string to CoCode.",
       "pattern": "replaceAll\\(\"T3 Code\", \"CoCode\"\\)"
+    },
+    {
+      "id": "integrity-hash",
+      "reason": "npm and pnpm checksums are base64. A T3 substring inside one is not an identifier, and rewriting it breaks frozen installs.",
+      "pattern": "sha(?:256|512)-[A-Za-z0-9+/=]+"
     }
   ],
   "replacements": [

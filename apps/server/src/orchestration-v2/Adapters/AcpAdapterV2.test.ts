@@ -2203,7 +2203,10 @@ describe("AcpAdapterV2", () => {
       assert.deepEqual(webItem("grok-web-search", "completed"), {
         title: "Web search: cocode code",
         patterns: ["cocode code"],
-        results: [{ url: "https://code.comonad.co.uk" }, { url: "https://github.com/pingdotgg/t3code" }],
+        results: [
+          { url: "https://code.comonad.co.uk" },
+          { url: "https://github.com/pingdotgg/t3code" },
+        ],
       });
       assert.deepEqual(webItem("grok-web-fetch", "completed")?.results, [
         { url: "https://code.comonad.co.uk", snippet: "CoCode page" },
@@ -3036,8 +3039,9 @@ describe("AcpAdapterV2", () => {
           ? replacementMcpServer.env
           : undefined;
       assert.equal(
-        replacementMcpEnvironment?.find((variable) => variable.name === "COCODE_ACP_MCP_AUTHORIZATION")
-          ?.value,
+        replacementMcpEnvironment?.find(
+          (variable) => variable.name === "COCODE_ACP_MCP_AUTHORIZATION",
+        )?.value,
         "Bearer rollback-target-token",
       );
       const snapshotAfterRollback = yield* runtime.readThreadSnapshot({

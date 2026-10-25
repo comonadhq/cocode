@@ -88,7 +88,9 @@ function layer(input: {
     Layer.provide(
       ServerConfig.layerTest(
         process.cwd(),
-        input.fileSystem ? "/tmp/cocode-source-control-repos" : { prefix: "cocode-source-control-repos-" },
+        input.fileSystem
+          ? "/tmp/cocode-source-control-repos"
+          : { prefix: "cocode-source-control-repos-" },
       ),
     ),
   );

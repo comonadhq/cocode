@@ -26,10 +26,14 @@ export const layer = Layer.effectDiscard(
       Effect.timeout("10 seconds"),
       Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 3 }),
       Effect.tap((pending) =>
-        pending ? Effect.logInfo("CoCode Connect is delivering held webhook requests") : Effect.void,
+        pending
+          ? Effect.logInfo("CoCode Connect is delivering held webhook requests")
+          : Effect.void,
       ),
       Effect.catchCause((cause) =>
-        Effect.logWarning("Could not ask CoCode Connect to deliver held webhook requests", { cause }),
+        Effect.logWarning("Could not ask CoCode Connect to deliver held webhook requests", {
+          cause,
+        }),
       ),
     );
     yield* runtime.tunnelConnected.pipe(

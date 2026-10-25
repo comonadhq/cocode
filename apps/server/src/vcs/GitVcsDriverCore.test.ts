@@ -28,6 +28,7 @@ import {
   type WorktreeSubmodules,
 } from "@cocode/contracts";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
+import { LEGACY_PROJECT_FILE_NAME } from "@cocode/shared/legacyIdentity";
 import * as ServerConfig from "../config.ts";
 import {
   makeGitVcsDriverCore,
@@ -3428,6 +3429,24 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           inner: false,
           nested: false,
         });
+
+        yield* fileSystem.remove(pathService.join(cwd, "cocode.json"));
+        yield* writeTextFile(cwd, LEGACY_PROJECT_FILE_NAME, `{ "worktreeSubmodules": "none" }`);
+        yield* git(cwd, ["add", "-A"]);
+        yield* git(cwd, ["commit", "-m", "legacy project file"]);
+        const legacyPath = pathService.join(worktreesDir, "legacy-file");
+        const legacyDisabled = yield* Ref.make<"settings" | "cocode.json" | false>(false);
+        yield* driver.createWorktree(
+          { cwd, path: legacyPath, refName: initialBranch, newRefName: "legacy-file" },
+          {
+            progress: { onSubmodulesDisabled: ({ source }) => Ref.set(legacyDisabled, source) },
+          },
+        );
+        assert.equal(yield* Ref.get(legacyDisabled), "cocode.json");
+        assert.equal(
+          yield* fileSystem.exists(pathService.join(legacyPath, "inner", "INNER.md")),
+          false,
+        );
       }),
     );
 
@@ -3462,7 +3481,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           "# test\n",
         );
         assert.equal(
-          yield* driver.readConfigValue(worktreePath, "branch.feature/locked-config.cocode-merge-base"),
+          yield* driver.readConfigValue(
+            worktreePath,
+            "branch.feature/locked-config.cocode-merge-base",
+          ),
           null,
         );
         assert.equal(yield* fileSystem.exists(pathService.join(cwd, ".git/config.lock")), true);
@@ -3763,28 +3785,28 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const reusedForSshScheme = yield* driver.ensureRemote({
           cwd,
           preferredName: "pingdotgg",
-          url: "ssh://git@github.com/pingdotgg/cocode",
+          url: "ssh://git@github.com/pingdotgg/t3code",
         });
         assert.equal(reusedForSshScheme, "origin");
 
         const reusedForBareSshScheme = yield* driver.ensureRemote({
           cwd,
           preferredName: "pingdotgg",
-          url: "ssh://github.com/pingdotgg/cocode",
+          url: "ssh://github.com/pingdotgg/t3code",
         });
         assert.equal(reusedForBareSshScheme, "origin");
 
         const reusedForSshPort = yield* driver.ensureRemote({
           cwd,
           preferredName: "pingdotgg",
-          url: "ssh://git@github.com:22/pingdotgg/cocode",
+          url: "ssh://git@github.com:22/pingdotgg/t3code",
         });
         assert.equal(reusedForSshPort, "origin");
 
         const reusedForSshWithPort = yield* driver.ensureRemote({
           cwd,
           preferredName: "pingdotgg",
-          url: "ssh://git@github.com:22/pingdotgg/cocode.git",
+          url: "ssh://git@github.com:22/pingdotgg/t3code.git",
         });
         assert.equal(reusedForSshWithPort, "origin");
 
@@ -4130,7 +4152,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.strictEqual(status.branchChanges?.deletions, 0);
         // gh pr create consumes this setting verbatim as the hosted target branch.
         assert.equal(
-          yield* driver.readConfigValue(worktreePath, "branch.feature/from-upstream.cocode-merge-base"),
+          yield* driver.readConfigValue(
+            worktreePath,
+            "branch.feature/from-upstream.cocode-merge-base",
+          ),
           "release",
         );
         assert.equal(changes.baseRef, "upstream/release");
@@ -4359,7 +4384,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
           "origin/feature/x",
         );
-        assert.equal(yield* driver.readConfigValue(cwd, "branch.feature/x.cocode-merge-base"), "dev");
+        assert.equal(
+          yield* driver.readConfigValue(cwd, "branch.feature/x.cocode-merge-base"),
+          "dev",
+        );
 
         const preview = yield* driver.getReviewDiffPreview({ cwd });
         const changes = preview.sources.find((source) => source.kind === "branch-range")!;

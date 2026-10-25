@@ -1,7 +1,4 @@
-import {
-  BearerConnectionTarget,
-  PrimaryConnectionTarget,
-} from "@cocode/client-runtime/connection";
+import { BearerConnectionTarget, PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@cocode/client-runtime/state/connections";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@cocode/client-runtime/state/shell";
 import { EnvironmentId } from "@cocode/contracts";

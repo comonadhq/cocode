@@ -214,7 +214,7 @@ export function cursorMcpServers(
     return undefined;
   }
   return {
-    "cocode": {
+    cocode: {
       type: "http",
       url: session.endpoint,
       headers: {

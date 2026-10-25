@@ -28,9 +28,11 @@ export function useCoCodeConnectAccountPage(): {
 } {
   const { isSignedIn } = useAuth();
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<(typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"]>("cocode-connect");
+  const [page, setPage] =
+    useState<(typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"]>("cocode-connect");
   const current =
-    COCODE_CONNECT_ACCOUNT_PAGES.find((entry) => entry.url === page) ?? COCODE_CONNECT_ACCOUNT_PAGES[0];
+    COCODE_CONNECT_ACCOUNT_PAGES.find((entry) => entry.url === page) ??
+    COCODE_CONNECT_ACCOUNT_PAGES[0];
   if (!current) return { open: null, portals: null };
 
   const portals = (

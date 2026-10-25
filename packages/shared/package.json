@@ -215,6 +215,10 @@
       "types": "./src/legacyIdentity.ts",
       "import": "./src/legacyIdentity.ts"
     },
+    "./legacyNames": {
+      "types": "./src/legacyNames.ts",
+      "import": "./src/legacyNames.ts"
+    },
     "./cliArgs": {
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"
@@ -509,9 +513,9 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@cocode/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@cocode/contracts": "workspace:*",
     "effect": "catalog:",
     "jose": "catalog:",
     "mdast-util-directive": "catalog:",

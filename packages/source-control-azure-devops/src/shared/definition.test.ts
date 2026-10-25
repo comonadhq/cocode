@@ -132,7 +132,7 @@ describe("Azure DevOps repository keys", () => {
       "https://CoCodeTools@dev.azure.com/CoCodeTools/Platform/_git/CoCode",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "dev.azure.com/cocode/platform/_git/cocode",
+        "dev.azure.com/cocodetools/platform/_git/cocode",
       );
     }
   });
@@ -143,7 +143,7 @@ describe("Azure DevOps repository keys", () => {
       "https://CoCodeTools.visualstudio.com/Platform/_git/CoCode",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "cocode.visualstudio.com/platform/_git/cocode",
+        "cocodetools.visualstudio.com/platform/_git/cocode",
       );
     }
   });

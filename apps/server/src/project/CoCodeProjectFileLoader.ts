@@ -49,49 +49,49 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const load: CoCodeProjectFileLoader["Service"]["load"] = Effect.fn("CoCodeProjectFileLoader.load")(
-    function* (workspaceRoot) {
-      const currentPath = path.join(workspaceRoot, COCODE_PROJECT_FILE_NAME);
-      const legacyPath = path.join(workspaceRoot, LEGACY_PROJECT_FILE_NAME);
-      const readFile = (filePath: string) =>
-        fileSystem.readFileString(filePath).pipe(
-          Effect.asSome,
-          Effect.catchTags({
-            PlatformError: (error) =>
-              error.reason._tag === "NotFound"
-                ? Effect.succeed(Option.none<string>())
-                : logCoCodeProjectFileLoadError(
-                    new CoCodeProjectFileLoadError({
-                      operation: "read",
-                      workspaceRoot,
-                      filePath,
-                      cause: error,
-                    }),
-                  ).pipe(Effect.as(Option.none<string>())),
-          }),
-        );
-      const current = yield* readFile(currentPath);
-      const raw = Option.isSome(current) ? current : yield* readFile(legacyPath);
-      const filePath = Option.isSome(current) ? currentPath : legacyPath;
-      if (Option.isNone(raw)) {
-        return Option.none<CoCodeProjectFile>();
-      }
-      return yield* decodeCoCodeProjectFileJson(raw.value).pipe(
+  const load: CoCodeProjectFileLoader["Service"]["load"] = Effect.fn(
+    "CoCodeProjectFileLoader.load",
+  )(function* (workspaceRoot) {
+    const currentPath = path.join(workspaceRoot, COCODE_PROJECT_FILE_NAME);
+    const legacyPath = path.join(workspaceRoot, LEGACY_PROJECT_FILE_NAME);
+    const readFile = (filePath: string) =>
+      fileSystem.readFileString(filePath).pipe(
         Effect.asSome,
         Effect.catchTags({
-          SchemaError: (error) =>
-            logCoCodeProjectFileLoadError(
-              new CoCodeProjectFileLoadError({
-                operation: "decode",
-                workspaceRoot,
-                filePath,
-                cause: error,
-              }),
-            ).pipe(Effect.as(Option.none<CoCodeProjectFile>())),
+          PlatformError: (error) =>
+            error.reason._tag === "NotFound"
+              ? Effect.succeed(Option.none<string>())
+              : logCoCodeProjectFileLoadError(
+                  new CoCodeProjectFileLoadError({
+                    operation: "read",
+                    workspaceRoot,
+                    filePath,
+                    cause: error,
+                  }),
+                ).pipe(Effect.as(Option.none<string>())),
         }),
       );
-    },
-  );
+    const current = yield* readFile(currentPath);
+    const raw = Option.isSome(current) ? current : yield* readFile(legacyPath);
+    const filePath = Option.isSome(current) ? currentPath : legacyPath;
+    if (Option.isNone(raw)) {
+      return Option.none<CoCodeProjectFile>();
+    }
+    return yield* decodeCoCodeProjectFileJson(raw.value).pipe(
+      Effect.asSome,
+      Effect.catchTags({
+        SchemaError: (error) =>
+          logCoCodeProjectFileLoadError(
+            new CoCodeProjectFileLoadError({
+              operation: "decode",
+              workspaceRoot,
+              filePath,
+              cause: error,
+            }),
+          ).pipe(Effect.as(Option.none<CoCodeProjectFile>())),
+      }),
+    );
+  });
 
   return CoCodeProjectFileLoader.of({ load });
 });

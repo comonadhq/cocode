@@ -16,7 +16,7 @@ describe("add project shared logic", () => {
       "https://github.com/imputnet/helium.git",
     );
     expect(normalizePastedCloneUrl("  pingdotgg/cocode  ")).toBe(
-      "https://github.com/pingdotgg/t3code.git",
+      "https://github.com/pingdotgg/cocode.git",
     );
   });
 

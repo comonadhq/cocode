@@ -107,7 +107,9 @@ describe("thread links", () => {
   });
 
   it("formats a label that would otherwise break the Markdown link", () => {
-    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe("[Fix ci build](cocode-thread://v1/t1)");
+    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe(
+      "[Fix ci build](cocode-thread://v1/t1)",
+    );
     expect(formatThreadLink("t1", " ] ")).toBe("[t1](cocode-thread://v1/t1)");
   });
 });

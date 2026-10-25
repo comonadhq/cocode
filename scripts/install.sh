@@ -17,13 +17,13 @@
 # instead of fetching the release again.
 set -eu
 
-repo="pingdotgg/cocode"
+repo="vahaah/cocode"
 base_url="${COCODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 cocode_home="${COCODE_HOME:-$HOME/.cocode}"
 bin_dir="${COCODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 
 fail() {
-  printf '\nt3 install: %s\n' "$1" >&2
+  printf '\ncocode install: %s\n' "$1" >&2
   exit 1
 }
 

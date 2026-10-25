@@ -3,10 +3,7 @@ import type {
   RelayEnvironmentStatusResponse,
 } from "@cocode/contracts/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import {
-  RelayEnvironmentConnectScope,
-  RelayEnvironmentStatusScope,
-} from "@cocode/contracts/relay";
+import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@cocode/contracts/relay";
 import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

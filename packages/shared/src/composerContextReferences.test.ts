@@ -75,7 +75,9 @@ describe("labels and reference links", () => {
     const image = "![a.png](cocode-context://v1/image/ctx_1)";
     const file = "[notes.md](cocode-context://v1/file/ctx_3)";
     expect(isImageReferencesOnly(image)).toBe(true);
-    expect(isImageReferencesOnly(` ${image}\n![b.png](cocode-context://v1/image/ctx_2) `)).toBe(true);
+    expect(isImageReferencesOnly(` ${image}\n![b.png](cocode-context://v1/image/ctx_2) `)).toBe(
+      true,
+    );
     expect(isImageReferencesOnly(`${image} what is this?`)).toBe(false);
     expect(isImageReferencesOnly(file)).toBe(false);
     expect(isImageReferencesOnly(`${image} ${file}`)).toBe(false);

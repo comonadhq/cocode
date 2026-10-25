@@ -586,7 +586,9 @@ export const migrateDevDbCommand = Command.make(
     ),
     baseDir: Flag.String("base-dir").pipe(
       Flag.optional,
-      Flag.withDescription("Isolated .cocode directory. Defaults to the current worktree's .cocode."),
+      Flag.withDescription(
+        "Isolated .cocode directory. Defaults to the current worktree's .cocode.",
+      ),
     ),
     source: Flag.String("source").pipe(
       Flag.optional,

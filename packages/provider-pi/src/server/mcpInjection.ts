@@ -224,18 +224,18 @@ function piCoCodeMcpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replace(/\\/g, "/")}/${PI_COCODE_MCP_EXTENSION_FILENAME}`;
 }
 
-export const materializePiCoCodeMcpExtension = Effect.fn("materializePiCoCodeMcpExtension")(function* (
-  cacheDir: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* fs.makeDirectory(cacheDir, { recursive: true });
-  const dest = piCoCodeMcpExtensionDestPath(cacheDir);
-  const existing = yield* fs.readFileString(dest).pipe(Effect.orElseSucceed(() => ""));
-  if (existing !== PI_COCODE_MCP_EXTENSION_SOURCE) {
-    yield* fs.writeFileString(dest, PI_COCODE_MCP_EXTENSION_SOURCE);
-  }
-  return dest;
-});
+export const materializePiCoCodeMcpExtension = Effect.fn("materializePiCoCodeMcpExtension")(
+  function* (cacheDir: string) {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.makeDirectory(cacheDir, { recursive: true });
+    const dest = piCoCodeMcpExtensionDestPath(cacheDir);
+    const existing = yield* fs.readFileString(dest).pipe(Effect.orElseSucceed(() => ""));
+    if (existing !== PI_COCODE_MCP_EXTENSION_SOURCE) {
+      yield* fs.writeFileString(dest, PI_COCODE_MCP_EXTENSION_SOURCE);
+    }
+    return dest;
+  },
+);
 
 export function buildPiRpcLaunch(input: {
   readonly launchArgs: ReadonlyArray<string>;

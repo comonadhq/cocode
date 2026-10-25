@@ -2,16 +2,16 @@
 // Deterministic, idempotent rewrite of T3 Code identifiers to CoCode.
 // Rules live in cocode-rename.rules.json. Re-running on a clean tree is a no-op.
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, "..");
-const RULES_PATH = path.join(SCRIPT_DIR, "cocode-rename.rules.json");
+const SCRIPT_DIR = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = NodePath.resolve(SCRIPT_DIR, "..");
+const RULES_PATH = NodePath.join(SCRIPT_DIR, "cocode-rename.rules.json");
 
 export function loadRules(rulesPath = RULES_PATH) {
-  return JSON.parse(fs.readFileSync(rulesPath, "utf8"));
+  return JSON.parse(NodeFS.readFileSync(rulesPath, "utf8"));
 }
 
 function compilePreserve(rules) {
@@ -91,7 +91,7 @@ export function rewriteText(text, rules = loadRules()) {
 }
 
 function toPosix(relativePath) {
-  return relativePath.split(path.sep).join("/");
+  return relativePath.split(NodePath.sep).join("/");
 }
 
 function isExempt(relativePosix, rules) {
@@ -104,28 +104,28 @@ function hasSkippedSuffix(filePath, rules) {
 }
 
 function looksBinary(filePath) {
-  const fd = fs.openSync(filePath, "r");
+  const fd = NodeFS.openSync(filePath, "r");
   try {
     const buffer = Buffer.alloc(8192);
-    const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const bytes = NodeFS.readSync(fd, buffer, 0, buffer.length, 0);
     return buffer.subarray(0, bytes).includes(0);
   } finally {
-    fs.closeSync(fd);
+    NodeFS.closeSync(fd);
   }
 }
 
 export function walkFiles(root, rules) {
   const files = [];
   const visit = (directory) => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const entry of NodeFS.readdirSync(directory, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (rules.skipDirectoryNames.includes(entry.name)) continue;
-        visit(path.join(directory, entry.name));
+        visit(NodePath.join(directory, entry.name));
         continue;
       }
       if (!entry.isFile()) continue;
-      files.push(path.join(directory, entry.name));
+      files.push(NodePath.join(directory, entry.name));
     }
   };
   visit(root);
@@ -133,7 +133,7 @@ export function walkFiles(root, rules) {
 }
 
 function relativeOf(root, filePath) {
-  return toPosix(path.relative(root, filePath));
+  return toPosix(NodePath.relative(root, filePath));
 }
 
 export function rewriteTree(root, rules = loadRules()) {
@@ -144,41 +144,44 @@ export function rewriteTree(root, rules = loadRules()) {
     if (isExempt(relative, rules) || hasSkippedSuffix(filePath, rules) || looksBinary(filePath)) {
       continue;
     }
-    const original = fs.readFileSync(filePath, "utf8");
+    const original = NodeFS.readFileSync(filePath, "utf8");
     const next = rewriteText(original, rules);
     if (next !== original) {
-      fs.writeFileSync(filePath, next);
+      NodeFS.writeFileSync(filePath, next);
       changed.push(relative);
     }
   }
 
   const paths = [];
   const collect = (directory) => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const entry of NodeFS.readdirSync(directory, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
       if (rules.skipDirectoryNames.includes(entry.name) && entry.isDirectory()) continue;
-      const full = path.join(directory, entry.name);
+      const full = NodePath.join(directory, entry.name);
       paths.push(full);
       if (entry.isDirectory()) collect(full);
     }
   };
   collect(root);
-  paths.sort((left, right) => right.split(path.sep).length - left.split(path.sep).length);
+  paths.sort((left, right) => right.split(NodePath.sep).length - left.split(NodePath.sep).length);
 
   for (const full of paths) {
-    if (!fs.existsSync(full)) continue;
+    if (!NodeFS.existsSync(full)) continue;
     const relative = relativeOf(root, full);
-    if (isExempt(relative, rules) || relative.split("/").some((part) => rules.skipDirectoryNames.includes(part))) {
+    if (
+      isExempt(relative, rules) ||
+      relative.split("/").some((part) => rules.skipDirectoryNames.includes(part))
+    ) {
       continue;
     }
-    const directory = path.dirname(full);
-    const nextName = rewriteText(path.basename(full), rules);
-    if (nextName === path.basename(full)) continue;
-    const target = path.join(directory, nextName);
-    if (fs.existsSync(target)) {
+    const directory = NodePath.dirname(full);
+    const nextName = rewriteText(NodePath.basename(full), rules);
+    if (nextName === NodePath.basename(full)) continue;
+    const target = NodePath.join(directory, nextName);
+    if (NodeFS.existsSync(target)) {
       throw new Error(`Rename collision: ${relative} -> ${relativeOf(root, target)}`);
     }
-    fs.renameSync(full, target);
+    NodeFS.renameSync(full, target);
     renamed.push(`${relative} -> ${relativeOf(root, target)}`);
   }
 
@@ -247,7 +250,7 @@ export function findViolations(root, rules = loadRules()) {
     if (isExempt(relative, rules) || hasSkippedSuffix(filePath, rules) || looksBinary(filePath)) {
       continue;
     }
-    const text = fs.readFileSync(filePath, "utf8");
+    const text = NodeFS.readFileSync(filePath, "utf8");
     const spans = preservedSpans(text, rules);
     for (const rule of forbidden) {
       rule.regex.lastIndex = 0;
@@ -262,10 +265,10 @@ export function findViolations(root, rules = loadRules()) {
 
   const directories = [];
   const collect = (directory) => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const entry of NodeFS.readdirSync(directory, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       if (rules.skipDirectoryNames.includes(entry.name)) continue;
-      const full = path.join(directory, entry.name);
+      const full = NodePath.join(directory, entry.name);
       directories.push(full);
       collect(full);
     }
@@ -276,7 +279,7 @@ export function findViolations(root, rules = loadRules()) {
 }
 
 function main() {
-  const root = path.resolve(process.argv[2] ?? DEFAULT_ROOT);
+  const root = NodePath.resolve(process.argv[2] ?? DEFAULT_ROOT);
   const rules = loadRules();
   const { changed, renamed } = rewriteTree(root, rules);
   process.stdout.write(
@@ -285,7 +288,7 @@ function main() {
   for (const entry of renamed) process.stdout.write(`  ${entry}\n`);
 }
 
-const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
-if (invokedPath === fileURLToPath(import.meta.url)) {
+const invokedPath = process.argv[1] ? NodePath.resolve(process.argv[1]) : "";
+if (invokedPath === NodeURL.fileURLToPath(import.meta.url)) {
   main();
 }

@@ -94,8 +94,8 @@ function EmptyMobileClients() {
       <EmptyHeader>
         <EmptyTitle>No mobile clients</EmptyTitle>
         <EmptyDescription>
-          Install CoCode on your phone and sign in to CoCode Connect to get push notifications and Live
-          Activities.
+          Install CoCode on your phone and sign in to CoCode Connect to get push notifications and
+          Live Activities.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

@@ -45,7 +45,12 @@ export function SourceText({ style, children, nativeTextRef, ...props }: SourceT
   }
   return (
     <TextAncestorContext.Provider value={contextValue}>
-      <CoCodeSourceTextNativeComponent allowFontScaling selectable {...props} style={flattenedStyle}>
+      <CoCodeSourceTextNativeComponent
+        allowFontScaling
+        selectable
+        {...props}
+        style={flattenedStyle}
+      >
         {runs}
       </CoCodeSourceTextNativeComponent>
     </TextAncestorContext.Provider>

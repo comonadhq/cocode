@@ -131,7 +131,10 @@ function WorkLogIcon(props: {
   const colorClassName = props.highlighted ? "accent-foreground" : props.colorClassName;
   if (props.icon === "cocode") {
     return (
-      <CoCodeWordmark height={10} {...(colorClassName ? { colorClassName } : { color: props.color })} />
+      <CoCodeWordmark
+        height={10}
+        {...(colorClassName ? { colorClassName } : { color: props.color })}
+      />
     );
   }
   if (props.icon === "computer") {

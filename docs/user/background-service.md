@@ -8,8 +8,8 @@ to keep a terminal open.
 Install the `cocode` CLI first ([Install CoCode](./install.md#command-line)), then
 run these commands on the machine that will host CoCode:
 
-| Task                            | Command                |
-| ------------------------------- | ---------------------- |
+| Task                            | Command                    |
+| ------------------------------- | -------------------------- |
 | Install and start               | `cocode service install`   |
 | Inspect status and log location | `cocode service status`    |
 | Move to a newer release         | `cocode update`            |
@@ -116,8 +116,8 @@ that session open.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `linger-unavailable`                    | Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.                             |
 | `user-manager-unavailable`              | Run `systemctl --user status` in a login session for the service user; check your distribution's systemd user-session support. |
-| `service-disabled` or `service-stopped` | Read the log and `systemctl --user status cocode.service`, then use the repair command printed by CoCode.                     |
-| `restart-pending`                       | A newer version is installed but the service still runs the previous one. Run `cocode service restart`.                            |
+| `service-disabled` or `service-stopped` | Read the log and `systemctl --user status cocode.service`, then use the repair command printed by CoCode.                      |
+| `restart-pending`                       | A newer version is installed but the service still runs the previous one. Run `cocode service restart`.                        |
 
 On macOS, check **System Settings → General → Login Items** if the service no
 longer starts at login. If agent work cannot access Desktop, Documents, or

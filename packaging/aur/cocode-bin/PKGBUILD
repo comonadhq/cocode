@@ -45,8 +45,8 @@ options=('!debug' '!strip')
 
 _appimage="CoCode-${pkgver}-x86_64.AppImage"
 source=(
-  "$_appimage::https://github.com/pingdotgg/cocode/releases/download/v${pkgver}/$_appimage"
-  "${pkgname}-${pkgver}-LICENSE::https://raw.githubusercontent.com/pingdotgg/cocode/v${pkgver}/LICENSE"
+  "$_appimage::https://github.com/vahaah/cocode/releases/download/v${pkgver}/$_appimage"
+  "${pkgname}-${pkgver}-LICENSE::https://raw.githubusercontent.com/vahaah/cocode/v${pkgver}/LICENSE"
 )
 sha256sums=(
   '415c8648f43c3d22d572f27f2c50fdc8c310ea7fcde9537b903e1e2f1c8775a1' # AppImage

@@ -160,7 +160,8 @@ describe("splitPromptIntoComposerSegments", () => {
   });
 
   it("keeps malformed citation links as editable text", () => {
-    const prompt = "[Assistant quote](cocode-citation://v1/env/thread/message?text=missing+metadata)";
+    const prompt =
+      "[Assistant quote](cocode-citation://v1/env/thread/message?text=missing+metadata)";
 
     expect(splitPromptIntoComposerSegments(prompt)).toEqual([{ type: "text", text: prompt }]);
   });

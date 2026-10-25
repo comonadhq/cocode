@@ -1,4 +1,8 @@
-import { type EnvironmentId, COCODE_PROJECT_FILE_NAME, type CoCodeProjectFile } from "@cocode/contracts";
+import {
+  type EnvironmentId,
+  COCODE_PROJECT_FILE_NAME,
+  type CoCodeProjectFile,
+} from "@cocode/contracts";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";

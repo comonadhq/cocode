@@ -163,7 +163,9 @@ describe("scoreThreadSearch", () => {
 
   it("finds a branch pasted with the app's worktree prefix", () => {
     const subject = thread("Cmd+K search", { branch: "cocode/cmdk-search-v2" });
-    expect(scoreThreadSearch(foldSearchQuery("cocode/cmdk-search-v2"), subject, NOW)).not.toBeNull();
+    expect(
+      scoreThreadSearch(foldSearchQuery("cocode/cmdk-search-v2"), subject, NOW),
+    ).not.toBeNull();
     expect(scoreThreadSearch(foldSearchQuery("cocode/cmdk"), subject, NOW)).not.toBeNull();
   });
 
@@ -210,8 +212,8 @@ describe("scoreThreadSearch", () => {
       [],
     );
     // Words with digits still forgive one.
-    expect(rankTitles("t3coed", [thread("cocode perf audit"), thread("Other")])).toEqual([
-      "cocode perf audit",
+    expect(rankTitles("cocode2d", [thread("cocode2 perf audit"), thread("Other")])).toEqual([
+      "cocode2 perf audit",
     ]);
     expect(rankTitles("oath2", [thread("Fix oauth2 redirect")])).toEqual(["Fix oauth2 redirect"]);
     // A typo beats a mid-word accident: "ilde" is "idle", not the middle of "Builder".

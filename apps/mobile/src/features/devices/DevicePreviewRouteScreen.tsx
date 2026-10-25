@@ -302,7 +302,10 @@ function DevicePreviewScreen({
           <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
             <GlassSurface className="flex-row items-center gap-1 p-1">
               <SheetCloseButton accessibilityLabel="Close device preview" onClose={onClose} />
-              <AppText numberOfLines={1} className="flex-1 text-center font-cocode-medium text-base">
+              <AppText
+                numberOfLines={1}
+                className="flex-1 text-center font-cocode-medium text-base"
+              >
                 {preview?.name ?? "Devices"}
               </AppText>
               <ControlPill

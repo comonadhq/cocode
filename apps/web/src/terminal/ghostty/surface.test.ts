@@ -596,7 +596,9 @@ describe("terminalLinkAtPositionWithRange", () => {
     const tailCut = [row("https://code.comonad.co.uk", false, true)];
     expect(terminalLinkAtPositionWithRange(tailCut, 0, 8)).toBeNull();
     const complete = [row("https://code.comonad.co.uk", false), row("", false)];
-    expect(terminalLinkAtPositionWithRange(complete, 0, 8)?.text).toBe("https://code.comonad.co.uk");
+    expect(terminalLinkAtPositionWithRange(complete, 0, 8)?.text).toBe(
+      "https://code.comonad.co.uk",
+    );
     const wideFull: GhosttyRow = {
       cells: [
         { ...cell("🙂"), wide: 1 },
@@ -618,7 +620,9 @@ describe("terminalLinkAtPositionWithRange", () => {
       isWrapContinuation: false,
       wrapsToNext: false,
     };
-    expect(terminalLinkAtPositionWithRange([unwrittenTail], 0, 8)?.text).toBe("https://code.comonad.co.uk");
+    expect(terminalLinkAtPositionWithRange([unwrittenTail], 0, 8)?.text).toBe(
+      "https://code.comonad.co.uk",
+    );
   });
 });
 

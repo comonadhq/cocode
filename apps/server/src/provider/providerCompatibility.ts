@@ -61,7 +61,8 @@ export function resolveProviderCompatibility(
   cocodeCodeVersion = packageJson.version,
 ): ServerProviderCompatibilityAdvisory | undefined {
   const policy = policies?.find(
-    (entry) => entry.driver === driver && satisfiesSemverRange(cocodeCodeVersion, entry.cocodeCodeRange),
+    (entry) =>
+      entry.driver === driver && satisfiesSemverRange(cocodeCodeVersion, entry.cocodeCodeRange),
   );
   if (!policy) return undefined;
   const unprefixed = version?.replace(/^v/, "");

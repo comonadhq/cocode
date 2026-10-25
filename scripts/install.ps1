@@ -16,7 +16,7 @@
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo = "pingdotgg/cocode"
+$repo = "vahaah/cocode"
 $baseUrl = if ($env:COCODE_RELEASE_BASE_URL) { $env:COCODE_RELEASE_BASE_URL.TrimEnd("/") } else { "https://github.com/$repo/releases/download" }
 $cocodeHome = if ($env:COCODE_HOME) { $env:COCODE_HOME } else { Join-Path $HOME ".cocode" }
 $binDir = if ($env:COCODE_INSTALL_BIN_DIR) { $env:COCODE_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }

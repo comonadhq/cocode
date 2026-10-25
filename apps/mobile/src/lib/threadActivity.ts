@@ -643,7 +643,9 @@ function itemToolPresentation(item: OrchestrationV2TurnItem): CoCodeMcpToolPrese
   if (item.type !== "dynamic_tool") {
     return null;
   }
-  return resolveCoCodeMcpToolPresentation(item.toolName) ?? resolveCoCodeMcpToolPresentation(item.title);
+  return (
+    resolveCoCodeMcpToolPresentation(item.toolName) ?? resolveCoCodeMcpToolPresentation(item.title)
+  );
 }
 
 function itemSummary(

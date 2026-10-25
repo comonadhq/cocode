@@ -1,9 +1,4 @@
-import type {
-  KeybindingCommand,
-  ProjectId,
-  ProjectScript,
-  EnvironmentId,
-} from "@cocode/contracts";
+import type { KeybindingCommand, ProjectId, ProjectScript, EnvironmentId } from "@cocode/contracts";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@cocode/contracts";
 import type { UnifiedSettings } from "@cocode/contracts/settings";
 import {

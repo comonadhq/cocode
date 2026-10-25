@@ -29,12 +29,9 @@ export const Username = Context.Reference<string | null>("@cocode/shared/HostPro
   },
 });
 
-export const HomeDirectory = Context.Reference<string>(
-  "@cocode/shared/HostProcess/HomeDirectory",
-  {
-    defaultValue: () => NodeOS.homedir(),
-  },
-);
+export const HomeDirectory = Context.Reference<string>("@cocode/shared/HostProcess/HomeDirectory", {
+  defaultValue: () => NodeOS.homedir(),
+});
 
 export const Environment = Context.Reference<NodeJS.ProcessEnv>(
   "@cocode/shared/HostProcess/Environment",

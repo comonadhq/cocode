@@ -473,11 +473,11 @@
     "test": "vp test run"
   },
   "dependencies": {
-    "@pierre/diffs": "catalog:",
     "@cocode/contracts": "workspace:*",
     "@cocode/shared": "workspace:*",
     "@cocode/source-control-core": "workspace:*",
     "@cocode/source-control-definitions": "workspace:*",
+    "@pierre/diffs": "catalog:",
     "effect": "catalog:",
     "three": "0.180.0"
   },

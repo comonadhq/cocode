@@ -2,10 +2,7 @@ import {
   downscalableImageMimeType,
   fitImageAttachmentSize,
 } from "@cocode/client-runtime/image-attachment-size";
-import {
-  IMAGE_DIMENSIONS_HEADER_BYTES,
-  readImageDimensions,
-} from "@cocode/shared/imageDimensions";
+import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@cocode/shared/imageDimensions";
 
 const PHOTO_JPEG_QUALITY = 0.85;
 

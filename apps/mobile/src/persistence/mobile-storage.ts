@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { LEGACY_CONNECTIONS_STORAGE_KEY } from "@cocode/shared/legacyNames";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,7 +15,7 @@ import {
 } from "../lib/connection";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 
-const CONNECTIONS_KEY = "cocode.connections";
+const CONNECTIONS_KEY = LEGACY_CONNECTIONS_STORAGE_KEY;
 const AGENT_AWARENESS_DEVICE_ID_KEY = "cocode.agent-awareness.device-id";
 const AGENT_AWARENESS_REGISTRATION_KEY = "cocode.agent-awareness.registration";
 const RECENT_THREAD_SHORTCUTS_KEY = "cocode.recent-thread-shortcuts";

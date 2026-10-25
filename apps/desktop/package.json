@@ -11,14 +11,14 @@
     "smoke-test": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
-    "@crowecawcaw/xa11y": "0.13.0",
-    "@effect/platform-node": "catalog:",
-    "@napi-rs/keyring": "^1.3.0",
     "@cocode/client-runtime": "workspace:*",
     "@cocode/contracts": "workspace:*",
     "@cocode/shared": "workspace:*",
     "@cocode/ssh": "workspace:*",
     "@cocode/tailscale": "workspace:*",
+    "@crowecawcaw/xa11y": "0.13.0",
+    "@effect/platform-node": "catalog:",
+    "@napi-rs/keyring": "^1.3.0",
     "dbus-next": "0.10.2",
     "effect": "catalog:",
     "electron": "44.9.3",

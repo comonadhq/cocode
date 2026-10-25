@@ -1,7 +1,4 @@
-import {
-  mapAtomCommandResult,
-  type AtomCommandResult,
-} from "@cocode/client-runtime/state/runtime";
+import { mapAtomCommandResult, type AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@cocode/contracts";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";

@@ -26,7 +26,12 @@ describe("OtelEnvironment", () => {
       disabled: false,
       warnings: [specIgnored("1")],
     },
-    { name: "cocode 1", env: { COCODE_OTEL_SDK_DISABLED: "1" }, disabled: true, warnings: [COCODE_OFF] },
+    {
+      name: "cocode 1",
+      env: { COCODE_OTEL_SDK_DISABLED: "1" },
+      disabled: true,
+      warnings: [COCODE_OFF],
+    },
     {
       name: "cocode false overrides spec true",
       env: { COCODE_OTEL_SDK_DISABLED: "false", OTEL_SDK_DISABLED: "true" },

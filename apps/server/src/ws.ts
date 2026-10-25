@@ -259,10 +259,7 @@ import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http
 import { isNetworkPath } from "@cocode/shared/path";
 import * as RelayClient from "@cocode/shared/relayClient";
 import { isTelemetryIdHash } from "@cocode/shared/telemetryId";
-import {
-  sameUsageLimitCommandCoverage,
-  withUsageLimitsCommands,
-} from "@cocode/shared/usageLimits";
+import { sameUsageLimitCommandCoverage, withUsageLimitsCommands } from "@cocode/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -1602,7 +1599,8 @@ export const layerWsRpc = (
             if (importedThread !== null) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_failed",
-                message: "Delete the imported CoCode thread before deleting its native ACP session.",
+                message:
+                  "Delete the imported CoCode thread before deleting its native ACP session.",
               });
             }
             yield* manager.deleteSession({

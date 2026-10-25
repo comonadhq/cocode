@@ -6,14 +6,14 @@ Releases for `vahaah/cocode` use the secrets below. An empty secret skips that s
 
 `.github/workflows/release-desktop.yml` signs and notarizes when all six secrets are set.
 
-| Secret | Role |
-| --- | --- |
-| `CSC_LINK` | Base64 Developer ID Application `.p12` for Comonad Limited (`2NXKTJVY86`) |
-| `CSC_KEY_PASSWORD` | Password for that `.p12` |
-| `APPLE_API_KEY` | Contents of the App Store Connect API `.p8` |
-| `APPLE_API_KEY_ID` | Key id |
-| `APPLE_API_ISSUER` | Issuer id |
-| `APPLE_TEAM_ID` | `2NXKTJVY86` |
+| Secret             | Role                                                                      |
+| ------------------ | ------------------------------------------------------------------------- |
+| `CSC_LINK`         | Base64 Developer ID Application `.p12` for Comonad Limited (`2NXKTJVY86`) |
+| `CSC_KEY_PASSWORD` | Password for that `.p12`                                                  |
+| `APPLE_API_KEY`    | Contents of the App Store Connect API `.p8`                               |
+| `APPLE_API_KEY_ID` | Key id                                                                    |
+| `APPLE_API_ISSUER` | Issuer id                                                                 |
+| `APPLE_TEAM_ID`    | `2NXKTJVY86`                                                              |
 
 The workflow writes `APPLE_API_KEY` to a mode `0600` file under `$RUNNER_TEMP` and exports that path as `APPLE_API_KEY`. electron-builder and `notarytool --key` both receive the path, not the key contents.
 

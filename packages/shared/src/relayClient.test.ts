@@ -147,7 +147,9 @@ describe("RelayClient", () => {
   it.effect("cancels a contended install without removing the other installer's lock", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-cloudflared-test-" });
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cocode-cloudflared-test-",
+      });
       const directory = `${baseDir}/tools/cloudflared/${RelayClient.CLOUDFLARED_VERSION}/linux-x64`;
       const lockPath = `${directory}/cloudflared.lock`;
       yield* fileSystem.makeDirectory(directory, { recursive: true });
@@ -186,7 +188,9 @@ describe("RelayClient", () => {
   it.effect("releases the install lock when a download is cancelled", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-cloudflared-test-" });
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cocode-cloudflared-test-",
+      });
       const lockPath = `${baseDir}/tools/cloudflared/${RelayClient.CLOUDFLARED_VERSION}/linux-x64/cloudflared.lock`;
       const downloading = yield* Deferred.make<void>();
       const manager = yield* RelayClient.makeCloudflaredRelayClient({ baseDir });
@@ -217,7 +221,9 @@ describe("RelayClient", () => {
   it.effect.skipIf(windowsHost)("releases a lock acquired while installation is cancelled", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-cloudflared-test-" });
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "cocode-cloudflared-test-",
+      });
       const lockPath = `${baseDir}/tools/cloudflared/${RelayClient.CLOUDFLARED_VERSION}/linux-x64/cloudflared.lock`;
       const acquired = yield* Deferred.make<void>();
       const completeWrite = yield* Deferred.make<void>();

@@ -16,7 +16,7 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
     expect(parse("https://github.com/CoCodeTools/CoCode/pull/123")).toEqual({
       host: "github.com",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       number: 123,
     });
   });
@@ -273,19 +273,19 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:CoCodeTools/CoCode.git", "github.com/cocode/cocode"],
+    ["git@github.com:CoCodeTools/CoCode.git", "github.com/cocodetools/cocode"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
     [
       "git@ssh.dev.azure.com:v3/CoCodeTools/Platform/CoCode",
-      "dev.azure.com/cocode/platform/_git/cocode",
+      "dev.azure.com/cocodetools/platform/_git/cocode",
     ],
     [
       "CoCodeTools@vs-ssh.visualstudio.com:v3/CoCodeTools/Platform/CoCode",
-      "cocode.visualstudio.com/platform/_git/cocode",
+      "cocodetools.visualstudio.com/platform/_git/cocode",
     ],
     [
       "https://CoCodeTools.visualstudio.com/DefaultCollection/Platform/_git/CoCode",
-      "cocode.visualstudio.com/defaultcollection/platform/_git/cocode",
+      "cocodetools.visualstudio.com/defaultcollection/platform/_git/cocode",
     ],
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],

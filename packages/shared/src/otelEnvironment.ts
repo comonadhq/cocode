@@ -323,7 +323,8 @@ export const isRelayTracingEnabled = (env: Readonly<Record<string, string | unde
     telemetry: flag("COCODE_TELEMETRY_ENABLED", COCODE_TRUE, COCODE_FALSE, String),
   }).pipe(
     Effect.map(
-      ({ telemetry, cocode, spec }) => telemetry.value !== false && !(cocode.value ?? spec.value ?? false),
+      ({ telemetry, cocode, spec }) =>
+        telemetry.value !== false && !(cocode.value ?? spec.value ?? false),
     ),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
     Effect.orDie,

@@ -4,7 +4,10 @@ import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
-import { COCODE_CONNECT_ACCOUNT_PAGES, useCoCodeConnectAccountPage } from "./CoCodeConnectAccountPages";
+import {
+  COCODE_CONNECT_ACCOUNT_PAGES,
+  useCoCodeConnectAccountPage,
+} from "./CoCodeConnectAccountPages";
 
 export function CoCodeConnectSidebarSignIn() {
   if (!hasCloudPublicConfig()) return null;

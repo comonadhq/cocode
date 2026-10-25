@@ -69,7 +69,8 @@ export function useCloudLinkController() {
   const [operationError, setOperationError] = useState<string | null>(null);
 
   const reportUpdateFailure = (cause: unknown) => {
-    const message = cause instanceof Error ? cause.message : "Could not update CoCode Connect access.";
+    const message =
+      cause instanceof Error ? cause.message : "Could not update CoCode Connect access.";
     const traceId = findErrorTraceId(cause);
     console.error("[cocode-connect] Could not update CoCode Connect", { message, traceId, cause });
     setOperationError(traceId ? `${message} Trace ID: ${traceId}` : message);
@@ -120,7 +121,9 @@ export function useCloudLinkController() {
     const readLinkState = () => {
       const state = readCachedPrimaryCloudLinkState(target);
       if (state === null) {
-        reportUpdateFailure(new Error("Wait until the current CoCode Connect settings can be read."));
+        reportUpdateFailure(
+          new Error("Wait until the current CoCode Connect settings can be read."),
+        );
       }
       return state;
     };

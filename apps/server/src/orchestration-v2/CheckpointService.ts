@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
+import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -23,7 +24,7 @@ import { isGitImport, parseTurnDiffFilesFromNumstat } from "../checkpointing/Dif
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 
-const CHECKPOINT_REFS_PREFIX = "refs/cocode/orchestration-v2/checkpoints";
+const CHECKPOINT_REFS_PREFIX = ORCHESTRATION_CHECKPOINT_REFS_PREFIX;
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 
 export class CheckpointRootScopePrepareError extends Schema.TaggedError<CheckpointRootScopePrepareError>()(

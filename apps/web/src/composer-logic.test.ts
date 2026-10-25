@@ -314,7 +314,7 @@ describe("filterComposerPullRequestMatches", () => {
     {
       number: 7,
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       updatedAt: "2026-09-01T12:00:00.000Z",
     },
     {
@@ -326,19 +326,19 @@ describe("filterComposerPullRequestMatches", () => {
     {
       number: 27,
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       updatedAt: "2026-09-02T12:00:00.000Z",
     },
     {
       number: 27,
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       updatedAt: "2026-09-01T13:00:00.000Z",
     },
     {
       number: 70,
       projectId: "project-2",
-      repository: "cocode/other",
+      repository: "cocodetools/other",
       updatedAt: "2026-09-04T12:00:00.000Z",
     },
   ];
@@ -348,7 +348,7 @@ describe("filterComposerPullRequestMatches", () => {
       filterComposerPullRequestMatches({
         entries,
         projectId: "project-1",
-        repository: "cocode/cocode",
+        repository: "cocodetools/cocode",
         query: "7",
         limit: 10,
       }).map((entry) => entry.number),
@@ -359,19 +359,19 @@ describe("filterComposerPullRequestMatches", () => {
     const exact = {
       number: 7,
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       updatedAt: "2020-01-01T00:00:00.000Z",
     };
     const newerSubstringMatches = Array.from({ length: 12 }, (_unused, index) => ({
       number: 700 + index,
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       updatedAt: `2026-09-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
     }));
     const matches = filterComposerPullRequestMatches({
       entries: [...newerSubstringMatches, exact],
       projectId: "project-1",
-      repository: "cocode/cocode",
+      repository: "cocodetools/cocode",
       query: "7",
       limit: 10,
     });

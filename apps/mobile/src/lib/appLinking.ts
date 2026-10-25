@@ -1,4 +1,7 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
+import { LEGACY_APP_SCHEME_ALTERNATION } from "@cocode/shared/legacyNames";
+
+const SCHEME_ONLY_LINK = new RegExp(`^(?:${LEGACY_APP_SCHEME_ALTERNATION})(-dev|-preview)?:\\/*$`);
 
 /**
  * The Expo dev client launches the app via
@@ -10,7 +13,7 @@ export function shouldHandleAppLink(url: string): boolean {
   return (
     !url.includes("expo-development-client") &&
     !url.includes("://expo-sharing") &&
-    !/^(?:cocode|cocode)(-dev|-preview)?:\/*$/.test(url)
+    !SCHEME_ONLY_LINK.test(url)
   );
 }
 

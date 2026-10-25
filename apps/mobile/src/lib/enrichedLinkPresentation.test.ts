@@ -84,8 +84,18 @@ describe("Enriched link presentation", () => {
         ],
       ),
     ).toEqual([
-      { href: "cocode-thread://v1/thread_a", environmentId: here, threadId: "thread_a", link: true },
-      { href: "cocode-thread://v1/thread_b", environmentId: here, threadId: "thread_b", link: true },
+      {
+        href: "cocode-thread://v1/thread_a",
+        environmentId: here,
+        threadId: "thread_a",
+        link: true,
+      },
+      {
+        href: "cocode-thread://v1/thread_b",
+        environmentId: here,
+        threadId: "thread_b",
+        link: true,
+      },
       {
         href: "cocode-context://v1/thread/thr1",
         environmentId: there,

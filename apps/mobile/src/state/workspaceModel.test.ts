@@ -1,8 +1,5 @@
 import type { EnvironmentShellSummary } from "@cocode/client-runtime/state/shell";
-import {
-  BearerConnectionProfile,
-  BearerConnectionTarget,
-} from "@cocode/client-runtime/connection";
+import { BearerConnectionProfile, BearerConnectionTarget } from "@cocode/client-runtime/connection";
 import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";

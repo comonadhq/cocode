@@ -42,7 +42,13 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
   const muted = colors.onSurfaceVariant;
   const providers = props.providers ?? [
     { name: "Codex", detail: "Open CoCode to connect", windows: [], expiresAt: 0, totalWindows: 0 },
-    { name: "Claude", detail: "Open CoCode to connect", windows: [], expiresAt: 0, totalWindows: 0 },
+    {
+      name: "Claude",
+      detail: "Open CoCode to connect",
+      windows: [],
+      expiresAt: 0,
+      totalWindows: 0,
+    },
   ];
   return (
     // Android lacks widgetURL; one card Button routes taps to the app listener opening props.url.

@@ -1213,7 +1213,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         "mcp_servers.extra.command": "cat",
       };
       for (const recordedMcp of [
-        { mcp_servers: { "cocode": recordedServer } },
+        { mcp_servers: { cocode: recordedServer } },
         { "mcp_servers.cocode": recordedServer, "mcp_servers.extra.command": "echo" },
       ]) {
         const entries = codexReplayPreamble({

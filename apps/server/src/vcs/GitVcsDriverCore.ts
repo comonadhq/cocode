@@ -35,8 +35,9 @@ import { dedupeRemoteBranchesWithLocalMatches } from "@cocode/shared/git";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { compactTraceAttributes } from "@cocode/shared/observability";
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
-import { resolveSpawnCommand } from "@cocode/shared/shell";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
+import { LEGACY_PROJECT_FILE_NAME } from "@cocode/shared/legacyIdentity";
+import { resolveSpawnCommand } from "@cocode/shared/shell";
 import { resolveProjectFileBackedSetting } from "@cocode/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
@@ -1772,7 +1773,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readonly knownOriginDefaultBranch?: string | null;
     },
   ) {
-    const configuredBaseRef = yield* readConfigValue(cwd, `branch.${refName}.cocode-merge-base-ref`);
+    const configuredBaseRef = yield* readConfigValue(
+      cwd,
+      `branch.${refName}.cocode-merge-base-ref`,
+    );
     if (
       configuredBaseRef?.startsWith("refs/heads/") ||
       configuredBaseRef?.startsWith("refs/remotes/")
@@ -3745,17 +3749,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           options?.submodules ?? null,
           options?.submodules != null
             ? null
-            : yield* fileSystem.readFileString(path.join(worktreePath, COCODE_PROJECT_FILE_NAME)).pipe(
-                Effect.flatMap((contents) => {
-                  const file = parseCoCodeProjectFile(contents);
-                  return file === null
-                    ? Effect.logWarning("cocode.json is invalid; initializing submodules recursively", {
-                        worktreePath,
-                      }).pipe(Effect.as(null))
-                    : Effect.succeed(file);
-                }),
-                Effect.orElseSucceed(() => null),
-              ),
+            : yield* fileSystem
+                .readFileString(path.join(worktreePath, COCODE_PROJECT_FILE_NAME))
+                .pipe(
+                  Effect.catch(() =>
+                    fileSystem.readFileString(path.join(worktreePath, LEGACY_PROJECT_FILE_NAME)),
+                  ),
+                  Effect.flatMap((contents) => {
+                    const file = parseCoCodeProjectFile(contents);
+                    return file === null
+                      ? Effect.logWarning(
+                          "cocode.json is invalid; initializing submodules recursively",
+                          {
+                            worktreePath,
+                          },
+                        ).pipe(Effect.as(null))
+                      : Effect.succeed(file);
+                  }),
+                  Effect.orElseSucceed(() => null),
+                ),
         );
     if (hasSubmodules && submoduleMode.value === "none" && progress?.onSubmodulesDisabled) {
       yield* progress.onSubmodulesDisabled({

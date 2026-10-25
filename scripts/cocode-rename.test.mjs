@@ -1,14 +1,14 @@
-import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import test from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { it } from "vite-plus/test";
 
 import { findViolations, loadRules, rewriteText, rewriteTree } from "./cocode-rename.mjs";
 
 const rules = loadRules();
 
-test("rewrites identifiers and keeps the allow-listed exceptions", () => {
+it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   const source = [
     'import "@t3tools/shared/brand";',
     "const home = process.env.T3CODE_HOME ?? join(os.homedir(), '.t3');",
@@ -24,72 +24,92 @@ test("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "const host = 'https://app.t3.codes';",
     "const guard = \"github.repository == 'pingdotgg/t3code'\";",
     "const remote = 'https://github.com/pingdotgg/t3code.git';",
+    "const ssh = 'ssh://git@github.com:22/pingdotgg/t3code.git';",
     "const issue = 'https://github.com/pingdotgg/t3code/pull/1';",
     "const copy = 'Copyright (c) 2026 T3 Tools Inc.';",
     "const packed = 'react-native-screens-5.0.0-t3.43.tgz';",
     "const ghostty = 't3code/custom-io-ordered-feed';",
+    "const integrity = 'sha512-YlvmT3DwXa4jxZnQc==';",
+    "const extensions = 'sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=';",
     '"bin": { "cocode": "./dist/bin.mjs", "t3": "./dist/bin.mjs" }',
   ].join("\n");
 
   const once = rewriteText(source, rules);
   const twice = rewriteText(once, rules);
-  assert.equal(twice, once);
-  assert.match(once, /@cocode\/shared\/brand/);
-  assert.match(once, /COCODE_HOME/);
-  assert.match(once, /join\(os\.homedir\(\), '\.cocode'\)/);
-  assert.match(once, /class CoCodeProjectFileLoader/);
-  assert.match(once, /function useCoCodeConnect/);
-  assert.match(once, /'cocode\.json'/);
-  assert.match(once, /const bin = 'cocode'/);
-  assert.match(once, /const kebab = 'cocode'/);
-  assert.match(once, /cocode_runtime/);
-  assert.match(once, /const title = 'CoCode'/);
-  assert.match(once, /const pascal = 'CoCode'/);
-  assert.match(once, /oxlint-plugin-cocode/);
-  assert.match(once, /https:\/\/code\.comonad\.co\.uk/);
-  assert.match(once, /github\.repository == 'pingdotgg\/t3code'/);
-  assert.match(once, /https:\/\/github\.com\/pingdotgg\/t3code\.git/);
-  assert.match(once, /https:\/\/github\.com\/pingdotgg\/cocode\/pull\/1/);
-  assert.match(once, /Copyright \(c\) 2026 T3 Tools Inc\./);
-  assert.match(once, /react-native-screens-5\.0\.0-t3\.43\.tgz/);
-  assert.match(once, /t3code\/custom-io-ordered-feed/);
-  assert.equal(once.includes("@t3tools"), false);
-  assert.equal(once.includes("T3CODE_"), false);
-  assert.match(once, /"cocode": "\.\/dist\/bin\.mjs" \}/);
-  assert.equal(once.match(/"cocode": "\.\/dist\/bin\.mjs"/g)?.length, 1);
+  NodeAssert.equal(twice, once);
+  NodeAssert.match(once, /@cocode\/shared\/brand/);
+  NodeAssert.match(once, /COCODE_HOME/);
+  NodeAssert.match(once, /join\(os\.homedir\(\), '\.cocode'\)/);
+  NodeAssert.match(once, /class CoCodeProjectFileLoader/);
+  NodeAssert.match(once, /function useCoCodeConnect/);
+  NodeAssert.match(once, /'cocode\.json'/);
+  NodeAssert.match(once, /const bin = 'cocode'/);
+  NodeAssert.match(once, /const kebab = 'cocode'/);
+  NodeAssert.match(once, /cocode_runtime/);
+  NodeAssert.match(once, /const title = 'CoCode'/);
+  NodeAssert.match(once, /const pascal = 'CoCode'/);
+  NodeAssert.match(once, /oxlint-plugin-cocode/);
+  NodeAssert.match(once, /https:\/\/code\.comonad\.co\.uk/);
+  NodeAssert.match(once, /github\.repository == 'pingdotgg\/t3code'/);
+  NodeAssert.match(once, /https:\/\/github\.com\/pingdotgg\/t3code\.git/);
+  NodeAssert.match(once, /ssh:\/\/git@github.com:22\/pingdotgg\/t3code\.git/);
+  NodeAssert.match(once, /https:\/\/github\.com\/pingdotgg\/cocode\/pull\/1/);
+  NodeAssert.match(once, /Copyright \(c\) 2026 T3 Tools Inc\./);
+  NodeAssert.match(once, /react-native-screens-5\.0\.0-t3\.43\.tgz/);
+  NodeAssert.match(once, /t3code\/custom-io-ordered-feed/);
+  NodeAssert.match(once, /sha512-YlvmT3DwXa4jxZnQc==/);
+  NodeAssert.match(once, /sha256-\+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=/);
+  NodeAssert.equal(once.includes("@t3tools"), false);
+  NodeAssert.equal(once.includes("T3CODE_"), false);
+  NodeAssert.match(once, /"cocode": "\.\/dist\/bin\.mjs" \}/);
+  NodeAssert.equal(once.match(/"cocode": "\.\/dist\/bin\.mjs"/g)?.length, 1);
 });
 
-test("renames files and is idempotent on a fixture tree", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cocode-rename-"));
+it("renames files and is idempotent on a fixture tree", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
   try {
-    fs.writeFileSync(path.join(root, "LICENSE"), "Copyright (c) 2026 T3 Tools Inc.\nT3 Code\n");
-    fs.mkdirSync(path.join(root, "oxlint-plugin-t3code"));
-    fs.writeFileSync(
-      path.join(root, "oxlint-plugin-t3code", "T3Wordmark.ts"),
+    NodeFS.writeFileSync(
+      NodePath.join(root, "LICENSE"),
+      "Copyright (c) 2026 T3 Tools Inc.\nT3 Code\n",
+    );
+    NodeFS.mkdirSync(NodePath.join(root, "oxlint-plugin-t3code"));
+    NodeFS.writeFileSync(
+      NodePath.join(root, "oxlint-plugin-t3code", "T3Wordmark.ts"),
       'export const name = "t3";\n',
     );
-    fs.writeFileSync(path.join(root, "t3.json"), '{ "bin": "t3" }\n');
-    fs.mkdirSync(path.join(root, ".repos", "effect"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".repos", "effect", "keep.ts"), 'export const id = "t3code";\n');
+    NodeFS.writeFileSync(NodePath.join(root, "t3.json"), '{ "bin": "t3" }\n');
+    NodeFS.mkdirSync(NodePath.join(root, ".repos", "effect"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(root, ".repos", "effect", "keep.ts"),
+      'export const id = "t3code";\n',
+    );
 
     const first = rewriteTree(root, rules);
-    assert.equal(first.changed.length > 0, true);
-    assert.equal(fs.existsSync(path.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts")), true);
-    assert.equal(fs.existsSync(path.join(root, "cocode.json")), true);
-    assert.equal(fs.readFileSync(path.join(root, "LICENSE"), "utf8").includes("T3 Code"), true);
-    assert.equal(
-      fs.readFileSync(path.join(root, ".repos", "effect", "keep.ts"), "utf8").includes("t3code"),
+    NodeAssert.equal(first.changed.length > 0, true);
+    NodeAssert.equal(
+      NodeFS.existsSync(NodePath.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts")),
       true,
     );
-    assert.equal(
-      fs.readFileSync(path.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts"), "utf8"),
+    NodeAssert.equal(NodeFS.existsSync(NodePath.join(root, "cocode.json")), true);
+    NodeAssert.equal(
+      NodeFS.readFileSync(NodePath.join(root, "LICENSE"), "utf8").includes("T3 Code"),
+      true,
+    );
+    NodeAssert.equal(
+      NodeFS.readFileSync(NodePath.join(root, ".repos", "effect", "keep.ts"), "utf8").includes(
+        "t3code",
+      ),
+      true,
+    );
+    NodeAssert.equal(
+      NodeFS.readFileSync(NodePath.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts"), "utf8"),
       'export const name = "cocode";\n',
     );
 
     const second = rewriteTree(root, rules);
-    assert.deepEqual(second, { changed: [], renamed: [] });
-    assert.deepEqual(findViolations(root, rules), []);
+    NodeAssert.deepEqual(second, { changed: [], renamed: [] });
+    NodeAssert.deepEqual(findViolations(root, rules), []);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });

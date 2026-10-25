@@ -237,7 +237,9 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     return yield* new MeasureError({ message: `Run ${run}: the reply never started streaming.` });
   yield* evaluate("__cocodeRenderCounterStart()");
   yield* Effect.sleep(`${options.windowSeconds} seconds`);
-  const report = yield* decodeReport(yield* evaluate("JSON.stringify(__cocodeRenderCounterStop())"));
+  const report = yield* decodeReport(
+    yield* evaluate("JSON.stringify(__cocodeRenderCounterStop())"),
+  );
   // An in-view streaming thread must commit; out-of-view streaming may commit nothing.
   if (report.commits === 0 && Option.isNone(route))
     return yield* new MeasureError({
@@ -285,7 +287,9 @@ const measureRouteOpen = Effect.fn("measure.routeOpen")(function* (
   yield* evaluate("__cocodeRenderCounterStart()");
   yield* evaluate(appLink(options, route));
   yield* Effect.sleep(`${options.windowSeconds} seconds`);
-  const report = yield* decodeReport(yield* evaluate("JSON.stringify(__cocodeRenderCounterStop())"));
+  const report = yield* decodeReport(
+    yield* evaluate("JSON.stringify(__cocodeRenderCounterStop())"),
+  );
   if (report.commits === 0)
     return yield* new MeasureError({
       message: `Run ${run}: no React commits in the window. Check that ${route} is a valid app path.`,

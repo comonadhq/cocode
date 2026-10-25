@@ -100,7 +100,10 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
       yield* fs.writeFileString(shim, "@echo off\r\n");
       const hostCommand = (platform: NodeJS.Platform, env: Record<string, string>) =>
         resolveHostCliCommand("doctor", ["--base-dir", "C:\\Users\\Jane Doe\\.cocode"]).pipe(
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\Program Files\\CoCode\\cocode.exe"),
+          Effect.provideService(
+            HostProcess.ExecutablePath,
+            "C:\\Program Files\\CoCode\\cocode.exe",
+          ),
           Effect.provideService(HostProcess.Arguments, [
             "C:\\Program Files\\CoCode\\cocode.exe",
             "C:\\Program Files\\CoCode\\resources\\app.asar\\apps\\server\\dist\\bin.mjs",
@@ -116,7 +119,10 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
         'cocode doctor "--base-dir" "C:\\Users\\Jane Doe\\.cocode"',
       );
       expect(
-        (yield* resolveHostCliCommand("doctor", ["--base-dir", "C:\\CoCode\\\u201CArchive\u201D"]).pipe(
+        (yield* resolveHostCliCommand("doctor", [
+          "--base-dir",
+          "C:\\CoCode\\\u201CArchive\u201D",
+        ]).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.Environment, { PATH: "" }),
           Effect.provideService(HostProcess.ExecutablePath, "C:\\cocode.exe"),

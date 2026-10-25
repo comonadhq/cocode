@@ -36,9 +36,9 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@cocode/provider-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@cocode/provider-testing": "workspace:*",
     "@types/node": "catalog:",
     "effect-acp": "workspace:*",
     "vite-plus": "catalog:"

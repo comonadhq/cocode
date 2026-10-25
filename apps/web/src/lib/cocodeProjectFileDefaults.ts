@@ -1,4 +1,8 @@
-import { COCODE_PROJECT_FILE_NAME, type EnvironmentId, type CoCodeProjectFile } from "@cocode/contracts";
+import {
+  COCODE_PROJECT_FILE_NAME,
+  type EnvironmentId,
+  type CoCodeProjectFile,
+} from "@cocode/contracts";
 import { parseCoCodeProjectFile } from "@cocode/shared/cocodeProjectFile";
 import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
 

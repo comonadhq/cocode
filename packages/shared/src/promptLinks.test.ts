@@ -8,6 +8,7 @@ import {
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
+import { LEGACY_APP_SCHEME, UPSTREAM_REPOSITORY_NAME } from "./legacyNames.ts";
 
 describe("sanitizeLinkedPrompt", () => {
   it("removes characters a reader cannot see and counts them", () => {
@@ -45,7 +46,7 @@ describe("parseNewThreadLink", () => {
       value: {
         kind: "new",
         prompt: { text: "Rate me", hiddenCharacters: 0 },
-        repository: { owner: "pingdotgg", name: "cocode" },
+        repository: { owner: "pingdotgg", name: UPSTREAM_REPOSITORY_NAME },
         provider: "codex",
         model: "gpt-5",
       },
@@ -107,6 +108,7 @@ describe("link round trips", () => {
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cocode://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath(`${LEGACY_APP_SCHEME}://new?prompt=hi`)).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("cocode-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",

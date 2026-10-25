@@ -89,7 +89,9 @@ export function ComposerInlineControl(props: {
           >
             <Text
               className={cn(
-                props.size === "large" ? "text-base font-cocode-medium" : "text-sm font-cocode-medium",
+                props.size === "large"
+                  ? "text-base font-cocode-medium"
+                  : "text-sm font-cocode-medium",
                 props.emphasized || props.selected ? "text-foreground" : "text-foreground-muted",
               )}
               numberOfLines={1}

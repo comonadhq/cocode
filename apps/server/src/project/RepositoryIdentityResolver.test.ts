@@ -41,7 +41,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolvedCwd = NodeFS.realpathSync.native(cwd);
 
       expect(identity).not.toBeNull();
-      expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(normalizeResolvedPath(resolvedCwd));
       expect(identity?.displayName).toBe("CoCodeTools/cocode");
       expect(identity?.provider).toBe("github");
@@ -60,7 +60,13 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:CoCodeTools/cocode.git"]);
-      yield* git(cwd, ["remote", "set-url", "--push", "origin", "git@github.com:CoCodeTools/push.git"]);
+      yield* git(cwd, [
+        "remote",
+        "set-url",
+        "--push",
+        "origin",
+        "git@github.com:CoCodeTools/push.git",
+      ]);
       yield* git(cwd, ["config", "remote.origin.promisor", "true"]);
       yield* git(cwd, ["config", "remote.origin.partialclonefilter", "blob:none"]);
 
@@ -69,7 +75,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
-      expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(identity?.locator.remoteUrl).toBe("git@github.com:CoCodeTools/cocode.git");
       expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -95,7 +101,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolvedRepoRoot = NodeFS.realpathSync.native(repoRoot);
 
       expect(identity).not.toBeNull();
-      expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(
         normalizeResolvedPath(resolvedRepoRoot),
       );
@@ -133,7 +139,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const checkoutIdentity = yield* resolver.resolve(checkout);
-        expect(checkoutIdentity?.canonicalKey).toBe("github.com/cocode/cocode");
+        expect(checkoutIdentity?.canonicalKey).toBe("github.com/cocodetools/cocode");
         const resolvedBareGitDir = NodeFS.realpathSync.native(bareGitDir);
         const projectRoots = layout === "dot-bare" ? [root, bareGitDir] : [root];
 
@@ -200,7 +206,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       const mixedIdentity = yield* resolver.resolve(mixedDir);
       expect(mixedIdentity?.locator.remoteName).toBe("mirror");
-      expect(mixedIdentity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(mixedIdentity?.canonicalKey).toBe("github.com/cocodetools/cocode");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
@@ -222,7 +228,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const initialIdentity = yield* resolver.resolve(cwd);
         expect(initialIdentity?.canonicalKey).toBe(
-          change === "add" ? "github.com/julius/cocode" : "github.com/cocode/previous",
+          change === "add" ? "github.com/julius/cocode" : "github.com/cocodetools/previous",
         );
 
         yield* git(cwd, [
@@ -236,7 +242,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
         expect(identity).not.toBeNull();
         expect(identity?.locator.remoteName).toBe("upstream");
-        expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+        expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
         expect(identity?.displayName).toBe("CoCodeTools/cocode");
         expect(yield* resolver.resolve(cwd)).toEqual(identity);
       }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -256,7 +262,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
-      expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(identity?.displayName).toBe("CoCodeTools/cocode");
       expect(identity?.origin).toEqual({
         canonicalKey: "github.com/julius/cocode-fork",
@@ -274,13 +280,18 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@gitlab.com:CoCodeTools/platform/cocode.git"]);
+      yield* git(cwd, [
+        "remote",
+        "add",
+        "origin",
+        "git@gitlab.com:CoCodeTools/platform/cocode.git",
+      ]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity).not.toBeNull();
-      expect(identity?.canonicalKey).toBe("gitlab.com/cocode/platform/cocode");
+      expect(identity?.canonicalKey).toBe("gitlab.com/cocodetools/platform/cocode");
       expect(identity?.displayName).toBe("CoCodeTools/platform/cocode");
       expect(identity?.owner).toBe("CoCodeTools");
       expect(identity?.name).toBe("cocode");

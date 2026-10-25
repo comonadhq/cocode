@@ -19,8 +19,8 @@ afterwards, that directory is not on your `PATH` yet; the installer prints the
 line to add. Set `COCODE_CHANNEL=nightly` to install the nightly train, or
 `COCODE_VERSION` to pin an exact version.
 
-| Task                                             | Command                                                                 |
-| ------------------------------------------------ | ----------------------------------------------------------------------- |
+| Task                                             | Command                                                                     |
+| ------------------------------------------------ | --------------------------------------------------------------------------- |
 | Start the server and open the web app            | `cocode`                                                                    |
 | Start the server without a browser               | `cocode serve`                                                              |
 | Keep it running in the background (macOS, Linux) | `cocode service install` ([details](./background-service.md))               |
@@ -113,7 +113,7 @@ computer.
 | Cursor      | Install [Cursor CLI](https://cursor.com/cli), then run `agent login`.                                                                                     |
 | Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
 | OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity | Install and sign in with Google from CoCode's provider settings.                                                                                         |
+| Antigravity | Install and sign in with Google from CoCode's provider settings.                                                                                          |
 | Pi          | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
 | Muse Code   | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
 

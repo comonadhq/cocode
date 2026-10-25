@@ -1,3 +1,10 @@
+import {
+  LEGACY_MCP_NAMESPACE_PATTERN,
+  LEGACY_MCP_PREFIX_PATTERN,
+  LEGACY_MCP_SERVER_NAMES,
+  LEGACY_MCP_THREAD_PREFIX,
+} from "./legacyNames.ts";
+
 export type CoCodeMcpToolLogo = "cocode";
 
 export interface CoCodeMcpToolPresentation {
@@ -83,7 +90,7 @@ function tool(
   return { displayName, labels, icon, summaryAction };
 }
 
-const COCODE_MCP_SERVER_ALIASES = new Set(["cocode", "cocode", "cocode"]);
+const COCODE_MCP_SERVER_ALIASES = new Set<string>(["cocode", ...LEGACY_MCP_SERVER_NAMES]);
 
 const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -167,7 +174,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Hand off", "Handing off", "Handed off", "thread to a git worktree"],
     "worktree-handoff",
   ),
-  cocode_worktree_status: tool(["Get", "Getting", "Got", "thread worktree status"], "worktree-status"),
+  cocode_worktree_status: tool(
+    ["Get", "Getting", "Got", "thread worktree status"],
+    "worktree-status",
+  ),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),
   preview_open: tool(
     ["Open", "Opening", "Opened", "a page in the preview browser"],
@@ -279,7 +289,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Cancel", "Canceling", "Requested cancellation of", "a queued run"],
     "queue-cancel",
   ),
-  cocode_queue_reorder: tool(["Reorder", "Reordering", "Reordered", "a queued run"], "queue-reorder"),
+  cocode_queue_reorder: tool(
+    ["Reorder", "Reordering", "Reordered", "a queued run"],
+    "queue-reorder",
+  ),
   cocode_queue_promote_to_steer: tool(
     ["Steer with", "Steering with", "Requested steering with", "a queued message"],
     "queue-steer",
@@ -288,7 +301,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["List", "Listing", "Listed", "pending questions"],
     "question-list",
   ),
-  cocode_pending_request_read: tool(["Read", "Reading", "Read", "pending questions"], "question-read"),
+  cocode_pending_request_read: tool(
+    ["Read", "Reading", "Read", "pending questions"],
+    "question-read",
+  ),
   cocode_pending_request_respond: tool(
     ["Answer", "Answering", "Answered", "pending questions"],
     "question-respond",
@@ -298,15 +314,30 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     "thread-configuration",
   ),
   cocode_thread_configure: tool(["Set", "Setting", "Set", "thread model"], "thread-configure"),
-  cocode_thread_fork: tool(["Fork", "Forking", "Requested a fork of", "this thread"], "thread-fork"),
+  cocode_thread_fork: tool(
+    ["Fork", "Forking", "Requested a fork of", "this thread"],
+    "thread-fork",
+  ),
   cocode_thread_merge_back: tool(
     ["Merge", "Merging", "Requested a merge of", "thread context"],
     "thread-merge",
   ),
-  cocode_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
-  cocode_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
-  cocode_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  cocode_thread_update: tool(["Update", "Updating", "Updated", "CoCode thread metadata"], "thread-update"),
+  cocode_thread_search: tool(
+    ["Search", "Searching", "Searched", "thread content"],
+    "thread-search",
+  ),
+  cocode_thread_transfers: tool(
+    ["Read", "Reading", "Read", "thread transfers"],
+    "thread-transfers",
+  ),
+  cocode_thread_organize: tool(
+    ["Organize", "Organizing", "Organized", "a thread"],
+    "thread-organize",
+  ),
+  cocode_thread_update: tool(
+    ["Update", "Updating", "Updated", "CoCode thread metadata"],
+    "thread-update",
+  ),
   cocode_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   cocode_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   cocode_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -318,10 +349,16 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
-  cocode_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),
+  cocode_thread_launch: tool(
+    ["Launch", "Launching", "Launched", "a project thread"],
+    "thread-create",
+  ),
   cocode_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   cocode_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
-  cocode_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
+  cocode_project_create: tool(
+    ["Register", "Registering", "Registered", "a project"],
+    "project-create",
+  ),
   cocode_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
   cocode_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
   cocode_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
@@ -333,7 +370,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Discard", "Discarding", "Discarded", "a pending attachment"],
     "attachment-discard",
   ),
-  cocode_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
+  cocode_thread_send_attachments: tool(
+    ["Send", "Sending", "Sent", "attachments"],
+    "attachment-send",
+  ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
 };
@@ -345,8 +385,18 @@ function normalizeCoCodeMcpToolLabel(value: string): string {
 }
 
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
+const COCODE_MCP_NAMESPACE = new RegExp(
+  `^(?<server>${LEGACY_MCP_NAMESPACE_PATTERN})(?:[.:/]|\\s*·\\s*)(?<tool>.+)$`,
+  "i",
+);
+const COCODE_MCP_PREFIXED = new RegExp(
+  `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})(?:__|[-_.:/ ])(?<tool>.+)$`,
+  "i",
+);
+
 function resolveCoCodeMcpToolName(value: string): string | null {
   const label = normalizeCoCodeMcpToolLabel(value);
+  if (Object.hasOwn(COCODE_MCP_TOOLS, label)) return label;
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
@@ -357,20 +407,16 @@ function resolveCoCodeMcpToolName(value: string): string | null {
       : null;
   }
 
-  const namespaceMatch = /^(?<server>cocode|cocode|cocode)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-    label,
-  );
+  const namespaceMatch = COCODE_MCP_NAMESPACE.exec(label);
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?(?:cocode[-_ ]?code|cocode)(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(
-    label,
-  );
+  const prefixed = COCODE_MCP_PREFIXED.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(COCODE_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^cocode-/i.test(label)) return null;
+  if (!LEGACY_MCP_THREAD_PREFIX.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(COCODE_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;

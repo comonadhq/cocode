@@ -469,11 +469,14 @@ export const COCODE_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-host-runs-an-older-cocode",
   "cocode-connect-returned-an-error",
 ] as const;
-export type CoCodeConnectTroubleshootingSection = (typeof COCODE_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
+export type CoCodeConnectTroubleshootingSection =
+  (typeof COCODE_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
 
 /** Clients, the CLI, and server logs link here as "More info". */
-export function cocodeConnectTroubleshootingUrl(section: CoCodeConnectTroubleshootingSection): string {
-  return `https://github.com/pingdotgg/cocode/blob/main/docs/user/cocode-connect-troubleshooting.md#${section}`;
+export function cocodeConnectTroubleshootingUrl(
+  section: CoCodeConnectTroubleshootingSection,
+): string {
+  return `https://github.com/vahaah/cocode/blob/main/docs/user/cocode-connect-troubleshooting.md#${section}`;
 }
 
 const REACHABILITY_SECTION = {

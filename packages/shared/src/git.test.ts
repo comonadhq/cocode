@@ -14,26 +14,27 @@ import {
   sanitizeFeatureBranchName,
   WORKTREE_BRANCH_PREFIX,
 } from "./git.ts";
+import { LEGACY_WORKTREE_BRANCH_PREFIX, LEGACY_WORKTREE_PRODUCT_BRANCH } from "./legacyNames.ts";
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {
     expect(normalizeGitRemoteUrl("git@github.com:CoCodeTools/CoCode.git")).toBe(
-      "github.com/cocode/cocode",
+      "github.com/cocodetools/cocode",
     );
     expect(normalizeGitRemoteUrl("https://github.com/CoCodeTools/CoCode.git")).toBe(
-      "github.com/cocode/cocode",
+      "github.com/cocodetools/cocode",
     );
     expect(normalizeGitRemoteUrl("ssh://git@github.com/CoCodeTools/CoCode")).toBe(
-      "github.com/cocode/cocode",
+      "github.com/cocodetools/cocode",
     );
   });
 
   it("preserves nested group paths for providers like GitLab", () => {
     expect(normalizeGitRemoteUrl("git@gitlab.com:CoCodeTools/platform/CoCode.git")).toBe(
-      "gitlab.com/cocode/platform/cocode",
+      "gitlab.com/cocodetools/platform/cocode",
     );
     expect(normalizeGitRemoteUrl("https://gitlab.com/CoCodeTools/platform/CoCode.git")).toBe(
-      "gitlab.com/cocode/platform/cocode",
+      "gitlab.com/cocodetools/platform/cocode",
     );
   });
 
@@ -137,18 +138,31 @@ describe("isTemporaryWorktreeBranch", () => {
     );
   });
 
-  it("matches legacy cocode temporary worktree refs", () => {
-    expect(isTemporaryWorktreeBranch("cocode/deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("cocode-deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("cocode/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12")).toBe(true);
+  it("matches legacy temporary worktree refs", () => {
+    expect(isTemporaryWorktreeBranch(`${LEGACY_WORKTREE_BRANCH_PREFIX}/deadbeef`)).toBe(true);
+    expect(isTemporaryWorktreeBranch(`${LEGACY_WORKTREE_PRODUCT_BRANCH}/deadbeef`)).toBe(true);
+    expect(isTemporaryWorktreeBranch(`${LEGACY_WORKTREE_PRODUCT_BRANCH}-deadbeef`)).toBe(true);
+    expect(
+      isTemporaryWorktreeBranch(
+        `${LEGACY_WORKTREE_PRODUCT_BRANCH}/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12`,
+      ),
+    ).toBe(true);
     expect(
       isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12`),
     ).toBe(false);
   });
 
   it("rejects UUID-shaped refs that are not RFC 4122 v4", () => {
-    expect(isTemporaryWorktreeBranch("cocode/f4ae4e0e-f971-1d48-b4f2-9cf0aa54ab12")).toBe(false);
-    expect(isTemporaryWorktreeBranch("cocode/f4ae4e0e-f971-4d48-c4f2-9cf0aa54ab12")).toBe(false);
+    expect(
+      isTemporaryWorktreeBranch(
+        `${LEGACY_WORKTREE_PRODUCT_BRANCH}/f4ae4e0e-f971-1d48-b4f2-9cf0aa54ab12`,
+      ),
+    ).toBe(false);
+    expect(
+      isTemporaryWorktreeBranch(
+        `${LEGACY_WORKTREE_PRODUCT_BRANCH}/f4ae4e0e-f971-4d48-c4f2-9cf0aa54ab12`,
+      ),
+    ).toBe(false);
   });
 
   it("matches the flat fallback used when a plain cocode branch exists", () => {
@@ -157,13 +171,15 @@ describe("isTemporaryWorktreeBranch", () => {
     expect(isTemporaryWorktreeBranch(flat)).toBe(true);
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}-deadbeef-extra`)).toBe(false);
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}-feature`)).toBe(false);
-    expect(flattenTemporaryWorktreeBranchName("cocode/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12")).toBe(
-      `${WORKTREE_BRANCH_PREFIX}-f4ae4e0e`,
-    );
-    expect(flattenTemporaryWorktreeBranchName("cocode-deadbeef")).toBe(
+    expect(
+      flattenTemporaryWorktreeBranchName(
+        `${LEGACY_WORKTREE_PRODUCT_BRANCH}/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12`,
+      ),
+    ).toBe(`${WORKTREE_BRANCH_PREFIX}-f4ae4e0e`);
+    expect(flattenTemporaryWorktreeBranchName(`${LEGACY_WORKTREE_PRODUCT_BRANCH}-deadbeef`)).toBe(
       `${WORKTREE_BRANCH_PREFIX}-deadbeef`,
     );
-    expect(flattenTemporaryWorktreeBranchName("cocode/deadbeef")).toBe(
+    expect(flattenTemporaryWorktreeBranchName(`${LEGACY_WORKTREE_BRANCH_PREFIX}/deadbeef`)).toBe(
       `${WORKTREE_BRANCH_PREFIX}-deadbeef`,
     );
   });

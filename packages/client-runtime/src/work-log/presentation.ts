@@ -545,7 +545,8 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const cocodeAction = resolveCoCodeMcpToolDefinition(workEntryToolName(entry))?.summaryAction ?? null;
+    const cocodeAction =
+      resolveCoCodeMcpToolDefinition(workEntryToolName(entry))?.summaryAction ?? null;
     if (entry.toolSource && cocodeAction === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;

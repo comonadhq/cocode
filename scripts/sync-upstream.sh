@@ -26,9 +26,17 @@ node "$root/scripts/cocode-rename.mjs" "$work" >/dev/null
 git -C "$work" add -A
 tree="$(git -C "$work" write-tree)"
 
+# A fresh checkout has the synthetic branch only as a remote-tracking ref.
+if ! git show-ref --verify --quiet refs/heads/upstream-cocode \
+  && ! git show-ref --verify --quiet refs/remotes/origin/upstream-cocode; then
+  git fetch origin refs/heads/upstream-cocode:refs/remotes/origin/upstream-cocode || true
+fi
+
 parent=()
 if git show-ref --verify --quiet refs/heads/upstream-cocode; then
   parent=(-p "$(git rev-parse refs/heads/upstream-cocode)")
+elif git show-ref --verify --quiet refs/remotes/origin/upstream-cocode; then
+  parent=(-p "$(git rev-parse refs/remotes/origin/upstream-cocode)")
 fi
 
 commit="$(git commit-tree "$tree" "${parent[@]}" -m "$(cat <<EOF

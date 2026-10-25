@@ -1,8 +1,4 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ThreadShell,
-  ServerProvider,
-} from "@cocode/contracts";
+import type { ModelSelection, OrchestrationV2ThreadShell, ServerProvider } from "@cocode/contracts";
 
 /**
  * Drivers whose model catalogs are published by the vendor. Other drivers

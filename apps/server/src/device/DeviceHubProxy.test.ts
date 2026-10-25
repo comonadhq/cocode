@@ -92,7 +92,9 @@ describe("device hub proxy", () => {
     async (path) => {
       const { handler, requests } = fixture([AuthOrchestrationReadScope]);
       const response = await handler(
-        new Request(`http://cocode.test/api/device-hub${path}`, { headers: { upgrade: "websocket" } }),
+        new Request(`http://cocode.test/api/device-hub${path}`, {
+          headers: { upgrade: "websocket" },
+        }),
       );
       expect(response.status).toBe(403);
       expect(requests).toEqual([]);
@@ -186,9 +188,12 @@ describe("device hub proxy", () => {
         ),
     );
     const routed = await handler(
-      new Request("http://cocode.test/api/device-hub/vendor/serve-sim/api?device=udid-1&hostId=eas", {
-        headers: { authorization: "Bearer environment-token" },
-      }),
+      new Request(
+        "http://cocode.test/api/device-hub/vendor/serve-sim/api?device=udid-1&hostId=eas",
+        {
+          headers: { authorization: "Bearer environment-token" },
+        },
+      ),
     );
     expect(routed.status).toBe(200);
     expect(routed.headers.get("set-cookie")).toBeNull();
@@ -207,7 +212,9 @@ describe("device hub proxy", () => {
     expect(
       (
         await handler(
-          new Request("http://cocode.test/api/device-hub/vendor/serve-sim/exec", { method: "POST" }),
+          new Request("http://cocode.test/api/device-hub/vendor/serve-sim/exec", {
+            method: "POST",
+          }),
         )
       ).status,
     ).toBe(404);
@@ -234,7 +241,9 @@ it.each([
 it("rejects unsupported Duo routes", async () => {
   const { handler, requests } = fixture([AuthOrchestrationReadScope]);
   const response = await handler(
-    new Request("http://cocode.test/api/device-hub/vendor/serve-sim/helper/duo/panel/1/webrtc/offer"),
+    new Request(
+      "http://cocode.test/api/device-hub/vendor/serve-sim/helper/duo/panel/1/webrtc/offer",
+    ),
   );
   expect(response.status).toBe(404);
   expect(requests).toEqual([]);

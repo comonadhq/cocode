@@ -115,7 +115,10 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         );
         assert.equal(manifest.name, "cocode");
         assert.equal(manifest.version, VERSION);
-        assert.deepStrictEqual(manifest.bin, { cocode: "./bin/cocode.mjs", cocode: "./bin/cocode.mjs" });
+        assert.deepStrictEqual(manifest.bin, {
+          cocode: "./bin/cocode.mjs",
+          cocode: "./bin/cocode.mjs",
+        });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
 
