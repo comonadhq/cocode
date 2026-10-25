@@ -328,7 +328,10 @@ const widgetMark = `<?xml version="1.0" encoding="UTF-8"?>
 </svg>
 `;
 
-write("apps/web/src/brand-theme.css", renderBrandThemeCss());
+write(
+  "apps/web/src/brand-theme.css",
+  renderBrandThemeCss().replace(/#([0-9A-Fa-f]{3,8})\b/g, (hex) => hex.toLowerCase()),
+);
 write("assets/prod/logo.svg", NodeFS.readFileSync(NodePath.join(repoRoot, BRAND_LOGOS.mark)));
 for (const iconText of [
   "assets/prod/app-icon.icon/Assets/text.svg",
@@ -345,14 +348,19 @@ for (const iconJson of [
   "assets/dev/app-icon.icon/icon.json",
 ]) {
   const icon = JSON.parse(NodeFS.readFileSync(NodePath.join(repoRoot, iconJson), "utf8"));
+  let changed = false;
   for (const group of icon.groups ?? []) {
-    delete group.shadow;
-    if (group.translucency) {
+    if (group.shadow) {
+      delete group.shadow;
+      changed = true;
+    }
+    if (group.translucency && (group.translucency.enabled || group.translucency.value !== 0)) {
       group.translucency.enabled = false;
       group.translucency.value = 0;
+      changed = true;
     }
   }
-  write(iconJson, `${JSON.stringify(icon, null, 2)}\n`);
+  if (changed) write(iconJson, `${JSON.stringify(icon, null, 2)}\n`);
 }
 
 console.log("Wrote Comonad brand assets.");
