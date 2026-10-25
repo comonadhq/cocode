@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { ChatCanvasContext } from "./ChatCanvasContext";
-import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
+import {
+  resolveChatBannerInsetEnd,
+  resolveChatCanvasLayout,
+  type ChatCanvasPreview,
+} from "./chatCanvasLayout";
 import type { PreviewMiniPlayerObstacles } from "../preview/previewMiniPlayerLayout";
 import { observeResize } from "../../lib/observeResize";
 
@@ -133,6 +137,11 @@ export function ChatCanvas({
             "--chat-timeline-gutter": `${measurements.timelineGutter}px`,
             "--chat-lane-inset-start": `${layout.chat.insetStart}px`,
             "--chat-lane-inset-end": `${layout.chat.insetEnd}px`,
+            "--chat-banner-inset-end": `${resolveChatBannerInsetEnd({
+              containerWidth: measurements.width,
+              laneInsetEnd: layout.chat.insetEnd,
+              detailsCardLeft: detailsCard?.left ?? null,
+            })}px`,
           } as CSSProperties
         }
       >

@@ -288,6 +288,8 @@ import {
 } from "./BranchToolbar.logic";
 import {
   getProviderStatusBannerKey,
+  ProviderDownEmptyState,
+  providerBlocksComposer,
   shouldShowProviderStatusBanner,
 } from "./chat/ProviderStatusBanner";
 import {
@@ -3424,6 +3426,16 @@ export default function ChatView(props: ChatViewProps) {
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigationStable}
                 cancelPositionRestoreRef={cancelPositionRestoreRef}
                 hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                emptyState={
+                  activeProviderStatus && providerBlocksComposer(activeProviderStatus) ? (
+                    <ProviderDownEmptyState
+                      status={activeProviderStatus}
+                      onOpenProviderSettings={() =>
+                        openProviderSetupStable(activeProviderStatus.instanceId)
+                      }
+                    />
+                  ) : null
+                }
                 emptyPlaceholderInset={composerReservedHeight}
                 topFadeEnabled={!hasTimelineTopBanner}
                 {...(paintOnlyDisplayedTimeline || threadHistoryControls === undefined
@@ -3449,7 +3461,7 @@ export default function ChatView(props: ChatViewProps) {
               className={
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex items-center"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
+                  : "chat-composer-safe-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">

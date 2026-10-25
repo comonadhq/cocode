@@ -244,7 +244,7 @@ function getMenuActionDisabledReason({
 
   if (item.id === "commit") {
     if (!hasChanges) {
-      return "Worktree is clean. Make changes before committing.";
+      return "Nothing staged";
     }
     return "Commit is currently unavailable.";
   }
@@ -1832,7 +1832,7 @@ export default function GitActionsControl({
         >
           <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
           <span className={cn("flex-1 text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>Changes</span>
-          <span className="flex items-center gap-1 font-mono text-2xs tabular-nums">
+          <span className="flex items-center gap-1 font-mono text-xs tabular-nums">
             <span className="text-diff-addition">
               +{formatDiffCount(changesTotals?.insertions ?? 0)}
             </span>

@@ -57,6 +57,7 @@ export function ComposerControlsBar(props: {
   showInlineRestingControls: boolean;
   showLeadingSeparator: boolean;
   showProviderUnavailable: boolean;
+  providerDown: boolean;
   providerSetupInstanceId: ProviderInstanceId | undefined;
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
   providerCatalogPending: boolean;
@@ -103,9 +104,9 @@ export function ComposerControlsBar(props: {
     composerControlsHidden,
     restingHiddenBlockCount,
     iconOnlyBlockCount,
-    showInlineRestingControls,
     showLeadingSeparator,
     showProviderUnavailable,
+    providerDown,
     providerSetupInstanceId,
     onOpenProviderSetup,
     providerCatalogPending,
@@ -200,7 +201,7 @@ export function ComposerControlsBar(props: {
       environmentId={environmentId}
       compact={false}
       isComposerOwned
-      disabled={providerCatalogPending || isSendBusy}
+      disabled={providerCatalogPending || isSendBusy || providerDown}
       multipleModelsEnabled={multipleModelsEnabled}
       multipleModelSelections={multipleModelSelections}
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
@@ -223,13 +224,7 @@ export function ComposerControlsBar(props: {
       modelOptionsByInstance={modelOptionsByInstance}
       size={composerControlsCollapsed ? "xs" : "sm"}
       triggerClassName={
-        composerControlsCollapsed
-          ? cn(
-              "min-w-13 shrink text-xs!",
-              !showInlineRestingControls &&
-                "@max-[640px]/composer-surface:[&_[data-chat-provider-model-picker-label]]:w-0 @max-[640px]/composer-surface:[&_[data-chat-provider-model-picker-label]]:flex-none",
-            )
-          : "-ms-2.5 min-w-13"
+        composerControlsCollapsed ? "min-w-0 max-w-36 shrink" : "-ms-2.5 min-w-0 max-w-36"
       }
       terminalOpen={terminalOpen}
       open={modelPickerOpen}

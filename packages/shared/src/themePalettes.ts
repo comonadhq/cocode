@@ -137,7 +137,7 @@ function comonadThemeColors(): ThemeColors {
     secondaryForeground: palette.foreground,
     muted: palette.card,
     mutedForeground: palette.muted,
-    placeholder: palette.input,
+    placeholder: palette.muted,
     secondaryLabel: palette.muted,
     iconMuted: palette.muted,
     error: palette.destructiveHex,

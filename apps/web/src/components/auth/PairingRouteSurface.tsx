@@ -105,6 +105,7 @@ export function PairingRouteSurface({
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
             placeholder="Paste a one-time token or pairing secret"
+            size="field"
             spellCheck={false}
             value={credential}
           />
@@ -117,21 +118,21 @@ export function PairingRouteSurface({
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={isSubmitting} size="sm" type="submit">
+          <Button disabled={isSubmitting} size="xl" type="submit">
             {isSubmitting ? "Pairing..." : "Continue"}
           </Button>
           <Button
             disabled={isSubmitting}
             onClick={() => window.location.reload()}
-            size="sm"
-            variant="outline"
+            size="xl"
+            variant="ghost"
           >
             Reload app
           </Button>
         </div>
       </form>
 
-      <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+      <div className="mt-6 rounded-lg border border-border bg-background px-3 py-3 text-sm leading-relaxed text-muted-foreground">
         {describeSupportedMethods(auth.bootstrapMethods)}
       </div>
     </StandalonePage>
@@ -222,7 +223,7 @@ export function HostedPairingRouteSurface() {
       />
 
       {request ? (
-        <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+        <div className="mt-5 rounded-lg border border-border bg-background px-3 py-3 text-sm leading-relaxed text-muted-foreground">
           Host: <span className="font-mono text-foreground/80">{request.host}</span>
         </div>
       ) : null}

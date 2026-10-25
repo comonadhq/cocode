@@ -14,7 +14,7 @@ export function StandalonePage({
     <div className="relative h-full overflow-hidden bg-background text-foreground">
       <div className="relative flex h-full items-center-safe justify-center overflow-y-auto scrollbar-gutter-both px-4 py-10 sm:px-6">
         <section
-          className={`relative w-full max-w-xl rounded-lg border border-border bg-card ${tone === "brand" ? "overflow-hidden" : ""}`}
+          className={`relative w-full max-w-xl rounded-lg border border-border bg-background ${tone === "brand" ? "overflow-hidden" : ""}`}
         >
           {masthead}
           <div className="p-6 sm:p-8">{children}</div>

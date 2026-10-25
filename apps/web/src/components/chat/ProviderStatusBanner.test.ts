@@ -3,6 +3,8 @@ import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3
 import {
   getProviderStatusBannerKey,
   getProviderStatusMessage,
+  providerBlocksComposer,
+  providerStatusBannerCopy,
   shouldShowProviderStatusBanner,
 } from "./ProviderStatusBanner";
 
@@ -108,5 +110,25 @@ describe("compatibility banners", () => {
     expect(getProviderStatusMessage({ ...broken, auth: { status: "unauthenticated" } })).toBe(
       broken.message,
     );
+  });
+
+  it("keeps a missing Codex install short, with the path note behind details", () => {
+    const missing: ServerProvider = {
+      ...provider,
+      installed: false,
+      version: null,
+      status: "error",
+      auth: { status: "unknown" },
+      message:
+        "Could not start Codex CLI (`codex`). Check Settings → Providers → Codex → Binary path on the server.\nInstalling ChatGPT or Codex desktop may not add codex to PATH.",
+    };
+    expect(providerBlocksComposer(missing)).toBe(true);
+    expect(providerStatusBannerCopy(missing)).toEqual({
+      title: "Codex isn't running",
+      body: "The Codex CLI isn't available on this machine.",
+      details: missing.message,
+    });
+    expect(providerBlocksComposer({ ...provider, status: "ready" })).toBe(false);
+    expect(providerBlocksComposer(provider)).toBe(false);
   });
 });

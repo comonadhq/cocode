@@ -20,6 +20,19 @@ export interface ChatCanvasPreview {
 
 const GAP = 12;
 export const DETAILS_CARD_CLEARANCE = 32;
+export const CHAT_BANNER_CLEARANCE = 16;
+
+/** Right inset that keeps the banner 16px clear of the details card. */
+export function resolveChatBannerInsetEnd(input: {
+  containerWidth: number;
+  laneInsetEnd: number;
+  detailsCardLeft: number | null;
+  clearance?: number;
+}): number {
+  if (input.detailsCardLeft === null) return input.laneInsetEnd;
+  const clearance = input.clearance ?? CHAT_BANNER_CLEARANCE;
+  return Math.max(0, input.laneInsetEnd, input.containerWidth - input.detailsCardLeft + clearance);
+}
 
 export function resolveChatCanvasLayout({
   container,

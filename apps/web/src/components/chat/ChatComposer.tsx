@@ -72,7 +72,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { DISCONNECTED_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import {
   deriveComposerSendState,
   getAntigravitySendBlockReason,
@@ -248,7 +248,7 @@ const COMPOSER_SCROLL_GESTURE_RESET_MS = 120;
 import { toastManager } from "../ui/toast";
 import { PlayIcon, ShieldIcon } from "lucide-react";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
-import { hasProviderSetup } from "./ProviderStatusBanner";
+import { hasProviderSetup, providerBlocksComposer } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import {
@@ -987,7 +987,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry?.snapshot,
     selectedModel,
   );
+  const providerDown = providerBlocksComposer(selectedProviderEntry?.snapshot);
   const sendDisabledReason =
+    (providerDown ? "The provider isn't running." : null) ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? "Select at least one model." : null) ??
     (activePendingProgress
@@ -2564,6 +2566,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         restingControlsHaveLeadingContext
       }
       showProviderUnavailable={showProviderUnavailable}
+      providerDown={providerDown}
       providerSetupInstanceId={providerSetupInstanceId}
       onOpenProviderSetup={onOpenProviderSetup}
       providerCatalogPending={providerCatalogPending}
@@ -3616,14 +3619,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onClick={expandMobileComposerStable}
                   aria-label="Expand composer"
                 >
-                  {prompt.trim() ||
-                    (showProviderUnavailable ? "Enable a provider in Settings" : "Write a message")}
+                  {prompt.trim() || COMPOSER_PLACEHOLDER}
                 </button>
                 {collapsedComposerImagePreviews}
                 <button
                   type="button"
                   data-chat-composer-transition-actions="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground hover:bg-message-action-hover disabled:border-border disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-100"
                   disabled={collapsedComposerPrimaryActionDisabled}
                   aria-label={collapsedComposerPrimaryActionLabel}
                   onPointerDown={(event) => event.preventDefault()}
@@ -3791,11 +3793,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? "Add feedback to refine the plan, or leave this blank to implement it"
                             : projectSelectionRequired
                               ? "Choose a project above to start a thread"
-                              : showProviderUnavailable
-                                ? "Enable a provider in Settings to send a message"
-                                : phase === "disconnected"
-                                  ? DISCONNECTED_COMPOSER_PLACEHOLDER
-                                  : "Write a message. @ to add files, $ for skills, / for commands"
+                              : providerDown || showProviderUnavailable
+                                ? COMPOSER_PLACEHOLDER
+                                : "Write a message. @ to add files, $ for skills, / for commands"
                     }
                     disabled={
                       isConnecting ||
