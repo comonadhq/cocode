@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { compile } from "tailwindcss";
+import { BRAND_ACCENT } from "../../../packages/shared/src/brand.ts";
 
 const directory = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const appRoot = NodePath.join(directory, "..");
@@ -26,7 +27,9 @@ const candidates = new Set(
 const compilerInput = [
   themeSource,
   preflightSource,
-  annotationSource.replace('@import "tailwindcss";', "@tailwind utilities;"),
+  annotationSource
+    .replaceAll("__BRAND_ACCENT_LIGHT__", BRAND_ACCENT.light)
+    .replace('@import "tailwindcss";', "@tailwind utilities;"),
 ].join("\n");
 const compiler = await compile(compilerInput, { base: appRoot });
 // Shadow-root styles cannot register @property defaults. Make Tailwind's

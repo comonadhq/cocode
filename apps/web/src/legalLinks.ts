@@ -1,1 +1,3 @@
-export const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
+import { BRAND_PRIVACY_POLICY_URL } from "@t3tools/shared/brand";
+
+export const PRIVACY_POLICY_URL = BRAND_PRIVACY_POLICY_URL;

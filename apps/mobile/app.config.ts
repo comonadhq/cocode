@@ -1,5 +1,16 @@
 import type { ExpoConfig } from "expo/config";
 
+import {
+  BRAND_BUNDLE_ID,
+  BRAND_BUNDLE_ID_DEV,
+  BRAND_BUNDLE_ID_PREVIEW,
+  BRAND_MOBILE_FONTS,
+  BRAND_NAME,
+  BRAND_PROTOCOL,
+  BRAND_PROTOCOL_DEV,
+  BRAND_PROTOCOL_PREVIEW,
+  brandClerkFrontendApiHost,
+} from "@t3tools/shared/brand";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
@@ -29,6 +40,8 @@ if (
     "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
 }
+
+const clerkRelyingParty = brandClerkFrontendApiHost(repoEnv);
 
 const DEVELOPMENT_ASSETS = {
   appIcon: fromRepoRoot(BRAND_ASSET_PATHS.developmentIosIconPng),
@@ -71,27 +84,27 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "T3 Code Dev",
-    scheme: "t3code-dev",
-    iosBundleIdentifier: "com.t3tools.t3code.dev",
-    androidPackage: "com.t3tools.t3code.dev",
-    relyingParty: "clerk.t3.codes",
+    appName: `${BRAND_NAME} Dev`,
+    scheme: BRAND_PROTOCOL_DEV,
+    iosBundleIdentifier: BRAND_BUNDLE_ID_DEV,
+    androidPackage: BRAND_BUNDLE_ID_DEV,
+    relyingParty: clerkRelyingParty,
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "T3 Code Preview",
-    scheme: "t3code-preview",
-    iosBundleIdentifier: "com.t3tools.t3code.preview",
-    androidPackage: "com.t3tools.t3code.preview",
-    relyingParty: "clerk.t3.codes",
+    appName: `${BRAND_NAME} Preview`,
+    scheme: BRAND_PROTOCOL_PREVIEW,
+    iosBundleIdentifier: BRAND_BUNDLE_ID_PREVIEW,
+    androidPackage: BRAND_BUNDLE_ID_PREVIEW,
+    relyingParty: clerkRelyingParty,
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "T3 Code",
-    scheme: "t3code",
-    iosBundleIdentifier: "com.t3tools.t3code",
-    androidPackage: "com.t3tools.t3code",
-    relyingParty: "clerk.t3.codes",
+    appName: BRAND_NAME,
+    scheme: BRAND_PROTOCOL,
+    iosBundleIdentifier: BRAND_BUNDLE_ID,
+    androidPackage: BRAND_BUNDLE_ID,
+    relyingParty: clerkRelyingParty,
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -113,9 +126,9 @@ const iosBundleIdentifier = isIosPersonalTeamBuild
   : variant.iosBundleIdentifier;
 
 const dmSansFonts = {
-  regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
-  medium: "@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf",
-  bold: "@expo-google-fonts/dm-sans/700Bold/DMSans_700Bold.ttf",
+  regular: BRAND_MOBILE_FONTS.regular.asset,
+  medium: BRAND_MOBILE_FONTS.medium.asset,
+  bold: BRAND_MOBILE_FONTS.bold.asset,
 } as const;
 
 const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
@@ -131,7 +144,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "SubscriptionUsage",
         displayName: "Subscription usage",
-        description: "Subscription quotas from your connected T3 Code environments.",
+        description: "Subscription quotas from your connected CoCode environments.",
         ios: {
           configuration: {
             title: "Subscription usage",
@@ -181,7 +194,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "AgentActivity",
         displayName: "Agent Activity",
-        description: "Shows the current state of active T3 Code agents.",
+        description: "Shows the current state of active CoCode agents.",
         android: null,
         ios: { supportedFamilies: ["systemSmall", "systemMedium", "accessoryRectangular"] },
       },
@@ -258,8 +271,8 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
-      NSPhotoLibraryAddUsageDescription: "Allow T3 Code to save images to your photo library.",
+        "Allow CoCode to connect to CoCode servers on your local network or tailnet.",
+      NSPhotoLibraryAddUsageDescription: "Allow CoCode to save images to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -310,15 +323,15 @@ const config: ExpoConfig = {
         android: {
           fonts: [
             {
-              fontFamily: "DMSans-Regular",
+              fontFamily: BRAND_MOBILE_FONTS.regular.family,
               fontDefinitions: [{ path: dmSansFonts.regular, weight: 400 }],
             },
             {
-              fontFamily: "DMSans-Medium",
+              fontFamily: BRAND_MOBILE_FONTS.medium.family,
               fontDefinitions: [{ path: dmSansFonts.medium, weight: 500 }],
             },
             {
-              fontFamily: "DMSans-Bold",
+              fontFamily: BRAND_MOBILE_FONTS.bold.family,
               fontDefinitions: [{ path: dmSansFonts.bold, weight: 700 }],
             },
           ],
@@ -358,7 +371,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission: "Allow CoCode to use your microphone for voice input.",
         recordAudioAndroid: false,
         enableBackgroundPlayback: false,
         enableBackgroundRecording: false,
@@ -367,7 +380,7 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "Allow T3 Code to access your camera so you can scan pairing QR codes.",
+        cameraPermission: "Allow CoCode to access your camera so you can scan pairing QR codes.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,

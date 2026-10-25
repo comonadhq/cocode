@@ -111,7 +111,7 @@ export function ThreadListToolbar(props: {
         onCloseSearch={closeSearch}
         onOpenSearch={openSearch}
         searchAccessibilityLabel="Search threads"
-        titleAccessibilityLabel="T3 Code, Threads"
+        titleAccessibilityLabel="CoCode, Threads"
         onOpenEnvironments={props.onOpenEnvironments}
         filter={filterButton}
       />
