@@ -8,6 +8,7 @@ import * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpSchemaV1 from "effect-acp/schema-v1";
 import { deriveToolActivityPresentation, mergeToolActivityData } from "@cocode/shared/toolActivity";
 import { COCODE_MCP_TOOL_NAMES } from "@cocode/shared/cocodeMcpToolPresentation";
+import { LEGACY_MCP_PREFIX_PATTERN } from "@cocode/shared/legacyNames";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
   ThreadTokenUsageSnapshot,
@@ -1057,11 +1058,18 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 }
 
 // Known CoCode inventory gates matches, so server-name separators can stay loose.
-const COCODE_MCP_TITLE_CALL =
-  /^(?:mcp[-_]{1,2})?cocode[-_ ]?code[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
+// Spellings live in legacyNames; this file cannot contain the older product token.
+const COCODE_MCP_SERVER_NAME = new RegExp(`^(?:${LEGACY_MCP_PREFIX_PATTERN})$`, "i");
 
-const COCODE_MCP_TITLE_SUFFIX_CALL =
-  /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(cocode[-_ ]?code MCP Server\)(?::|$)|[-_.]cocode[-_ ]?code$)/i;
+const COCODE_MCP_TITLE_CALL = new RegExp(
+  `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$`,
+  "i",
+);
+
+const COCODE_MCP_TITLE_SUFFIX_CALL = new RegExp(
+  `^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \\((?:${LEGACY_MCP_PREFIX_PATTERN}) MCP Server\\)(?::|$)|[-_.](?:${LEGACY_MCP_PREFIX_PATTERN})$)`,
+  "i",
+);
 
 /**
  * glm and Kimi use bare names; Antigravity uses "Running <tool>". Kimi appends
@@ -1092,7 +1100,7 @@ export function extractMcpToolCallIdentity(
     : undefined;
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
-  if (/^cocode[-_ ]?code$/i.test(metaServerId) && metaToolName.length > 0) {
+  if (COCODE_MCP_SERVER_NAME.test(metaServerId) && metaToolName.length > 0) {
     for (const knownTool of COCODE_MCP_TOOL_NAMES) {
       const boundary = metaToolName.length - knownTool.length - 1;
       if (
@@ -1108,8 +1116,8 @@ export function extractMcpToolCallIdentity(
   const gooseExtension =
     typeof gooseToolCall?.extensionName === "string" ? gooseToolCall.extensionName.trim() : "";
   const assertsForeignOrigin =
-    (metaServerId.length > 0 && !/^cocode[-_ ]?code$/i.test(metaServerId)) ||
-    (gooseExtension.length > 0 && !/^cocode[-_ ]?code$/i.test(gooseExtension));
+    (metaServerId.length > 0 && !COCODE_MCP_SERVER_NAME.test(metaServerId)) ||
+    (gooseExtension.length > 0 && !COCODE_MCP_SERVER_NAME.test(gooseExtension));
   // goose metadata also tags built-ins; retain their command/file projections instead of classifying as MCP.
   if (assertsForeignOrigin) {
     if (metaServerId.length === 0 || metaToolName.length === 0) return undefined;
@@ -1128,7 +1136,7 @@ export function extractMcpToolCallIdentity(
   for (const candidate of candidates) {
     const trimmed = candidate.trim();
     const qualified = /^mcp__(.+?)__(.+)$/i.exec(trimmed);
-    if (qualified?.[1] && qualified[2] && !/^cocode[-_ ]?code$/i.test(qualified[1]))
+    if (qualified?.[1] && qualified[2] && !COCODE_MCP_SERVER_NAME.test(qualified[1]))
       return { server: qualified[1], tool: qualified[2] };
     const match =
       COCODE_MCP_TITLE_CALL.exec(trimmed) ??

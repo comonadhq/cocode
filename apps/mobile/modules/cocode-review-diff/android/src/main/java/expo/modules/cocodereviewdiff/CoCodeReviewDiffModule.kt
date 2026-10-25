@@ -26,7 +26,7 @@ class CoCodeReviewDiffModule : Module() {
       }
       Prop("collapsedCommentIdsJson") {
           view: CoCodeReviewDiffView,
-          collapsedCommentIdsJson: String,
+          collapsedCommentIdsJson: String
         ->
         view.setCollapsedCommentIdsJson(collapsedCommentIdsJson)
       }
@@ -69,7 +69,7 @@ class CoCodeReviewDiffModule : Module() {
       AsyncFunction("scrollToFile") {
           view: CoCodeReviewDiffView,
           fileId: String,
-          animated: Boolean,
+          animated: Boolean
         ->
         view.scrollToFile(fileId, animated)
       }
