@@ -179,7 +179,8 @@ function normalizeContextHandoffText(value: string): string {
 
 function normalizeReplayFrame(value: unknown): unknown {
   if (typeof value === "string") {
-    return normalizeContextHandoffText(value);
+    // Recorded transcripts pin the upstream product name.
+    return normalizeContextHandoffText(value.replaceAll("T3 Code", "CoCode"));
   }
   if (typeof value !== "object" || value === null) {
     return value;

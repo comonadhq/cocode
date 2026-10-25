@@ -101,6 +101,13 @@ function replayValueMatches(expected: unknown, actual: unknown): boolean {
     const keys = new Set([...Object.keys(expected), ...Object.keys(actual)]);
     return [...keys].every((key) => replayValueMatches(expected[key], actual[key]));
   }
+  if (typeof expected === "string" && typeof actual === "string") {
+    // Recorded transcripts pin the upstream product name.
+    return Object.is(
+      expected.replaceAll("T3 Code", "CoCode"),
+      actual.replaceAll("T3 Code", "CoCode"),
+    );
+  }
   return Object.is(expected, actual);
 }
 

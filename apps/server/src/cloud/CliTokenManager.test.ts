@@ -115,6 +115,7 @@ const provideRefreshManager = (
   httpClient: HttpClient.HttpClient,
   secrets = Layer.mock(ServerSecretStore.ServerSecretStore)({
     get: () => Effect.succeedSome(expiredStoredToken),
+    set: () => Effect.void,
   }),
 ) =>
   Effect.provide(
