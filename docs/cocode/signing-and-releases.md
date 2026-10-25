@@ -26,7 +26,3 @@ If any of the six is missing, the macOS artifact is not Developer ID signed and 
 `.github/workflows/mobile-eas-preview.yml` and `.github/workflows/mobile-eas-production.yml` pass `EXPO_TOKEN` to EAS. That token is a robot on the Expo organization `comonad`. When it is unset, the job logs that EAS is skipped and does not call Expo.
 
 `APPLE_TEAM_ID` is also injected for `apps/mobile/app.config.ts`. The config's `ios.appleTeamId` is that secret, or `2NXKTJVY86` when the environment variable is empty. `owner` is `comonad`.
-
-## Windows
-
-Windows builds are not published. There is no Windows signing secret.

@@ -19,7 +19,7 @@ environment before starting it. Relay tracing also stops when `COCODE_OTEL_SDK_D
 `cocode` CLI opens, does not read these variables.
 
 The desktop app reads `COCODE_TELEMETRY_ENABLED` from your shell profile (for example `~/.zshrc`) on macOS and
-Linux, so export it there and restart the app. On Windows, set it as a user environment variable.
+Linux, so export it there and restart the app.
 
 ## Export diagnostics to your own receiver
 

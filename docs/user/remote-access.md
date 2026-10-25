@@ -220,7 +220,7 @@ apps.
 
 ### Browser host setup
 
-macOS, Windows, and Linux desktops run the browser as is. Some Linux hosts need
+macOS and Linux desktops run the browser as is. Some Linux hosts need
 one-time setup: Ubuntu 23.10 and later block the sandbox the browser runs in,
 and minimal images and containers lack libraries it loads. When that happens,
 the server says so at startup, and browser tabs and HTML previews show the
@@ -340,8 +340,8 @@ error, where the problem is, and how to fix it.
 
 If a computer should only drive work running elsewhere, turn off its local environment. In the
 desktop app, open **Settings → Connections** and switch off **Local
-environment**. CoCode restarts without a local server: no local agents or terminals run, WSL
-backends stay off, and other devices can no longer connect to this computer. Your projects,
+environment**. CoCode restarts without a local server: no local agents or terminals run,
+and other devices can no longer connect to this computer. Your projects,
 history, and saved connections are kept, and you keep working through pairing, CoCode Connect, or SSH.
 
 Switch **Local environment** back on in the same place to restart with your previous local

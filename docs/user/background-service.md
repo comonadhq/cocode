@@ -85,8 +85,6 @@ Mac logged in and awake for unattended remote access. Installing over SSH while
 nobody is logged in at the Mac's screen can fail at the final start step; the
 service is still installed and will start at the next login.
 
-Windows background services are not supported.
-
 CoCode Connect can offer service installation during setup, but the two are managed
 separately. Signing out of CoCode Connect does not stop or uninstall the service.
 
