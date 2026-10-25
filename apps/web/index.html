@@ -297,13 +297,7 @@
                 ? appearanceMode
                 : baseAppearance;
           const isDark =
-            halfThemeId !== null
-              ? wantedMode === "dark"
-              : isThemed
-                ? themeMode === "dark"
-                : appearanceMode === "system"
-                  ? prefersDark
-                  : appearanceMode === "dark";
+            halfThemeId !== null ? wantedMode === "dark" : isThemed ? themeMode === "dark" : true;
           const effectiveIsThemed = halfThemeId !== null || isThemed;
           const effectiveThemeId = halfThemeId ?? themeId;
           const effectiveCustomTheme = halfThemeId !== null ? halfCustomTheme : customTheme;

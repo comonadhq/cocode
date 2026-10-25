@@ -1157,7 +1157,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --warning-foreground: #fcd34d;
   --warning-surface: #2a2112;
   --update: var(--primary);
-  --update-foreground: var(--primary-foreground);
+  --update-foreground: var(--foreground);
   --update-surface: var(--brand-card);
   --sidebar: var(--brand-background);
   --sidebar-foreground: var(--foreground);
@@ -1174,6 +1174,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --terminal-foreground: var(--brand-body);
   --terminal-cursor: var(--brand-foreground);
   --terminal-selection-background: color-mix(in srgb, var(--brand-border) 80%, transparent);
+}
+
+/* Named light themes mix contrast toward black. The default palette stays dark. */
+html[data-theme-id]:not(.dark) {
+  --appearance-contrast-target: black;
 }
 
 /* Unthemed sidebar matches the Comonad canvas. Named themes override below. */
