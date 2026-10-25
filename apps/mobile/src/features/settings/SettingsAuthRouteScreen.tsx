@@ -9,7 +9,6 @@ import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import {
   sendEmailSignInCode,
-  signInWithGitHub,
   signOut,
   useAuth,
   useSupabaseAuthClient,
@@ -18,7 +17,7 @@ import {
 } from "../cloud/supabaseAuth";
 import { SettingsScreen } from "./components/SettingsScreen";
 
-type AuthAction = "email" | "verify" | "github" | "sign-out";
+type AuthAction = "email" | "verify" | "sign-out";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
@@ -135,7 +134,7 @@ function ConfiguredSettingsAuthRouteScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text className="text-base text-foreground-muted">
-            Sign in with your email or GitHub account.
+            Sign in with the email on this CoCode account.
           </Text>
           <TextInput
             accessibilityLabel="Email"
@@ -181,19 +180,6 @@ function ConfiguredSettingsAuthRouteScreen() {
               />
             </>
           ) : null}
-          <Button
-            disabled={busy}
-            fullWidth
-            label="Continue with GitHub"
-            loading={pending === "github"}
-            onPress={() =>
-              void run("github", async () => {
-                if (!client) return;
-                await signInWithGitHub(client);
-              })
-            }
-            tone="secondary"
-          />
           {error ? <Text className="text-sm text-danger-foreground">{error}</Text> : null}
         </ScrollView>
       ) : null}

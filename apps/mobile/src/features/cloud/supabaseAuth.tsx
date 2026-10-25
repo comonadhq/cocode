@@ -1,7 +1,6 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
-import * as WebBrowser from "expo-web-browser";
 import {
   createContext,
   useCallback,
@@ -104,19 +103,6 @@ export async function verifyEmailSignInCode(
 ): Promise<void> {
   const { error } = await client.auth.verifyOtp({ email, token, type: "email" });
   if (error) throw error;
-}
-
-export async function signInWithGitHub(client: SupabaseClient): Promise<void> {
-  const redirectTo = authRedirectUri();
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider: "github",
-    options: { redirectTo, skipBrowserRedirect: true },
-  });
-  if (error) throw error;
-  if (!data.url) throw new Error("GitHub sign-in did not return a URL.");
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-  if (result.type !== "success" || !result.url) return;
-  await completeAuthRedirect(client, result.url);
 }
 
 export async function signOut(client: SupabaseClient): Promise<void> {

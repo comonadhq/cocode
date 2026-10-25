@@ -13,16 +13,18 @@ CoCode signs in with one Supabase project. Clients use the publishable key. The 
 
 ## Dashboard
 
-1. Create the one user (email or GitHub).
-2. Turn off public signups. Clients also send `shouldCreateUser: false` on email OTP.
-3. Allow these redirect URLs:
-   - `https://code.comonad.co.uk/**`
-   - `cocode://**`
-   - `cocode-dev://**`
-   - `http://127.0.0.1:34338/callback`
-   - the Expo dev URL printed by `expo start` while you are developing mobile
-4. Add a GitHub OAuth app and paste its client id and secret into the GitHub provider. Do not commit them.
-5. Optional: an Auth hook that rejects every email except the one user.
+Sign-in is email OTP. Clients send `shouldCreateUser: false`. A magic-link click still returns through PKCE.
+
+Already set on this project:
+
+- The user exists.
+- Public signups are disabled.
+- Site URL is `https://code.comonad.co.uk`.
+- The redirect allow list is set, including local web dev on port 5733 (`http://localhost:5733` and `http://127.0.0.1:5733`).
+
+Clients also send `cocode://`, `cocode-dev://`, `http://127.0.0.1:34338/callback` for the CLI, and the Expo dev URL printed by `expo start`.
+
+Optional: an Auth hook that rejects every email except the one user.
 
 Copy the publishable key into `COCODE_SUPABASE_PUBLISHABLE_KEY`. Leave it empty in git. The URL in `.env.example` is the default.
 

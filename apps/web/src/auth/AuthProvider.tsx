@@ -116,31 +116,12 @@ function SignInDialog({
     onOpenChange(false);
   };
 
-  const signInWithGitHub = async () => {
-    setPending(true);
-    setError(null);
-    const redirectTo = authRedirectTo();
-    const desktop = isDesktopShell();
-    const result = await client.auth.signInWithOAuth({
-      provider: "github",
-      options: { redirectTo, skipBrowserRedirect: desktop },
-    });
-    setPending(false);
-    if (result.error) {
-      setError(result.error.message);
-      return;
-    }
-    if (desktop && result.data.url) {
-      await window.desktopBridge?.openExternal(result.data.url);
-    }
-  };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>Sign in</DialogTitle>
-          <DialogDescription>Use the email on this CoCode account, or GitHub.</DialogDescription>
+          <DialogDescription>Use the email on this CoCode account.</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Input
@@ -162,14 +143,6 @@ function SignInDialog({
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() => void signInWithGitHub()}
-          >
-            GitHub
-          </Button>
           <Button
             type="button"
             disabled={pending || email.length === 0}
