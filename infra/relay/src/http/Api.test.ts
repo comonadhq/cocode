@@ -9,11 +9,10 @@ import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as Devices from "../agentActivity/Devices.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
-import { createClerkClient, verifyToken } from "@clerk/backend";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
+import { exportJWK, importJWK, SignJWT, type JWTVerifyGetKey } from "jose";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
@@ -67,10 +66,7 @@ import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvide
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 
-vi.mock("@clerk/backend", () => ({
-  createClerkClient: vi.fn(),
-  verifyToken: vi.fn(),
-}));
+const ALLOWED_USER_ID = "11111111-1111-4111-8111-111111111111";
 
 const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   relayIssuer: "https://relay.example.test",
@@ -81,9 +77,10 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
     bundleId: "com.example.t3",
     environment: "sandbox",
   },
-  clerkSecretKey: Redacted.make("clerk-secret-key"),
-  clerkPublishableKey: "pk_test_test",
-  clerkJwtAudience: "t3-code-relay",
+  supabaseIssuer: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1",
+  supabaseJwksUrl: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/.well-known/jwks.json",
+  allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
+  hostedAppUrl: "https://code.comonad.co.uk",
   apnsDeliveryJobSigningSecret: Redacted.make("apns-delivery-secret"),
   cloudMintPrivateKey: Redacted.make("cloud-mint-private-key"),
   cloudMintPublicKey: "cloud-mint-public-key",
@@ -379,58 +376,42 @@ describe("Cloudflare rate-limit retry hint", () => {
 });
 
 describe("relay client authentication", () => {
-  it.effect("preserves the existing Clerk session JWT path", () =>
-    Effect.gen(function* () {
-      vi.mocked(verifyToken).mockResolvedValue({
-        sub: "user_session",
-        aud: relaySettings.clerkJwtAudience,
-      } as never);
+  const signAccessToken = Effect.fnUntraced(function* (sub: string) {
+    const pair = yield* Effect.promise(() =>
+      crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]),
+    );
+    const publicJwk = yield* Effect.promise(() => exportJWK(pair.publicKey));
+    publicJwk.alg = "ES256";
+    const getKey: JWTVerifyGetKey = () => importJWK(publicJwk, "ES256");
+    const token = yield* Effect.promise(() =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: "ES256" })
+        .setIssuer(relaySettings.supabaseIssuer)
+        .setAudience("authenticated")
+        .setSubject(sub)
+        .setIssuedAt(1_700_000_000)
+        .setExpirationTime(2_000_000_000)
+        .sign(pair.privateKey),
+    );
+    return { token, getKey };
+  });
 
-      expect(yield* verifyRelayClientBearerToken(relaySettings, "session-token")).toEqual({
-        sub: "user_session",
-        mode: "clerk_session_bearer",
+  it.effect("accepts an allowlisted Supabase access token", () =>
+    Effect.gen(function* () {
+      const { token, getKey } = yield* signAccessToken(ALLOWED_USER_ID.toUpperCase());
+      expect(yield* verifyRelayClientBearerToken(relaySettings, token, getKey)).toEqual({
+        sub: ALLOWED_USER_ID,
+        mode: "supabase_access_token",
       });
-      expect(verifyToken).toHaveBeenCalledWith("session-token", {
-        secretKey: "clerk-secret-key",
-        audience: relaySettings.clerkJwtAudience,
-      });
-      expect(createClerkClient).not.toHaveBeenCalled();
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          vi.mocked(verifyToken).mockReset();
-          vi.mocked(createClerkClient).mockReset();
-        }),
-      ),
-    ),
+    }),
   );
 
-  it.effect("falls back to Clerk OAuth token verification for the headless CLI", () =>
+  it.effect("rejects a subject outside the allowlist", () =>
     Effect.gen(function* () {
-      vi.mocked(verifyToken).mockRejectedValue(new Error("not a session JWT"));
-      vi.mocked(createClerkClient).mockReturnValue({
-        authenticateRequest: vi.fn().mockResolvedValue({
-          isAuthenticated: true,
-          toAuth: () => ({ userId: "user_oauth" }),
-        }),
-      } as never);
-
-      expect(yield* verifyRelayClientBearerToken(relaySettings, "oauth-token")).toEqual({
-        sub: "user_oauth",
-        mode: "clerk_oauth_bearer",
-      });
-      expect(createClerkClient).toHaveBeenCalledWith({
-        secretKey: "clerk-secret-key",
-        publishableKey: "pk_test_test",
-      });
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          vi.mocked(verifyToken).mockReset();
-          vi.mocked(createClerkClient).mockReset();
-        }),
-      ),
-    ),
+      const { token, getKey } = yield* signAccessToken("22222222-2222-4222-8222-222222222222");
+      const result = yield* Effect.exit(verifyRelayClientBearerToken(relaySettings, token, getKey));
+      expect(result._tag).toBe("Failure");
+    }),
   );
 });
 

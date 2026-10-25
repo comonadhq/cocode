@@ -42,9 +42,10 @@ const mintKeys = NodeCrypto.generateKeyPairSync("ed25519", {
 const settings: RelayConfiguration.RelayConfiguration["Service"] = {
   relayIssuer: "https://relay.example.test",
   apns: null,
-  clerkSecretKey: Redacted.make("clerk-secret-key"),
-  clerkPublishableKey: "pk_test_test",
-  clerkJwtAudience: "t3-code-relay",
+  supabaseIssuer: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1",
+  supabaseJwksUrl: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/.well-known/jwks.json",
+  allowedUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
+  hostedAppUrl: "https://code.comonad.co.uk",
   apnsDeliveryJobSigningSecret: Redacted.make("apns-delivery-secret"),
   cloudMintPrivateKey: Redacted.make(mintKeys.privateKey),
   cloudMintPublicKey: mintKeys.publicKey,

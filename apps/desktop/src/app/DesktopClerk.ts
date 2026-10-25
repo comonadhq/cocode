@@ -1,53 +1,36 @@
-import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
-import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { readAuthCallbackCode } from "@t3tools/shared/auth";
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
-import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
-import * as ElectronShell from "../electron/ElectronShell.ts";
-import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
-import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
+import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
+import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
+import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopUserData from "./DesktopUserData.ts";
+import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import * as DesktopUserData from "./DesktopUserData.ts";
-import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import { AUTH_CALLBACK_CHANNEL } from "../ipc/channels.ts";
 
-declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
-
-export class DesktopClerkBridgeInitializationError extends Schema.TaggedError<DesktopClerkBridgeInitializationError>()(
-  "DesktopClerkBridgeInitializationError",
-  {
-    stateDir: Schema.String,
-    isDevelopment: Schema.Boolean,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to initialize the desktop Clerk bridge for state directory "${this.stateDir}" (development: ${this.isDevelopment}).`;
-  }
+interface AuthCallbackWebContents {
+  readonly send: (channel: string, ...args: readonly unknown[]) => void;
+  readonly getURL?: () => string;
+  readonly isLoading?: () => boolean;
+  readonly on?: (event: string, listener: () => void) => void;
 }
 
-export class DesktopClerkBridgeCleanupError extends Schema.TaggedError<DesktopClerkBridgeCleanupError>()(
-  "DesktopClerkBridgeCleanupError",
-  {
-    stateDir: Schema.String,
-    isDevelopment: Schema.Boolean,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to clean up the desktop Clerk bridge for state directory "${this.stateDir}" (development: ${this.isDevelopment}).`;
-  }
+function readAuthCallbackWebContents(window: object): AuthCallbackWebContents | undefined {
+  const webContents = (window as { readonly webContents?: AuthCallbackWebContents }).webContents;
+  if (typeof webContents?.send !== "function") return undefined;
+  return webContents;
 }
 
 export class DesktopClerk extends Context.Service<
@@ -64,48 +47,17 @@ export class DesktopClerk extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopClerk") {}
 
-function resolveDesktopClerkFrontendApiHostname(
-  publishableKey: string | undefined,
-): string | undefined {
-  const normalizedKey = publishableKey?.trim();
-  if (!normalizedKey) return undefined;
-
-  try {
-    return clerkFrontendApiHostnameFromPublishableKey(normalizedKey);
-  } catch {
-    return undefined;
-  }
-}
-
-export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHostname(
-  typeof __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__ === "undefined"
-    ? undefined
-    : __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__,
-);
-
-function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean) {
-  return createClerkBridge({
-    storage: storage({ path: stateDir }),
-    manageSingleInstanceLock: false,
-    passkeys: true,
-    renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
-      host: ElectronProtocol.DESKTOP_HOST,
-    },
-  });
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
 
-  // Must not yield: the bridge registers a scheme Electron rejects once ready.
+  // Must not yield: userData is set before Electron emits ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
   yield* electronApp.setPath("userData", userDataPath);
 
-  // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
+  // Quit is asynchronous; interrupt before the application runtime is constructed.
   if (!(yield* electronApp.requestSingleInstanceLock)) {
     yield* electronApp.quit;
     return yield* Effect.interrupt;
@@ -119,28 +71,6 @@ export const make = Effect.gen(function* () {
     handleSecondInstance(argv);
   });
 
-  yield* Effect.acquireRelease(
-    Effect.try({
-      try: () => createDesktopClerkBridge(environment.stateDir, environment.isDevelopment),
-      catch: (cause) =>
-        new DesktopClerkBridgeInitializationError({
-          stateDir: environment.stateDir,
-          isDevelopment: environment.isDevelopment,
-          cause,
-        }),
-    }),
-    (bridge) =>
-      Effect.try({
-        try: () => bridge.cleanup(),
-        catch: (cause) =>
-          new DesktopClerkBridgeCleanupError({
-            stateDir: environment.stateDir,
-            isDevelopment: environment.isDevelopment,
-            cause,
-          }),
-      }).pipe(Effect.orDie),
-  );
-
   return DesktopClerk.of({
     configure: Effect.gen(function* () {
       const electronApp = yield* ElectronApp.ElectronApp;
@@ -148,6 +78,59 @@ export const make = Effect.gen(function* () {
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
       const context = yield* Effect.context<ElectronWindow.ElectronWindow>();
       const runPromise = Effect.runPromiseWith(context);
+      const desktopScheme = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
+      const pendingAuthCallbacks: string[] = [];
+      const watchedAuthCallbackContents = new WeakSet<object>();
+      let flushAuthCallbacks: Effect.Effect<void, never, ElectronWindow.ElectronWindow> =
+        Effect.void;
+
+      const isDesktopRenderer = (webContents: AuthCallbackWebContents) => {
+        if (typeof webContents.getURL !== "function") return true;
+        const current = webContents.getURL();
+        if (current.length === 0) return false;
+        try {
+          const url = new URL(current);
+          return url.protocol === desktopScheme && url.hostname === ElectronProtocol.DESKTOP_HOST;
+        } catch {
+          return false;
+        }
+      };
+
+      const watchAuthCallbackLoad = (webContents: AuthCallbackWebContents) => {
+        if (watchedAuthCallbackContents.has(webContents) || typeof webContents.on !== "function") {
+          return;
+        }
+        watchedAuthCallbackContents.add(webContents);
+        webContents.on("did-finish-load", () => {
+          void runPromise(flushAuthCallbacks);
+        });
+      };
+
+      flushAuthCallbacks = Effect.gen(function* () {
+        if (pendingAuthCallbacks.length === 0) return;
+        const mainWindow = yield* electronWindow.currentMainOrFirst;
+        if (Option.isNone(mainWindow)) return;
+        const webContents = readAuthCallbackWebContents(mainWindow.value);
+        if (!webContents || !isDesktopRenderer(webContents)) return;
+        if (typeof webContents.isLoading === "function" && webContents.isLoading()) {
+          watchAuthCallbackLoad(webContents);
+          return;
+        }
+        for (const url of pendingAuthCallbacks.splice(0)) {
+          webContents.send(AUTH_CALLBACK_CHANNEL, url);
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not deliver desktop auth callback", cause),
+        ),
+      );
+
+      const deliverAuthCallback = (value: string | undefined) => {
+        if (!value || readAuthCallbackCode(value) === null) return false;
+        pendingAuthCallbacks.push(value);
+        void runPromise(flushAuthCallbacks);
+        return true;
+      };
 
       const startProviderAuthHandoff = (value: string | undefined) => {
         if (!value) return false;
@@ -199,6 +182,7 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const args = yield* HostProcess.Arguments;
+      for (const value of args) deliverAuthCallback(value);
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
@@ -207,6 +191,7 @@ export const make = Effect.gen(function* () {
       };
       yield* electronApp.on("open-url", (event: { preventDefault: () => void }, url: string) => {
         if (
+          deliverAuthCallback(url) ||
           startProviderAuthHandoff(url) ||
           resumeProviderAuth(url) ||
           openWebLink(url) ||
@@ -219,7 +204,13 @@ export const make = Effect.gen(function* () {
         event.preventDefault();
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
       });
+      yield* electronApp.on("browser-window-created", (_event: unknown, window: object) => {
+        const webContents = readAuthCallbackWebContents(window);
+        if (webContents) watchAuthCallbackLoad(webContents);
+        void runPromise(flushAuthCallbacks);
+      });
       handleSecondInstance = (argv) => {
+        for (const value of argv ?? []) deliverAuthCallback(value);
         if (
           argv?.some(
             (value) =>

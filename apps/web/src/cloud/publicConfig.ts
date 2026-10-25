@@ -1,24 +1,10 @@
-import {
-  clerkFrontendApiHostnameFromPublishableKey,
-  relayClerkTokenOptions,
-} from "@t3tools/shared/relayAuth";
+import { readSupabasePublicConfig } from "@t3tools/shared/auth";
+import { BRAND_HOST } from "@t3tools/shared/brand";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
-import * as Schema from "effect/Schema";
-
-export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
-  "CloudPublicConfigMissingError",
-  {
-    key: Schema.Literal("T3CODE_CLERK_JWT_TEMPLATE"),
-  },
-) {
-  override get message(): string {
-    return `${this.key} is not configured.`;
-  }
-}
 
 export interface CloudPublicConfig {
-  readonly clerkPublishableKey: string | null;
-  readonly clerkJwtTemplate: string | null;
+  readonly supabaseUrl: string | null;
+  readonly supabasePublishableKey: string | null;
   readonly relayUrl: string | null;
   readonly relayTracing: {
     readonly tracesUrl: string | null;
@@ -41,11 +27,15 @@ function normalizeSecureUrl(value: string): string | null {
 }
 
 export function resolveCloudPublicConfig(): CloudPublicConfig {
+  const supabase = readSupabasePublicConfig({
+    COCODE_SUPABASE_URL: import.meta.env.VITE_COCODE_SUPABASE_URL,
+    VITE_COCODE_SUPABASE_URL: import.meta.env.VITE_COCODE_SUPABASE_URL,
+    COCODE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_COCODE_SUPABASE_PUBLISHABLE_KEY,
+    VITE_COCODE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_COCODE_SUPABASE_PUBLISHABLE_KEY,
+  });
   return {
-    clerkPublishableKey: trimNonEmpty(
-      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined,
-    ),
-    clerkJwtTemplate: trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined),
+    supabaseUrl: supabase?.url ?? null,
+    supabasePublishableKey: supabase?.publishableKey ?? null,
     relayUrl: normalizeSecureRelayUrl(
       (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ?? "",
     ),
@@ -62,7 +52,6 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
 }
 
 export function resolveRelayTracingConfig() {
-  // The relay exporter is created during module initialization, so this must be synchronous.
   if (
     typeof window !== "undefined" &&
     window.desktopBridge?.getRelayTelemetryEnabled?.() === false
@@ -79,42 +68,16 @@ export function resolveRelayTracingConfig() {
     : null;
 }
 
-export function hasCloudPublicConfig(): boolean {
-  const config = resolveCloudPublicConfig();
-  if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
-    return false;
-  }
-
-  // Electron has its own auth runtime; development keys also support private browser origins.
-  if (
-    typeof window === "undefined" ||
-    window.desktopBridge !== undefined ||
-    !config.clerkPublishableKey.startsWith("pk_live_")
-  ) {
-    return true;
-  }
-
-  try {
-    // Custom Frontend API hosts use clerk.<production domain>.
-    const domain = clerkFrontendApiHostnameFromPublishableKey(config.clerkPublishableKey).replace(
-      /^clerk\./u,
-      "",
-    );
-    const { hostname, protocol, port } = window.location;
-    return (
-      protocol === "https:" &&
-      port === "" &&
-      (hostname === domain || hostname.endsWith(`.${domain}`))
-    );
-  } catch {
-    return false;
-  }
+function browserOriginAllowed(): boolean {
+  if (typeof window === "undefined" || window.desktopBridge !== undefined) return true;
+  const { hostname, protocol } = window.location;
+  if (protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1")) return true;
+  if (protocol !== "https:" || window.location.port !== "") return false;
+  return hostname === BRAND_HOST || hostname.endsWith(`.${BRAND_HOST}`);
 }
 
-export function resolveRelayClerkTokenOptions() {
-  const { clerkJwtTemplate } = resolveCloudPublicConfig();
-  if (!clerkJwtTemplate) {
-    throw new CloudPublicConfigMissingError({ key: "T3CODE_CLERK_JWT_TEMPLATE" });
-  }
-  return relayClerkTokenOptions(clerkJwtTemplate);
+export function hasCloudPublicConfig(): boolean {
+  const config = resolveCloudPublicConfig();
+  if (!config.supabaseUrl || !config.supabasePublishableKey || !config.relayUrl) return false;
+  return browserOriginAllowed();
 }

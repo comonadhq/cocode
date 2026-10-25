@@ -1,5 +1,7 @@
 # T3 Connect
 
+> CoCode uses Supabase Auth instead of Clerk. See [Supabase setup](../cocode/supabase-setup.md). The rest of this page describes the upstream design.
+
 T3 Connect uses Clerk for cloud identity. The relay manages environment links,
 credentials for reaching environments, and managed tunnel allocations. After
 bootstrap, clients send application traffic through the environment's tunnel

@@ -191,6 +191,28 @@ export const relayDeliveryAttempts = pgTable(
   ],
 );
 
+export const relayCliLoginCodes = pgTable(
+  "relay_cli_login_codes",
+  {
+    codeHash: varchar("code_hash", { length: 64 }).primaryKey(),
+    kind: varchar("kind", { length: 16 }).notNull(),
+    userCode: varchar("user_code", { length: 16 }),
+    codeChallenge: text("code_challenge"),
+    status: varchar("status", { length: 16 }).notNull(),
+    userId: varchar("user_id", { length: 64 }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    expiresIn: integer("expires_in"),
+    expiresAtEpochMs: varchar("expires_at_epoch_ms", { length: 32 }).notNull(),
+    pollIntervalSeconds: integer("poll_interval_seconds").notNull(),
+    nextPollAtEpochMs: varchar("next_poll_at_epoch_ms", { length: 32 }),
+  },
+  (table) => [
+    index("idx_relay_cli_login_codes_user_code").on(table.userCode),
+    index("idx_relay_cli_login_codes_expires_at").on(table.expiresAtEpochMs),
+  ],
+);
+
 export const relayDpopProofs = pgTable(
   "relay_dpop_proofs",
   {

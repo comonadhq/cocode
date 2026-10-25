@@ -14,13 +14,16 @@ describe("resolveCloudPublicConfig", () => {
   it("rejects an insecure relay URL", () => {
     expect(
       resolveCloudPublicConfig({
-        clerk: { publishableKey: "pk_test_example", jwtTemplate: "t3-relay" },
+        supabase: {
+          url: "https://example.supabase.co/auth/v1",
+          publishableKey: "sb_publishable_example",
+        },
         relay: { url: "http://relay.example.test" },
       }),
     ).toEqual({
-      clerk: {
-        publishableKey: "pk_test_example",
-        jwtTemplate: "t3-relay",
+      supabase: {
+        url: "https://example.supabase.co",
+        publishableKey: "sb_publishable_example",
       },
       relay: {
         url: null,
