@@ -24,6 +24,8 @@ concurrency:
 jobs:
   fingerprint:
     name: Native fingerprint diff
+    # Store OTA batching is an upstream release concern. This fork does not ship store builds.
+    if: github.repository == 'pingdotgg/t3code'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read

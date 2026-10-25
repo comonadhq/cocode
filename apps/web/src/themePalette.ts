@@ -1486,18 +1486,20 @@ export function resolveThemeAppearance(
   if (mode === "system") {
     if (halves?.[systemAppearance]) return systemAppearance;
     const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, systemAppearance) === null
+    // The default Comonad palette is dark-only. Named themes still follow the OS.
+    if (!definition) return "dark";
+    return getThemeColorsForMode(definition, systemAppearance) === null
       ? definition.appearance
       : systemAppearance;
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
     const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, mode) === null
-      ? definition.appearance
-      : mode;
+    if (!definition) return "dark";
+    return getThemeColorsForMode(definition, mode) === null ? definition.appearance : mode;
   }
-  return getThemePreferenceMode(theme) ?? "light";
+  if (isUnthemedBuiltinPreference(theme)) return "dark";
+  return getThemePreferenceMode(theme) ?? "dark";
 }
 
 export function resolveDesktopTheme(
@@ -1509,22 +1511,34 @@ export function resolveDesktopTheme(
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
   if (mode === "system") {
     const definition = getThemeDefinition(theme);
+    if (!definition) {
+      // A lone dark half never paints a light surface. A light half still tracks the OS,
+      // because a dark OS falls through to the dark default palette.
+      if (halves?.dark !== undefined && halves.light === undefined) return "dark";
+      if (halves?.light !== undefined) return "system";
+      return "dark";
+    }
     const hasLightMode =
-      halves?.light !== undefined ||
-      (definition !== null && getThemeColorsForMode(definition, "light") !== null);
+      halves?.light !== undefined || getThemeColorsForMode(definition, "light") !== null;
     const hasDarkMode =
-      halves?.dark !== undefined ||
-      (definition !== null && getThemeColorsForMode(definition, "dark") !== null);
-    return definition && (!hasLightMode || !hasDarkMode) ? definition.appearance : "system";
+      halves?.dark !== undefined || getThemeColorsForMode(definition, "dark") !== null;
+    return !hasLightMode || !hasDarkMode ? definition.appearance : "system";
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
     const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, mode) === null
-      ? definition.appearance
-      : mode;
+    if (!definition) return "dark";
+    return getThemeColorsForMode(definition, mode) === null ? definition.appearance : mode;
   }
+  if (isUnthemedBuiltinPreference(theme)) return "dark";
   return getThemePreferenceMode(theme) ?? "system";
+}
+
+function isUnthemedBuiltinPreference(theme: ThemePreference): boolean {
+  return (
+    getThemeDefinition(theme) === null &&
+    (theme === "light" || theme === "dark" || theme === "system")
+  );
 }
 
 export function isKnownThemePreference(theme: string): boolean {
