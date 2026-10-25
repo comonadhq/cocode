@@ -1,0 +1,17 @@
+{
+  "name": "@cocode/mobile-terminal-native",
+  "version": "0.0.0",
+  "private": true,
+  "expo-module": {
+    "ios": {
+      "modules": [
+        "CoCodeTerminalModule"
+      ]
+    },
+    "android": {
+      "modules": [
+        "expo.modules.cocodeterminal.CoCodeTerminalModule"
+      ]
+    }
+  }
+}

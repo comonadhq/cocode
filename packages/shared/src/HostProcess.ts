@@ -1,0 +1,100 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as NodeDns from "node:dns";
+import * as NodeOS from "node:os";
+import * as NodeSea from "node:sea";
+
+export const Platform = Context.Reference<NodeJS.Platform>("@cocode/shared/HostProcess/Platform", {
+  defaultValue: () => process.platform,
+});
+
+export const Architecture = Context.Reference<NodeJS.Architecture>(
+  "@cocode/shared/HostProcess/Architecture",
+  {
+    defaultValue: () => process.arch,
+  },
+);
+
+export const Hostname = Context.Reference<string>("@cocode/shared/HostProcess/Hostname", {
+  defaultValue: () => NodeOS.hostname(),
+});
+
+export const Username = Context.Reference<string | null>("@cocode/shared/HostProcess/Username", {
+  defaultValue: () => {
+    try {
+      return NodeOS.userInfo().username.trim() || null;
+    } catch {
+      return null;
+    }
+  },
+});
+
+export const HomeDirectory = Context.Reference<string>(
+  "@cocode/shared/HostProcess/HomeDirectory",
+  {
+    defaultValue: () => NodeOS.homedir(),
+  },
+);
+
+export const Environment = Context.Reference<NodeJS.ProcessEnv>(
+  "@cocode/shared/HostProcess/Environment",
+  {
+    defaultValue: () => process.env,
+  },
+);
+
+export const WorkingDirectory = Context.Reference<string>(
+  "@cocode/shared/HostProcess/WorkingDirectory",
+  {
+    defaultValue: () => process.cwd(),
+  },
+);
+
+export const ExecutablePath = Context.Reference<string>(
+  "@cocode/shared/HostProcess/ExecutablePath",
+  {
+    defaultValue: () => process.execPath,
+  },
+);
+
+export const Arguments = Context.Reference<ReadonlyArray<string>>(
+  "@cocode/shared/HostProcess/Arguments",
+  {
+    defaultValue: () => process.argv,
+  },
+);
+
+/** Original shell command spelling; argv[0] and execPath instead identify the resolved binary. */
+export const InvokedAs = Context.Reference<string>("@cocode/shared/HostProcess/InvokedAs", {
+  defaultValue: () => process.argv0,
+});
+
+export const IsExecutable = Context.Reference<boolean>("@cocode/shared/HostProcess/IsExecutable", {
+  defaultValue: () => NodeSea.isSea(),
+});
+
+/** Includes hostname-resolved addresses absent from interfaces, such as Debian's 127.0.1.1 used by Firefox locks. */
+export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
+  "@cocode/shared/HostProcess/Addresses",
+  {
+    defaultValue: () =>
+      Effect.gen(function* () {
+        const interfaces = Object.values(NodeOS.networkInterfaces())
+          .flat()
+          .flatMap((entry) => (entry ? [entry.address] : []));
+        const resolved = yield* Effect.tryPromise(() =>
+          NodeDns.promises.lookup(NodeOS.hostname(), { all: true }),
+        ).pipe(
+          Effect.map((entries) => entries.map((entry) => entry.address)),
+          Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+        );
+        return new Set([...interfaces, ...resolved]);
+      }),
+  },
+);
+
+export const UserId = Context.Reference<number | undefined>("@cocode/shared/HostProcess/UserId", {
+  defaultValue: () => process.getuid?.(),
+});
+
+export const isWindows = Effect.map(Platform, (platform) => platform === "win32");
