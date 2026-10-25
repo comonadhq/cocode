@@ -17,7 +17,7 @@ const APP_DISPLAY_NAME = isDevelopment ? "CoCode (Dev)" : "CoCode (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `uk.co.comonad.cocode.dev.${devBundleIdSuffix || "local"}`
   : "uk.co.comonad.cocode";
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
+const APP_PROTOCOL_SCHEMES = isDevelopment ? ["cocode-dev"] : ["cocode"];
 const LAUNCHER_VERSION = 20;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
