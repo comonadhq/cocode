@@ -1,5 +1,5 @@
 import { requestSignInDialog, useAuth } from "../auth/AuthProvider";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@cocode/contracts";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -56,7 +56,7 @@ export function HostedEmptyState() {
               </Button>
             ) : (
               <ol className="w-full space-y-4 text-left">
-                {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
+                {cloudEnabled ? <CoCodeConnectSteps /> : <PairingSteps />}
               </ol>
             )}
           </EmptyContent>
@@ -66,7 +66,7 @@ export function HostedEmptyState() {
   );
 }
 
-function T3ConnectSteps() {
+function CoCodeConnectSteps() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   // Adding the first computer unmounts this screen. Wait for all health checks
   // so every compatible registration is queued before that happens.
@@ -90,7 +90,7 @@ function T3ConnectSteps() {
         )}
       </SetupStep>
       <SetupStep number={2}>
-        <RunOnComputer command="npx t3 connect" />
+        <RunOnComputer command="npx cocode connect" />
         {isSignedIn ? (
           <div className="mt-4 space-y-1.5">
             <CloudEnvironmentConnectRows
@@ -121,7 +121,7 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <RunOnComputer command="npx t3 pair" />
+        <RunOnComputer command="npx cocode pair" />
       </SetupStep>
       <SetupStep number={2}>
         <Button render={<Link to="/settings/connections" />} size="sm">

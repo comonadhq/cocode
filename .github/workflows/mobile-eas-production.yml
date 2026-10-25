@@ -75,12 +75,13 @@ concurrency:
 jobs:
   production:
     name: EAS ${{ inputs.profile || 'production' }} ${{ github.event_name == 'push' && 'auto' || inputs.mode }}
-    if: github.repository == 'pingdotgg/t3code'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    if: github.repository == 'vahaah/cocode'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
       APP_VARIANT: production
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - name: Validate TestFlight inputs
@@ -134,7 +135,7 @@ jobs:
           cache: true
           run-install: |
             args:
-              - --filter=@t3tools/mobile...
+              - --filter=@cocode/mobile...
 
       - name: Expose pnpm
         if: steps.expo-token.outputs.present == 'true'
@@ -183,10 +184,10 @@ jobs:
             const path = "apps/mobile/app.config.ts";
             const source = fs.readFileSync(path, "utf8");
             const next = source.replace(
-              /^(  version: repoEnv\.T3CODE_MOBILE_VERSION \?\? ")[^"]+(".*)$/m,
+              /^(  version: repoEnv\.COCODE_MOBILE_VERSION \?\? ")[^"]+(".*)$/m,
               `$1${process.env.RELEASE_VERSION}$2`,
             );
-            if (next === source && !source.includes(`  version: repoEnv.T3CODE_MOBILE_VERSION ?? "${process.env.RELEASE_VERSION}"`)) {
+            if (next === source && !source.includes(`  version: repoEnv.COCODE_MOBILE_VERSION ?? "${process.env.RELEASE_VERSION}"`)) {
               throw new Error("Could not update app version");
             }
             fs.writeFileSync(path, next);
@@ -214,8 +215,8 @@ jobs:
           MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
         run: |
           if [ "$MOBILE_BUILD_PROFILE" = "testflight" ]; then
-            T3CODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.T3CODE_MOBILE_VERSION')"
-            export T3CODE_MOBILE_VERSION
+            COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
+            export COCODE_MOBILE_VERSION
           fi
           version="$(npx expo config --json --type public | jq -r '.version')"
           {
@@ -267,8 +268,8 @@ jobs:
           OTA_MESSAGE: ${{ inputs.message || format('Production OTA ({0})', github.sha) }}
         run: |
           if [ "$MOBILE_BUILD_PROFILE" = "testflight" ]; then
-            T3CODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.T3CODE_MOBILE_VERSION')"
-            export T3CODE_MOBILE_VERSION
+            COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
+            export COCODE_MOBILE_VERSION
           fi
           eas update \
             --channel production \
@@ -292,10 +293,10 @@ jobs:
           for target in ios:production ios:testflight android:production; do
             platform="${target%%:*}"
             profile="${target#*:}"
-            unset T3CODE_MOBILE_VERSION
+            unset COCODE_MOBILE_VERSION
             if [ "$profile" = "testflight" ]; then
-              T3CODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.T3CODE_MOBILE_VERSION')"
-              export T3CODE_MOBILE_VERSION
+              COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
+              export COCODE_MOBILE_VERSION
             fi
             version="$(npx expo config --json --type public | jq -r '.version')"
             # eas-cli prints an environment-loaded notice to stdout before the

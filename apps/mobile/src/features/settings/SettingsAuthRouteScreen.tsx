@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
+import { CoCodeConnectProfilePage } from "../cloud/CoCodeConnectProfilePage";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import {
   sendEmailSignInCode,
@@ -124,7 +124,7 @@ function ConfiguredSettingsAuthRouteScreen() {
             />
             {error ? <Text className="text-sm text-danger-foreground">{error}</Text> : null}
           </View>
-          <T3ConnectProfilePage />
+          <CoCodeConnectProfilePage />
         </View>
       ) : isLoaded ? (
         <ScrollView

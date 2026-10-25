@@ -9,9 +9,9 @@ export const tweets = [
   {
     handle: "QuinnyPig",
     content:
-      "Of course @theo is gonna favor his own product.\n\nBut I don’t have a horse in this race, so believe me when I say T3 code is freaking transformational.",
+      "Of course @theo is gonna favor his own product.\n\nBut I don’t have a horse in this race, so believe me when I say CoCode code is freaking transformational.",
     excerpt:
-      "...I don’t have a horse in this race, so believe me when I say T3 code is freaking transformational.",
+      "...I don’t have a horse in this race, so believe me when I say CoCode code is freaking transformational.",
     link: "https://x.com/QuinnyPig/status/2089581739887014376",
   },
   {
@@ -28,7 +28,7 @@ export const tweets = [
   },
   {
     handle: "developedbyed",
-    content: "might say alpha but T3 code is pretty awesome, really fast too",
+    content: "might say alpha but CoCode code is pretty awesome, really fast too",
     link: "https://x.com/developedbyed/status/2030627970532921605",
   },
   {
@@ -54,9 +54,9 @@ export const tweets = [
   {
     handle: "aronprins",
     content:
-      "CoCode works better than Claude and Codex combined… and T3 actually combines then (and more!) 🤯\n\nHuge shoutout to @theo and @jullerino\n\nAmazing product fellers 🔥🙌",
+      "CoCode works better than Claude and Codex combined… and CoCode actually combines then (and more!) 🤯\n\nHuge shoutout to @theo and @jullerino\n\nAmazing product fellers 🔥🙌",
     excerpt:
-      "CoCode works better than Claude and Codex combined… and T3 actually combines then (and more!)",
+      "CoCode works better than Claude and Codex combined… and CoCode actually combines then (and more!)",
     link: "https://x.com/aronprins/status/2089761738358915267",
   },
   {
@@ -86,7 +86,7 @@ export const tweets = [
   {
     handle: "pocarles",
     content:
-      "Only using Codex and T3 now.\n\nI thought all AI coding harnesses had roughly the same impact. Using CoCode taught me how wrong I was. The interface between you and the model changes everything.",
+      "Only using Codex and CoCode now.\n\nI thought all AI coding harnesses had roughly the same impact. Using CoCode taught me how wrong I was. The interface between you and the model changes everything.",
     excerpt:
       "Using CoCode taught me how wrong I was. The interface between you and the model changes everything.",
     link: "https://x.com/pocarles/status/2054673964274758046",
@@ -94,7 +94,7 @@ export const tweets = [
   {
     handle: "BennettBuhner",
     content:
-      "CoCode is literally Codex but better; all your favorite models and harnesses, accessible anywhere! The app is great but the website is even greater, so instead of needing to SSH into a machine, T3 IS my SSH!",
+      "CoCode is literally Codex but better; all your favorite models and harnesses, accessible anywhere! The app is great but the website is even greater, so instead of needing to SSH into a machine, CoCode IS my SSH!",
     excerpt:
       "CoCode is literally Codex but better; all your favorite models and harnesses, accessible anywhere.",
     link: "https://x.com/BennettBuhner/status/2054667115697754387",
@@ -108,12 +108,12 @@ export const tweets = [
   {
     handle: "Shay_Benshabtay",
     content:
-      "T3 code is not perfect, but it's damn good. Open and fun , I can make my own fork for my uses and use the great tooling with my own needs.",
+      "CoCode code is not perfect, but it's damn good. Open and fun , I can make my own fork for my uses and use the great tooling with my own needs.",
     link: "https://x.com/Shay_Benshabtay/status/2054668503857156326",
   },
   {
     handle: "iamkaffe",
-    content: "T3Code was the first one to truly care about Linux users.",
+    content: "CoCode was the first one to truly care about Linux users.",
     link: "https://x.com/iamkaffe/status/2054675539311411280",
   },
   {
@@ -132,12 +132,12 @@ export const tweets = [
   {
     handle: "Josikinz",
     content:
-      "T3 code is better because it’s like if the codex Mac app didn’t make my computer run like shit 😋",
+      "CoCode code is better because it’s like if the codex Mac app didn’t make my computer run like shit 😋",
     link: "https://x.com/Josikinz/status/2030367951694745870",
   },
   {
     handle: "mil000",
-    content: "T3 code saved my relationship!",
+    content: "CoCode code saved my relationship!",
     link: "https://x.com/mil000/status/2030120041451246071",
   },
 ] satisfies Tweet[];

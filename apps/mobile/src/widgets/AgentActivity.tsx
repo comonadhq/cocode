@@ -229,7 +229,7 @@ export function AgentActivity(
     <HStack
       modifiers={[frame({ width: height * 1.5, height }), foregroundStyle(color), ...modifiers]}
     >
-      <Image assetName="T3Mark" modifiers={[resizable()]} />
+      <Image assetName="CoCodeMark" modifiers={[resizable()]} />
     </HStack>
   );
 

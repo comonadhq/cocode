@@ -4,8 +4,8 @@ export const config: VercelConfig = {
   git: {
     deploymentEnabled: false,
   },
-  installCommand: "npm install -g vite-plus && vp install --filter '@t3tools/marketing...'",
-  buildCommand: "vp run --filter @t3tools/marketing build",
+  installCommand: "npm install -g vite-plus && vp install --filter '@cocode/marketing...'",
+  buildCommand: "vp run --filter @cocode/marketing build",
   outputDirectory: "dist",
   // curl | sh requires plain, uncompressed scripts with no cache across deploys.
   headers: [

@@ -40,8 +40,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
-      ? { current: "cocode-dev", legacy: "T3 Code (Dev)" }
-      : { current: "cocode", legacy: "T3 Code (Alpha)" };
+      ? { current: "cocode-dev", legacy: "CoCode (Dev)" }
+      : { current: "cocode", legacy: "CoCode (Alpha)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -52,7 +52,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
             DesktopUserDataInitializationError.fromFileSystem(cause, "inspect", resourcePath),
           ),
         );
-    // Development profiles stay in their own directory so this fork does not open a T3 Code dev profile.
+    // Development profiles stay in their own directory so this fork does not open a CoCode dev profile.
     if (input.isDevelopment) {
       return destinationPath;
     }
@@ -61,11 +61,11 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const destinationState = path.join(destinationPath, "Local State");
     if (yield* inspect(destinationState)) return destinationPath;
     const legacyState = path.join(legacyPath, "Local State");
-    // The profile this fork replaces is t3code-v2. Older names are only fallbacks.
+    // The profile this fork replaces is cocode-v2. Older names are only fallbacks.
     const sourceCandidates = [
-      path.join(input.appDataDirectory, "t3code-v2", "Local State"),
+      path.join(input.appDataDirectory, "cocode-v2", "Local State"),
       legacyState,
-      path.join(input.appDataDirectory, "t3code", "Local State"),
+      path.join(input.appDataDirectory, "cocode", "Local State"),
     ];
     let sourceState: string | undefined;
     for (const candidate of sourceCandidates) {

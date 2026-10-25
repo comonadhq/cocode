@@ -18,7 +18,7 @@ import {
   PreviewAutomationError,
   type RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -118,7 +118,7 @@ export class McpClientAuthenticator extends Context.Service<
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
   }
->()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
+>()("cocode/mcp/McpHttpServer/McpClientAuthenticator") {}
 
 type AuthenticatedHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -746,23 +746,23 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
 const HANDOFF_TOOLS: ReadonlySet<string> = new Set([
   "delegate_task",
   "create_threads",
-  "t3_thread_launch",
-  "t3_thread_send",
-  "t3_thread_send_attachments",
-  "t3_thread_fork",
-  "t3_thread_merge_back",
-  "t3_queue_edit",
-  "t3_queue_promote_to_steer",
-  "t3_pending_request_respond",
+  "cocode_thread_launch",
+  "cocode_thread_send",
+  "cocode_thread_send_attachments",
+  "cocode_thread_fork",
+  "cocode_thread_merge_back",
+  "cocode_queue_edit",
+  "cocode_queue_promote_to_steer",
+  "cocode_pending_request_respond",
   "schedule_task",
   "run_scheduled_task_now",
 ]);
 
 /** Handoff tools whose result is only `{ sequence }`; their input names the receiving thread. */
 const INPUT_TARGET_TOOLS: ReadonlySet<string> = new Set([
-  "t3_queue_edit",
-  "t3_queue_promote_to_steer",
-  "t3_pending_request_respond",
+  "cocode_queue_edit",
+  "cocode_queue_promote_to_steer",
+  "cocode_pending_request_respond",
 ]);
 
 const resultThreadKeys = ["childThreadId", "targetThreadId", "boundThreadId", "threadId"] as const;

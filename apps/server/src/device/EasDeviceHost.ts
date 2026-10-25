@@ -11,7 +11,7 @@ import {
   DeviceOperationError,
   type DevicePlatform,
   type EasDeviceHostConfig,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -28,8 +28,8 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
+import * as HostProcess from "@cocode/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import * as DeviceHost from "./DeviceHost.ts";
@@ -730,7 +730,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
     agentEndpoint: (deviceId) =>
       Option.match(sessionFor(deviceId), {
         onNone: () => Effect.fail(unavailable("This EAS Simulator device is no longer running.")),
-        // agent-device selects the simulator by its UDID, not the session id T3 shows.
+        // agent-device selects the simulator by its UDID, not the session id CoCode shows.
         onSome: (session) => Effect.succeed({ ...session.agent, agentDeviceId: session.udid }),
       }),
     endsDevices: true,

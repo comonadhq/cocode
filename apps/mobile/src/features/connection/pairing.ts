@@ -1,14 +1,14 @@
-import { BRAND_PROTOCOL, BRAND_PROTOCOL_DEV, BRAND_PROTOCOL_PREVIEW } from "@t3tools/shared/brand";
-import { readHostedPairingRequest } from "@t3tools/shared/remote";
+import { BRAND_PROTOCOL, BRAND_PROTOCOL_DEV, BRAND_PROTOCOL_PREVIEW } from "@cocode/shared/brand";
+import { readHostedPairingRequest } from "@cocode/shared/remote";
 import * as Schema from "effect/Schema";
 
 const PAIRING_DEEP_LINK_PROTOCOLS = new Set([
   `${BRAND_PROTOCOL}:`,
   `${BRAND_PROTOCOL_DEV}:`,
   `${BRAND_PROTOCOL_PREVIEW}:`,
-  "t3code:",
-  "t3code-dev:",
-  "t3code-preview:",
+  "cocode:",
+  "cocode-dev:",
+  "cocode-preview:",
 ]);
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";

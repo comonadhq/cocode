@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { hostFreezeNotice } from "@t3tools/client-runtime/connection";
+import { hostFreezeNotice } from "@cocode/client-runtime/connection";
 import { useEffect, useRef } from "react";
 
 import { environmentSummaries } from "../state/presentation";

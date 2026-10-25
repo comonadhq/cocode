@@ -23,9 +23,9 @@ import {
   supabaseRemoteJwkSet,
   SupabaseTokenRejected,
   verifySupabaseAccessToken,
-} from "@t3tools/shared/auth";
-import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
-import * as HttpObservability from "@t3tools/shared/httpObservability";
+} from "@cocode/shared/auth";
+import { encodeOAuthScope } from "@cocode/shared/oauthScope";
+import * as HttpObservability from "@cocode/shared/httpObservability";
 
 import {
   RelayApi,
@@ -56,12 +56,12 @@ import {
   RelayManagedEndpointRecoveryProofPayload,
   type RelayDpopAccessTokenScope,
   RelayInternalError,
-} from "@t3tools/contracts/relay";
+} from "@cocode/contracts/relay";
 import {
   normalizeRelayIssuer,
   RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
   verifyRelayJwt,
-} from "@t3tools/shared/relayJwt";
+} from "@cocode/shared/relayJwt";
 
 import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
 import * as AgentActivityRows from "../agentActivity/AgentActivityRows.ts";
@@ -595,7 +595,7 @@ export const verifyEnvironmentTunnelRecoveryProof = Effect.fn(
     publicKey: input.environmentPublicKey,
     token: input.proof,
     typ: RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
-    issuer: `t3-env:${input.environmentId}`,
+    issuer: `cocode-env:${input.environmentId}`,
     audience: normalizeRelayIssuer(config.relayIssuer),
     nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
   }).pipe(

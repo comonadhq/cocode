@@ -1,6 +1,6 @@
-import { readSupabasePublicConfig } from "@t3tools/shared/auth";
-import { BRAND_HOST } from "@t3tools/shared/brand";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { readSupabasePublicConfig } from "@cocode/shared/auth";
+import { BRAND_HOST } from "@cocode/shared/brand";
+import { normalizeSecureRelayUrl } from "@cocode/shared/relayUrl";
 
 export interface CloudPublicConfig {
   readonly supabaseUrl: string | null;
@@ -37,7 +37,7 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
     supabaseUrl: supabase?.url ?? null,
     supabasePublishableKey: supabase?.publishableKey ?? null,
     relayUrl: normalizeSecureRelayUrl(
-      (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ?? "",
+      (import.meta.env.VITE_COCODE_RELAY_URL as string | undefined) ?? "",
     ),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(

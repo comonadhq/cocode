@@ -69,7 +69,7 @@ jobs:
           cache: true
           run-install: |
             args:
-              - --filter=t3code-relay...
+              - --filter=cocode-relay...
 
       # Destroy also runs the preview tunnel sweep, which is part of the stack.
       - name: Preview stages are not provisioned
@@ -172,7 +172,7 @@ jobs:
           cache: true
           run-install: |
             args:
-              - --filter=t3code-relay...
+              - --filter=cocode-relay...
 
       - name: Preview stages are not provisioned
         if: steps.eligible.outputs.eligible == 'yes'

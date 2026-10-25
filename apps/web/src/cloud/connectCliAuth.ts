@@ -1,7 +1,7 @@
 import {
   connectLoopbackRedirectUri,
   type ConnectAuthorizeRequest,
-} from "@t3tools/shared/connectAuth";
+} from "@cocode/shared/connectAuth";
 
 import type { AuthSessionTokens } from "../auth/AuthProvider";
 import { isHostedStaticApp } from "../hostedPairing";

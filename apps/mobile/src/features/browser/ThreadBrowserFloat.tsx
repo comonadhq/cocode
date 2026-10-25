@@ -1,6 +1,6 @@
 import { useIsFocused } from "@react-navigation/native";
-import type { EnvironmentId, PreviewSessionSnapshot, ThreadId } from "@t3tools/contracts";
-import { previewPdfAssetUrl } from "@t3tools/shared/preview";
+import type { EnvironmentId, PreviewSessionSnapshot, ThreadId } from "@cocode/contracts";
+import { previewPdfAssetUrl } from "@cocode/shared/preview";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";

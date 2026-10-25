@@ -1,14 +1,14 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import * as Dialog from "../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
   threadRuntimeIsActive,
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+} from "@cocode/client-runtime/state/shell";
+import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
+import { threadFamilyRead, type ThreadFamilyRead } from "@cocode/client-runtime/state/threads";
+import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
 import {
   AuthOrchestrationOperateScope,
   CommandId,
@@ -16,8 +16,8 @@ import {
   DEFAULT_RUNTIME_MODE,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type MessageId,
-} from "@t3tools/contracts";
-import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
+} from "@cocode/contracts";
+import { buildTemporaryWorktreeBranchName } from "@cocode/shared/git";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useRef, useState } from "react";

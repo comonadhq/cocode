@@ -106,7 +106,7 @@ describe("DesktopBackendPool", () => {
               mode: "desktop",
               noBrowser: true,
               port: 3774,
-              t3Home: "/tmp/t3",
+              cocodeHome: "/tmp/cocode",
               host: "127.0.0.1",
               desktopBootstrapToken: "token",
               tailscaleServeEnabled: false,

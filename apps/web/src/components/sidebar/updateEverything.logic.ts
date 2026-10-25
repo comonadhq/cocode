@@ -1,6 +1,6 @@
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
-import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
-import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
+import type { EnvironmentId, ServerConfig } from "@cocode/contracts";
+import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
 
 import {
   resolveServerSelfUpdateCapability,

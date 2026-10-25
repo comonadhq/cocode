@@ -22,7 +22,7 @@ describe("connectCliAuth", () => {
   it("exchanges the signed-in session for a loopback callback", async () => {
     vi.stubEnv("VITE_COCODE_SUPABASE_URL", "https://rlzaoxidibcvuoizoimh.supabase.co");
     vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_example");
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://relay.example.test");
+    vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay.example.test");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ code: "loopback-code" })),

@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/shared",
+  "name": "@cocode/shared",
   "private": true,
   "type": "module",
   "exports": {
@@ -151,9 +151,9 @@
       "types": "./src/projectSettings.ts",
       "import": "./src/projectSettings.ts"
     },
-    "./t3ProjectFile": {
-      "types": "./src/t3ProjectFile.ts",
-      "import": "./src/t3ProjectFile.ts"
+    "./cocodeProjectFile": {
+      "types": "./src/cocodeProjectFile.ts",
+      "import": "./src/cocodeProjectFile.ts"
     },
     "./orchestrationTiming": {
       "types": "./src/orchestrationTiming.ts",
@@ -210,6 +210,10 @@
     "./brand": {
       "types": "./src/brand.ts",
       "import": "./src/brand.ts"
+    },
+    "./legacyIdentity": {
+      "types": "./src/legacyIdentity.ts",
+      "import": "./src/legacyIdentity.ts"
     },
     "./cliArgs": {
       "types": "./src/cliArgs.ts",
@@ -391,9 +395,9 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
-    "./t3McpToolPresentation": {
-      "types": "./src/t3McpToolPresentation.ts",
-      "import": "./src/t3McpToolPresentation.ts"
+    "./cocodeMcpToolPresentation": {
+      "types": "./src/cocodeMcpToolPresentation.ts",
+      "import": "./src/cocodeMcpToolPresentation.ts"
     },
     "./Array": {
       "types": "./src/Array.ts",
@@ -507,7 +511,7 @@
   "dependencies": {
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@t3tools/contracts": "workspace:*",
+    "@cocode/contracts": "workspace:*",
     "effect": "catalog:",
     "jose": "catalog:",
     "mdast-util-directive": "catalog:",

@@ -4,8 +4,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { MenuAction } from "@react-native-menu/menu";
-import { EnvironmentId } from "@t3tools/contracts";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { EnvironmentId } from "@cocode/contracts";
+import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 import { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 
@@ -111,7 +111,7 @@ function AttachmentDocumentBody(props: {
                           selectable
                           className={
                             rowIndex === 0
-                              ? "text-sm font-t3-semibold text-foreground"
+                              ? "text-sm font-cocode-semibold text-foreground"
                               : "text-sm text-foreground"
                           }
                         >

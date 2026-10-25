@@ -1,8 +1,8 @@
 import { BRAND_ACCENT, BRAND_PALETTE } from "./brand.ts";
 
-export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
+export const BUILT_IN_THEME_IDS = ["cocode-chat", "grove", "ocean", "ember", "iris"] as const;
 
-export const MOBILE_DEFAULT_THEME_ID = "t3-code";
+export const MOBILE_DEFAULT_THEME_ID = "cocode";
 
 export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
 
@@ -12,11 +12,11 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   ...BUILT_IN_THEME_IDS,
-  "t3-chat-dark",
-  "t3-grove",
-  "t3-ocean",
-  "t3-ember",
-  "t3-iris",
+  "cocode-chat-dark",
+  "cocode-grove",
+  "cocode-ocean",
+  "cocode-ember",
+  "cocode-iris",
 ]);
 
 /** The mobile default id is valid in saved themes but cannot be published because web/desktop cannot resolve it. */
@@ -175,13 +175,13 @@ function comonadThemeColors(): ThemeColors {
   };
 }
 
-export const T3_CODE_LIGHT_THEME_COLORS: ThemeColors = comonadThemeColors();
+export const COCODE_LIGHT_THEME_COLORS: ThemeColors = comonadThemeColors();
 
-export const T3_CODE_DARK_THEME_COLORS: ThemeColors = comonadThemeColors();
+export const COCODE_DARK_THEME_COLORS: ThemeColors = comonadThemeColors();
 
-export const T3_CHAT_THEME: ThemeDefinition = {
-  id: "t3-chat",
-  label: "T3 Chat",
+export const COCODE_CHAT_THEME: ThemeDefinition = {
+  id: "cocode-chat",
+  label: "CoCode Chat",
   appearance: "light",
   colors: {
     canvas: "oklch(0.982446 0.010114 325.653)",
@@ -855,7 +855,7 @@ export const IRIS_THEME: ThemeDefinition = {
 };
 
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
-  T3_CHAT_THEME,
+  COCODE_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
   EMBER_THEME,

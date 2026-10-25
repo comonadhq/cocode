@@ -67,7 +67,7 @@ jobs:
           cache: true
           run-install: |
             args:
-              - --filter=t3code-relay...
+              - --filter=cocode-relay...
 
       - name: Preview stages are not provisioned
         run: |

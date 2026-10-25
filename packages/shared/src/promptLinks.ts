@@ -182,7 +182,7 @@ export function buildNewThreadLink(input: {
   return url.toString();
 }
 
-const APP_SCHEME = /^(?:cocode|t3code)(?:-[a-z]+)?:$/;
+const APP_SCHEME = /^(?:cocode|cocode)(?:-[a-z]+)?:$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(

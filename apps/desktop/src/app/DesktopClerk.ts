@@ -5,11 +5,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 
-import { readAuthCallbackCode } from "@t3tools/shared/auth";
-import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
-import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
+import { readAuthCallbackCode } from "@cocode/shared/auth";
+import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@cocode/shared/codexAuthHandoff";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import { promptLinkAppPath } from "@cocode/shared/promptLinks";
+import { providerAuthReturnUrl } from "@cocode/shared/providerAuthReturnUrl";
 import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
@@ -45,7 +45,7 @@ export class DesktopClerk extends Context.Service<
       | Scope.Scope
     >;
   }
->()("@t3tools/desktop/app/DesktopClerk") {}
+>()("@cocode/desktop/app/DesktopClerk") {}
 
 /** @public */
 export const make = Effect.gen(function* () {

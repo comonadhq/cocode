@@ -1,5 +1,5 @@
-import { AuthPreviewOperateScope } from "@t3tools/contracts";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { AuthPreviewOperateScope } from "@cocode/contracts";
+import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useState } from "react";

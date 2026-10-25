@@ -1,0 +1,156 @@
+{
+  "skipDirectoryNames": [
+    ".git",
+    ".repos",
+    ".turbo",
+    ".vite-plus",
+    "Vendor",
+    "coverage",
+    "dist",
+    "dist-electron",
+    "node_modules"
+  ],
+  "skipPathSuffixes": [
+    ".a",
+    ".dylib",
+    ".exe",
+    ".gif",
+    ".gz",
+    ".icns",
+    ".ico",
+    ".jpg",
+    ".jpeg",
+    ".node",
+    ".otf",
+    ".pdf",
+    ".png",
+    ".so",
+    ".tgz",
+    ".ttf",
+    ".wasm",
+    ".webp",
+    ".woff",
+    ".woff2",
+    ".zip"
+  ],
+  "exemptPaths": [
+    "LICENSE",
+    "scripts/cocode-rename.rules.json",
+    "scripts/cocode-rename.mjs",
+    "scripts/cocode-rename-check.mjs",
+    "scripts/cocode-rename.test.mjs",
+    "scripts/legacy-env.mjs",
+    "scripts/sync-upstream.sh",
+    "packages/shared/src/legacyIdentity.ts",
+    "packages/shared/src/legacyIdentity.test.ts",
+    "packages/contracts/src/legacyWire.ts",
+    "packages/contracts/src/legacyWire.test.ts",
+    "scripts/legacy-env.test.mjs",
+    "docs/cocode/upstream-sync.md",
+    ".github/workflows/sync-upstream.yml"
+  ],
+  "preserve": [
+    {
+      "id": "repo-guard",
+      "reason": "GitHub Actions compares github.repository to upstream so this fork does not take Blacksmith-only jobs.",
+      "pattern": "github\\.repository == ['\"]pingdotgg/t3code['\"]"
+    },
+    {
+      "id": "upstream-https",
+      "reason": "The upstream git remote URL. Paths under the repo (/pull, /issues) are not the remote itself.",
+      "pattern": "https://github\\.com/pingdotgg/t3code(?:\\.git)?(?![\\w/])"
+    },
+    {
+      "id": "upstream-ssh",
+      "reason": "The upstream git remote URL.",
+      "pattern": "git@github\\.com:pingdotgg/t3code(?:\\.git)?(?![\\w/])"
+    },
+    {
+      "id": "upstream-cafe",
+      "reason": "The upstream git.cafe mirror remote URL.",
+      "pattern": "https://git\\.cafe/pingdotgg/t3code(?:\\.git)?(?![\\w/])"
+    },
+    {
+      "id": "mit-copyright",
+      "reason": "Original MIT copyright attribution. The LICENSE file is exempt entirely.",
+      "pattern": "Copyright \\(c\\) 2026 T3 Tools Inc\\."
+    },
+    {
+      "id": "ghostty-branch",
+      "reason": "Third-party Ghostty branch name. Renaming it would point at a branch that does not exist.",
+      "pattern": "t3code/custom-io-ordered-feed"
+    },
+    {
+      "id": "markdown-tarball",
+      "reason": "Vendored tarball filename. The version token is inside the archive's own package.json.",
+      "pattern": "react-native-enriched-markdown-1\\.2\\.0-t3\\.16-8d2f84a8\\.tgz"
+    },
+    {
+      "id": "markdown-version",
+      "reason": "Version string packed inside the vendored markdown tarball.",
+      "pattern": "1\\.2\\.0-t3\\.16"
+    },
+    {
+      "id": "screens-tarball",
+      "reason": "Vendored react-native-screens tarball filename.",
+      "pattern": "react-native-screens-5\\.0\\.0-t3\\.43\\.tgz"
+    },
+    {
+      "id": "screens-version",
+      "reason": "Version string packed inside the vendored screens tarball.",
+      "pattern": "5\\.0\\.0-t3\\.43"
+    },
+    {
+      "id": "screens-branch",
+      "reason": "Upstream branch of the vendored react-native-screens fork.",
+      "pattern": "t3-v5\\.0\\.0-t3\\.43"
+    },
+    {
+      "id": "fork-t3-mobile",
+      "reason": "Upstream branch name on the markdown fork, not a CoCode identifier.",
+      "pattern": "fork/t3-mobile"
+    }
+  ],
+  "replacements": [
+    { "kind": "literal", "from": "@t3tools/", "to": "@cocode/" },
+    { "kind": "literal", "from": "latest.app.t3.codes", "to": "latest.code.comonad.co.uk" },
+    { "kind": "literal", "from": "nightly.app.t3.codes", "to": "nightly.code.comonad.co.uk" },
+    { "kind": "literal", "from": "app.t3.codes", "to": "code.comonad.co.uk" },
+    { "kind": "literal", "from": "t3.codes", "to": "code.comonad.co.uk" },
+    { "kind": "literal", "from": "T3CODE_", "to": "COCODE_" },
+    { "kind": "literal", "from": "T3code", "to": "CoCode" },
+    { "kind": "literal", "from": "T3Code", "to": "CoCode" },
+    { "kind": "literal", "from": "expo.modules.t3", "to": "expo.modules.cocode" },
+    { "kind": "literal", "from": "T3 Code", "to": "CoCode" },
+    { "kind": "literal", "from": "T3-Code", "to": "CoCode" },
+    { "kind": "literal", "from": "t3-code", "to": "cocode" },
+    { "kind": "literal", "from": "t3_code", "to": "cocode" },
+    { "kind": "literal", "from": "T3_CODE", "to": "COCODE" },
+    { "kind": "literal", "from": "t3code", "to": "cocode" },
+    { "kind": "literal", "from": "T3CODE", "to": "COCODE" },
+    { "kind": "literal", "from": "t3tools", "to": "cocode" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9])T3_(?=[A-Z])", "to": "COCODE_" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9])T3(?=[A-Z][a-z])", "to": "CoCode" },
+    { "kind": "regex", "pattern": "(?<=[a-z])T3(?=[A-Z][a-z])", "to": "CoCode" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9])t3(?=[A-Z])", "to": "cocode" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9])t3_", "to": "cocode_" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9_])t3(?![A-Za-z0-9_])", "to": "cocode" },
+    { "kind": "regex", "pattern": "(?<![A-Za-z0-9_])T3(?![A-Za-z0-9_])", "to": "CoCode" }
+  ],
+  "forbidden": [
+    { "id": "scope", "pattern": "@t3tools/" },
+    { "id": "env", "pattern": "T3CODE_" },
+    { "id": "t3code", "pattern": "t3code", "flags": "i" },
+    { "id": "t3-code", "pattern": "t3-code", "flags": "i" },
+    { "id": "t3-space-code", "pattern": "T3 Code" },
+    { "id": "t3tools", "pattern": "t3tools", "flags": "i" },
+    { "id": "T3-underscore", "pattern": "(?<![A-Za-z0-9])T3_(?=[A-Z])" },
+    { "id": "T3-pascal", "pattern": "(?<![A-Za-z0-9])T3(?=[A-Z][a-z])" },
+    { "id": "T3-camel", "pattern": "(?<=[a-z])T3(?=[A-Z][a-z])" },
+    { "id": "t3-camel", "pattern": "(?<![A-Za-z0-9])t3(?=[A-Z])" },
+    { "id": "t3-snake", "pattern": "(?<![A-Za-z0-9])t3_" },
+    { "id": "bare-t3", "pattern": "(?<![A-Za-z0-9_])t3(?![A-Za-z0-9_])" },
+    { "id": "bare-T3", "pattern": "(?<![A-Za-z0-9_])T3(?![A-Za-z0-9_])" },
+    { "id": "dot-home", "pattern": "(?<![A-Za-z0-9_])\\.t3(?![A-Za-z0-9_])" }
+  ]
+}

@@ -25,7 +25,7 @@ export function createDebugLogger(
     if (options.legacyGlobalFlag !== undefined && globalValue(options.legacyGlobalFlag) === true) {
       return true;
     }
-    const filter = globalValue("__T3_DEBUG__");
+    const filter = globalValue("__COCODE_DEBUG__");
     return filter === true || (Array.isArray(filter) && filter.includes(namespace));
   };
   const log = (event: string, data?: Record<string, unknown>) => {
@@ -33,9 +33,9 @@ export function createDebugLogger(
       return;
     }
     if (data === undefined) {
-      console.log(`[t3-${namespace}] ${event}`);
+      console.log(`[cocode-${namespace}] ${event}`);
     } else {
-      console.log(`[t3-${namespace}] ${event}`, data);
+      console.log(`[cocode-${namespace}] ${event}`, data);
     }
   };
   return { isEnabled, log };

@@ -1,5 +1,5 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@cocode/contracts";
+import { expandAssistantCitationsForProvider } from "@cocode/shared/assistantCitations";
 
 type ComposerSubmitEvent = { preventDefault: () => void };
 

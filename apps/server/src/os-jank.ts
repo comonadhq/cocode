@@ -1,4 +1,5 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import { prepareProcessLegacyIdentity } from "@cocode/shared/legacyIdentity";
 import {
   listLoginShellCandidates,
   mergePathEntries,
@@ -6,7 +7,7 @@ import {
   readPathFromLaunchctl,
   resolveWindowsEnvironment,
   setWindowsPath,
-} from "@t3tools/shared/shell";
+} from "@cocode/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -122,8 +123,10 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  prepareProcessLegacyIdentity(process.env, home);
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    return join(home, ".cocode");
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

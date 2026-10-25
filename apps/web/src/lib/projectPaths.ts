@@ -9,4 +9,4 @@ export {
   isUnsupportedWindowsProjectPath,
   normalizeProjectPathForComparison,
   resolveProjectPathForDispatch,
-} from "@t3tools/client-runtime/state/projects";
+} from "@cocode/client-runtime/state/projects";

@@ -227,11 +227,11 @@ const OUTPUTS = {
     ios: "assets/prod/black-ios-1024.png",
     mac: "assets/prod/black-macos-1024.png",
     universal: "assets/prod/black-universal-1024.png",
-    appleTouch: "assets/prod/t3-black-web-apple-touch-180.png",
-    favicon16: "assets/prod/t3-black-web-favicon-16x16.png",
-    favicon32: "assets/prod/t3-black-web-favicon-32x32.png",
-    faviconIco: "assets/prod/t3-black-web-favicon.ico",
-    windowsIco: "assets/prod/t3-black-windows.ico",
+    appleTouch: "assets/prod/cocode-black-web-apple-touch-180.png",
+    favicon16: "assets/prod/cocode-black-web-favicon-16x16.png",
+    favicon32: "assets/prod/cocode-black-web-favicon-32x32.png",
+    faviconIco: "assets/prod/cocode-black-web-favicon.ico",
+    windowsIco: "assets/prod/cocode-black-windows.ico",
   },
   nightly: {
     ios: "assets/nightly/nightly-ios-1024.png",
@@ -340,7 +340,7 @@ for (const iconText of [
 ]) {
   write(iconText, iconMark);
 }
-write("apps/mobile/assets/widget/T3Mark.svg", widgetMark);
+write("apps/mobile/assets/widget/CoCodeMark.svg", widgetMark);
 
 for (const iconJson of [
   "assets/prod/app-icon.icon/icon.json",

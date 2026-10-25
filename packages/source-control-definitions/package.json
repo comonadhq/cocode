@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/source-control-definitions",
+  "name": "@cocode/source-control-definitions",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,12 +12,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@t3tools/source-control-azure-devops": "workspace:*",
-    "@t3tools/source-control-bitbucket": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
-    "@t3tools/source-control-forgejo": "workspace:*",
-    "@t3tools/source-control-gitcafe": "workspace:*",
-    "@t3tools/source-control-github": "workspace:*",
-    "@t3tools/source-control-gitlab": "workspace:*"
+    "@cocode/source-control-azure-devops": "workspace:*",
+    "@cocode/source-control-bitbucket": "workspace:*",
+    "@cocode/source-control-core": "workspace:*",
+    "@cocode/source-control-forgejo": "workspace:*",
+    "@cocode/source-control-gitcafe": "workspace:*",
+    "@cocode/source-control-github": "workspace:*",
+    "@cocode/source-control-gitlab": "workspace:*"
   }
 }

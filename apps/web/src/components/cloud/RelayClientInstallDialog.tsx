@@ -1,6 +1,6 @@
 import { DownloadIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
-import type { RelayClientInstallProgressStage } from "@t3tools/contracts";
+import type { RelayClientInstallProgressStage } from "@cocode/contracts";
 
 import {
   completeRelayClientInstallDialogClose,
@@ -69,8 +69,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? "CoCode is preparing this environment for secure access through T3 Connect."
-              : "CoCode needs the relay client to make this environment available through T3 Connect."}
+              ? "CoCode is preparing this environment for secure access through CoCode Connect."
+              : "CoCode needs the relay client to make this environment available through CoCode Connect."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>

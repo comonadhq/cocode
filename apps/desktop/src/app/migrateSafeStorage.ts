@@ -1,0 +1,71 @@
+import { spawnSync } from "node:child_process";
+
+import {
+  legacySafeStorageAppName,
+  safeStorageKeychainItem,
+} from "@cocode/shared/legacyIdentity";
+
+function copyDarwinKeychain(currentAppName: string): void {
+  const current = safeStorageKeychainItem(currentAppName);
+  const legacy = safeStorageKeychainItem(legacySafeStorageAppName(currentAppName));
+  if (current.service === legacy.service) return;
+  const present = spawnSync(
+    "security",
+    ["find-generic-password", "-s", current.service, "-a", current.account],
+    { stdio: "ignore", timeout: 2000 },
+  );
+  if (present.status === 0) return;
+  const password = spawnSync(
+    "security",
+    ["find-generic-password", "-s", legacy.service, "-a", legacy.account, "-w"],
+    { encoding: "utf8", timeout: 2000 },
+  );
+  if (password.status !== 0 || password.stdout.length === 0) return;
+  spawnSync(
+    "security",
+    [
+      "add-generic-password",
+      "-s",
+      current.service,
+      "-a",
+      current.account,
+      "-w",
+      password.stdout.replace(/\n$/, ""),
+      "-U",
+    ],
+    { stdio: "ignore", timeout: 2000 },
+  );
+}
+
+function copyLinuxSecret(currentAppName: string): void {
+  const current = safeStorageKeychainItem(currentAppName);
+  const legacy = safeStorageKeychainItem(legacySafeStorageAppName(currentAppName));
+  if (current.service === legacy.service) return;
+  const present = spawnSync(
+    "secret-tool",
+    ["lookup", "service", current.service, "account", current.account],
+    { encoding: "utf8", timeout: 2000 },
+  );
+  if (present.status === 0 && present.stdout.length > 0) return;
+  const legacySecret = spawnSync(
+    "secret-tool",
+    ["lookup", "service", legacy.service, "account", legacy.account],
+    { encoding: "utf8", timeout: 2000 },
+  );
+  if (legacySecret.status !== 0 || legacySecret.stdout.length === 0) return;
+  spawnSync(
+    "secret-tool",
+    ["store", "--label", current.service, "service", current.service, "account", current.account],
+    { input: legacySecret.stdout, encoding: "utf8", timeout: 2000 },
+  );
+}
+
+/** Copy the Chromium safeStorage key from the previous app name. Runs after setName and before ready. */
+export function migrateSafeStorageKeychain(
+  currentAppName: string,
+  platform: NodeJS.Platform,
+): void {
+  if (process.env.VITEST === "true") return;
+  if (platform === "darwin") copyDarwinKeychain(currentAppName);
+  if (platform === "linux") copyLinuxSecret(currentAppName);
+}

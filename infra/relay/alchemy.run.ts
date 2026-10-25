@@ -28,7 +28,7 @@ const axiomProvidersEnabled = Boolean(
 );
 
 export default Alchemy.Stack(
-  "T3CodeRelay",
+  "CoCodeRelay",
   {
     providers: axiomProvidersEnabled
       ? Layer.mergeAll(

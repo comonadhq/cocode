@@ -8,9 +8,9 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
+import { readSourceControlHostSettings } from "@cocode/source-control-core/shared/definition";
 
 import * as GitCafeClient from "../shared/definition.ts";
 
@@ -64,7 +64,7 @@ export class GitCafeCredentials extends Context.Service<
     readonly invalidate: (host: string) => Effect.Effect<void>;
     readonly cliEnv: (host: string) => Effect.Effect<Readonly<Record<string, string>>>;
   }
->()("@t3tools/source-control-gitcafe/server/GitCafeCredentials") {}
+>()("@cocode/source-control-gitcafe/server/GitCafeCredentials") {}
 
 const normalizeHost = (host: string) => host.trim().toLowerCase();
 const DEFAULT_HOST = "git.cafe";

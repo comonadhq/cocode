@@ -12,7 +12,7 @@ import {
   type ProviderDriverKind,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import {
   diagnosticOutput,

@@ -1,0 +1,27 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'vahaah/cocode'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Sync upstream
+        run: bash scripts/sync-upstream.sh
+
+      - name: Push mirror branches
+        run: |
+          git push origin refs/heads/upstream/main:refs/heads/upstream/main
+          git push origin refs/heads/upstream-cocode:refs/heads/upstream-cocode

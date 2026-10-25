@@ -2,11 +2,11 @@ import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
+} from "@cocode/contracts";
+import { scopeProjectRef } from "@cocode/client-runtime/environment";
+import { isAtomCommandInterrupted } from "@cocode/client-runtime/state/runtime";
+import { projectScriptCwd, projectScriptRuntimeEnv } from "@cocode/shared/projectScripts";
+import { nextTerminalId } from "@cocode/shared/terminalLabels";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "~/lib/utils";

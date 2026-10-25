@@ -6,7 +6,7 @@ export function providerAuthReturnUrl(value: string | undefined): string | undef
   try {
     const url = new URL(value);
     const desktop =
-      [`${BRAND_PROTOCOL}:`, `${BRAND_PROTOCOL_DEV}:`, "t3code:", "t3code-dev:"].includes(
+      [`${BRAND_PROTOCOL}:`, `${BRAND_PROTOCOL_DEV}:`, "cocode:", "cocode-dev:"].includes(
         url.protocol,
       ) && url.host === "app";
     const web =

@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { WORKING_EXIT_GRACE_MS } from "@t3tools/client-runtime/state/thread-inbox";
-import { EnvironmentId } from "@t3tools/contracts";
+import { WORKING_EXIT_GRACE_MS } from "@cocode/client-runtime/state/thread-inbox";
+import { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";

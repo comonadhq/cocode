@@ -1,5 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { desktopAuthRedirect } from "@t3tools/shared/auth";
+import { desktopAuthRedirect } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";

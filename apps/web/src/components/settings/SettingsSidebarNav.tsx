@@ -61,14 +61,14 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
-const T3ConnectSidebarSignIn = lazy(() =>
-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
-    default: module.T3ConnectSidebarSignIn,
+const CoCodeConnectSidebarSignIn = lazy(() =>
+  import("../clerk/CoCodeConnectSidebarSignIn").then((module) => ({
+    default: module.CoCodeConnectSidebarSignIn,
   })),
 );
-const T3ConnectSidebarAvatar = lazy(() =>
-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
-    default: module.T3ConnectSidebarAvatar,
+const CoCodeConnectSidebarAvatar = lazy(() =>
+  import("../clerk/CoCodeConnectSidebarSignIn").then((module) => ({
+    default: module.CoCodeConnectSidebarAvatar,
   })),
 );
 
@@ -379,10 +379,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
         <Suspense fallback={null}>
-          <T3ConnectSidebarSignIn />
+          <CoCodeConnectSidebarSignIn />
         </Suspense>
         <Suspense fallback={null}>
-          <T3ConnectSidebarAvatar />
+          <CoCodeConnectSidebarAvatar />
         </Suspense>
       </SidebarFooter>
     </nav>

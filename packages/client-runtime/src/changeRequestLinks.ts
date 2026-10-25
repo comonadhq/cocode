@@ -3,8 +3,8 @@ import type {
   ProjectId,
   PullRequestRef,
   RepositoryIdentity,
-} from "@t3tools/contracts";
-import type { ChangeRequestLink } from "@t3tools/source-control-core/shared/definition";
+} from "@cocode/contracts";
+import type { ChangeRequestLink } from "@cocode/source-control-core/shared/definition";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 
