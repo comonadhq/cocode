@@ -2,7 +2,27 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  DEFAULT_MOBILE_THEME_ID,
+  createMobileThemeVariables,
+  getMobileThemeColors,
+  type MobileThemeAppearance,
+} from "../src/lib/mobileTheme";
 import { customThemeNames, renderUniwindThemesCSS } from "./generate-uniwind-themes.mts";
+
+function expectedClerkColors(appearance: MobileThemeAppearance) {
+  const variables = createMobileThemeVariables(
+    getMobileThemeColors(DEFAULT_MOBILE_THEME_ID, appearance),
+    appearance,
+  );
+  return {
+    "--color-clerk-page": variables["--color-sheet-solid"].toLowerCase(),
+    "--color-clerk-foreground": variables["--color-foreground"].toLowerCase(),
+    "--color-clerk-foreground-muted": variables["--color-foreground-muted"].toLowerCase(),
+    "--color-clerk-border": variables["--color-border"].toLowerCase(),
+    "--color-clerk-danger": variables["--color-danger-foreground"].toLowerCase(),
+  };
+}
 
 describe("generate mobile Uniwind themes", () => {
   it("gives every theme the same variables and a fixed Clerk palette for its appearance", () => {
@@ -28,13 +48,7 @@ describe("generate mobile Uniwind themes", () => {
           [...variables].filter(([variable]) => variable.startsWith("--color-clerk-")),
         ),
         name,
-      ).toEqual({
-        "--color-clerk-page": isDark ? "#0a0a0a" : "#fcfcfc",
-        "--color-clerk-foreground": isDark ? "#f5f5f5" : "#27272a",
-        "--color-clerk-foreground-muted": isDark ? "#818181" : "#71717b",
-        "--color-clerk-border": isDark ? "#191919" : "#e4e4e7",
-        "--color-clerk-danger": isDark ? "#ff6467" : "#c10007",
-      });
+      ).toEqual(expectedClerkColors(isDark ? "dark" : "light"));
     }
   });
 });

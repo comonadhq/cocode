@@ -35,6 +35,10 @@ export function HostedEmptyState() {
 
         <Empty className="flex-1">
           <EmptyHeader>
+            <p className="brand-tag mb-3 flex items-center justify-center gap-2 text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-foreground" aria-hidden />
+              CoCode
+            </p>
             <EmptyTitle>
               {localEnvironmentOff ? "This computer is off" : "No computer connected"}
             </EmptyTitle>

@@ -247,7 +247,7 @@ export function resolveQuickAction(
     label: "Commit",
     disabled: true,
     kind: "show_hint",
-    hint: "Branch is up to date. No action needed.",
+    hint: "Nothing staged",
   };
 }
 
@@ -271,7 +271,7 @@ export function getGitActionDisabledReason(input: {
 
   if (item.id === "commit") {
     if (!hasChanges) {
-      return "Worktree is clean. Make changes before committing.";
+      return "Nothing staged";
     }
     return "Commit is currently unavailable.";
   }

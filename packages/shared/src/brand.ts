@@ -1,7 +1,6 @@
 /**
  * User-facing identity for this Comonad fork.
  * Package scopes, env vars, and RPC contracts stay upstream so merges stay possible.
- * The next branding pass swaps these values and regenerates assets.
  */
 
 export const BRAND_NAME = "CoCode";
@@ -36,61 +35,103 @@ export const BRAND_LINUX_DESKTOP_ENTRY_DEV = `${BRAND_BUNDLE_ID}.Development.des
 export const BRAND_BOOT_SERVICE_NAME = "cocode";
 export const BRAND_LAUNCHD_LABEL = `${BRAND_BUNDLE_ID}.service`;
 
-/** Web font stacks. `code` omits `ui-monospace`; some engines map it to a proportional face. */
+/** Bundled Geist. `code` skips `ui-monospace`; some engines map it to a proportional face. */
 export const BRAND_FONTS = {
-  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
-  mono: 'ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
-  code: '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
+  sans: '"Geist", ui-sans-serif, system-ui, sans-serif',
+  mono: '"Geist Mono", ui-monospace, monospace',
+  code: '"Geist Mono", monospace',
 } as const;
 
 /** Bundled mobile faces. Family names must match the files Expo loads. */
 export const BRAND_MOBILE_FONTS = {
   regular: {
-    family: "DMSans-Regular",
-    asset: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
+    family: "Geist-Regular",
+    asset: "node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
   },
   medium: {
-    family: "DMSans-Medium",
-    asset: "@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf",
+    family: "Geist-Medium",
+    asset: "node_modules/geist/dist/fonts/geist-sans/Geist-Medium.ttf",
   },
   bold: {
-    family: "DMSans-Bold",
-    asset: "@expo-google-fonts/dm-sans/700Bold/DMSans_700Bold.ttf",
+    family: "Geist-Bold",
+    asset: "node_modules/geist/dist/fonts/geist-sans/Geist-Bold.ttf",
+  },
+  mono: {
+    family: "GeistMono-Regular",
+    asset: "node_modules/geist/dist/fonts/geist-mono/GeistMono-Regular.ttf",
   },
 } as const;
 
-/** `light`/`dark` are CSS `--primary`. `theme*` is the default built-in theme only. */
-export const BRAND_ACCENT = {
-  light: "oklch(0.488 0.217 264)",
-  dark: "oklch(0.571 0.21 264)",
-  themeLight: "#1b4ed8",
-  themeLightHover: "#3160db",
-  themeDark: "#346bf1",
-  themeDarkHover: "#3061d9",
-  themeDarkUpdateForeground: "#51a2ff",
+/**
+ * Dark-only Comonad palette. Primary actions are white. Blue is the focus ring only.
+ * `destructive` is hsl(0 84% 68%); `destructiveHex` is the same colour for native.
+ */
+export const BRAND_PALETTE = {
+  background: "#000000",
+  surface: "#0A0A0A",
+  foreground: "#FFFFFF",
+  body: "#D4D4D4",
+  muted: "#A3A3A3",
+  card: "#171717",
+  border: "#262626",
+  input: "#737373",
+  primary: "#FFFFFF",
+  primaryForeground: "#000000",
+  primaryHover: "#E6E6E6",
+  ring: "#60A5FA",
+  destructive: "hsl(0 84% 68%)",
+  destructiveHex: "#F16969",
+  radius: "0.5rem",
 } as const;
 
-/** Placeholder mark colours until the Comonad palette replaces them. */
+/** `light`/`dark` are the focus ring. `theme*` colours the default built-in theme's actions. */
+export const BRAND_ACCENT = {
+  light: BRAND_PALETTE.ring,
+  dark: BRAND_PALETTE.ring,
+  themeLight: BRAND_PALETTE.primary,
+  themeLightHover: BRAND_PALETTE.primaryHover,
+  themeDark: BRAND_PALETTE.primary,
+  themeDarkHover: BRAND_PALETTE.primaryHover,
+  themeDarkUpdateForeground: BRAND_PALETTE.foreground,
+} as const;
+
+/** White mark on black for every channel. */
 export const BRAND_MARK_COLORS = {
-  production: { background: "#0B1020", foreground: "#7CFFC4" },
-  nightly: { background: "#2A1458", foreground: "#E9D5FF" },
-  development: { background: "#123A73", foreground: "#BFDBFE" },
+  production: { background: BRAND_PALETTE.background, foreground: BRAND_PALETTE.foreground },
+  nightly: { background: BRAND_PALETTE.background, foreground: BRAND_PALETTE.foreground },
+  development: { background: BRAND_PALETTE.background, foreground: BRAND_PALETTE.foreground },
 } as const;
 
 /** Source marks. Raster sizes are written to the paths in scripts/lib/brand-assets.ts. */
 export const BRAND_LOGOS = {
-  wordmark: "assets/brand/cocode-wordmark.svg",
-  mark: "assets/brand/cocode-mark.svg",
+  wordmark: "assets/brand/comonad-lockup.svg",
+  mark: "assets/brand/comonad-mark.svg",
+  mark16: "assets/brand/comonad-mark-16.svg",
 } as const;
 
 export function renderBrandThemeCss(): string {
+  const palette = BRAND_PALETTE;
   return `/* Generated from packages/shared/src/brand.ts by scripts/generate-cocode-brand-assets.mjs. */
 :root {
   --brand-font-sans: ${BRAND_FONTS.sans};
-  --brand-font-mono:
-    ${BRAND_FONTS.mono};
+  --brand-font-mono: ${BRAND_FONTS.mono};
   --brand-accent: ${BRAND_ACCENT.light};
   --brand-accent-dark: ${BRAND_ACCENT.dark};
+  --brand-background: ${palette.background};
+  --brand-surface: ${palette.surface};
+  --brand-foreground: ${palette.foreground};
+  --brand-body: ${palette.body};
+  --brand-muted: ${palette.muted};
+  --brand-card: ${palette.card};
+  --brand-border: ${palette.border};
+  --brand-input: ${palette.input};
+  --brand-primary: ${palette.primary};
+  --brand-primary-foreground: ${palette.primaryForeground};
+  --brand-primary-hover: ${palette.primaryHover};
+  --brand-ring: ${palette.ring};
+  --brand-destructive: ${palette.destructive};
+  --brand-radius: ${palette.radius};
+  color-scheme: dark;
 }
 `;
 }

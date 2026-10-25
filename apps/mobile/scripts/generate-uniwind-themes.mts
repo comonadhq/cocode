@@ -264,7 +264,7 @@ export const getGeneratedUniwindThemeOutputs = (): ReadonlyArray<
   [GENERATED_DEFAULT_VARIABLES_PATH, renderDefaultThemeVariablesJSON()],
   [
     GENERATED_CLERK_THEME_PATH,
-    `${JSON.stringify({ colors: clerkColorsFor("light"), darkColors: clerkColorsFor("dark"), design: { borderRadius: 18 } }, null, 2)}\n`,
+    `${JSON.stringify({ colors: clerkColorsFor("light"), darkColors: clerkColorsFor("dark"), design: { borderRadius: 8 } }, null, 2)}\n`,
   ],
 ];
 
