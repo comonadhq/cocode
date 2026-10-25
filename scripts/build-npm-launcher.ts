@@ -39,7 +39,7 @@ export function npmLauncherPackageManifest(version: string) {
       "CoCode CLI. Downloads the self-contained executable for this platform from the GitHub Release.",
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
-    bin: { cocode: "./bin/cocode.mjs", cocode: "./bin/cocode.mjs" },
+    bin: { cocode: "./bin/cocode.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
   };

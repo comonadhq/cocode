@@ -29,6 +29,7 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "const copy = 'Copyright (c) 2026 T3 Tools Inc.';",
     "const packed = 'react-native-screens-5.0.0-t3.43.tgz';",
     "const ghostty = 't3code/custom-io-ordered-feed';",
+    "const pty = 't3_write_pty';",
     "const integrity = 'sha512-YlvmT3DwXa4jxZnQc==';",
     "const extensions = 'sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=';",
     '"bin": { "cocode": "./dist/bin.mjs", "t3": "./dist/bin.mjs" }',
@@ -57,6 +58,7 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   NodeAssert.match(once, /Copyright \(c\) 2026 T3 Tools Inc\./);
   NodeAssert.match(once, /react-native-screens-5\.0\.0-t3\.43\.tgz/);
   NodeAssert.match(once, /t3code\/custom-io-ordered-feed/);
+  NodeAssert.match(once, /const pty = 't3_write_pty'/);
   NodeAssert.match(once, /sha512-YlvmT3DwXa4jxZnQc==/);
   NodeAssert.match(once, /sha256-\+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=/);
   NodeAssert.equal(once.includes("@t3tools"), false);

@@ -88,6 +88,11 @@
       "pattern": "t3code/custom-io-ordered-feed"
     },
     {
+      "id": "ghostty-write-pty",
+      "reason": "Env import compiled into vendor/ghostty-write-pty.wasm. The Zig source and the JS instantiate call have to use that name.",
+      "pattern": "t3_write_pty"
+    },
+    {
       "id": "markdown-tarball",
       "reason": "Vendored tarball filename. The version token is inside the archive's own package.json.",
       "pattern": "react-native-enriched-markdown-1\\.2\\.0-t3\\.16-8d2f84a8\\.tgz"

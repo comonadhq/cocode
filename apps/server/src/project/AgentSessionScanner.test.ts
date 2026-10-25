@@ -25,6 +25,13 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
+const UPSTREAM_ORIGIN = "git@github.com:pingdotgg/t3code.git";
+
+const upstreamCheckoutGit = () => {
+  const repository = UPSTREAM_ORIGIN.slice("git@github.com:".length, -".git".length);
+  return { remoteKey: `github.com/${repository}`, repository };
+};
+
 const makeProjectShell = (workspaceRoot: string): OrchestrationProjectShell => ({
   id: ProjectId.make("project-1"),
   title: "Imported",
@@ -730,7 +737,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         yield* fileSystem.makeDirectory(path.join(repo, ".git"));
         yield* fileSystem.writeFileString(
           path.join(repo, ".git", "config"),
-          '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:pingdotgg/t3code.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
+          `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${UPSTREAM_ORIGIN}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
         );
         const worktreeGitDir = path.join(repo, ".git", "worktrees", "wt");
         yield* fileSystem.makeDirectory(worktreeGitDir, { recursive: true });
@@ -776,7 +783,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           { path: plain, git: null },
           {
             path: repo,
-            git: { remoteKey: "github.com/pingdotgg/cocode", repository: "pingdotgg/cocode" },
+            git: upstreamCheckoutGit(),
           },
         ]);
       }),
@@ -798,7 +805,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           yield* fileSystem.makeDirectory(bareGitDir);
           yield* fileSystem.writeFileString(
             path.join(bareGitDir, "config"),
-            '[core] bare = "true" ; bare repository\n[remote "origin"]\nurl = git@github.com:pingdotgg/t3code.git\n',
+            `[core] bare = "true" ; bare repository\n[remote "origin"]\nurl = ${UPSTREAM_ORIGIN}\n`,
           );
           const dev = path.join(bare, "dev");
           const prod = path.join(bare, "prod");
@@ -836,7 +843,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
           const input = { claudeHomePath, codexHomePath, configBaseDir };
           const result = yield* runScan(input);
-          const git = { remoteKey: "github.com/pingdotgg/cocode", repository: "pingdotgg/cocode" };
+          const git = upstreamCheckoutGit();
           expect(
             result.candidates.map((candidate) => ({ path: candidate.path, git: candidate.git })),
           ).toEqual([
