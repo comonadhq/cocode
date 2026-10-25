@@ -66,7 +66,7 @@ import {
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { requestSignInDialog } from "../../auth/AuthProvider";
 
 type SavedBackendListRowProps = {
   environment: EnvironmentPresentation;
@@ -478,7 +478,6 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
     operationError,
     reconcileCloudState,
   } = useCloudLinkController();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const [isUpdating, setIsUpdating] = useState(false);
   const [isUpdatingPreference, setIsUpdatingPreference] = useState(false);
 
@@ -492,12 +491,12 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
     primaryCloudLinkState.data === null ||
     primaryCloudLinkState.isPending ||
     isBusy;
-  // `isSignedIn` is undefined until Clerk loads. Signed out, one row shows a
+  // `isSignedIn` is undefined until auth loads. Signed out, one row shows a
   // sign-in button instead of its switch; the onboarding dialog that opens after
   // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
   const signInButton = (
-    <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+    <Button size="sm" variant="outline" onClick={requestSignInDialog}>
       Sign in
     </Button>
   );

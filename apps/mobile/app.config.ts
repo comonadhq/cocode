@@ -4,12 +4,12 @@ import {
   BRAND_BUNDLE_ID,
   BRAND_BUNDLE_ID_DEV,
   BRAND_BUNDLE_ID_PREVIEW,
+  BRAND_HOST,
   BRAND_MOBILE_FONTS,
   BRAND_NAME,
   BRAND_PROTOCOL,
   BRAND_PROTOCOL_DEV,
   BRAND_PROTOCOL_PREVIEW,
-  brandClerkFrontendApiHost,
 } from "@t3tools/shared/brand";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -40,8 +40,6 @@ if (
     "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
 }
-
-const clerkRelyingParty = brandClerkFrontendApiHost(repoEnv);
 
 const DEVELOPMENT_ASSETS = {
   appIcon: fromRepoRoot(BRAND_ASSET_PATHS.developmentIosIconPng),
@@ -88,7 +86,6 @@ const VARIANT_CONFIG = {
     scheme: BRAND_PROTOCOL_DEV,
     iosBundleIdentifier: BRAND_BUNDLE_ID_DEV,
     androidPackage: BRAND_BUNDLE_ID_DEV,
-    relyingParty: clerkRelyingParty,
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
@@ -96,7 +93,6 @@ const VARIANT_CONFIG = {
     scheme: BRAND_PROTOCOL_PREVIEW,
     iosBundleIdentifier: BRAND_BUNDLE_ID_PREVIEW,
     androidPackage: BRAND_BUNDLE_ID_PREVIEW,
-    relyingParty: clerkRelyingParty,
     assets: PREVIEW_ASSETS,
   },
   production: {
@@ -104,7 +100,6 @@ const VARIANT_CONFIG = {
     scheme: BRAND_PROTOCOL,
     iosBundleIdentifier: BRAND_BUNDLE_ID,
     androidPackage: BRAND_BUNDLE_ID,
-    relyingParty: clerkRelyingParty,
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -255,10 +250,7 @@ const config: ExpoConfig = {
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: "ARK85ZXQ4Z",
-    associatedDomains: [
-      `applinks:${variant.relyingParty}`,
-      `webcredentials:${variant.relyingParty}`,
-    ],
+    associatedDomains: [`applinks:${BRAND_HOST}`],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
     },
@@ -356,8 +348,6 @@ const config: ExpoConfig = {
         mode: APP_VARIANT === "development" ? "development" : "production",
       },
     ],
-    // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
-    ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild }],
     "expo-web-browser",
     [
       "expo-quick-actions",
@@ -452,15 +442,13 @@ const config: ExpoConfig = {
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
-    clerk: {
-      publishableKey: repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? null,
-      jwtTemplate: repoEnv.EXPO_PUBLIC_CLERK_JWT_TEMPLATE ?? null,
+    supabase: {
+      url: repoEnv.COCODE_SUPABASE_URL ?? repoEnv.EXPO_PUBLIC_COCODE_SUPABASE_URL ?? null,
+      publishableKey:
+        repoEnv.COCODE_SUPABASE_PUBLISHABLE_KEY ??
+        repoEnv.EXPO_PUBLIC_COCODE_SUPABASE_PUBLISHABLE_KEY ??
+        null,
     },
-    // Clerk reads these exact names at prebuild. Omit unset values: manifest null becomes truthy {}.
-    EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID,
-    EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID,
-    EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID,
-    EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME,
     observability: {
       tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://api.axiom.co/v1/traces",
       tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,

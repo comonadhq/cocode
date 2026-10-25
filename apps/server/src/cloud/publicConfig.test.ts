@@ -37,17 +37,21 @@ it.effect("rejects malformed or insecure hosted app URLs", () =>
   }),
 );
 
-it.effect("derives direct Clerk OAuth endpoints from statically injected public config", () =>
+it.effect("points CLI login at the relay and refresh at Supabase", () =>
   Effect.gen(function* () {
     const config = yield* makeCloudCliOAuthConfig({
-      clerkPublishableKeyFallback: "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==",
-      clerkCliOAuthClientIdFallback: "oauth_client_embedded",
+      supabaseUrlFallback: "https://rlzaoxidibcvuoizoimh.supabase.co",
+      supabasePublishableKeyFallback: "sb_publishable_example",
+      relayUrlFallback: "https://relay.example.test",
     }).pipe(provideEnv({}));
 
     assert.deepEqual(config, {
-      tokenEndpoint: "https://clerk.example.test/oauth/token",
-      deviceAuthorizationEndpoint: "https://clerk.example.test/oauth/device_authorization",
-      clientId: "oauth_client_embedded",
+      tokenEndpoint: "https://relay.example.test/cli/oauth/token",
+      deviceAuthorizationEndpoint: "https://relay.example.test/cli/device",
+      refreshEndpoint:
+        "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/token?grant_type=refresh_token",
+      publishableKey: "sb_publishable_example",
+      clientId: "cocode-cli",
       loopbackPort: 34338,
       redirectUri: "http://127.0.0.1:34338/callback",
       scopes: ["openid", "profile", "email", "offline_access"],

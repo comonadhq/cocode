@@ -117,7 +117,7 @@ export function T3ConnectProfilePage() {
 
   return (
     <ScrollView
-      className="flex-1 bg-clerk-page"
+      className="flex-1 bg-sheet"
       contentContainerClassName="pb-8"
       contentInsetAdjustmentBehavior="automatic"
       refreshControl={
@@ -127,16 +127,16 @@ export function T3ConnectProfilePage() {
         />
       }
     >
-      <ClerkSectionHeader>Registered servers</ClerkSectionHeader>
+      <SectionHeader>Registered servers</SectionHeader>
 
       {environmentsState.error ? (
         <>
-          <ClerkRow
+          <AccountRow
             title="Could not load T3 Connect environments"
             subtitle={environmentsState.error}
           />
           {errorTraceId ? (
-            <ClerkButtonRow
+            <AccountButtonRow
               label="Copy trace ID"
               onPress={() => {
                 copyTextWithHaptic(errorTraceId, { target: "connection-trace-id" });
@@ -146,21 +146,18 @@ export function T3ConnectProfilePage() {
         </>
       ) : isInitialLoad ? (
         <View className="flex-row items-center gap-3 px-6 py-4">
-          <AppActivityIndicator colorClassName={"accent-clerk-foreground-muted"} size="small" />
-          <Text className="text-base text-clerk-foreground-muted">Loading environments</Text>
+          <AppActivityIndicator colorClassName={"accent-foreground-muted"} size="small" />
+          <Text className="text-base text-foreground-muted">Loading environments</Text>
         </View>
       ) : environments.length > 0 ? (
         environments.map((environment) => (
-          <ClerkRow
+          <AccountRow
             key={environment.environmentId}
             title={environment.label}
             subtitle={`${linkedAtLabel(environment.linkedAt)} · ${endpointLabel(environment)}`}
             accessory={
               deregisteringEnvironmentId === environment.environmentId ? (
-                <AppActivityIndicator
-                  colorClassName={"accent-clerk-foreground-muted"}
-                  size="small"
-                />
+                <AppActivityIndicator colorClassName={"accent-foreground-muted"} size="small" />
               ) : (
                 <Menu
                   actions={ENVIRONMENT_MENU_ACTIONS}
@@ -179,7 +176,7 @@ export function T3ConnectProfilePage() {
                       <SymbolView
                         name="ellipsis"
                         size={18}
-                        tintColorClassName={"accent-clerk-foreground-muted"}
+                        tintColorClassName={"accent-foreground-muted"}
                         type="monochrome"
                       />
                     </View>
@@ -190,13 +187,13 @@ export function T3ConnectProfilePage() {
           />
         ))
       ) : (
-        <ClerkRow
+        <AccountRow
           title="No servers registered"
           subtitle="Link a server from its local Settings to reach it through T3 Connect."
         />
       )}
 
-      <Text className="px-6 pt-6 text-xs leading-normal text-clerk-foreground-muted">
+      <Text className="px-6 pt-6 text-xs leading-normal text-foreground-muted">
         Connections on this device are managed in Settings.
       </Text>
     </ScrollView>
@@ -207,15 +204,15 @@ const ENVIRONMENT_MENU_ACTIONS = [
   { id: "deregister", title: "Deregister", image: "trash", attributes: { destructive: true } },
 ] satisfies MenuAction[];
 
-function ClerkSectionHeader(props: { readonly children: string }) {
+function SectionHeader(props: { readonly children: string }) {
   return (
-    <Text className="min-h-4 border-b border-clerk-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-clerk-foreground-muted uppercase">
+    <Text className="min-h-4 border-b border-border px-6 pt-8 pb-4 text-xs font-medium tracking-[0.3px] text-foreground-muted uppercase">
       {props.children}
     </Text>
   );
 }
 
-function ClerkRow(props: {
+function AccountRow(props: {
   readonly title: string;
   readonly subtitle: string;
   readonly accessory?: ReactNode;
@@ -223,13 +220,13 @@ function ClerkRow(props: {
   return (
     <View
       collapsable={false}
-      className="flex-row items-center gap-3 border-b border-clerk-border px-6 py-4"
+      className="flex-row items-center gap-3 border-b border-border px-6 py-4"
     >
       <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="min-h-[22px] text-base text-clerk-foreground" numberOfLines={1}>
+        <Text className="min-h-[22px] text-base text-foreground" numberOfLines={1}>
           {props.title}
         </Text>
-        <Text className="min-h-5 text-sm text-clerk-foreground-muted" numberOfLines={2}>
+        <Text className="min-h-5 text-sm text-foreground-muted" numberOfLines={2}>
           {props.subtitle}
         </Text>
       </View>
@@ -238,14 +235,14 @@ function ClerkRow(props: {
   );
 }
 
-function ClerkButtonRow(props: { readonly label: string; readonly onPress: () => void }) {
+function AccountButtonRow(props: { readonly label: string; readonly onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      className="border-b border-clerk-border px-6 py-4 active:opacity-60"
+      className="border-b border-border px-6 py-4 active:opacity-60"
     >
-      <Text className="text-base font-semibold text-clerk-foreground">{props.label}</Text>
+      <Text className="text-base font-semibold text-foreground">{props.label}</Text>
     </Pressable>
   );
 }

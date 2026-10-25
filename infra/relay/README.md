@@ -1,7 +1,8 @@
 # T3 Connect Relay
 
 > [!NOTE]
-> Sign in to T3 Connect from the app under Settings > Connections.
+> CoCode auth and Postgres: [Supabase setup](../../docs/cocode/supabase-setup.md).
+> Sign in from the app under Settings > Connections. Preview Alchemy stages are not provisioned.
 
 The relay is the hosted control plane for T3 Connect. It helps clients discover and connect to
 remote environments, manages the cloud-side records needed for those connections, and delivers
@@ -128,15 +129,12 @@ deploy personal non-production stages locally with any stage name other than `pr
 The repository must define these Actions variables shared by relay deployments:
 
 - `CLOUDFLARE_ACCOUNT_ID`
-- `PLANETSCALE_ORGANIZATION`
-- `AXIOM_ORG_ID`
+- `AXIOM_ORG_ID` when `AXIOM_TOKEN` is set
 
 The repository must define these Actions secrets shared by relay deployments:
 
 - `CLOUDFLARE_API_TOKEN`
-- `PLANETSCALE_API_TOKEN_ID`
-- `PLANETSCALE_API_TOKEN`
-- `AXIOM_TOKEN`
+- `AXIOM_TOKEN`, optional. Unset skips Axiom resources.
 
 The `production` GitHub environment must define these Actions variables:
 
@@ -147,9 +145,10 @@ The `production` GitHub environment must define these Actions variables:
   creates no monitors or health dashboard. See
   [Relay alerts](../../docs/operations/relay-observability.md#alerts).
 - `RELAY_WARNING_NOTIFIER_ID`, optional, the Axiom notifier for relay warnings
-- `CLERK_PUBLISHABLE_KEY`
-- `CLERK_JWT_AUDIENCE`
-- `CLERK_JWT_TEMPLATE`
+- `SUPABASE_URL` (`https://rlzaoxidibcvuoizoimh.supabase.co` when unset in the workflow)
+- `RELAY_ALLOWED_USER_IDS`, comma-separated Supabase user UUIDs. Empty rejects every token.
+- `COCODE_SUPABASE_PUBLISHABLE_KEY`, the public Supabase key baked into client builds
+- `COCODE_HOSTED_APP_URL`, optional, defaults to `https://code.comonad.co.uk`
 - `APNS_ENVIRONMENT`
 - `APNS_TEAM_ID`
 - `APNS_KEY_ID`
@@ -157,18 +156,18 @@ The `production` GitHub environment must define these Actions variables:
 
 The `production` GitHub environment must define these Actions secrets:
 
-- `CLERK_SECRET_KEY`
+- `DATABASE_URL`, the Supabase direct connection on port 5432
 - `APNS_PRIVATE_KEY`
 - `FCM_SERVICE_ACCOUNT` when Android push is enabled
 
 The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
 are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
 so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The release workflow reads the production relay's
-derived public URL and Clerk publishable key from the same environment for downstream desktop, CLI,
-and hosted web builds.
+derived public URL and the Supabase publishable key from the same environment for downstream desktop, CLI,
+and hosted web builds. Postgres is the prod stage only.
 
 See:
 
-- [T3 Connect setup](../../docs/operations/connect-setup.md) for Clerk keys, JWT templates, and sign-up restrictions.
+- [Supabase setup](../../docs/cocode/supabase-setup.md) for the project, allowlist, and redirect URLs.
 - [Relay Observability](../../docs/operations/relay-observability.md) for deployment tracing and diagnostics.
 - [T3 Connect architecture](../../docs/internals/t3-connect.md) for environment linking and trust boundaries.

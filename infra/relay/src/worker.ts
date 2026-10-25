@@ -19,6 +19,12 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 
 import { RelayApi } from "@t3tools/contracts/relay";
+import {
+  issuerFromJwksUrl,
+  parseAllowedUserIds,
+  supabaseIssuerFromUrl,
+  supabaseJwksUrlFromUrl,
+} from "@t3tools/shared/auth";
 
 import {
   RELAY_HTTP_ROUTER_CONFIG,
@@ -69,6 +75,7 @@ import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
+import * as CliLogin from "./auth/CliLogin.ts";
 
 const layerWebcrypto = Layer.succeed(
   Crypto.Crypto,
@@ -118,10 +125,9 @@ export const layer = Api.make(
         date: "2026-05-22",
         flags: ["nodejs_compat"],
       },
-      // Requests run several Postgres queries in sequence. At the user's edge
-      // each one paid the round trip to the database (~300 ms from JNB); next
-      // to PlanetScale `us-west` the request pays that distance once.
-      placement: { region: "aws:us-west-2" },
+      // Requests run several Postgres queries in sequence. Place the Worker
+      // next to the Supabase project in London.
+      placement: { region: "aws:eu-west-2" },
       domain: relayPublicDomain,
     })),
     Effect.orDie,
@@ -136,7 +142,6 @@ export const layer = Api.make(
     const relayApiZone = yield* RelayApiZone;
     const managedEndpointZone = yield* ManagedEndpointZone;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
-    yield* RelayObservability;
 
     const apnsEnabled = yield* Config.Boolean("APNS_ENABLED").pipe(Config.withDefault(true));
     const apnsCredentials = apnsEnabled
@@ -158,9 +163,21 @@ export const layer = Api.make(
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
 
-    const clerkSecretKey = yield* Config.Redacted("CLERK_SECRET_KEY");
-    const clerkPublishableKey = yield* Config.String("CLERK_PUBLISHABLE_KEY");
-    const clerkJwtAudience = yield* Config.String("CLERK_JWT_AUDIENCE");
+    const supabaseUrl = yield* Config.String("SUPABASE_URL").pipe(
+      Config.orElse(() => Config.String("COCODE_SUPABASE_URL")),
+    );
+    const supabaseJwksUrl = yield* Config.String("SUPABASE_JWKS_URL").pipe(
+      Config.withDefault(supabaseJwksUrlFromUrl(supabaseUrl)),
+    );
+    const supabaseIssuer = supabaseJwksUrl.endsWith("/.well-known/jwks.json")
+      ? issuerFromJwksUrl(supabaseJwksUrl)
+      : supabaseIssuerFromUrl(supabaseUrl);
+    const allowedUserIds = parseAllowedUserIds(
+      yield* Config.String("RELAY_ALLOWED_USER_IDS").pipe(Config.withDefault("")),
+    );
+    const hostedAppUrl = yield* Config.String("COCODE_HOSTED_APP_URL").pipe(
+      Config.withDefault("https://code.comonad.co.uk"),
+    );
 
     const cloudMintPrivateKey = yield* cloudMintKeyPair.privateKey;
     const cloudMintPublicKey = yield* cloudMintKeyPair.publicKey;
@@ -206,9 +223,10 @@ export const layer = Api.make(
         ...(fcmServiceAccount ? { fcmServiceAccount } : {}),
         apns: apnsCredentials,
         apnsDeliveryJobSigningSecret: yield* apnsDeliveryJobSigningSecret,
-        clerkSecretKey,
-        clerkPublishableKey,
-        clerkJwtAudience,
+        supabaseIssuer,
+        supabaseJwksUrl,
+        allowedUserIds,
+        hostedAppUrl,
         cloudMintPrivateKey: yield* cloudMintPrivateKey,
         cloudMintPublicKey: yield* cloudMintPublicKey,
         managedEndpointBaseDomain: yield* managedEndpointZoneName,
@@ -440,6 +458,7 @@ export const layer = Api.make(
         ),
         HttpApiScalar.layer(RelayApi, { path: "/docs" }),
         RelayHttpApi.layerDocsRedirectRoute,
+        CliLogin.layer.pipe(Layer.provide(layerRuntime)),
       ).pipe(
         Layer.provide([Etag.layerWeak, layerHttpPlatformNotSupported, RelayHttpApi.layerCors]),
       ),
@@ -473,13 +492,15 @@ export const layer = Api.make(
         ),
         Layer.provideMerge(
           Layer.unwrap(
-            Effect.map(RelayObservability, (observability) =>
-              Axiom.Telemetry({
+            Effect.gen(function* () {
+              if (!(yield* Observability.axiomConfigured)) return Layer.empty;
+              const observability = yield* RelayObservability;
+              return Axiom.Telemetry({
                 serviceName: "t3code-relay",
                 token: observability.workerIngestToken,
                 traces: observability.traces,
-              }),
-            ),
+              });
+            }),
           ),
         ),
       ),

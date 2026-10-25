@@ -135,13 +135,3 @@ export function renderBrandThemeCss(): string {
 }
 `;
 }
-
-/** Still T3's Clerk until auth moves to Supabase. Override with COCODE_CLERK_FRONTEND_API_HOST. */
-const BRAND_CLERK_FRONTEND_API_HOST_DEFAULT = "clerk.t3.codes";
-
-export function brandClerkFrontendApiHost(
-  env: Readonly<Record<string, string | undefined>>,
-): string {
-  const override = env.COCODE_CLERK_FRONTEND_API_HOST?.trim();
-  return override && override.length > 0 ? override : BRAND_CLERK_FRONTEND_API_HOST_DEFAULT;
-}

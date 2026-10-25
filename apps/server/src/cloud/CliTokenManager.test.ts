@@ -18,8 +18,9 @@ import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 
 const TEST_ENV = {
-  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==",
-  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_client_test",
+  T3CODE_RELAY_URL: "https://relay.example.test",
+  COCODE_SUPABASE_URL: "https://rlzaoxidibcvuoizoimh.supabase.co",
+  COCODE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_example",
   T3CODE_HOSTED_APP_URL: "https://hosted.example.test",
 };
 
@@ -87,7 +88,7 @@ const layerDeviceFlow = (server: DeviceFlowServer) =>
         const body =
           request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
         server.requests.push({ url: request.url, params: new URLSearchParams(body) });
-        const reply = request.url.endsWith("/oauth/device_authorization")
+        const reply = request.url.endsWith("/cli/device")
           ? { status: 200, body: DEVICE_AUTHORIZATION_BODY }
           : ((server.tokenReplies.length > 1
               ? server.tokenReplies.shift()
@@ -248,6 +249,41 @@ it.effect.each([
     ),
 );
 
+it.effect("refreshes a Supabase session with a JSON body", () =>
+  Effect.gen(function* () {
+    let contentType: string | undefined;
+    let raw = "";
+    const httpClient = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const body = request.body;
+        if (body._tag === "Uint8Array") {
+          contentType = body.contentType;
+          raw = body.text ?? new TextDecoder().decode(body.body);
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            access_token: "rotated-access",
+            refresh_token: "rotated-refresh",
+            expires_in: 3600,
+            token_type: "bearer",
+          }),
+        );
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const manager = yield* CliTokenManager.CloudCliTokenManager;
+      const token = Option.getOrThrow(yield* manager.getExisting);
+      assert.equal(token.accessToken, "rotated-access");
+      assert.equal(contentType, "application/json");
+      assert.deepEqual(JSON.parse(raw), {
+        grant_type: "refresh_token",
+        refresh_token: "refresh-token-1",
+      });
+    }).pipe(provideRefreshManager(httpClient));
+  }),
+);
+
 it.layer(NodeServices.layer)("CliTokenManager.deviceAuthorizationLogin", (it) => {
   it.effect("requests a device code, shows it, and polls until Clerk grants the token", () =>
     Effect.gen(function* () {
@@ -280,17 +316,17 @@ it.layer(NodeServices.layer)("CliTokenManager.deviceAuthorizationLogin", (it) =>
       assert.equal(identity, "theo@example.test");
 
       const authorization = server.requests[0]!;
-      assert.equal(authorization.url, "https://clerk.example.test/oauth/device_authorization");
-      assert.equal(authorization.params.get("client_id"), "oauth_client_test");
+      assert.equal(authorization.url, "https://relay.example.test/cli/device");
+      assert.equal(authorization.params.get("client_id"), "cocode-cli");
       assert.equal(authorization.params.get("scope"), "openid profile email offline_access");
 
       const polls = tokenRequests(server.requests);
       assert.lengthOf(polls, 2);
       for (const poll of polls) {
-        assert.equal(poll.url, "https://clerk.example.test/oauth/token");
+        assert.equal(poll.url, "https://relay.example.test/cli/oauth/token");
         assert.equal(poll.params.get("grant_type"), "urn:ietf:params:oauth:grant-type:device_code");
         assert.equal(poll.params.get("device_code"), "device-code-1");
-        assert.equal(poll.params.get("client_id"), "oauth_client_test");
+        assert.equal(poll.params.get("client_id"), "cocode-cli");
       }
     }),
   );

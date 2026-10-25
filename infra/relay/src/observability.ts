@@ -2,6 +2,7 @@ import * as Alchemy from "alchemy";
 import * as Axiom from "alchemy/Axiom";
 import * as Output from "alchemy/Output";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -21,6 +22,12 @@ const relayRecentSpansQuery = (dataset: string) =>
     `| order by _time desc`,
     `| limit 200`,
   ].join("\n");
+
+export const axiomConfigured = Config.String("AXIOM_TOKEN").pipe(
+  Config.orElse(() => Config.String("AXIOM_API_TOKEN")),
+  Config.option,
+  Effect.map((token) => Option.isSome(token) && token.value.trim().length > 0),
+);
 
 export const RelayObservability = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;

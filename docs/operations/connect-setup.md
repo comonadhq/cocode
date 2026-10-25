@@ -1,5 +1,7 @@
 # T3 Connect setup
 
+> CoCode auth and relay setup: [Supabase setup](../cocode/supabase-setup.md). This page is the upstream Clerk/PlanetScale procedure.
+
 Deployment and client configuration for T3 Connect. The [architecture note](../internals/t3-connect.md)
 explains the trust boundaries; the [relay README](../../infra/relay/README.md#deployment) owns relay
 provisioning instructions.

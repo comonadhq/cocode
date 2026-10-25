@@ -9,24 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { createClerkBridgeMock, requestSingleInstanceLockMock, storageAdapter, storageMock } =
-  vi.hoisted(() => ({
-    createClerkBridgeMock: vi.fn(),
-    requestSingleInstanceLockMock: vi.fn(() => true),
-    storageAdapter: {
-      getItem: vi.fn(),
-      setItem: vi.fn(),
-      removeItem: vi.fn(),
-    },
-    storageMock: vi.fn(),
-  }));
-
-vi.mock("@clerk/electron", () => ({
-  createClerkBridge: createClerkBridgeMock,
-}));
-
-vi.mock("@clerk/electron/storage", () => ({
-  storage: storageMock,
+const { requestSingleInstanceLockMock } = vi.hoisted(() => ({
+  requestSingleInstanceLockMock: vi.fn(() => true),
 }));
 
 import * as Option from "effect/Option";
@@ -35,6 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { AUTH_CALLBACK_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -106,9 +91,7 @@ const layerDesktopClerk = (
 
 describe("DesktopClerk", () => {
   beforeEach(() => {
-    createClerkBridgeMock.mockReset();
     requestSingleInstanceLockMock.mockReset().mockReturnValue(true);
-    storageMock.mockReset();
   });
 
   it.each([
@@ -137,14 +120,9 @@ describe("DesktopClerk", () => {
       userData: "/tmp/app-data/cocode-dev",
     },
   ])(
-    "creates the bridge before startup can yield to the event loop ($name)",
+    "locks the single instance before startup can yield to the event loop ($name)",
     ({ isDevelopment, platform, userData }) => {
       const events: string[] = [];
-      storageMock.mockReturnValue(storageAdapter);
-      createClerkBridgeMock.mockImplementation(() => {
-        events.push("createClerkBridge");
-        return { cleanup: vi.fn(), isPrimaryInstance: true };
-      });
       // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The assertion IS that the layer builds synchronously; it.effect would mask a regression to async.
       Effect.runSync(
         Effect.scoped(
@@ -158,7 +136,6 @@ describe("DesktopClerk", () => {
         `setPath:userData:${userData}`,
         "requestSingleInstanceLock",
         "on:second-instance",
-        "createClerkBridge",
       ]);
     },
   );
@@ -166,8 +143,6 @@ describe("DesktopClerk", () => {
   it.effect.each(["before configure", "after configure"] as const)(
     "reveals the running window when a second instance launches %s",
     (entry) => {
-      storageMock.mockReturnValue(storageAdapter);
-      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
       const quit = vi.fn();
       const listeners = new Map<string, (...args: unknown[]) => void>();
       const revealed = Promise.withResolvers<unknown>();
@@ -203,8 +178,6 @@ describe("DesktopClerk", () => {
   );
 
   it.effect("delivers queued startup links and later links once in arrival order", () => {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const received: string[] = [];
     const first = "cocode://new?prompt=first";
@@ -252,11 +225,10 @@ describe("DesktopClerk", () => {
   });
 
   it.effect.each(["darwin", "win32", "linux"] as const)(
-    "quits a second launch before initializing Clerk or the application runtime on %s",
+    "quits a second launch before the application runtime on %s",
     (platform) =>
       Effect.gen(function* () {
         requestSingleInstanceLockMock.mockReturnValueOnce(false);
-        createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
         const events: string[] = [];
         const runtime = layerDesktopClerk(false, events, platform).pipe(
           Layer.flatMap(() =>
@@ -275,65 +247,54 @@ describe("DesktopClerk", () => {
           "requestSingleInstanceLock",
           "quit",
         ]);
-        assert.equal(createClerkBridgeMock.mock.calls.length, 0);
-        assert.equal(storageMock.mock.calls.length, 0);
       }),
   );
 });
 
-it.effect(
-  "provider auth deep links navigate and reveal the running desktop without handling Clerk URLs",
-  () => {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
-    const listeners = new Map<string, (...args: unknown[]) => void>();
-    const revealed = Promise.withResolvers<void>();
-    const loadURL = vi.fn(async (_url: string) => undefined);
-    const window = { loadURL };
-    const electronApp = {
-      on: (name: string, listener: (...args: unknown[]) => void) =>
-        Effect.sync(() => {
-          listeners.set(name, listener);
-        }),
-    } as unknown as ElectronApp.ElectronApp["Service"];
-    const electronWindow = {
-      currentMainOrFirst: Effect.succeed(Option.some(window)),
-      reveal: () => Effect.sync(() => revealed.resolve()),
-    } as unknown as ElectronWindow.ElectronWindow["Service"];
-    return Effect.gen(function* () {
-      const clerk = yield* DesktopClerk.DesktopClerk;
-      yield* clerk.configure;
-      const event = { preventDefault: vi.fn() };
-      listeners.get("open-url")!(event, "cocode-dev://app/auth/callback?code=clerk-code");
-      listeners.get("open-url")!(event, "cocode://app/welcome");
-      assert.equal(loadURL.mock.calls.length, 0);
-      assert.equal(event.preventDefault.mock.calls.length, 0);
-      listeners.get("second-instance")!({}, [
-        "t3",
-        "cocode-dev://app/settings/providers?instanceId=work&code=never-forward",
-      ]);
-      yield* Effect.promise(() => revealed.promise);
-      assert.deepEqual(loadURL.mock.calls, [
-        ["cocode-dev://app/settings/providers?instanceId=work"],
-      ]);
-      listeners.get("open-url")!(event, "cocode-dev://app/welcome#agents:machine-id");
-      assert.equal(event.preventDefault.mock.calls.length, 1);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
-      Effect.provideService(ElectronApp.ElectronApp, electronApp),
-      Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
-      Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
-    );
-  },
-);
+it.effect("provider auth deep links navigate and reveal the running desktop", () => {
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const revealed = Promise.withResolvers<void>();
+  const loadURL = vi.fn(async (_url: string) => undefined);
+  const window = { loadURL };
+  const electronApp = {
+    on: (name: string, listener: (...args: unknown[]) => void) =>
+      Effect.sync(() => {
+        listeners.set(name, listener);
+      }),
+  } as unknown as ElectronApp.ElectronApp["Service"];
+  const electronWindow = {
+    currentMainOrFirst: Effect.succeed(Option.some(window)),
+    reveal: () => Effect.sync(() => revealed.resolve()),
+  } as unknown as ElectronWindow.ElectronWindow["Service"];
+  return Effect.gen(function* () {
+    const clerk = yield* DesktopClerk.DesktopClerk;
+    yield* clerk.configure;
+    const event = { preventDefault: vi.fn() };
+    listeners.get("open-url")!(event, "cocode-dev://app/auth/callback?code=clerk-code");
+    listeners.get("open-url")!(event, "cocode://app/welcome");
+    assert.equal(loadURL.mock.calls.length, 0);
+    assert.equal(event.preventDefault.mock.calls.length, 0);
+    listeners.get("second-instance")!({}, [
+      "t3",
+      "cocode-dev://app/settings/providers?instanceId=work&code=never-forward",
+    ]);
+    yield* Effect.promise(() => revealed.promise);
+    assert.deepEqual(loadURL.mock.calls, [["cocode-dev://app/settings/providers?instanceId=work"]]);
+    listeners.get("open-url")!(event, "cocode-dev://app/welcome#agents:machine-id");
+    assert.equal(event.preventDefault.mock.calls.length, 1);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+    Effect.provideService(ElectronApp.ElectronApp, electronApp),
+    Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+    Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+  );
+});
 
 it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
   "receives hosted web sign-in through the desktop %s handler",
   (entry) =>
     Effect.gen(function* () {
-      storageMock.mockReturnValue(storageAdapter);
-      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
       const port = yield* Effect.promise(async () => {
         const server = NodeHttp.createServer();
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -416,8 +377,6 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
 
 it.effect("hands web and app links to the renderer and leaves other links alone", () =>
   Effect.gen(function* () {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const electronApp = {
       whenReady: Effect.void,
@@ -466,3 +425,115 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
     );
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "forwards a desktop auth callback and leaves provider auth returns on their own path",
+  () => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const sent: Array<readonly [string, string]> = [];
+    const delivered = Promise.withResolvers<void>();
+    const loadURL = vi.fn(async (_url: string) => undefined);
+    const window = {
+      loadURL,
+      webContents: {
+        send: (channel: string, url: string) => {
+          sent.push([channel, url]);
+          delivered.resolve();
+        },
+      },
+    };
+    const revealed = Promise.withResolvers<void>();
+    const electronApp = {
+      on: (name: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(name, listener);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    const electronWindow = {
+      currentMainOrFirst: Effect.succeedSome(window),
+      reveal: () => Effect.sync(() => revealed.resolve()),
+    } as unknown as ElectronWindow.ElectronWindow["Service"];
+    return Effect.gen(function* () {
+      const clerk = yield* DesktopClerk.DesktopClerk;
+      yield* clerk.configure;
+      const event = { preventDefault: vi.fn() };
+      listeners.get("open-url")!(event, "cocode-dev://auth/callback?code=abc");
+      yield* Effect.promise(() => delivered.promise);
+      listeners.get("open-url")!(event, "cocode-dev://app/auth/callback?code=clerk-code");
+      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, "cocode-dev://auth/callback?code=abc"]]);
+      assert.equal(loadURL.mock.calls.length, 0);
+      assert.equal(event.preventDefault.mock.calls.length, 1);
+      listeners.get("second-instance")!({}, [
+        "t3",
+        "cocode-dev://app/settings/providers?instanceId=work&code=never-forward",
+      ]);
+      yield* Effect.promise(() => revealed.promise);
+      assert.deepEqual(loadURL.mock.calls, [
+        ["cocode-dev://app/settings/providers?instanceId=work"],
+      ]);
+      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, "cocode-dev://auth/callback?code=abc"]]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+      Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+    );
+  },
+);
+
+it.effect("queues an auth callback until the window can receive it", () => {
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const sent: string[] = [];
+  const delivered = Promise.withResolvers<void>();
+  let webContents: { send: (channel: string, url: string) => void } | undefined;
+  const window = {
+    id: 1,
+    get webContents() {
+      return webContents;
+    },
+  };
+  const electronApp = {
+    on: (name: string, listener: (...args: unknown[]) => void) =>
+      Effect.sync(() => {
+        listeners.set(name, listener);
+      }),
+  } as unknown as ElectronApp.ElectronApp["Service"];
+  const observations: Array<() => void> = [];
+  const electronWindow = {
+    currentMainOrFirst: Effect.sync(() => {
+      observations.shift()?.();
+      return Option.some(window);
+    }),
+    reveal: () => Effect.void,
+  } as unknown as ElectronWindow.ElectronWindow["Service"];
+  return Effect.gen(function* () {
+    const clerk = yield* DesktopClerk.DesktopClerk;
+    yield* clerk.configure;
+    const event = { preventDefault: vi.fn() };
+    const firstCheck = new Promise<void>((resolve) => {
+      observations.push(resolve);
+    });
+    listeners.get("open-url")!(event, "cocode-dev://auth/callback?code=abc");
+    yield* Effect.promise(() => firstCheck);
+    assert.deepEqual(sent, []);
+    webContents = {
+      send: (channel, url) => {
+        if (channel === AUTH_CALLBACK_CHANNEL) sent.push(url);
+        delivered.resolve();
+      },
+    };
+    const secondCheck = new Promise<void>((resolve) => {
+      observations.push(resolve);
+    });
+    listeners.get("browser-window-created")?.(undefined, window);
+    yield* Effect.promise(() => Promise.all([secondCheck, delivered.promise]));
+    assert.deepEqual(sent, ["cocode-dev://auth/callback?code=abc"]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+    Effect.provideService(ElectronApp.ElectronApp, electronApp),
+    Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+    Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+  );
+});

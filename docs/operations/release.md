@@ -111,24 +111,20 @@ GitHub Actions environment before building desktop, CLI, or hosted web artifacts
 Required repository variables shared by relay deployments:
 
 - `CLOUDFLARE_ACCOUNT_ID`
-- `PLANETSCALE_ORGANIZATION`
-- `AXIOM_ORG_ID`
+- `AXIOM_ORG_ID` when tracing is enabled
 
 Required repository secrets shared by relay deployments:
 
 - `CLOUDFLARE_API_TOKEN`
-- `PLANETSCALE_API_TOKEN_ID`
-- `PLANETSCALE_API_TOKEN`
-- `AXIOM_TOKEN`
+- `AXIOM_TOKEN` when tracing is enabled
 
 Required `production` environment variables:
 
 - `RELAY_API_ZONE_NAME`
 - `RELAY_TUNNEL_ZONE_NAME`
-- `CLERK_PUBLISHABLE_KEY`
-- `CLERK_JWT_AUDIENCE`
-- `CLERK_JWT_TEMPLATE`
-- `CLERK_CLI_OAUTH_CLIENT_ID`
+- `SUPABASE_URL`
+- `RELAY_ALLOWED_USER_IDS`
+- `COCODE_SUPABASE_PUBLISHABLE_KEY`
 - `APNS_ENVIRONMENT`
 - `APNS_TEAM_ID`
 - `APNS_KEY_ID`
@@ -144,7 +140,7 @@ Optional `production` environment variables:
 
 Required `production` environment secrets:
 
-- `CLERK_SECRET_KEY`
+- `DATABASE_URL` (Supabase direct connection, port 5432)
 - `APNS_PRIVATE_KEY`
 
 After changing a variable or secret, run the **Deploy T3 Connect relay** workflow manually from
@@ -155,22 +151,17 @@ replaces the Postgres runtime role and its password
 
 The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
 are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
-so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The `prod` stage owns the retained PlanetScale
-database. Local personal stages provision isolated branches from it and are never deployed by CI.
+so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The `prod` stage owns the Supabase Postgres database
+behind Hyperdrive. Personal and preview stages are not provisioned.
 Production adopts the configured relay API and tunnel DNS zones as retained Cloudflare resources.
-Personal stages reference the production-owned zones.
 
-Developers deploy personal stages locally:
+Deploy the production stage locally:
 
 ```sh
-vp run --filter t3code-relay deploy -- --stage "$USER" --env-file .env.local
+vp run --filter t3code-relay deploy -- --stage prod --env-file .env.local
 ```
 
-A same-repository PR labeled `relay:preview` deploys stage `pr-<number>` through
-`.github/workflows/relay-preview.yml`, after approval in the `relay-preview` environment. Removing the
-label or closing the PR runs `.github/workflows/relay-preview-cleanup.yml`, which destroys the stage
-and sweeps its managed tunnels and DNS records. A nightly run destroys stages of closed labeled PRs
-whose teardown failed. Fork PRs get no preview.
+`relay:preview` does not provision a database. The label workflows exit before Alchemy.
 
 ### Managed tunnel cleanup rollout
 
@@ -571,8 +562,8 @@ Required repository variables:
 
 Optional repository variables:
 
-- `CLERK_PASSKEY_RP_DOMAINS`: comma-separated RP-domain override. By default, the build derives the
-  domain from the production Clerk publishable key.
+- `T3CODE_PASSKEY_RP_DOMAINS`: comma-separated relying-party domains for signed macOS passkey builds.
+  `T3CODE_CLERK_PASSKEY_RP_DOMAINS` is accepted as an alias. There is no publishable-key fallback.
 
 Checklist:
 

@@ -1,8 +1,9 @@
-import { useAuth, useClerk } from "@clerk/react";
 import { ServerIcon, SmartphoneIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { createPortal } from "react-dom";
 
+import { useAuth } from "../../auth/AuthProvider";
+import { Button } from "../ui/button";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
 import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
 
@@ -21,41 +22,42 @@ export const T3_CONNECT_ACCOUNT_PAGES = [
   },
 ] as const;
 
-type PortalTargets = Readonly<Record<string, HTMLDivElement | undefined>>;
-
-/** Keep portals rendered while the modal can open; Clerk owns the custom-page DOM nodes. */
 export function useT3ConnectAccountPage(): {
   readonly open: (() => void) | null;
   readonly portals: ReactNode;
 } {
-  const clerk = useClerk();
   const { isSignedIn } = useAuth();
-  const [targets, setTargets] = useState<PortalTargets>({});
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<(typeof T3_CONNECT_ACCOUNT_PAGES)[number]["url"]>("t3-connect");
+  const current =
+    T3_CONNECT_ACCOUNT_PAGES.find((entry) => entry.url === page) ?? T3_CONNECT_ACCOUNT_PAGES[0];
+  if (!current) return { open: null, portals: null };
 
-  const open = () => {
-    const setTarget = (key: string, element: HTMLDivElement | undefined) =>
-      setTargets((current) => ({ ...current, [key]: element }));
-    clerk.openUserProfile({
-      __experimental_startPath: "/t3-connect",
-      customPages: T3_CONNECT_ACCOUNT_PAGES.map((page) => ({
-        label: page.label,
-        url: page.url,
-        mount: (element: HTMLDivElement) => setTarget(`content:${page.url}`, element),
-        unmount: () => setTarget(`content:${page.url}`, undefined),
-        mountIcon: (element: HTMLDivElement) => setTarget(`icon:${page.url}`, element),
-        unmountIcon: () => setTarget(`icon:${page.url}`, undefined),
-      })),
-    });
-  };
+  const portals = (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>Account</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex gap-2">
+            {T3_CONNECT_ACCOUNT_PAGES.map((entry) => (
+              <Button
+                key={entry.url}
+                type="button"
+                variant={entry.url === current.url ? "secondary" : "ghost"}
+                onClick={() => setPage(entry.url)}
+              >
+                {entry.icon}
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+          {current.content}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
 
-  const portals = T3_CONNECT_ACCOUNT_PAGES.flatMap((page) => {
-    const content = targets[`content:${page.url}`];
-    const icon = targets[`icon:${page.url}`];
-    return [
-      content ? createPortal(page.content, content, `content:${page.url}`) : null,
-      icon ? createPortal(page.icon, icon, `icon:${page.url}`) : null,
-    ];
-  });
-
-  return { open: isSignedIn ? open : null, portals };
+  return { open: isSignedIn ? () => setOpen(true) : null, portals };
 }

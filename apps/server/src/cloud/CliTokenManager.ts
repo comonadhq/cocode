@@ -312,13 +312,26 @@ const readTokenResponse = Effect.fn("cloud.cli_token.read_token_response")(funct
 });
 
 const exchangeToken = Effect.fn("cloud.cli_token.exchange")(function* (
-  metadata: Pick<CloudCliOAuthConfig, "tokenEndpoint">,
+  request: {
+    readonly endpoint: string;
+    readonly headers?: ReadonlyArray<readonly [string, string]>;
+    readonly body?: "form" | "json";
+  },
   params: Record<string, string>,
 ) {
   const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
   const startedAt = yield* Clock.monotonicTimeNanos;
-  return yield* HttpClientRequest.post(metadata.tokenEndpoint).pipe(
-    HttpClientRequest.bodyUrlParams(params),
+  const withHeaders = (request.headers ?? []).reduce(
+    (current, [name, value]) => HttpClientRequest.setHeader(current, name, value),
+    HttpClientRequest.post(request.endpoint),
+  );
+  // Supabase token refresh rejects form bodies. Relay device and loopback grants stay form-encoded.
+  const encoded =
+    request.body === "json"
+      ? HttpClientRequest.bodyJsonUnsafe(params)
+      : HttpClientRequest.bodyUrlParams(params);
+  return yield* withHeaders.pipe(
+    encoded,
     httpClient.execute,
     Effect.flatMap((response) => readTokenResponse(response, params)),
     Effect.timeout(OAUTH_REQUEST_TIMEOUT),
@@ -495,11 +508,20 @@ export const make = Effect.gen(function* () {
 
   const refresh = Effect.fn("cloud.cli_token.refresh")(function* (token: PersistedToken) {
     const metadata = yield* cloudCliOAuthConfig;
-    const { token: refreshed } = yield* exchangeToken(metadata, {
-      grant_type: "refresh_token",
-      refresh_token: token.refreshToken,
-      client_id: metadata.clientId,
-    });
+    const { token: refreshed } = yield* exchangeToken(
+      {
+        endpoint: metadata.refreshEndpoint,
+        body: "json",
+        headers: [
+          ["apikey", metadata.publishableKey],
+          ["Authorization", `Bearer ${metadata.publishableKey}`],
+        ],
+      },
+      {
+        grant_type: "refresh_token",
+        refresh_token: token.refreshToken,
+      },
+    );
     return refreshed.identity === undefined && token.identity !== undefined
       ? { ...refreshed, identity: token.identity }
       : refreshed;
@@ -561,13 +583,16 @@ export const make = Effect.gen(function* () {
     if (authorization._tag === "HeadlessRequested") {
       return authorization;
     }
-    const { token } = yield* exchangeToken(metadata, {
-      grant_type: "authorization_code",
-      code: authorization.code,
-      redirect_uri: metadata.redirectUri,
-      client_id: metadata.clientId,
-      code_verifier: verifier,
-    });
+    const { token } = yield* exchangeToken(
+      { endpoint: metadata.tokenEndpoint },
+      {
+        grant_type: "authorization_code",
+        code: authorization.code,
+        redirect_uri: metadata.redirectUri,
+        client_id: metadata.clientId,
+        code_verifier: verifier,
+      },
+    );
     return { _tag: "Authorized", token } as const;
   });
 

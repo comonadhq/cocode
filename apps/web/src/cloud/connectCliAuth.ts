@@ -1,48 +1,76 @@
 import {
-  buildConnectClerkAuthorizeUrl,
   connectLoopbackRedirectUri,
-  CONNECT_OAUTH_SCOPES,
   type ConnectAuthorizeRequest,
 } from "@t3tools/shared/connectAuth";
-import { clerkFrontendApiUrlFromPublishableKey } from "@t3tools/shared/relayAuth";
 
+import type { AuthSessionTokens } from "../auth/AuthProvider";
 import { isHostedStaticApp } from "../hostedPairing";
-import { hasCloudPublicConfig, resolveCloudPublicConfig, trimNonEmpty } from "./publicConfig";
-
-function resolveConnectCliOAuthClientId(): string | null {
-  return trimNonEmpty(import.meta.env.VITE_CLERK_CLI_OAUTH_CLIENT_ID as string | undefined);
-}
-
-function hasConnectCliAuthConfig(): boolean {
-  return Boolean(
-    resolveCloudPublicConfig().clerkPublishableKey && resolveConnectCliOAuthClientId(),
-  );
-}
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig";
 
 export function connectCliAuthRoutesEnabled(): boolean {
-  return isHostedStaticApp() && hasCloudPublicConfig() && hasConnectCliAuthConfig();
+  return isHostedStaticApp() && hasCloudPublicConfig();
 }
 
-export function buildConnectCliClerkAuthorizeUrl(request: ConnectAuthorizeRequest): string | null {
-  const { clerkPublishableKey } = resolveCloudPublicConfig();
-  const clientId = resolveConnectCliOAuthClientId();
-  if (!clerkPublishableKey || !clientId) {
-    return null;
-  }
-  return buildConnectClerkAuthorizeUrl({
-    authorizationEndpoint: `${clerkFrontendApiUrlFromPublishableKey(clerkPublishableKey)}/oauth/authorize`,
-    clientId,
-    redirectUri: connectLoopbackRedirectUri(request.loopbackPort),
-    scopes: CONNECT_OAUTH_SCOPES,
-    state: request.state,
-    challenge: request.challenge,
-  });
-}
-
-/** Force a new document: fragment revisits do not reload, and Clerk suppresses post-sign-in session updates. */
 export function connectCliSignInRedirectUrl(
-  request: ConnectAuthorizeRequest,
+  _request: ConnectAuthorizeRequest,
   currentHref: string,
 ): string {
-  return buildConnectCliClerkAuthorizeUrl(request) ?? currentHref;
+  return currentHref;
+}
+
+function connectLoopbackCallbackUrl(request: ConnectAuthorizeRequest, code: string): string {
+  const callback = new URL(connectLoopbackRedirectUri(request.loopbackPort));
+  callback.searchParams.set("code", code);
+  callback.searchParams.set("state", request.state);
+  return callback.toString();
+}
+
+export async function completeConnectCliAuthorization(
+  request: ConnectAuthorizeRequest,
+  session: AuthSessionTokens,
+): Promise<string | null> {
+  const relayUrl = resolveCloudPublicConfig().relayUrl;
+  if (!relayUrl) return null;
+  const response = await fetch(`${relayUrl}/cli/oauth/authorize`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      code_challenge: request.challenge,
+      access_token: session.accessToken,
+      refresh_token: session.refreshToken,
+      expires_in: session.expiresIn,
+    }),
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { code?: unknown };
+  return typeof body.code === "string" && body.code
+    ? connectLoopbackCallbackUrl(request, body.code)
+    : null;
+}
+
+export async function approveDeviceLogin(
+  userCode: string,
+  session: AuthSessionTokens,
+  deny = false,
+): Promise<boolean> {
+  const relayUrl = resolveCloudPublicConfig().relayUrl;
+  if (!relayUrl) return false;
+  const response = await fetch(`${relayUrl}/cli/device/approve`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      user_code: userCode,
+      access_token: session.accessToken,
+      refresh_token: session.refreshToken,
+      expires_in: session.expiresIn,
+      ...(deny ? { deny: true } : {}),
+    }),
+  });
+  return response.ok;
 }
