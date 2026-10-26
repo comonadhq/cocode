@@ -1,0 +1,45 @@
+<!-- Magic link template. Subject: {{ .Token }} is your CoCode sign-in code -->
+<div
+  style="
+    font-family:
+      -apple-system,
+      Segoe UI,
+      Helvetica,
+      Arial,
+      sans-serif;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 32px 24px;
+    color: #111;
+  "
+>
+  <p style="font-size: 14px; font-weight: 600; letter-spacing: 0.02em; margin: 0 0 24px">
+    CoCode <span style="color: #666; font-weight: 400">by Comonad</span>
+  </p>
+  <h1 style="font-size: 20px; margin: 0 0 12px">Your sign-in code</h1>
+  <p style="font-size: 15px; line-height: 1.5; margin: 0 0 20px">
+    Enter this code in CoCode to sign in as {{ .Email }}.
+  </p>
+  <p
+    style="
+      font-family: SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 8px;
+      background: #f4f4f5;
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin: 0 0 20px;
+      text-align: center;
+    "
+  >
+    {{ .Token }}
+  </p>
+  <p style="font-size: 13px; line-height: 1.5; color: #555; margin: 0 0 8px">
+    The code expires in 10 minutes and works once.
+  </p>
+  <p style="font-size: 13px; line-height: 1.5; color: #555; margin: 0">
+    If you didn't ask for this, ignore this email.
+  </p>
+  <p style="font-size: 12px; color: #888; margin: 32px 0 0">Comonad Ltd · code.comonad.co.uk</p>
+</div>
