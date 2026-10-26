@@ -1090,7 +1090,7 @@ jobs:
   deploy_web:
     name: Deploy hosted web app
     needs: [preflight, build_web, release, publish_cli]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && needs.publish_cli.result == 'success' && needs.preflight.outputs.release_channel != 'preview' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && (needs.publish_cli.result == 'success' || needs.publish_cli.result == 'skipped') && needs.preflight.outputs.release_channel != 'preview' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
