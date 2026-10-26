@@ -6,14 +6,10 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 
 const release = readFileSync(join(__dirname, "../workflows/release.yml"), "utf8");
-const preview = readFileSync(join(__dirname, "../workflows/web-preview.yml"), "utf8");
 const stepPattern =
-  /        name: (?:Build staged deployment|Deploy preview)\n        shell: bash\n        run: \|\n((?:          .*\n|\n)+)/g;
-const steps = [
-  ...Array.from(release.matchAll(stepPattern), (match) => ["hosted web", match[1]]),
-  ...Array.from(preview.matchAll(stepPattern), (match) => ["web preview", match[1]]),
-];
-assert.equal(steps.length, 2, "Expected the release step and the preview step");
+  /        name: Build staged deployment\n        shell: bash\n        run: \|\n((?:          .*\n|\n)+)/g;
+const steps = [...Array.from(release.matchAll(stepPattern), (match) => ["hosted web", match[1]])];
+assert.equal(steps.length, 1, "Expected the hosted web deploy step");
 
 const url = "https://cocode-fixture-pinglabs.vercel.app";
 const warning = 'Error while parsing config file: "/runner/cocode/pnpm-lock.yaml"';

@@ -1,154 +1,94 @@
 name: Mobile EAS Production
 
-# Production builds and OTA updates run from CI (Linux) — never from a laptop.
-# Under the fingerprint runtime-version policy the fingerprint must be computed
-# in the same OS/pnpm as the EAS build; a macOS `eas build` computes a different
-# fingerprint (platform-specific deps + pnpm version) and errors. On this Linux
-# runner, with corepack pinning pnpm 10.24 in eas.json, local == build.
-#
-# Every merge reconciles native fingerprints and publishes matching OTAs.
-# iOS prereleases use the testflight profile (3.0.0); App Store binaries use
-# production and the committed app version, built manually. Both receive OTAs
-# for their own major version. Android is off unless the repo variable
-# MOBILE_ANDROID_ENABLED is 'true'; then it uses production automatically.
-# TestFlight beta review may still be required for subsequent builds.
+# iOS production only. A release calls this after the GitHub Release exists
+# and submits that commit to TestFlight. Pushes to main publish an OTA when a
+# finished production build already matches the fingerprint, and never rebuild
+# production iOS. A failed fingerprint build is a manual retry.
 # Hold native-change PRs (the "📱 Native Change" label) and merge them as a
-# batch to avoid a store build per PR.
-# workflow_dispatch remains as a manual override for both modes (e.g. to
-# retry an errored build or force an OTA).
+# batch so main stays OTA-able between store builds.
 on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "build submits to TestFlight; update publishes an OTA"
+        required: false
+        type: string
+        default: build
+      ref:
+        description: "Commit to build. Defaults to the caller sha."
+        required: false
+        type: string
+        default: ""
+    secrets:
+      EXPO_TOKEN:
+        required: true
+      APPLE_API_KEY:
+        required: true
+      APPLE_API_KEY_ID:
+        required: true
+      APPLE_API_ISSUER:
+        required: true
+      APPLE_TEAM_ID:
+        required: true
   workflow_dispatch:
     inputs:
       mode:
-        description: "build (+ auto-submit to TestFlight / Google Play) or update (OTA)"
+        description: "build (+ auto-submit to TestFlight) or update (OTA)"
         required: true
         type: choice
         default: build
         options:
           - build
           - update
-      profile:
-        description: "production: store release; testflight: iOS 3.0.0 beta"
-        required: true
-        type: choice
-        default: production
-        options:
-          - production
-          - testflight
-      platform:
-        description: "Target platform"
-        required: true
-        type: choice
-        default: ios
-        options:
-          - ios
-          - android
-          - all
-      version:
-        description: "Optional build version override (blank uses profile default; store overrides are committed)"
-        required: false
-        type: string
       message:
         description: "OTA update message (mode=update only)"
         required: false
         type: string
   push:
     branches: [main]
-    # Release tags cut an iOS build and submit it to TestFlight.
-    tags: ["v*"]
-    paths:
-      - apps/mobile/**
-      - packages/client-runtime/**
-      - packages/contracts/**
-      - packages/shared/**
-      - assets/**
-      - scripts/**
-      - patches/**
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .github/workflows/mobile-eas-production.yml
 
-# Serialize runs so OTAs publish in merge order. GitHub keeps at most one
-# queued run per group, so a burst of merges collapses into one run of the
-# newest commit — intermediate commits don't need their own OTA.
+# A called workflow keeps the caller's github.event_name, so a tag push is
+# "push" here. inputs.mode is set only for workflow_call and workflow_dispatch.
 concurrency:
-  group: mobile-eas-production
+  group: ${{ inputs.mode == 'build' && format('mobile-eas-release-{0}', inputs.ref || github.sha) || 'mobile-eas-production' }}
   cancel-in-progress: false
 
 jobs:
   production:
-    name: EAS ${{ inputs.profile || 'production' }} ${{ github.event_name == 'push' && 'auto' || inputs.mode }}
+    name: EAS iOS production
     if: github.repository == 'vahaah/cocode'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: testflight
     permissions:
       contents: read
     env:
       APP_VARIANT: production
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       NODE_OPTIONS: --max-old-space-size=8192
-      ANDROID_ENABLED: ${{ vars.MOBILE_ANDROID_ENABLED == 'true' }}
     steps:
-      - name: Resolve platform
-        env:
-          REQUESTED: ${{ inputs.platform || 'ios' }}
-        run: |
-          # Android is off. Set the repo variable MOBILE_ANDROID_ENABLED=true to build it again.
-          platform="$REQUESTED"
-          if [ "$ANDROID_ENABLED" != "true" ]; then
-            if [ "$platform" = "android" ]; then
-              echo "::error::Android builds are off. Set the repo variable MOBILE_ANDROID_ENABLED=true to enable them."
-              exit 1
-            fi
-            platform=ios
-          fi
-          echo "MOBILE_PLATFORM=$platform" >> "$GITHUB_ENV"
-
-      - name: Validate TestFlight inputs
-        if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testflight'
-        env:
-          PLATFORM: ${{ env.MOBILE_PLATFORM }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [ "$PLATFORM" != "ios" ] || [ -n "$VERSION" ]; then
-            echo "::error::TestFlight uses platform=ios and its fixed version. Use production for a committed store version."
-            exit 1
-          fi
-
-      - id: expo-token
-        name: Check for EXPO_TOKEN
+      - name: Require EXPO_TOKEN
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          if [ -n "$EXPO_TOKEN" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "EXPO_TOKEN is not available; skipping EAS production job."
+          if [[ -z "${EXPO_TOKEN:-}" ]]; then
+            echo "::error::EXPO_TOKEN is required."
+            exit 1
           fi
 
-      - id: version_app_token
-        name: Mint release app token for version override
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && inputs.version != '' && inputs.profile != 'testflight'
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-
       - name: Checkout
-        if: steps.expo-token.outputs.present == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
-          token: ${{ steps.version_app_token.outputs.token || github.token }}
           # No sparse-checkout here: it makes actions/checkout fetch with
           # --filter=blob:none, and eas-cli archives the project via
           # `git clone --depth 1 file://<workspace>`, which fails (exit 128)
           # when the partial clone can't serve the unfetched blobs.
 
       - name: Setup Vite+
-        if: steps.expo-token.outputs.present == 'true'
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -157,7 +97,6 @@ jobs:
               - --filter=@cocode/mobile...
 
       - name: Expose pnpm
-        if: steps.expo-token.outputs.present == 'true'
         run: |
           pnpm_version="$(node --print "require('./package.json').packageManager.split('@').pop()")"
           vp_pnpm_bin="$HOME/.vite-plus/package_manager/pnpm/$pnpm_version/pnpm/bin"
@@ -165,8 +104,7 @@ jobs:
           "$vp_pnpm_bin/pnpm" --version
 
       - name: Setup EAS
-        if: steps.expo-token.outputs.present == 'true'
-        uses: expo/expo-github-action@v8
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
@@ -175,20 +113,19 @@ jobs:
           # ignored build script (no allowBuilds config outside the repo).
           packager: npm
 
-      # Every build path auto-submits to TestFlight, so all of them need the
-      # App Store Connect API key. EAS Submit reads a bring-your-own key only
-      # from the submit profile.
+      # EAS Submit reads a bring-your-own App Store Connect key only from the
+      # submit profile.
       - name: Configure App Store Connect key for submissions
-        if: steps.expo-token.outputs.present == 'true'
+        if: inputs.mode == 'build'
         working-directory: apps/mobile
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [ -z "$APPLE_API_KEY" ]; then
-            echo "APPLE_API_KEY is not set; submissions use credentials stored on EAS."
-            exit 0
+          if [[ -z "$APPLE_API_KEY" || -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" ]]; then
+            echo "::error::APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER are required to submit."
+            exit 1
           fi
           key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
@@ -197,207 +134,87 @@ jobs:
             eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
 
       - name: Pull production environment variables
-        if: steps.expo-token.outputs.present == 'true'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: eas env:pull production --non-interactive
 
-      - name: Apply manual version override
-        if: steps.version_app_token.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ steps.version_app_token.outputs.token }}
-          APP_SLUG: ${{ steps.version_app_token.outputs.app-slug }}
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
-            echo "Version overrides require dispatching this workflow from a branch; received $GITHUB_REF_TYPE '$GITHUB_REF_NAME'." >&2
-            exit 1
-          fi
-          if ! [[ "$RELEASE_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
-            echo "Version override must contain two or three dot-separated integers; received '$RELEASE_VERSION'." >&2
-            exit 1
-          fi
-
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const path = "apps/mobile/app.config.ts";
-            const source = fs.readFileSync(path, "utf8");
-            const next = source.replace(
-              /^(  version: repoEnv\.COCODE_MOBILE_VERSION \?\? ")[^"]+(".*)$/m,
-              `$1${process.env.RELEASE_VERSION}$2`,
-            );
-            if (next === source && !source.includes(`  version: repoEnv.COCODE_MOBILE_VERSION ?? "${process.env.RELEASE_VERSION}"`)) {
-              throw new Error("Could not update app version");
-            }
-            fs.writeFileSync(path, next);
-          '
-          vp fmt apps/mobile/app.config.ts
-
-          if git diff --quiet -- apps/mobile/app.config.ts; then
-            echo "app.config.ts is already at $RELEASE_VERSION; no version commit needed."
-            exit 0
-          fi
-
-          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
-          git add apps/mobile/app.config.ts
-          git commit \
-            -m "chore(mobile): bump app version to $RELEASE_VERSION" \
-            -m "Co-authored-by: codex <codex@users.noreply.github.com>"
-          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
-
-      - name: Summarize manual build version
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build'
-        working-directory: apps/mobile
-        env:
-          MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
-        run: |
-          if [ "$MOBILE_BUILD_PROFILE" = "testflight" ]; then
-            COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
-            export COCODE_MOBILE_VERSION
-          fi
-          version="$(npx expo config --json --type public | jq -r '.version')"
-          {
-            echo "## Manual $MOBILE_BUILD_PROFILE build"
-            echo
-            echo "- App version: \`$version\`"
-            echo "- Platform: \`$MOBILE_PLATFORM\`"
-            echo
-            echo "> Apple closes an iOS release train after App Store approval. Before building iOS, confirm \`$version\` is newer than the approved App Store version."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Build and submit (manual or release tag)
-        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && github.ref_type == 'tag'))
-        working-directory: apps/mobile
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
-          PLATFORM: ${{ env.MOBILE_PLATFORM }}
-        run: |
-          eas build --platform "$PLATFORM" --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
-
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
       # sources, so native changes stop moving the hash and OTAs reach binaries
       # that lack them. Refuse to publish any OTA from such a fingerprint.
       - name: Verify fingerprints hash Expo native modules
-        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'push' && github.ref_type == 'branch') || inputs.mode == 'update')
+        if: inputs.mode == 'update' || (github.event_name == 'push' && inputs.mode != 'build')
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          PLATFORM: ${{ env.MOBILE_PLATFORM }}
         run: |
-          if [ "$PLATFORM" = "all" ]; then platforms="ios android"; else platforms="$PLATFORM"; fi
-          failed=0
-          for platform in $platforms; do
-            # eas-cli prints an environment-loaded notice to stdout before the
-            # JSON even with --json, so discard everything before the document.
-            expo_modules="$(eas fingerprint:generate --platform "$platform" --environment production --json --non-interactive | sed -n '/^{/,$p' | jq --arg reason "expoAutolinking${platform^}" '[.sources[] | select((.reasons // []) | index($reason))] | length')"
-            if [ "${expo_modules:-0}" -eq 0 ]; then
-              failed=1
-              echo ":x: $platform: the native fingerprint hashes no Expo native modules — OTAs and builds skipped" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          exit "$failed"
+          expo_modules="$(eas fingerprint:generate --platform ios --environment production --json --non-interactive | sed -n '/^{/,$p' | jq --arg reason "expoAutolinkingIos" '[.sources[] | select((.reasons // []) | index($reason))] | length')"
+          if [ "${expo_modules:-0}" -eq 0 ]; then
+            echo ":x: ios: the native fingerprint hashes no Expo native modules — OTAs and builds skipped" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Build and submit to TestFlight
+        if: inputs.mode == 'build'
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          eas build --platform ios --profile production --auto-submit --non-interactive --no-wait | tee "$log"
+          url="$(grep -oE 'https://expo.dev/[^[:space:]]+' "$log" | head -n 1 || true)"
+          if [[ -z "$url" ]]; then
+            echo "::error::EAS did not print a build URL."
+            exit 1
+          fi
+          {
+            echo "## iOS TestFlight build"
+            echo
+            echo "$url"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish OTA update (manual)
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'update'
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'update'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
           OTA_MESSAGE: ${{ inputs.message || format('Production OTA ({0})', github.sha) }}
         run: |
-          if [ "$MOBILE_BUILD_PROFILE" = "testflight" ]; then
-            COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
-            export COCODE_MOBILE_VERSION
-          fi
           eas update \
             --channel production \
             --environment production \
-            --platform "$MOBILE_PLATFORM" \
+            --platform ios \
             --message "$OTA_MESSAGE" \
             --non-interactive
 
-      # Reconcile each version separately because the major is in the fingerprint.
-      # Production iOS only receives OTAs here; store binaries are manual releases.
-      # Failed prerelease builds are retried manually, not on every merge.
-      - id: reconcile
-        name: Publish OTA or cut store build
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push' && github.ref_type == 'branch'
+      # Production iOS only receives OTAs here. A missing or errored store
+      # build is a manual retry, not a build on every merge.
+      - name: Publish OTA when the store build matches
+        if: github.event_name == 'push' && inputs.mode != 'build'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          failed=0
+          set -euo pipefail
           message="$(git log -1 --pretty=%s | head -c 120) ($(git rev-parse --short=9 HEAD))"
-          # The 3.0.0 testflight profile only builds on manual dispatch
-          # (profile=testflight); merges build production only.
-          targets="ios:production"
-          if [ "$ANDROID_ENABLED" = "true" ]; then targets="$targets android:production"; fi
-          for target in $targets; do
-            platform="${target%%:*}"
-            profile="${target#*:}"
-            unset COCODE_MOBILE_VERSION
-            if [ "$profile" = "testflight" ]; then
-              COCODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.COCODE_MOBILE_VERSION')"
-              export COCODE_MOBILE_VERSION
-            fi
-            version="$(npx expo config --json --type public | jq -r '.version')"
-            # eas-cli prints an environment-loaded notice to stdout before the
-            # JSON even with --json, so discard everything before the document.
-            hash="$(eas fingerprint:generate --platform "$platform" --environment production --json --non-interactive | sed -n '/^{/,$p' | jq -er '.hash | select(type == "string" and length > 0)')"
-            matches="$(eas build:list --platform "$platform" --build-profile "$profile" --fingerprint-hash "$hash" --limit 20 --json --non-interactive)"
-            finished="$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$matches")"
-            active="$(jq '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS")] | length' <<<"$matches")"
-            errored="$(jq '[.[] | select(.status == "ERRORED")] | length' <<<"$matches")"
-            latest_version="$(eas build:list --platform "$platform" --build-profile "$profile" --limit 1 --json --non-interactive | jq -r '.[0].appVersion // "none"')"
-
-            if [ "$finished" -gt 0 ]; then
-              if eas update \
-                --channel production \
-                --environment production \
-                --platform "$platform" \
-                --message "$message" \
-                --non-interactive; then
-                echo ":white_check_mark: $platform/$profile: OTA published to production (fingerprint \`$hash\`)" >> "$GITHUB_STEP_SUMMARY"
-              else
-                failed=1
-                echo ":x: $platform/$profile: OTA publish failed (fingerprint \`$hash\`)" >> "$GITHUB_STEP_SUMMARY"
-              fi
-            fi
-
-            # Never rebuild the released iOS version automatically.
-            if [ "$target" = "ios:production" ]; then
-              continue
-            fi
-
-            reason=""
-            if [ "$finished" -eq 0 ] && [ "$active" -eq 0 ]; then
-              if [ "$errored" -gt 0 ]; then
-                echo ":x: $platform/$profile: the build for fingerprint \`$hash\` errored — retry with workflow_dispatch mode=build profile=$profile platform=$platform" >> "$GITHUB_STEP_SUMMARY"
-                failed=1
-                continue
-              fi
-              reason="native fingerprint \`$hash\` has no build"
-            elif [ "$latest_version" != "$version" ] && [ "$active" -eq 0 ]; then
-              reason="latest $profile build is $latest_version, expected $version"
-            fi
-
-            if [ -z "$reason" ]; then
-              if [ "$finished" -eq 0 ]; then
-                echo ":hourglass: $platform/$profile: build for fingerprint \`$hash\` is in progress — OTA resumes on the next merge after it finishes" >> "$GITHUB_STEP_SUMMARY"
-              fi
-              continue
-            fi
-
-            echo "$platform: $reason — building"
-            if eas build --platform "$platform" --profile "$profile" --auto-submit --non-interactive --no-wait; then
-              echo ":building_construction: $platform: scheduled production build and submission for $version ($reason)" >> "$GITHUB_STEP_SUMMARY"
-            else
-              failed=1
-              echo ":x: $platform: production build or submission failed for $version" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          exit "$failed"
+          hash="$(eas fingerprint:generate --platform ios --environment production --json --non-interactive | sed -n '/^{/,$p' | jq -er '.hash | select(type == "string" and length > 0)')"
+          matches="$(eas build:list --platform ios --build-profile production --fingerprint-hash "$hash" --limit 20 --json --non-interactive)"
+          finished="$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$matches")"
+          active="$(jq '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS")] | length' <<<"$matches")"
+          errored="$(jq '[.[] | select(.status == "ERRORED")] | length' <<<"$matches")"
+          if [ "$finished" -gt 0 ]; then
+            eas update \
+              --channel production \
+              --environment production \
+              --platform ios \
+              --message "$message" \
+              --non-interactive
+            echo ":white_check_mark: ios/production: OTA published (fingerprint \`$hash\`)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$errored" -gt 0 ] && [ "$active" -eq 0 ]; then
+            echo ":x: ios/production: the build for fingerprint \`$hash\` errored — retry with workflow_dispatch mode=build" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo ":hourglass: ios/production: no finished build for fingerprint \`$hash\` — OTA skipped" >> "$GITHUB_STEP_SUMMARY"

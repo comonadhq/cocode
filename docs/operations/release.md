@@ -1,13 +1,15 @@
 # Release
 
-Releases for this fork run from `.github/workflows/release.yml` on `vahaah/cocode`. Signing secrets, the Apple team, and EAS are in [Signing and releases](../cocode/signing-and-releases.md).
+Releases run from `.github/workflows/release.yml` on `vahaah/cocode`. Push a `vX.Y.Z` tag of a commit on main, or dispatch the workflow from main with the version (`1.2.3`). A dispatch builds that branch head and publishes it as `vX.Y.Z`. Signing, the Apple team, and TestFlight are in [Signing and releases](../cocode/signing-and-releases.md).
 
-Desktop artifacts are macOS and Linux.
+There is one desktop target: macOS arm64. The GitHub Release contains the DMG, the zip and its blockmap, `latest-mac.yml`, `cocode-<version>-darwin-arm64.tar.gz`, and `SHA256SUMS`. `make_latest` stays false when an older tag is re-run, so the updater feed does not move backwards.
 
-Mobile builds are `.github/workflows/mobile-eas-preview.yml` and `.github/workflows/mobile-eas-production.yml`. Expo `owner` is `comonad`.
+The CLI is not published to npm. `scripts/install.sh` is a public bootstrap at `https://code.comonad.co.uk/install.sh`. It installs only the darwin-arm64 archive after checking `SHA256SUMS`, and it sends `COCODE_ACCESS_TOKEN` on those downloads. `/releases/*` answers 401 without a Supabase access token. Installed desktop apps send that token on `/releases/desktop/*`.
 
-Auth baked into a release build is the Supabase project in [Supabase auth](../cocode/supabase-setup.md). The workflow reads `COCODE_SUPABASE_URL`, `COCODE_SUPABASE_PUBLISHABLE_KEY`, and `COCODE_RELAY_URL`.
+The hosted web app is built with `vercel deploy --prod --skip-domain` and aliased to `code.comonad.co.uk` and `latest.code.comonad.co.uk` only after the GitHub Release exists. `.github/workflows/rollback-web.yml` points both domains at an existing deployment URL and does not rebuild.
 
-The `cocode` npm package is a launcher. It publishes after the GitHub Release exists, because the launcher downloads that release's CLI archive. Hosted web aliases move after the release is published. Register a trusted publisher for package `cocode` on `.github/workflows/release.yml` before the first npm publish. A missing publisher fails `publish_cli` with that filename in the error.
+iOS production builds are `.github/workflows/mobile-eas-production.yml`. The release workflow calls it after publish and submits to TestFlight. A push to `main` publishes an OTA when a finished production build already matches the fingerprint. It does not rebuild production iOS. A missing `EXPO_TOKEN` fails the job.
 
-`publish_aur` runs only when `AUR_SSH_PRIVATE_KEY` is set and the channel is not preview. Leave that secret unset. This fork does not publish a public AUR package.
+The relay deploys from `.github/workflows/deploy-relay.yml` on every push to `main`, separate from this workflow. Auth baked into a release build is the Supabase project in [Supabase auth](../cocode/supabase-setup.md).
+
+`finalize` pushes `chore(release): prepare vX.Y.Z` only when `RELEASE_APP_ID` is set. Without that GitHub App the release still exists and the version bump is skipped.

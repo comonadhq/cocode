@@ -92,10 +92,9 @@ file from the relay directory. Runtime secrets include Clerk, APNs, and optional
 the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
 the production-owned zones.
 
-The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay for
-stable and nightly clients. Every other stage references that database and provisions an isolated
-PlanetScale branch and runtime role for local development, so deploy `prod` before creating
-developer stages:
+The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay.
+Every other stage references that database and provisions an isolated PlanetScale branch and
+runtime role for local development, so deploy `prod` before creating developer stages:
 
 ```sh
 vp run --filter cocode-relay deploy -- --stage prod
@@ -119,12 +118,13 @@ one of those outputs changed, and `COCODE_RELAY_CLIENT_CONFIG_ENV` redirects it 
 ### Deployment CI
 
 The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
-the shared Alchemy `prod` stage on every push to `main`. Stable and nightly release builds both
-resolve their static public config from the same
-`production` GitHub environment. Labeling a same-repository PR `relay:preview` deploys a `pr-<number>`
-stage, and the cleanup workflow tears it down; see
-[`relay-preview.yml`](../../.github/workflows/relay-preview.yml). Developers can
-deploy personal non-production stages locally with any stage name other than `prod`.
+the Alchemy `prod` stage on every push to `main`. A missing `CLOUDFLARE_API_TOKEN` or `DATABASE_URL`
+fails that job. `workflow_dispatch` can redeploy an ancestor of `main` by passing its sha; the job
+refuses any other commit. It does not run `alchemy destroy` on `prod`. After a deploy it requests
+`https://<relay-domain>/health` and checks that the Alchemy output still has `clientTracingUrl`
+(empty when tracing is off). Release builds read the same `production` environment for the public
+relay URL and Supabase key. Developers can deploy personal non-production stages locally with any
+stage name other than `prod`.
 
 The repository must define these Actions variables shared by relay deployments:
 
@@ -158,7 +158,6 @@ The `production` GitHub environment must define these Actions secrets:
 
 - `DATABASE_URL`, the Supabase direct connection on port 5432
 - `APNS_PRIVATE_KEY`
-- `FCM_SERVICE_ACCOUNT` when Android push is enabled
 
 The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
 are not bound into the relay Worker. The production deployment uses an Axiom personal access token,

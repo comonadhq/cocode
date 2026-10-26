@@ -24,9 +24,8 @@ concurrency:
 jobs:
   fingerprint:
     name: Native fingerprint diff
-    # Store OTA batching is an upstream release concern. This fork does not ship store builds.
-    if: github.repository == 'pingdotgg/t3code'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    if: github.repository == 'vahaah/cocode'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
@@ -34,8 +33,7 @@ jobs:
     env:
       APP_VARIANT: production
       NODE_OPTIONS: --max-old-space-size=8192
-      # Android is off. Set the repo variable MOBILE_ANDROID_ENABLED=true to check it again.
-      MOBILE_PLATFORMS: ${{ vars.MOBILE_ANDROID_ENABLED == 'true' && 'ios android' || 'ios' }}
+      MOBILE_PLATFORMS: ios
     steps:
       - name: Checkout
         uses: actions/checkout@v6
