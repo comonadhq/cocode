@@ -1,5 +1,7 @@
 // Must stay first: the render counter wraps the DevTools hook before any React commit.
 import "./src/features/development/render-counter-entry";
+import { SENTRY_DSN } from "@cocode/shared/sentry";
+import * as Sentry from "@sentry/react-native";
 import { registerRootComponent } from "expo";
 import "react-native-gesture-handler";
 import { LogBox } from "react-native";
@@ -14,4 +16,13 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();
 }
 
-registerRootComponent(App);
+// Crash and error reporting for release builds. No PII, no performance tracing.
+Sentry.init({
+  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN || SENTRY_DSN.ios,
+  enabled: !__DEV__ && process.env.EXPO_PUBLIC_SHOWCASE !== "1",
+  environment: process.env.APP_VARIANT ?? "production",
+  sendDefaultPii: false,
+  tracesSampleRate: 0,
+});
+
+registerRootComponent(Sentry.wrap(App));

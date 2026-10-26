@@ -211,6 +211,10 @@
       "types": "./src/brand.ts",
       "import": "./src/brand.ts"
     },
+    "./sentry": {
+      "types": "./src/sentry.ts",
+      "import": "./src/sentry.ts"
+    },
     "./legacyIdentity": {
       "types": "./src/legacyIdentity.ts",
       "import": "./src/legacyIdentity.ts"
