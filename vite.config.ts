@@ -349,14 +349,6 @@ export default defineConfig({
         rules: { "cocode/no-global-process-runtime": "off" },
       },
       {
-        // The `cocode` npm launcher is published as plain, dependency-free Node.
-        files: ["scripts/npm-launcher/**"],
-        rules: {
-          "cocode/no-global-process-runtime": "off",
-          "cocode/namespace-node-imports": "off",
-        },
-      },
-      {
         files: ["apps/server/src/mcp/McpHttpServer.ts"],
         rules: { "cocode/no-raw-mcp-registration": "off" },
       },

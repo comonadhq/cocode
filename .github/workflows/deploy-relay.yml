@@ -4,14 +4,16 @@ on:
   push:
     branches:
       - main
-  # Redeploys main after a variable or secret change. Alchemy redeploys the
-  # Worker when a value it reads changes, so force is rarely needed.
   workflow_dispatch:
     inputs:
       force:
         description: Redeploy every resource, including ones with no detected changes.
         type: boolean
         default: false
+      sha:
+        description: Commit to deploy. Must be an ancestor of main. Blank deploys the selected ref.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -51,31 +53,44 @@ jobs:
       APNS_BUNDLE_ID: ${{ vars.APNS_BUNDLE_ID }}
       ALCHEMY_TELEMETRY_DISABLED: "1"
     steps:
-      # Pushes to main must not fail before the Cloudflare token exists.
-      - id: gate
-        name: Check deploy credentials
+      - name: Require deploy credentials
         env:
-          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.DATABASE_URL != '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          if [[ "$HAS_TOKEN" == "true" ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Relay deploy skipped: set the CLOUDFLARE_API_TOKEN and DATABASE_URL secrets."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          missing=()
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || missing+=(CLOUDFLARE_API_TOKEN)
+          [[ -n "${DATABASE_URL:-}" ]] || missing+=(DATABASE_URL)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Relay deploy requires ${missing[*]}."
+            exit 1
           fi
 
       - name: Checkout
-        if: steps.gate.outputs.ready == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 0
           sparse-checkout: |
             /*
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      - name: Refuse a commit that is not on main
+        if: inputs.sha != ''
+        env:
+          ROLLBACK_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$ROLLBACK_SHA" origin/main; then
+            echo "::error::$ROLLBACK_SHA is not an ancestor of main."
+            exit 1
+          fi
+
       - name: Setup Vite+
-        if: steps.gate.outputs.ready == 'true'
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -84,27 +99,42 @@ jobs:
               - --filter=cocode-relay...
 
       - name: Deploy production relay stage
-        if: steps.gate.outputs.ready == 'true'
         run: vp run --filter cocode-relay deploy --stage prod --yes --no-input ${{ inputs.force && '--force' || '' }}
         env:
-          # The PublishClientConfig action writes the client env here instead
-          # of the repo-root .env; nothing on the runner reads it.
           COCODE_RELAY_CLIENT_CONFIG_ENV: ${{ runner.temp }}/relay-client-config.env
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           AXIOM_TOKEN: ${{ secrets.AXIOM_TOKEN }}
           APNS_PRIVATE_KEY: ${{ secrets.APNS_PRIVATE_KEY }}
-          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+
+      - name: Smoke production relay
+        working-directory: infra/relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          domain="${RELAY_DOMAIN:-}"
+          if [[ -z "$domain" && -n "${RELAY_API_ZONE_NAME:-}" ]]; then
+            domain="relay.${RELAY_API_ZONE_NAME}"
+          fi
+          if [[ -z "$domain" ]]; then
+            echo "::error::RELAY_DOMAIN or RELAY_API_ZONE_NAME is required to smoke the relay."
+            exit 1
+          fi
+          curl -fsS "https://${domain}/health" | jq -e '.ok == true and .service == "relay"'
+          output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
+          jq -e '(.clientTracingUrl | type == "string") or (.clientTracingUrl | type == "object" and has("__redacted__"))' <<<"$output" >/dev/null
 
       - name: Publish relay deploy commit status
-        if: steps.gate.outputs.ready == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          DEPLOY_SHA: ${{ inputs.sha || github.sha }}
         with:
           script: |
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              sha: context.sha,
+              sha: process.env.DEPLOY_SHA,
               state: "success",
               context: "Relay deploy / production",
               description: "Relay production deploy completed.",

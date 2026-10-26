@@ -30,14 +30,14 @@ silicon. Set `COCODE_VERSION` to pin an exact version. `cocode update` and the
 background service authenticate with the token from `cocode connect`, or with
 `COCODE_ACCESS_TOKEN`.
 
-| Task                                             | Command                                                                     |
-| ------------------------------------------------ | --------------------------------------------------------------------------- |
-| Start the server and open the web app            | `cocode`                                                                    |
-| Start the server without a browser               | `cocode serve`                                                              |
-| Keep it running in the background (macOS, Linux) | `cocode service install` ([details](./background-service.md))               |
-| Move to the newest release                       | `cocode update`                                                             |
-| Reclaim database space                           | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
-| Remove it again                                  | `cocode uninstall`                                                          |
+| Task                                      | Command                                                                     |
+| ----------------------------------------- | --------------------------------------------------------------------------- |
+| Start the server and open the web app     | `cocode`                                                                    |
+| Start the server without a browser        | `cocode serve`                                                              |
+| Keep it running in the background (macOS) | `cocode service install` ([details](./background-service.md))               |
+| Move to the newest release                | `cocode update`                                                             |
+| Reclaim database space                    | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
+| Remove it again                           | `cocode uninstall`                                                          |
 
 Run `cocode help` or `cocode --help` for the full reference. To start in a new working
 directory, use an explicit path such as `cocode ./my-project`. A bare directory name
@@ -47,44 +47,19 @@ If `cocode` or `cocode start` reports an already running server, connect to that
 instead. Stop it before starting a replacement, or use a different `--base-dir`
 for an independent server.
 
-### Intel Macs
-
-There is no `cocode` executable for Intel Macs (the desktop app is available). To
-run a server there, build it from source with `vp`, which provides the Node version it needs
-([development](../operations/development.md)):
-
-```bash
-git clone https://github.com/vahaah/cocode
-cd cocode && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
-
-`cocode update` and the background service do not apply to a server run this way;
-update it with `git pull` and a rebuild.
-
 ## Desktop app
 
-Download the macOS (Apple silicon) app from the private
-[GitHub Releases](https://github.com/vahaah/cocode/releases). It updates itself
-from the release feed while you are signed in. There is one stable release
-stream; to downgrade, install an older release by hand.
-
-| Platform       | Install                           |
-| -------------- | --------------------------------- |
-| macOS          | Open the `.dmg` from the release  |
-| Debian, Ubuntu | `sudo apt install ./CoCode-*.deb` |
-
-The `.deb` updates itself like the other desktop builds. It asks for your
-password to install each update. If your desktop has no password prompt, the
-update fails. Download the new `.deb` and install it the same way.
+The desktop app is macOS on Apple silicon. It updates itself from the release
+feed while you are signed in. There is one stable release. To downgrade, install
+an older release by hand from a signed-in session. GitHub Releases are private;
+the app does not download them directly.
 
 ### The `cocode` command
 
 The desktop app includes the `cocode` command-line tool. To run it from any
 terminal, open **Settings → General → About** and choose **Install** next to
 **cocode command**. That adds a `cocode` link to a folder on your `PATH`. Open a new
-terminal afterwards. **Remove** takes it off again. If you already have `cocode`
-from npm, it stays as it is.
+terminal afterwards. **Remove** takes it off again.
 
 ### Open a project from a terminal
 
@@ -101,7 +76,7 @@ command cannot reach the app, start or update the desktop app and try again.
 
 ## Mobile app
 
-iOS and Android builds come from EAS for the Expo organization `comonad`. The bundle id is `uk.co.comonad.cocode`. The phone connects to a server on another machine. Follow
+The iOS app is installed through TestFlight. The bundle id is `uk.co.comonad.cocode`. The phone connects to a server on another machine. Follow
 [remote access](./remote-access.md) to link it through CoCode Connect or a pairing URL.
 
 If the app crashes during launch, open Settings → Diagnostics on the next launch
@@ -163,5 +138,5 @@ For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Running in the background](./background-service.md): keep a Linux or macOS host available.
+- [Running in the background](./background-service.md): keep a macOS host available.
 - [Updating CoCode](./updating.md): update the app and connected servers.

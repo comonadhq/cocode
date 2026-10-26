@@ -42,17 +42,8 @@
       "environment": "preview",
       "developmentClient": true,
       "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1"
-      }
-    },
-    "testflight": {
-      "extends": "production",
-      "env": {
-        "COCODE_MOBILE_VERSION": "3.0.0"
       }
     },
     "production": {
@@ -70,13 +61,7 @@
     }
   },
   "submit": {
-    "testflight": {
-      "extends": "production"
-    },
     "production": {
-      "android": {
-        "track": "internal"
-      },
       "ios": {
         "appleTeamId": "2NXKTJVY86",
         "ascAppId": "6827015960"

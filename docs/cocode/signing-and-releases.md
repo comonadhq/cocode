@@ -1,12 +1,10 @@
 # Signing and releases
 
-Releases for `vahaah/cocode` use the secrets below. An empty secret skips that step. The Apple Developer team is Comonad Limited, team id `2NXKTJVY86`. Expo's `owner` is `comonad`.
+Releases for `vahaah/cocode` use the secrets below. A missing required secret fails the job. The Apple Developer team is Comonad Limited, team id `2NXKTJVY86`. Expo's `owner` is `comonad`.
 
 ## macOS
 
-The Release workflow builds one desktop target: a macOS arm64 (Apple silicon) DMG, signed with the Comonad Limited Developer ID and notarised with the App Store Connect API key. The Intel macOS and Linux jobs in `.github/workflows/release.yml` are disabled with `if: ${{ false && ... }}`; to bring one back, drop the `false &&` and add the job to the `release` job's `needs` and `if`.
-
-`.github/workflows/release-desktop.yml` signs and notarizes when all six secrets are set.
+`.github/workflows/release.yml` builds one desktop target: a macOS arm64 DMG and zip, signed with the Comonad Limited Developer ID and notarised with the App Store Connect API key. The desktop job fails when any of the six secrets is empty. After packaging it runs `stapler validate` and `spctl --assess` on the app inside the zip. The CLI archive is signed and notarised with the same secrets, and fails closed the same way.
 
 | Secret             | Role                                                                      |
 | ------------------ | ------------------------------------------------------------------------- |
@@ -21,16 +19,16 @@ The workflow writes `APPLE_API_KEY` to a mode `0600` file under `$RUNNER_TEMP` a
 
 `CSC_LINK` stays base64. electron-builder reads it with `CSC_KEY_PASSWORD`. The CLI archive imports the same `.p12` into a temporary keychain, then notarizes with `notarytool --key` pointed at the `.p8` path.
 
-If any of the six is missing, the macOS artifact is not Developer ID signed and the log says which check failed. `MACOS_PROVISIONING_PROFILE`, when present, adds the passkey entitlement. It is not required for Developer ID signing.
+`MACOS_PROVISIONING_PROFILE`, when present, adds the passkey entitlement. It is not required for Developer ID signing.
 
-## iOS (Android is off)
+## iOS
 
-`.github/workflows/mobile-eas-preview.yml` and `.github/workflows/mobile-eas-production.yml` pass `EXPO_TOKEN` to EAS. That token is a robot on the Expo organization `comonad`. When it is unset, the job logs that EAS is skipped and does not call Expo.
+`.github/workflows/mobile-eas-production.yml` builds iOS only, production profile only, and submits to TestFlight. The release workflow calls it after the GitHub Release. `workflow_dispatch` retries a build or publishes an OTA. A push to `main` publishes an OTA for the production channel when a finished build matches the fingerprint, and does not rebuild production iOS.
 
-`APPLE_TEAM_ID` is also injected for `apps/mobile/app.config.ts`. The config's `ios.appleTeamId` is that secret, or `2NXKTJVY86` when the environment variable is empty. `owner` is `comonad`.
+`EXPO_TOKEN` is a robot on the Expo organization `comonad`. The job fails when it is unset. The workflow writes the build URL into the step summary. `--no-wait` returns before App Store processing finishes; open that URL to see a red submit.
 
-The mobile workflows build iOS only. Android project config stays in place. To build Android again, set the repository variable `MOBILE_ANDROID_ENABLED` to `true`: production then reconciles `android:production`, a manual dispatch accepts `android` or `all`, and preview deploys build both platforms. With the variable unset, a manual `android` dispatch fails and `all` builds iOS.
+`APPLE_TEAM_ID` is injected for `apps/mobile/app.config.ts`. The config's `ios.appleTeamId` is that secret, or `2NXKTJVY86` when the environment variable is empty. `owner` is `comonad`.
 
-### TestFlight
+Build numbers stay on EAS (`cli.appVersionSource: remote`, production `autoIncrement: true`). The marketing version stays in `app.config.ts` until it is changed on purpose.
 
-Production iOS builds use bundle id `uk.co.comonad.cocode` (with `.widgets` and `.sharing` extensions sharing the App Group `group.uk.co.comonad.cocode`) and submit to App Store Connect app `6827015960`. The production workflow builds and submits on manual dispatch (`mode=build`) and on `v*` tags. The submission authenticates with the `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` secrets, which the workflow writes into the submit profile at run time. Distribution certificate and provisioning profiles live on EAS.
+Production iOS uses bundle id `uk.co.comonad.cocode` (with `.widgets` and `.sharing` extensions sharing the App Group `group.uk.co.comonad.cocode`) and submits to App Store Connect app `6827015960`. The submission authenticates with `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`, which the workflow writes into the submit profile at run time. Distribution certificate and provisioning profiles live on EAS.

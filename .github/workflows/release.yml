@@ -15,11 +15,12 @@ on:
         required: true
         type: string
 
-# Releases never overlap or cancel each other; every queued run is kept.
+# One group per tag. Different versions do not cancel each other, and GitHub
+# cannot drop a queued 0.1.4 because 0.1.5 started. Do not push the next tag
+# until this run has passed Publish GitHub Release.
 concurrency:
-  group: release
+  group: ${{ github.event_name == 'workflow_dispatch' && format('release-v{0}', github.event.inputs.version) || format('release-{0}', github.ref_name) }}
   cancel-in-progress: false
-  queue: max
 
 permissions:
   # Desktop jobs publish their artifacts for the release job.
@@ -39,18 +40,18 @@ jobs:
       ref: ${{ steps.resolve.outputs.ref }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           sparse-checkout: .github/scripts
 
       - id: resolve
         name: Resolve release commit
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             const { assertReleaseSource } = require('./.github/scripts/check-nightly-release.cjs');
 
-            await assertReleaseSource({ github, context, releaseChannel: 'stable' });
+            await assertReleaseSource({ github, context });
             core.setOutput('ref', context.sha);
 
   preflight:
@@ -58,7 +59,7 @@ jobs:
     needs: [resolve_commit]
     if: needs.resolve_commit.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
       release_channel: ${{ steps.release_meta.outputs.release_channel }}
       version: ${{ steps.release_meta.outputs.version }}
@@ -66,13 +67,12 @@ jobs:
       release_name: ${{ steps.release_meta.outputs.name }}
       short_sha: ${{ steps.release_meta.outputs.short_sha }}
       previous_tag: ${{ steps.previous_tag.outputs.previous_tag }}
-      cli_dist_tag: ${{ steps.release_meta.outputs.cli_dist_tag }}
       is_prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
       make_latest: ${{ steps.release_meta.outputs.make_latest }}
       ref: ${{ needs.resolve_commit.outputs.ref }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.resolve_commit.outputs.ref }}
           fetch-depth: 0
@@ -93,6 +93,7 @@ jobs:
         shell: bash
         env:
           DISPATCH_VERSION: ${{ github.event.inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             raw="${DISPATCH_VERSION}"
@@ -111,9 +112,25 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "name=CoCode v$version" >> "$GITHUB_OUTPUT"
           echo "short_sha=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-          echo "cli_dist_tag=latest" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
-          echo "make_latest=true" >> "$GITHUB_OUTPUT"
+
+          # Re-running an older tag must not move GitHub's latest release, or the
+          # updater feed follows it. Equal to the greatest published stable tag
+          # (including this one, on a re-run) still moves latest.
+          greatest="$version"
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            ver="${tag#v}"
+            [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            greatest="$(printf '%s\n%s\n' "$greatest" "$ver" | sort -V | tail -n 1)"
+          done < <(gh release list --limit 1000 --json tagName,isDraft,isPrerelease \
+            --jq '.[] | select(.isDraft | not) | select(.isPrerelease | not) | .tagName')
+          if [[ "$greatest" == "$version" ]]; then
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+            echo "v$version is older than v$greatest; not moving the latest release."
+          fi
 
       - id: previous_tag
         name: Resolve previous release tag
@@ -126,7 +143,7 @@ jobs:
       # Share only the verification results, not the large registry metadata cache.
       - name: Upload dependency verification
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: release-dependency-verification
           path: ${{ runner.temp }}/pnpm-metadata/lockfile-verified.jsonl
@@ -136,10 +153,10 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -171,7 +188,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -211,7 +228,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -256,14 +273,14 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -308,7 +325,7 @@ jobs:
       COCODE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.COCODE_SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.resolve_commit.outputs.ref }}
           sparse-checkout: |
@@ -317,7 +334,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -366,7 +383,7 @@ jobs:
           } > "$RUNNER_TEMP/relay-client-tracing.env"
 
       - name: Upload relay client tracing config
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: relay-client-tracing-config
           path: ${{ runner.temp }}/relay-client-tracing.env
@@ -421,7 +438,7 @@ jobs:
       COCODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -430,7 +447,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -440,7 +457,7 @@ jobs:
       # artifact leaves the cache empty, so installation runs the checks again.
       - name: Download dependency verification
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: release-dependency-verification
           path: ${{ runner.temp }}/pnpm-metadata
@@ -451,7 +468,7 @@ jobs:
         run: vp install --filter=cocode... --filter=@cocode/web... --filter=@cocode/desktop... --filter=@cocode/scripts...
 
       - name: Download relay client tracing config
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: relay-client-tracing-config
           path: ${{ runner.temp }}/relay-client-tracing
@@ -477,8 +494,7 @@ jobs:
       # Runs cocode#build (which depends on @cocode/web#build) and
       # @cocode/desktop#build, so apps/server/dist holds the server bundle
       # plus the web client and apps/desktop/dist-electron the Electron main.
-      # The release channel is already stable, nightly, or preview. Builds in
-      # other repositories report "dev" telemetry.
+      # Builds outside this repository report "dev" telemetry.
       - name: Build JS bundle
         env:
           COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'vahaah/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
@@ -487,7 +503,7 @@ jobs:
       # Two paths under apps/ so the artifact root is apps/; consumers download
       # into `apps` to restore both at their original locations.
       - name: Upload JS bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: js-bundle
           path: |
@@ -496,20 +512,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # One job per platform and architecture (see release-desktop.yml), each
-  # gated only on the JS bundle. Windows targets build on Linux and run their
-  # native checks on a Windows runner of their own architecture.
-  # The Windows jobs also embed the same-arch Linux CLI archive as the WSL
-  # runtime; they wait for that artifact partway through instead of for the
-  # whole Linux job. Every job builds the desktop app; all but macOS x64 also
-  # build the CLI archive for their platform, so a target either ships fully or
-  # not at all.
+  # macOS arm64 is the only desktop target. Signing secrets are passed by
+  # name; an empty one fails the desktop job instead of shipping unsigned.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config, build_bundle]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
+    secrets:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
     with:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
@@ -526,95 +543,9 @@ jobs:
       resource_key: darwin-arm64
       cli_archive: true
 
-  desktop_mac_x64:
-    name: Desktop macOS x64
-    needs: [preflight, relay_public_config, build_bundle]
-    # Disabled: CoCode ships macOS arm64 only for now. Set this to true and
-    # re-add the job to release's needs/if to bring it back.
-    if: ${{ false && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      supabase_url: ${{ needs.relay_public_config.outputs.supabase_url }}
-      supabase_publishable_key: ${{ needs.relay_public_config.outputs.supabase_publishable_key }}
-      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
-      label: macOS x64
-      runner: macos-15-intel
-      platform: mac
-      target: dmg
-      arch: x64
-      rust_target: x86_64-apple-darwin
-      resource_key: darwin-x64
-      # No CLI archive: Node single-executables are unsupported on x64 macOS
-      # (the SEA docs list macOS as arm64 only) and the built binary segfaults
-      # on start. The x64 desktop app is Electron and unaffected.
-      cli_archive: false
-
-  desktop_linux_x64:
-    name: Desktop Linux x64
-    needs: [preflight, relay_public_config, build_bundle]
-    # Disabled: CoCode ships macOS arm64 only for now. Set this to true and
-    # re-add the job to release's needs/if to bring it back.
-    if: ${{ false && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      supabase_url: ${{ needs.relay_public_config.outputs.supabase_url }}
-      supabase_publishable_key: ${{ needs.relay_public_config.outputs.supabase_publishable_key }}
-      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
-      label: Linux x64
-      runner: ubuntu-latest
-      platform: linux
-      target: AppImage
-      arch: x64
-      rust_target: x86_64-unknown-linux-gnu
-      resource_key: linux-x64
-      cli_archive: true
-
-  # node-pty has no Linux prebuild and compiles from source, so the arm64 app
-  # and archive are built on arm64 hardware rather than cross-built.
-  desktop_linux_arm64:
-    name: Desktop Linux arm64
-    needs: [preflight, relay_public_config, build_bundle]
-    # Disabled: CoCode ships macOS arm64 only for now. Set this to true and
-    # re-add the job to release's needs/if to bring it back.
-    if: ${{ false && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
-    uses: ./.github/workflows/release-desktop.yml
-    secrets: inherit
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-      ref: ${{ needs.preflight.outputs.ref }}
-      release_channel: ${{ needs.preflight.outputs.release_channel }}
-      supabase_url: ${{ needs.relay_public_config.outputs.supabase_url }}
-      supabase_publishable_key: ${{ needs.relay_public_config.outputs.supabase_publishable_key }}
-      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
-      label: Linux arm64
-      runner: ubuntu-24.04-arm
-      platform: linux
-      target: AppImage
-      arch: arm64
-      rust_target: aarch64-unknown-linux-gnu
-      resource_key: linux-arm64
-      cli_archive: true
-
   release:
     name: Publish GitHub Release
-    needs: [
-        preflight,
-        relay_public_config,
-        quality,
-        test,
-        test_web,
-        test_server,
-        desktop_mac_arm64,
-        # Disabled targets (see their jobs): desktop_mac_x64, desktop_linux_x64, desktop_linux_arm64
-      ]
+    needs: [preflight, relay_public_config, quality, test, test_web, test_server, desktop_mac_arm64]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -622,7 +553,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -631,7 +562,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -640,14 +571,14 @@ jobs:
               - --filter=@cocode/scripts...
 
       - name: Download all desktop artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           pattern: desktop-*
           merge-multiple: true
           path: release-assets
 
       - name: Download all CLI archives
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           pattern: cli-*
           merge-multiple: true
@@ -683,50 +614,49 @@ jobs:
             fi
           done
 
-      - name: Merge Windows updater manifests
-        run: |
-          shopt -s nullglob
-          for x64_manifest in release-assets/*-win-x64.yml; do
-            arm64_manifest="${x64_manifest%-x64.yml}-arm64.yml"
-            merged_manifest="${x64_manifest%-win-x64.yml}.yml"
-            if [[ -f "$arm64_manifest" ]]; then
-              node scripts/merge-update-manifests.ts --platform win "$x64_manifest" "$arm64_manifest" "$merged_manifest"
-              rm -f "$x64_manifest" "$arm64_manifest"
-            else
-              mv "$x64_manifest" "$merged_manifest"
-            fi
-          done
-
-      # Updater manifests and blockmaps are what electron-updater consumes.
-      # They are only listed for channels an updater is meant to follow.
+      # Explicit names so a dmg blockmap or electron-builder's builder-debug.yml
+      # cannot become a release asset the feed would serve.
       - id: release_files
         name: Resolve release asset list
         shell: bash
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          # Only list patterns that matched: disabled targets (Intel macOS, Linux)
-          # produce no files, and fail_on_unmatched_files rejects empty patterns.
-          shopt -s nullglob
-          patterns=(dmg zip AppImage deb tar.gz)
-          if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-            patterns+=(blockmap yml)
+          set -euo pipefail
+          cd release-assets
+          expected=(
+            "CoCode-${VERSION}-arm64.dmg"
+            "CoCode-${VERSION}-arm64.zip"
+            "CoCode-${VERSION}-arm64.zip.blockmap"
+            "latest-mac.yml"
+            "cocode-${VERSION}-darwin-arm64.tar.gz"
+            "SHA256SUMS"
+          )
+          missing=()
+          for name in "${expected[@]}"; do
+            [[ -f "$name" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing release assets: ${missing[*]}"
+            printf 'Have:\n' >&2
+            ls -1 >&2
+            exit 1
+          fi
+          if [[ -e builder-debug.yml ]]; then
+            echo "::error::builder-debug.yml must not be published."
+            exit 1
           fi
           {
             echo 'files<<EOF'
-            for ext in "${patterns[@]}"; do
-              matches=(release-assets/*."$ext")
-              if (( ${#matches[@]} > 0 )); then echo "release-assets/*.$ext"; fi
+            for name in "${expected[@]}"; do
+              echo "release-assets/$name"
             done
-            # Only list APKs when Play has a processed internal build available.
-            for apk in release-assets/*.apk; do
-              [[ -f "$apk" ]] && echo "$apk"
-            done
-            echo 'release-assets/SHA256SUMS'
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish release
         if: needs.preflight.outputs.previous_tag != ''
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
@@ -741,7 +671,7 @@ jobs:
 
       - name: Publish first release
         if: needs.preflight.outputs.previous_tag == ''
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
@@ -753,92 +683,144 @@ jobs:
           fail_on_unmatched_files: true
           token: ${{ github.token }}
 
-  # Tags pushed with GITHUB_TOKEN don't trigger workflows, so stable releases
-  # dispatch the iOS TestFlight build explicitly.
+  # Tags created with the workflow token do not start another workflow, so
+  # the TestFlight build is a workflow_call on this run's commit.
   mobile_testflight:
-    name: Dispatch iOS TestFlight build
+    name: iOS TestFlight
     needs: [preflight, release]
-    # Pushed tags already start the mobile workflow through its own tag trigger.
-    if: github.event_name != 'push' && needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true'
+    if: needs.release.result == 'success'
+    uses: ./.github/workflows/mobile-eas-production.yml
+    with:
+      mode: build
+      ref: ${{ needs.preflight.outputs.ref }}
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  smoke:
+    name: Check release assets and feed
+    needs: [preflight, release]
+    if: needs.release.result == 'success'
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch mobile production build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
-        run: |
-          gh workflow run mobile-eas-production.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" \
-            -f mode=build -f profile=production -f platform=ios
-
-  # The `cocode` npm package is a launcher that downloads this version's CLI
-  # archive from the GitHub Release, so it publishes only once that release
-  # exists. Preview publishes too, under the `preview` dist-tag, which
-  # nothing resolves unless asked for by name.
-  publish_cli:
-    name: Publish CLI to npm
-    needs: [preflight, release]
-    # Disabled: CoCode is not published to npm, and with Linux release jobs off
-    # the launcher would lack Linux CLI archives. Drop `false &&` to re-enable.
-    if: ${{ false && !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' }}
-    runs-on: ubuntu-24.04 # ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      MAKE_LATEST: ${{ needs.preflight.outputs.make_latest }}
+      GH_TOKEN: ${{ github.token }}
+      COCODE_ACCESS_TOKEN: ${{ secrets.COCODE_ACCESS_TOKEN }}
+      FEED_BASE: ${{ vars.COCODE_WEB_ROUTER_URL }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.preflight.outputs.ref }}
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
-
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: |
-            args:
-              - --filter=cocode...
-              - --filter=@cocode/scripts...
-
-      - name: Build the npm launcher
-        run: node scripts/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages
-
-      - name: Publish the npm launcher
+      - name: Check GitHub Release assets
+        shell: bash
         run: |
-          if ! node apps/server/scripts/cli.ts publish --packages-dir npm-packages --tag "${{ needs.preflight.outputs.cli_dist_tag }}" --provenance --verbose; then
-            echo "::error::npm publish failed. Make sure package cocode has a trusted publisher registered for .github/workflows/release.yml (see docs/operations/release.md)." >&2
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, os, pathlib, re, subprocess, sys
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          expected = {
+              f"CoCode-{version}-arm64.dmg",
+              f"CoCode-{version}-arm64.zip",
+              f"CoCode-{version}-arm64.zip.blockmap",
+              "latest-mac.yml",
+              f"cocode-{version}-darwin-arm64.tar.gz",
+              "SHA256SUMS",
+          }
+          names = subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "assets", "--jq", ".assets[].name"],
+              text=True,
+          ).split()
+          got = set(names)
+          if got != expected:
+              sys.exit(f"Release assets {sorted(got)} != {sorted(expected)}")
+          if "builder-debug.yml" in got:
+              sys.exit("builder-debug.yml was published")
+          dest = pathlib.Path("assets")
+          dest.mkdir()
+          subprocess.check_call(["gh", "release", "download", tag, "--dir", str(dest), "--clobber"])
+          archive = f"cocode-{version}-darwin-arm64.tar.gz"
+          sums = subprocess.check_output(["sha256sum", "-c", "SHA256SUMS"], cwd=dest, text=True)
+          if "OK" not in sums or archive not in sums:
+              sys.exit(sums)
+          zip_name = f"CoCode-{version}-arm64.zip"
+          digest = base64.b64encode(hashlib.sha512((dest / zip_name).read_bytes()).digest()).decode()
+          text = (dest / "latest-mac.yml").read_text()
+          if not re.search(rf"^version:\s*['\"]?{re.escape(version)}['\"]?\s*$", text, re.M):
+              sys.exit(f"latest-mac.yml version is not {version}")
+          lines = text.splitlines()
+          for index, line in enumerate(lines):
+              if "url:" in line and zip_name in line:
+                  window = "\n".join(lines[index:index + 6])
+                  if digest not in window:
+                      sys.exit("zip sha512 does not match latest-mac.yml")
+                  break
+          else:
+              sys.exit(f"{zip_name} is not listed in latest-mac.yml")
+          print("GitHub Release assets match.")
+          PY
+
+      - name: Feed rejects anonymous clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${FEED_BASE:-https://code.comonad.co.uk}"
+          base="${base%/}"
+          code="$(curl -sS -o /dev/null -w '%{http_code}' "$base/releases/desktop/latest-mac.yml")"
+          if [[ "$code" != "401" ]]; then
+            echo "::error::$base/releases/desktop/latest-mac.yml returned HTTP $code without a token."
+            exit 1
+          fi
+          code="$(curl -sS -o /dev/null -w '%{http_code}' "$base/install.sh")"
+          if [[ "$code" != "200" ]]; then
+            echo "::error::$base/install.sh returned HTTP $code; the bootstrap script stays public."
             exit 1
           fi
 
-  publish_aur:
-    name: Publish AUR package
-    needs: [preflight, release]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' }}
-    uses: ./.github/workflows/publish-aur.yml
-    with:
-      release_tag: ${{ needs.preflight.outputs.tag }}
-    secrets:
-      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      - name: Feed matches this release
+        if: env.MAKE_LATEST == 'true' && env.COCODE_ACCESS_TOKEN != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${FEED_BASE:-https://code.comonad.co.uk}"
+          base="${base%/}"
+          url="$base/releases/desktop/latest-mac.yml"
+          fetch() { curl -fsSL -H "Authorization: Bearer $COCODE_ACCESS_TOKEN" "$url"; }
+          body="$(fetch || true)"
+          if ! grep -q "version: ${VERSION}" <<<"$body"; then
+            echo "Feed is still serving the previous release; waiting out the 60s metadata cache."
+            sleep 65
+            body="$(fetch)"
+          fi
+          printf '%s\n' "$body" > /tmp/feed-latest-mac.yml
+          python3 - <<'PY'
+          import os, pathlib, sys
+          version = os.environ["VERSION"]
+          feed = pathlib.Path("/tmp/feed-latest-mac.yml").read_text().strip()
+          github = pathlib.Path("assets/latest-mac.yml").read_text().strip()
+          first = feed.splitlines()[0] if feed else ""
+          if version not in first:
+              sys.exit(f"feed version line is {first!r}")
+          if f"CoCode-{version}-arm64.zip" not in feed:
+              sys.exit("feed yml is missing the zip")
+          if feed != github:
+              sys.exit("feed yml does not match the GitHub Release asset")
+          print("Feed matches the GitHub Release.")
+          PY
 
-  # Vercel builds the hosted web app while the desktop jobs run. `--skip-domain`
-  # keeps the custom domains (the channel and router domains) on the previous
-  # deployment until deploy_web aliases them, after the GitHub Release. It does
-  # still move the project's own *.vercel.app production hostname at build time.
-  # That hostname sits behind Vercel SSO and is not a user channel, so the
-  # npm-before-client order in docs/operations/release.md holds for users.
+  # Vercel builds the hosted web app while the desktop job runs. `--skip-domain`
+  # keeps the custom domains on the previous deployment until deploy_web aliases
+  # them, after the GitHub Release. It still moves the project's *.vercel.app
+  # hostname at build time. That hostname sits behind Vercel SSO.
   build_web:
     name: Build hosted web app
     needs: [preflight, relay_public_config]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
     env:
@@ -852,7 +834,7 @@ jobs:
       VERCEL_TEAM_SLUG: ${{ vars.VERCEL_TEAM_SLUG }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -861,7 +843,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
@@ -871,7 +853,7 @@ jobs:
               - --filter=@cocode/web...
 
       - name: Download relay client tracing config
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: relay-client-tracing-config
           path: ${{ runner.temp }}/relay-client-tracing
@@ -902,13 +884,9 @@ jobs:
           fi
 
           router_url="${COCODE_WEB_ROUTER_URL:-https://code.comonad.co.uk}"
-          if [[ "${{ needs.preflight.outputs.release_channel }}" == "stable" ]]; then
-            channel_name="latest"
-          else
-            channel_name="nightly"
-          fi
+          channel_name="latest"
 
-          echo "Building hosted web app for $channel_name channel."
+          echo "Building hosted web app for the stable channel."
           deployment_output="$(
             vp dlx vercel@53.1.1 deploy \
               --archive=tgz \
@@ -939,10 +917,12 @@ jobs:
 
   deploy_web:
     name: Deploy hosted web app
-    needs: [preflight, build_web, release, publish_cli]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && (needs.publish_cli.result == 'success' || needs.publish_cli.result == 'skipped') }}
+    needs: [preflight, build_web, release, smoke]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && needs.smoke.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment:
+      name: production
     env:
       DEPLOYMENT_URL: ${{ needs.build_web.outputs.deployment_url }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -950,11 +930,10 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       COCODE_WEB_ROUTER_URL: ${{ vars.COCODE_WEB_ROUTER_URL }}
       COCODE_WEB_LATEST_DOMAIN: ${{ vars.COCODE_WEB_LATEST_DOMAIN }}
-      COCODE_WEB_NIGHTLY_DOMAIN: ${{ vars.COCODE_WEB_NIGHTLY_DOMAIN }}
       VERCEL_TEAM_SLUG: ${{ vars.VERCEL_TEAM_SLUG }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
           sparse-checkout: |
@@ -963,7 +942,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: false
@@ -981,32 +960,32 @@ jobs:
 
           router_url="${COCODE_WEB_ROUTER_URL:-https://code.comonad.co.uk}"
           latest_domain="${COCODE_WEB_LATEST_DOMAIN:-latest.code.comonad.co.uk}"
-          nightly_domain="${COCODE_WEB_NIGHTLY_DOMAIN:-nightly.code.comonad.co.uk}"
           router_domain="${router_url#http://}"
           router_domain="${router_domain#https://}"
           router_domain="${router_domain%%/*}"
+          scope=(--scope "${VERCEL_TEAM_SLUG:-$VERCEL_ORG_ID}")
+          host="${DEPLOYMENT_URL#https://}"
 
-          if [[ "${{ needs.preflight.outputs.release_channel }}" == "stable" ]]; then
-            channel_domain="$latest_domain"
-            channel_name="latest"
-          else
-            channel_domain="$nightly_domain"
-            channel_name="nightly"
-          fi
-
-          vercel_scope_args=(--scope "${VERCEL_TEAM_SLUG:-$VERCEL_ORG_ID}")
-
-          echo "Aliasing $DEPLOYMENT_URL to $channel_domain."
-          vp dlx vercel@53.1.1 alias set "$DEPLOYMENT_URL" "$channel_domain" \
+          echo "Aliasing $DEPLOYMENT_URL to $latest_domain."
+          vp dlx vercel@53.1.1 alias set "$DEPLOYMENT_URL" "$latest_domain" \
             --token "$VERCEL_TOKEN" \
-            "${vercel_scope_args[@]}"
-
-          if [[ "$channel_name" == "latest" && -n "$router_domain" && "$router_domain" != "$channel_domain" ]]; then
-            echo "Aliasing $DEPLOYMENT_URL to router domain $router_domain."
+            "${scope[@]}"
+          if [[ -n "$router_domain" && "$router_domain" != "$latest_domain" ]]; then
+            echo "Aliasing $DEPLOYMENT_URL to $router_domain."
             vp dlx vercel@53.1.1 alias set "$DEPLOYMENT_URL" "$router_domain" \
               --token "$VERCEL_TOKEN" \
-              "${vercel_scope_args[@]}"
+              "${scope[@]}"
           fi
+
+          for domain in "$latest_domain" "$router_domain"; do
+            [[ -n "$domain" ]] || continue
+            info="$(vp dlx vercel@53.1.1 inspect "$domain" --token "$VERCEL_TOKEN" "${scope[@]}")"
+            if ! grep -F "$host" <<<"$info"; then
+              echo "::error::$domain does not point at $DEPLOYMENT_URL."
+              printf '%s\n' "$info" >&2
+              exit 1
+            fi
+          done
 
   finalize:
     name: Finalize release
@@ -1021,7 +1000,7 @@ jobs:
       - id: app_token
         if: env.HAS_RELEASE_APP == 'true'
         name: Mint release app token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -1029,7 +1008,7 @@ jobs:
 
       - name: Checkout
         if: env.HAS_RELEASE_APP == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
           fetch-depth: 0
@@ -1053,7 +1032,7 @@ jobs:
 
       - name: Setup Vite+
         if: env.HAS_RELEASE_APP == 'true'
-        uses: voidzero-dev/setup-vp@v1
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
         with:
           node-version-file: package.json
           cache: true
