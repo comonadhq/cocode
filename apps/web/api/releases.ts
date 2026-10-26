@@ -64,6 +64,19 @@ async function assetRedirect(release: GitHubRelease, file: string): Promise<Resp
     headers: githubHeaders("application/octet-stream"),
     redirect: "manual",
   });
+  // GitHub may stream the asset itself (200) instead of redirecting.
+  if (response.ok && response.body) {
+    return new Response(response.body, {
+      status: 200,
+      headers: {
+        "Content-Type": response.headers.get("content-type") ?? "application/octet-stream",
+        ...(response.headers.get("content-length")
+          ? { "Content-Length": response.headers.get("content-length")! }
+          : {}),
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const location = response.headers.get("location");
   if (response.status < 300 || response.status >= 400 || !location) {
     throw new HttpError(502, `GitHub returned HTTP ${response.status} for ${file}.`);
@@ -106,7 +119,16 @@ export async function handleReleaseRequest(request: Request): Promise<Response> 
       });
     }
     if (segments.length === 2 && segments[0] === "desktop" && FILE_PATTERN.test(segments[1]!)) {
-      return await assetRedirect(await github<GitHubRelease>("/releases/latest"), segments[1]!);
+      // Manifests always come from the newest release. Versioned files resolve
+      // against their own release, so a download still works after a newer
+      // release is published between the update check and the download.
+      const file = segments[1]!;
+      const version = /^CoCode-(\d+\.\d+\.\d+)-/.exec(file)?.[1];
+      const release = await github<GitHubRelease>(
+        version ? `/releases/tags/v${version}` : "/releases/latest",
+      );
+      if (release.draft) throw new HttpError(404, "Not found.");
+      return await assetRedirect(release, file);
     }
     if (
       segments.length === 3 &&
