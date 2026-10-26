@@ -104,18 +104,23 @@
     },
     {
       "id": "screens-tarball",
-      "reason": "Vendored react-native-screens tarball filename.",
-      "pattern": "react-native-screens-5\\.0\\.0-t3\\.43\\.tgz"
+      "reason": "Vendored react-native-screens tarball filename. The t3 token is the fork's package version, not a CoCode identifier.",
+      "pattern": "react-native-screens-5\\.0\\.0-t3\\.\\d+\\.tgz"
     },
     {
       "id": "screens-version",
-      "reason": "Version string packed inside the vendored screens tarball.",
-      "pattern": "5\\.0\\.0-t3\\.43"
+      "reason": "Version string packed inside the vendored screens tarball, including the docs placeholder 5.0.0-t3.N.",
+      "pattern": "5\\.0\\.0-t3\\.(?:\\d+|N)"
     },
     {
       "id": "screens-branch",
-      "reason": "Upstream branch of the vendored react-native-screens fork.",
-      "pattern": "t3-v5\\.0\\.0-t3\\.43"
+      "reason": "Upstream branch and tag of the vendored react-native-screens fork.",
+      "pattern": "t3-v5\\.0\\.0-t3\\.\\d+"
+    },
+    {
+      "id": "screens-fork-meta",
+      "reason": "Filenames and commands of the react-native-screens fork. Renaming them would not match the published archive.",
+      "pattern": "t3-fork\\.json|pack:t3|t3Fork|t3-screens-fork|t3-v<version>|t3/main"
     },
     {
       "id": "fork-t3-mobile",

@@ -1,8 +1,6 @@
 import type { ProjectId } from "@cocode/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@cocode/contracts/settings";
 import type { EnvironmentThreadShell } from "./models.ts";
-import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
 
 export interface ThreadSortInput {
   readonly createdAt: string;
