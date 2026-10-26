@@ -7,7 +7,6 @@ if (Electron.app.isPackaged) {
   Sentry.init({
     dsn: process.env.COCODE_SENTRY_DSN || SENTRY_DSN.desktop,
     release: Electron.app.getVersion(),
-    sendDefaultPii: false,
     tracesSampleRate: 0,
   });
 }

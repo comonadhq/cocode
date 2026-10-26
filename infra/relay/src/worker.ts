@@ -473,14 +473,16 @@ export const layer = Api.make(
           httpEffect.pipe(
             Effect.tap((response) =>
               response.status >= 500
-                ? reportRelayEvent({
-                    type: "RelayServerError",
-                    message: `HTTP ${response.status}`,
-                    tags: { status: String(response.status) },
-                  })
+                ? Effect.forkDetach(
+                    reportRelayEvent({
+                      type: "RelayServerError",
+                      message: `HTTP ${response.status}`,
+                      tags: { status: String(response.status) },
+                    }),
+                  )
                 : Effect.void,
             ),
-            Effect.tapCause((cause) => reportRelayCause(cause)),
+            Effect.tapCause((cause) => Effect.forkDetach(reportRelayCause(cause))),
           ),
           Layer.empty,
         ).pipe(Observability.withSchemaErrorSpanAttributes),

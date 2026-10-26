@@ -58,6 +58,7 @@ export function buildEnvelope(dsn: ParsedDsn, event: RelayErrorEvent, sentAt: st
 }
 
 const dsn = parseDsn(SENTRY_DSN.relay);
+const REPORT_TIMEOUT_MS = 2_000;
 
 export const reportRelayEvent = (event: RelayErrorEvent): Effect.Effect<void> =>
   dsn === null
@@ -67,6 +68,7 @@ export const reportRelayEvent = (event: RelayErrorEvent): Effect.Effect<void> =>
           // @effect-diagnostics-next-line globalFetchInEffect:off - Best-effort reporting must not add HttpClient to every request's requirements.
           fetch(dsn.url, {
             method: "POST",
+            signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
             headers: {
               "content-type": "application/x-sentry-envelope",
               "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${dsn.publicKey}, sentry_client=cocode-relay/1.0`,

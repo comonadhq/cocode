@@ -223,6 +223,33 @@
   ],
   "packageOverrides": [
     {
+      "name": "https-proxy-agent",
+      "version": "5.0.1",
+      "sourceUrl": "https://github.com/TooTallNate/proxy-agents",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>"]
+      }
+    },
+    {
+      "name": "agent-base",
+      "version": "6.0.2",
+      "sourceUrl": "https://github.com/TooTallNate/proxy-agents",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>"]
+      }
+    },
+    {
+      "name": "tr46",
+      "version": "0.0.3",
+      "sourceUrl": "https://github.com/Sebmaster/tr46.js",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Sebastian Mayr"]
+      }
+    },
+    {
       "name": "remark-math",
       "version": "6.0.0",
       "sourceUrl": "https://github.com/remarkjs/remark-math/blob/main/license",
