@@ -7,5 +7,3 @@ export const SENTRY_DSN = {
   desktop:
     "https://84105ccbc914ca5ac633df790a3422bf@o4512322505080832.ingest.de.sentry.io/4512322512486480",
 } as const;
-
-export const SENTRY_ORG = "comonad";
