@@ -231,7 +231,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and submit (manual or release tag)
-        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || github.ref_type == 'tag')
+        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && github.ref_type == 'tag'))
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -247,6 +247,10 @@ jobs:
           key_path="$RUNNER_TEMP/AuthKey_${EXPO_ASC_KEY_ID}.p8"
           (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
           export EXPO_ASC_API_KEY_PATH="$key_path"
+          # EAS Submit reads a bring-your-own key only from the submit profile.
+          jq --arg path "$key_path" --arg id "$EXPO_ASC_KEY_ID" --arg issuer "$EXPO_ASC_ISSUER_ID" \
+            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
+            eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
           eas build --platform "$PLATFORM" --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
 
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
