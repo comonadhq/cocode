@@ -247,13 +247,17 @@ jobs:
         env:
           CHECKOUT_REF: ${{ github.sha }}
           GIT_TERMINAL_PROMPT: "0"
+          CHECKOUT_TOKEN: ${{ github.token }}
         # Anonymous fetch avoids checkout's credential cleanup, which fails on
         # orphaned gitlinks in .repos even when that directory is excluded.
         run: |
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          # The repo is private: authenticate this fetch only, without persisting the token.
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
           git sparse-checkout set .github/scripts
           git checkout --detach FETCH_HEAD
 
