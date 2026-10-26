@@ -275,7 +275,8 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
   const nativeTail = first - headerRows === maxFirst;
   const scrollModel = useRef({ scale, maxFirst, heights: [] as number[] });
   // scrollTop rounds to a device pixel; on the scaled track that is several row pixels.
-  const scrollSlip = useRef(0);
+  const [scrollSlip, setScrollSlip] = useState(0);
+  const applyingScroll = useRef(false);
   // Measure native tail rows and preserve the DOM scroll position when the virtual track scale changes.
   useLayoutEffect(() => {
     const previous = scrollModel.current;
@@ -304,8 +305,9 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
       if (!remaining) break;
     }
     const desired = Math.min(maxFirst * 29, logicalTop) * scale + nativeOffset;
+    applyingScroll.current = true;
     node.scrollTop = desired;
-    scrollSlip.current = node.scrollTop - desired;
+    setScrollSlip(node.scrollTop - desired);
     setTop(node.scrollTop);
   });
   // Scroll the DOM viewport to a requested line after its virtual track has committed.
@@ -464,7 +466,11 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
         }
       }}
       onScroll={(event) => {
-        scrollSlip.current = 0;
+        if (applyingScroll.current) {
+          applyingScroll.current = false;
+        } else {
+          setScrollSlip(0);
+        }
         setTop(event.currentTarget.scrollTop);
       }}
     >
@@ -483,7 +489,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
                       ? 0
                       : -layout.offset -
                         ((position.top / scale / 29) % 1) * layout.rowHeight +
-                        (scrollSlip.current * layout.rowHeight) / (scale * 29)),
+                        (scrollSlip * layout.rowHeight) / (scale * 29)),
           }}
         >
           {Array.from(
