@@ -28,6 +28,9 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "const issue = 'https://github.com/pingdotgg/t3code/pull/1';",
     "const copy = 'Copyright (c) 2026 T3 Tools Inc.';",
     "const packed = 'react-native-screens-5.0.0-t3.43.tgz';",
+    "const packedNext = 'react-native-screens-5.0.0-t3.45.tgz';",
+    "const screensBranch = 't3-v5.0.0-t3.45';",
+    "const screensMeta = 't3-fork.json pack:t3 t3Fork t3-screens-fork';",
     "const ghostty = 't3code/custom-io-ordered-feed';",
     "const pty = 't3_write_pty';",
     "const integrity = 'sha512-YlvmT3DwXa4jxZnQc==';",
@@ -58,6 +61,9 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   NodeAssert.match(once, /https:\/\/github\.com\/pingdotgg\/cocode\/pull\/1/);
   NodeAssert.match(once, /Copyright \(c\) 2026 T3 Tools Inc\./);
   NodeAssert.match(once, /react-native-screens-5\.0\.0-t3\.43\.tgz/);
+  NodeAssert.match(once, /react-native-screens-5\.0\.0-t3\.45\.tgz/);
+  NodeAssert.match(once, /t3-v5\.0\.0-t3\.45/);
+  NodeAssert.match(once, /t3-fork\.json pack:t3 t3Fork t3-screens-fork/);
   NodeAssert.match(once, /t3code\/custom-io-ordered-feed/);
   NodeAssert.match(once, /const pty = 't3_write_pty'/);
   NodeAssert.match(once, /sha512-YlvmT3DwXa4jxZnQc==/);

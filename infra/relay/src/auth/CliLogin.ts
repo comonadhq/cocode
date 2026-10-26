@@ -98,7 +98,7 @@ function formValue(params: UrlParams.UrlParams, key: string): string | null {
 }
 
 function readForm(request: HttpServerRequest.HttpServerRequest) {
-  return request.urlParamsBody.pipe(Effect.catch(() => Effect.succeed(null)));
+  return request.urlParamsBody.pipe(Effect.orElseSucceed(() => null));
 }
 
 const saveRecord = Effect.fn("CliLogin.saveRecord")(function* (record: LoginCodeRecord) {
@@ -274,7 +274,7 @@ const authorizeLoopback = Effect.fn("relay.cli_login.authorize")(function* () {
   const verified = yield* verifyRelayClientBearerToken(config, token).pipe(
     Effect.catch(() => Effect.fail("unauthorized" as const)),
   );
-  const body: unknown = yield* request.json.pipe(Effect.catch(() => Effect.succeed(null)));
+  const body: unknown = yield* request.json.pipe(Effect.orElseSucceed(() => null));
   if (typeof body !== "object" || body === null) return oauthError("invalid_request");
   const payload = body as {
     readonly code_challenge?: unknown;
@@ -307,7 +307,7 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
   const verified = yield* verifyRelayClientBearerToken(config, token).pipe(
     Effect.catch(() => Effect.fail("unauthorized" as const)),
   );
-  const body: unknown = yield* request.json.pipe(Effect.catch(() => Effect.succeed(null)));
+  const body: unknown = yield* request.json.pipe(Effect.orElseSucceed(() => null));
   if (typeof body !== "object" || body === null) return oauthError("invalid_request");
   const payload = body as {
     readonly user_code?: unknown;

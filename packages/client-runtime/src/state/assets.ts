@@ -7,7 +7,7 @@ import {
   type ProjectCloneSnapshot,
   WS_METHODS,
 } from "@cocode/contracts";
-import { mediaMimeTypeFromExtension } from "@cocode/shared/filePreview";
+import { mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@cocode/shared/path";
 import {
   getProjectFaviconResourceKey,

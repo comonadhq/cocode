@@ -63,3 +63,30 @@ it("reads RPC variants from enums, never from paths or text", () => {
     feature: "terminal.open",
   });
 });
+
+it("does not count guest sharing", () => {
+  expect(
+    commandFeatureUsage(
+      command({
+        ...ids,
+        type: "message.dispatch",
+        messageId: "message-private",
+        text: "secret prompt",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+        guestMessageId: "guest-message-private",
+      }),
+    ),
+  ).toBe(undefined);
+  expect(
+    commandFeatureUsage(
+      command({ ...ids, type: "thread.guest-message.dismiss", guestMessageId: "guest-private" }),
+    ),
+  ).toBe(undefined);
+  expect(commandFeatureUsage(command({ ...ids, type: "thread.guest-share.close" }))).toBe(
+    undefined,
+  );
+  expect(featureUsage(WS_METHODS.guestShareCreate, { threadId: "thread-private" })).toBe(undefined);
+});

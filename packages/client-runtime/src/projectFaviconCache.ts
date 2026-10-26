@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@cocode/contracts";
-import { mediaMimeType } from "@cocode/shared/filePreview";
+import { mediaMimeType } from "@cocode/shared/mediaPreview";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,

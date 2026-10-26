@@ -16,11 +16,12 @@ const use = (feature: string, variant?: string): FeatureUsage =>
 /**
  * Exclude housekeeping and `message.dispatch`, which `client.turn.requested` already counts.
  * Record at command dispatch so retries that commit no change do not count twice.
+ * Guest sharing is not counted.
  */
 const COMMAND_FEATURES: {
   readonly [Type in OrchestrationV2Command["type"]]?: (
     command: Extract<OrchestrationV2Command, { readonly type: Type }>,
-  ) => FeatureUsage;
+  ) => FeatureUsage | undefined;
 } = {
   "checkpoint.rollback": (command) => ({
     feature: "checkpoint.rollback",
@@ -73,7 +74,7 @@ const METHOD_FEATURES: Readonly<Record<string, (payload: Payload) => FeatureUsag
 export function commandFeatureUsage(command: OrchestrationV2Command): FeatureUsage | undefined {
   // TypeScript cannot pair a union's tag with its own entry, so widen once here.
   const mapping = COMMAND_FEATURES[command.type] as
-    | ((command: OrchestrationV2Command) => FeatureUsage)
+    | ((command: OrchestrationV2Command) => FeatureUsage | undefined)
     | undefined;
   return mapping?.(command);
 }

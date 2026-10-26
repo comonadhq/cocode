@@ -17,7 +17,7 @@ import {
 import { classifyMarkdownImageSource } from "@cocode/client-runtime/markdown-images";
 import { resolveMediaSource } from "@cocode/client-runtime/media-source";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
-import { isWorkspaceImagePreviewPath } from "@cocode/shared/filePreview";
+import { isWorkspaceImagePreviewPath } from "@cocode/shared/mediaPreview";
 import { formatTokens } from "@cocode/shared/usageFormat";
 import { classifyToolActivity } from "@cocode/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@cocode/shared/toolOutput";
@@ -232,10 +232,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-function nonEmptyString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
