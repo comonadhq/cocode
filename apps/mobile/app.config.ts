@@ -13,7 +13,7 @@ import {
   BRAND_PROTOCOL,
   BRAND_PROTOCOL_DEV,
   BRAND_PROTOCOL_PREVIEW,
-} from "@cocode/shared/brand";
+} from "../../packages/shared/src/brand.ts";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
