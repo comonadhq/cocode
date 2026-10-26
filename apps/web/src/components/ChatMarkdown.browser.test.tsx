@@ -72,7 +72,6 @@ vi.mock(import("../hooks/useSettings"), async (original) => {
 });
 
 import ChatMarkdown from "./ChatMarkdown";
-
 function setup() {
   settingsOverrides.mathRenderingEnabled = false;
   renderDiagram.mockReset();

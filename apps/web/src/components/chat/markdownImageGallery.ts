@@ -1,4 +1,4 @@
-import { mediaKindFromPath } from "@cocode/shared/filePreview";
+import { mediaKindFromPath } from "@cocode/shared/mediaPreview";
 import { mediaUrlReference } from "@cocode/client-runtime/media-reference";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";

@@ -64,6 +64,12 @@ export const secondTick: ClockStore<number> = makeTickStore(
   1000,
 );
 
+/** ISO timestamp truncated to the minute (`YYYY-MM-DDTHH:mm`). */
+export const minuteTick: ClockStore<string> = makeTickStore(
+  () => new Date().toISOString().slice(0, 16),
+  60_000,
+);
+
 export interface DeadlineStore extends ClockStore<boolean> {
   /**
    * Re-checks `Date.now()` and notifies if the deadline has passed. For callers
@@ -104,6 +110,11 @@ function armDeadline(entry: DeadlineEntry, deadlineMs: number) {
     return;
   }
   entry.timer = setTimeout(() => armDeadline(entry, deadlineMs), Math.min(delay, MAX_TIMEOUT_MS));
+}
+
+/** The epoch-ms deadline `delayMs` from now, for `deadlineStore`. */
+export function deadlineAfter(delayMs: number): number {
+  return Date.now() + delayMs;
 }
 
 /**

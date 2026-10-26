@@ -104,6 +104,7 @@ export function ComposerControlsBar(props: {
     composerControlsHidden,
     restingHiddenBlockCount,
     iconOnlyBlockCount,
+    showInlineRestingControls,
     showLeadingSeparator,
     showProviderUnavailable,
     providerDown,
@@ -167,12 +168,7 @@ export function ComposerControlsBar(props: {
       ? [
           {
             id: "traits",
-            content: (
-              <>
-                <ComposerControlSeparator size={composerControlsCollapsed ? "xs" : "sm"} />
-                {restingProviderTraitsPicker}
-              </>
-            ),
+            content: restingProviderTraitsPicker,
           },
         ]
       : []),
@@ -224,7 +220,13 @@ export function ComposerControlsBar(props: {
       modelOptionsByInstance={modelOptionsByInstance}
       size={composerControlsCollapsed ? "xs" : "sm"}
       triggerClassName={
-        composerControlsCollapsed ? "min-w-0 max-w-36 shrink" : "-ms-2.5 min-w-0 max-w-36"
+        composerControlsCollapsed
+          ? cn(
+              "min-w-13 shrink text-xs!",
+              !showInlineRestingControls &&
+                "@max-[640px]/composer-surface:[&_[data-chat-provider-model-picker-label]]:w-0 @max-[640px]/composer-surface:[&_[data-chat-provider-model-picker-label]]:flex-none",
+            )
+          : "-ms-2 min-w-13"
       }
       terminalOpen={terminalOpen}
       open={modelPickerOpen}

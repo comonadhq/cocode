@@ -4,7 +4,6 @@ import {
   mediaMimeTypeFromExtension,
 } from "./mediaPreview.ts";
 export {
-  fileIconPathForMimeType,
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaKindFromPath,
