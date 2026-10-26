@@ -440,6 +440,15 @@ const config: ExpoConfig = {
     "./plugins/withAndroidPredictiveBackCompat.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
+    // Uploads source maps and dSYMs to Sentry when the EAS build has an org auth token.
+    ...(process.env.SENTRY_AUTH_TOKEN
+      ? [
+          [
+            "@sentry/react-native/expo",
+            { organization: "comonad", project: "cocode-ios", url: "https://de.sentry.io/" },
+          ] as [string, Record<string, string>],
+        ]
+      : []),
   ],
   extra: {
     appVariant: APP_VARIANT,

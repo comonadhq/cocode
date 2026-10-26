@@ -13,8 +13,10 @@ import {
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { AppRoot } from "./AppRoot";
+import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 
+initErrorReporting();
 prepareProviderAuthDelivery();
 
 // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
@@ -53,7 +55,10 @@ export const startup = Promise.all([
     // Route chunk failures resolve router.load() and surface later through the error boundary.
     if (reloadScheduled) return;
     if (!chunkLoadFailed) clearChunkReloadGuard();
-    ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    ReactDOM.createRoot(
+      document.getElementById("root") as HTMLElement,
+      reactRootErrorHandlers,
+    ).render(
       <React.StrictMode>
         {ManagedAuthShell ? <ManagedAuthShell>{app}</ManagedAuthShell> : app}
       </React.StrictMode>,

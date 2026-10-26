@@ -32,6 +32,7 @@ import {
   withoutCapturedParentSpan,
 } from "./http/Api.ts";
 import * as RelayHttpApi from "./http/Api.ts";
+import { reportRelayCause, reportRelayEvent } from "./sentry.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
 import { RelayObservability } from "./observability.ts";
 import * as Observability from "./observability.ts";
@@ -468,9 +469,23 @@ export const layer = Api.make(
       Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG),
       withoutCapturedParentSpan,
       Effect.map((httpEffect) =>
-        traceRelayHttpRequestWith(httpEffect, Layer.empty).pipe(
-          Observability.withSchemaErrorSpanAttributes,
-        ),
+        traceRelayHttpRequestWith(
+          httpEffect.pipe(
+            Effect.tap((response) =>
+              response.status >= 500
+                ? Effect.forkDetach(
+                    reportRelayEvent({
+                      type: "RelayServerError",
+                      message: `HTTP ${response.status}`,
+                      tags: { status: String(response.status) },
+                    }),
+                  )
+                : Effect.void,
+            ),
+            Effect.tapCause((cause) => Effect.forkDetach(reportRelayCause(cause))),
+          ),
+          Layer.empty,
+        ).pipe(Observability.withSchemaErrorSpanAttributes),
       ),
     );
 
