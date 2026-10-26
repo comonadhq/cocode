@@ -892,6 +892,25 @@ jobs:
           fail_on_unmatched_files: true
           token: ${{ github.token }}
 
+  # Tags pushed with GITHUB_TOKEN don't trigger workflows, so stable releases
+  # dispatch the iOS TestFlight build explicitly.
+  mobile_testflight:
+    name: Dispatch iOS TestFlight build
+    needs: [preflight, release]
+    # Pushed tags already start the mobile workflow through its own tag trigger.
+    if: github.event_name != 'push' && needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch mobile production build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          gh workflow run mobile-eas-production.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" \
+            -f mode=build -f profile=production -f platform=ios
+
   # The `cocode` npm package is a launcher that downloads this version's CLI
   # archive from the GitHub Release, so it publishes only once that release
   # exists. Preview publishes too, under the `preview` dist-tag, which
