@@ -43,7 +43,8 @@ export function filePreviewKind(
   const name = file.name.toLowerCase();
   const extension = name.slice(name.lastIndexOf("."));
   const generic = !mime || mime === "application/octet-stream" || mime === "text/plain";
-  const richDocuments = options?.richDocuments !== false;
+  // Existing clients only render text, markdown, and HTML for these kinds.
+  const richDocuments = options?.richDocuments === true;
   const office = richDocuments ? officePreviewKind(file) : null;
   if (office) return office;
   const binary = binaryPreviewKind(file);
