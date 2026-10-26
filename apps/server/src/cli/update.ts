@@ -70,16 +70,18 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
       HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
     );
     // The feed takes only the CoCode sign-in token, never a GitHub token.
-    const body = yield* authorizeReleaseFeedRequests(httpClient, feedToken).execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap((response) => response.text),
-      Effect.mapError(() => new CliUpdateError({ reason: "Could not list cocode releases." })),
-      Effect.timeoutOrElse({
-        duration: RELEASE_INDEX_TIMEOUT,
-        orElse: () =>
-          Effect.fail(new CliUpdateError({ reason: "Timed out listing cocode releases." })),
-      }),
-    );
+    const body = yield* authorizeReleaseFeedRequests(httpClient, feedToken)
+      .execute(request)
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap((response) => response.text),
+        Effect.mapError(() => new CliUpdateError({ reason: "Could not list cocode releases." })),
+        Effect.timeoutOrElse({
+          duration: RELEASE_INDEX_TIMEOUT,
+          orElse: () =>
+            Effect.fail(new CliUpdateError({ reason: "Timed out listing cocode releases." })),
+        }),
+      );
     const releases = yield* decodeReleaseIndex(body).pipe(
       Effect.mapError(
         () => new CliUpdateError({ reason: "The cocode release index had an unexpected shape." }),
