@@ -255,13 +255,13 @@ describe("DesktopSettings", () => {
     ),
   );
 
-  it.effect("preserves explicit stable update channel on nightly builds", () =>
+  it.effect("drops an earlier Nightly selection: one stable release stream", () =>
     withSettings(
       Effect.gen(function* () {
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
         yield* writeSettingsPatch({
           serverExposureMode: "local-only",
-          updateChannel: "latest",
+          updateChannel: "nightly",
           updateChannelConfiguredByUser: true,
         });
 
@@ -274,13 +274,13 @@ describe("DesktopSettings", () => {
           tailscaleServeEnabled: false,
           tailscaleServePort: 443,
           updateChannel: "latest",
-          updateChannelConfiguredByUser: true,
+          updateChannelConfiguredByUser: false,
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
-      { appVersion: "0.0.17-nightly.20260415.1" },
+      { appVersion: "0.1.4" },
     ),
   );
 

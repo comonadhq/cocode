@@ -14,8 +14,9 @@ export const BRAND_APPLE_TEAM_ID = "2NXKTJVY86";
 
 export const BRAND_HOST = "code.comonad.co.uk";
 export const BRAND_HOSTED_APP_URL = `https://${BRAND_HOST}`;
+/** Public release feed. The repository is private, so the hosted app proxies release assets (see apps/web/api/releases.ts). */
+export const BRAND_RELEASES_URL = `${BRAND_HOSTED_APP_URL}/releases`;
 export const BRAND_LATEST_ORIGIN = `https://latest.${BRAND_HOST}`;
-export const BRAND_NIGHTLY_ORIGIN = `https://nightly.${BRAND_HOST}`;
 // Desktop builds are published as GitHub releases.
 export const BRAND_DOWNLOAD_URL = "https://github.com/vahaah/cocode/releases/latest";
 export const BRAND_PRIVACY_POLICY_URL = "https://comonad.co.uk/privacy";

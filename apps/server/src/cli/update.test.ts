@@ -12,15 +12,14 @@ import { repointLauncher, resolveLauncherPath, resolveNewestVersion } from "./up
 
 afterEach(() => vi.restoreAllMocks());
 
-it.effect("authenticates each release page until the requested channel is found", () =>
+it.effect("pages the hosted release feed until the requested channel is found", () =>
   Effect.gen(function* () {
     const pages: string[] = [];
     const httpClient = HttpClient.make((request) => {
       const url = new URL(request.url);
-      assert.equal(url.origin, "https://api.github.com");
-      assert.equal(url.pathname, "/repos/vahaah/cocode/releases");
-      assert.equal(request.headers.accept, "application/vnd.github+json");
-      assert.equal(request.headers.authorization, "Bearer gh-token");
+      assert.equal(url.origin, "https://code.comonad.co.uk");
+      assert.equal(url.pathname, "/releases/index.json");
+      assert.equal(request.headers.authorization, undefined);
       const page = url.searchParams.get("page") ?? "";
       pages.push(page);
       const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";

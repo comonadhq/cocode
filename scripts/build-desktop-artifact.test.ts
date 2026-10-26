@@ -511,19 +511,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.isNull(previewChannel.publish);
       assert.deepStrictEqual(release.publish, [
         {
-          provider: "github",
-          owner: "pingdotgg",
-          repo: "cocode",
-          releaseType: "release",
+          provider: "generic",
+          url: "https://code.comonad.co.uk/releases/desktop",
         },
       ]);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/cocode" } }),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a

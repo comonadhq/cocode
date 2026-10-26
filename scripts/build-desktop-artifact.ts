@@ -2597,29 +2597,19 @@ export function resolveDesktopRuntimeDependencies(
   );
 }
 
-export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
+// vahaah/cocode is private, so electron-updater cannot read GitHub releases
+// directly. The updater follows the hosted release feed instead, which
+// redirects each file to the newest stable release (apps/web/api/releases.ts).
+export const DEFAULT_DESKTOP_UPDATE_URL = "https://code.comonad.co.uk/releases/desktop";
+
+export const resolveDesktopPublishConfig = Effect.fn("resolveDesktopPublishConfig")(function* (
   updateChannel: "latest" | "nightly",
 ) {
-  const env = yield* Config.all({
-    updateRepository: Config.String("COCODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
-    githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
-  });
-  const rawRepo = (
-    Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
-  ).trim();
-  if (!rawRepo) return undefined;
-
-  const [owner, repo, ...rest] = rawRepo.split("/");
-  if (!owner || !repo || rest.length > 0) return undefined;
-
+  if (updateChannel !== "latest") return undefined;
+  const updateUrl = yield* Config.String("COCODE_DESKTOP_UPDATE_URL").pipe(Config.option);
   return {
-    provider: "github",
-    owner,
-    repo,
-    releaseType: updateChannel === "nightly" ? "prerelease" : "release",
-    ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
+    provider: "generic" as const,
+    url: Option.getOrUndefined(updateUrl)?.trim() || DEFAULT_DESKTOP_UPDATE_URL,
   };
 });
 
@@ -2720,7 +2710,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+    const publishConfig = mockUpdates
+      ? undefined
+      : yield* resolveDesktopPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
