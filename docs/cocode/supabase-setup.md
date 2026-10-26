@@ -13,7 +13,9 @@ CoCode signs in with one Supabase project. Clients use the publishable key. The 
 
 ## Dashboard
 
-Sign-in is email OTP. Clients send `shouldCreateUser: false`. A magic-link click still returns through PKCE.
+Sign-in is email OTP. Clients send `shouldCreateUser: false` and verify the code with `verifyOtp({ type: "email" })`. A magic-link click still returns through PKCE.
+
+The web and iOS code fields take 6 digits, so the project sets `mailer_otp_length` to 6 and `mailer_otp_exp` to 600 seconds. All six auth templates (magic link, confirm signup, invite, change email, reauthentication, recovery) use the Comonad dark layout and put `{{ .Token }}` in the subject and in large type in the body. The applied HTML lives in `docs/cocode/supabase-email-template.html`. Apply changes with `PATCH /v1/projects/{ref}/config/auth` on the Management API.
 
 Already set on this project:
 

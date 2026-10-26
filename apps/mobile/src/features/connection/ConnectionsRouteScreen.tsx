@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AndroidScreenHeader } from "../../components/ui/AndroidScreenHeader";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
+import { ConnectionCheckSection } from "./ConnectionCheckSection";
 import { LocalEnvironmentList } from "./LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 
@@ -68,6 +69,10 @@ export function ConnectionsRouteScreen() {
           onRemove={onRemoveEnvironmentPress}
           onSetEnabled={onSetEnvironmentEnabled}
           onUpdate={onUpdateEnvironment}
+        />
+        <ConnectionCheckSection
+          environments={connectedEnvironments}
+          onReconnect={onReconnectEnvironment}
         />
         <PullRequestRoutingSettings />
       </ScrollView>

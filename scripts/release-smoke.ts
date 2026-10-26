@@ -21,7 +21,6 @@ const workspaceFiles = [
   "apps/mobile/modules/cocode-source-text/package.json",
   "apps/mobile/modules/cocode-review-diff/package.json",
   "apps/mobile/modules/cocode-terminal/package.json",
-  "apps/marketing/package.json",
   "infra/relay/package.json",
   "oxlint-plugin-cocode/package.json",
   "packages/client-runtime/package.json",
