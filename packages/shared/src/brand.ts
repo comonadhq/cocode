@@ -16,8 +16,9 @@ export const BRAND_HOST = "code.comonad.co.uk";
 export const BRAND_HOSTED_APP_URL = `https://${BRAND_HOST}`;
 export const BRAND_LATEST_ORIGIN = `https://latest.${BRAND_HOST}`;
 export const BRAND_NIGHTLY_ORIGIN = `https://nightly.${BRAND_HOST}`;
-export const BRAND_DOWNLOAD_URL = `${BRAND_HOSTED_APP_URL}/download`;
-export const BRAND_PRIVACY_POLICY_URL = `${BRAND_HOSTED_APP_URL}/privacy-policy`;
+// Desktop builds are published as GitHub releases.
+export const BRAND_DOWNLOAD_URL = "https://github.com/vahaah/cocode/releases/latest";
+export const BRAND_PRIVACY_POLICY_URL = "https://comonad.co.uk/privacy";
 
 /** Reverse-DNS id shared by the desktop, iOS, and Android apps. */
 export const BRAND_BUNDLE_ID = "uk.co.comonad.cocode";
