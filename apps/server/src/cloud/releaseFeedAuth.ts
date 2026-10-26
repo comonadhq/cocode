@@ -6,7 +6,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { CloudCliTokenManager } from "./CliTokenManager.ts";
 
-export const RELEASE_ACCESS_TOKEN_ENV = "COCODE_ACCESS_TOKEN";
+const RELEASE_ACCESS_TOKEN_ENV = "COCODE_ACCESS_TOKEN";
 
 /** COCODE_ACCESS_TOKEN, else this machine's CoCode sign-in (`cocode connect`). */
 export const resolveReleaseFeedToken = Effect.gen(function* () {
