@@ -100,10 +100,13 @@ export async function handleReleaseRequest(request: Request): Promise<Response> 
       const page = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
       if (!Number.isInteger(page) || page < 1 || page > 50) throw new HttpError(400, "Bad page.");
       const releases = await github<GitHubRelease[]>(`/releases?per_page=100&page=${page}`);
-      const stable = releases
-        .filter((release) => !release.draft && TAG_PATTERN.test(release.tag_name))
-        .map(({ tag_name, prerelease }) => ({ tag_name, draft: false, prerelease }));
-      return new Response(JSON.stringify(stable), {
+      // Keep every entry so a full page stays 100 long; clients skip drafts and other channels.
+      const index = releases.map(({ tag_name, draft, prerelease }) => ({
+        tag_name,
+        draft,
+        prerelease,
+      }));
+      return new Response(JSON.stringify(index), {
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
       });
     }

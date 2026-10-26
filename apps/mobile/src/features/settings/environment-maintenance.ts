@@ -5,12 +5,7 @@ import {
   type ExecutionEnvironmentCapabilities,
   type ServerProvider,
 } from "@cocode/contracts";
-import {
-  CLI_RELEASES_PAGE_URL,
-  cliReleaseChannelOf,
-  cliReleaseIndexPageUrl,
-  newestCliReleaseVersion,
-} from "@cocode/shared/cliRelease";
+import { cliReleaseIndexPageUrl, newestCliReleaseVersion } from "@cocode/shared/cliRelease";
 import { compareSemverVersions } from "@cocode/shared/semver";
 import * as Schema from "effect/Schema";
 
@@ -59,36 +54,15 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
 }
 
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
-  const channel = cliReleaseChannelOf(currentVersion);
-  // The repository is private: stable checks read the hosted release feed.
-  const response = await fetchReleases(
-    channel === "stable" ? cliReleaseIndexPageUrl(1) : `${CLI_RELEASES_PAGE_URL}.atom`,
-    channel === "stable" ? "application/json" : "application/atom+xml",
-    signal,
-  );
-  const releases =
-    channel === "stable"
-      ? decodeReleases(await response.json())
-      : Array.from(
-          (await response.text()).matchAll(
-            /<id>tag:github\.com,2008:Repository\/\d+\/([^<]+)<\/id>/g,
-          ),
-          ([, tag_name = ""]) => ({ tag_name }),
-        );
-  let version = newestCliReleaseVersion(releases, channel);
-
-  // The feed only includes ten releases, so later nightlies can displace a published preview.
+  // One stable release stream, read from the hosted feed (the repository is private).
+  let version: string | undefined;
   for (let page = 1; version === undefined; page++) {
-    const response = await fetchReleases(
-      cliReleaseIndexPageUrl(page),
-      "application/vnd.github+json",
-      signal,
-    );
+    const response = await fetchReleases(cliReleaseIndexPageUrl(page), "application/json", signal);
     const releases = decodeReleases(await response.json());
-    version = newestCliReleaseVersion(releases, channel);
+    version = newestCliReleaseVersion(releases, "stable");
     if (releases.length < 100) break;
   }
 
-  if (version === undefined) throw new Error(`No ${channel} release was found.`);
+  if (version === undefined) throw new Error("No stable release was found.");
   return compareSemverVersions(version, currentVersion) > 0 ? version : null;
 }
