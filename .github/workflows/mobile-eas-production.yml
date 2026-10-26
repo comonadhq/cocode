@@ -175,6 +175,27 @@ jobs:
           # ignored build script (no allowBuilds config outside the repo).
           packager: npm
 
+      # Every build path auto-submits to TestFlight, so all of them need the
+      # App Store Connect API key. EAS Submit reads a bring-your-own key only
+      # from the submit profile.
+      - name: Configure App Store Connect key for submissions
+        if: steps.expo-token.outputs.present == 'true'
+        working-directory: apps/mobile
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -z "$APPLE_API_KEY" ]; then
+            echo "APPLE_API_KEY is not set; submissions use credentials stored on EAS."
+            exit 0
+          fi
+          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
+          jq --arg path "$key_path" --arg id "$ASC_KEY_ID" --arg issuer "$ASC_ISSUER_ID" \
+            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
+            eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
+
       - name: Pull production environment variables
         if: steps.expo-token.outputs.present == 'true'
         working-directory: apps/mobile
@@ -254,20 +275,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
           PLATFORM: ${{ env.MOBILE_PLATFORM }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          EXPO_ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          EXPO_ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
-          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
         run: |
-          # The App Store Connect API key authenticates the TestFlight submission.
-          key_path="$RUNNER_TEMP/AuthKey_${EXPO_ASC_KEY_ID}.p8"
-          (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
-          export EXPO_ASC_API_KEY_PATH="$key_path"
-          # EAS Submit reads a bring-your-own key only from the submit profile.
-          jq --arg path "$key_path" --arg id "$EXPO_ASC_KEY_ID" --arg issuer "$EXPO_ASC_ISSUER_ID" \
-            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
-            eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
           eas build --platform "$PLATFORM" --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
 
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
