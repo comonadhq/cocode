@@ -360,7 +360,7 @@ describe("cocode pair", () => {
           ]);
           assert.isTrue(Exit.isFailure(exit));
           if (Exit.isFailure(exit)) {
-            assert.include(String(Cause.squash(exit.cause)), "cocode@0.0.45 pair");
+            assert.include(String(Cause.squash(exit.cause)), "COCODE_VERSION=0.0.45 sh");
           }
         }),
       "127.0.0.1",
