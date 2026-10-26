@@ -20,16 +20,29 @@ export interface ConnectionCheckInput {
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
-async function timedGet(
+// The timeout covers reading the body too, so a stalled response still fails.
+async function timedGet<T>(
   doFetch: typeof fetch,
   url: string,
   headers: Record<string, string>,
   timeoutMs: number,
-): Promise<Response> {
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const error = new Error("Timed out");
+      error.name = "AbortError";
+      reject(error);
+    }, timeoutMs);
+  });
   try {
-    return await doFetch(url, { method: "GET", headers, signal: controller.signal });
+    return await Promise.race([
+      doFetch(url, { method: "GET", headers, signal: controller.signal }).then(read),
+      timeout,
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -54,15 +67,16 @@ export async function checkSignIn(
   }
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   try {
-    const response = await timedGet(
+    const status = await timedGet(
       input.fetch ?? fetch,
       new URL("auth/v1/health", input.supabaseUrl.replace(/\/*$/, "/")).toString(),
       { apikey: input.supabasePublishableKey },
       timeoutMs,
+      async (response) => response.status,
     );
-    return response.ok
+    return status >= 200 && status < 300
       ? { ...base, status: "ok", detail: "Reachable." }
-      : { ...base, status: "failed", detail: `Responded with HTTP ${response.status}.` };
+      : { ...base, status: "failed", detail: `Responded with HTTP ${status}.` };
   } catch (error) {
     return { ...base, status: "failed", detail: describeFailure(error, timeoutMs) };
   }
@@ -82,6 +96,11 @@ export async function checkRelay(
       new URL("health", input.relayUrl.replace(/\/*$/, "/")).toString(),
       { accept: "application/json" },
       timeoutMs,
+      async (response) => ({
+        ok: response.ok,
+        status: response.status,
+        body: response.ok ? ((await response.json().catch(() => null)) as unknown) : null,
+      }),
     );
     if (!response.ok) {
       return {
@@ -93,7 +112,7 @@ export async function checkRelay(
             : `Responded with HTTP ${response.status}.`,
       };
     }
-    const body: unknown = await response.json().catch(() => null);
+    const body = response.body;
     const healthy =
       typeof body === "object" && body !== null && (body as { ok?: unknown }).ok === true;
     return healthy
@@ -133,18 +152,25 @@ export function checkEnvironment(environment: ConnectedEnvironmentSummary): Conn
   }
 }
 
+export function checkEnvironments(
+  environments: ReadonlyArray<ConnectedEnvironmentSummary>,
+): ReadonlyArray<ConnectionCheckResult> {
+  if (environments.length === 0) {
+    return [
+      {
+        id: "environment:none",
+        label: "Your servers",
+        status: "failed",
+        detail: "No server is paired yet. Add one with the + button.",
+      },
+    ];
+  }
+  return environments.map(checkEnvironment);
+}
+
 export async function runConnectionCheck(
   input: ConnectionCheckInput,
 ): Promise<ReadonlyArray<ConnectionCheckResult>> {
   const [signIn, relay] = await Promise.all([checkSignIn(input), checkRelay(input)]);
-  const environments = input.environments.map(checkEnvironment);
-  if (environments.length === 0) {
-    environments.push({
-      id: "environment:none",
-      label: "Your servers",
-      status: "failed",
-      detail: "No server is paired yet. Add one with the + button.",
-    });
-  }
-  return [signIn, relay, ...environments];
+  return [signIn, relay, ...checkEnvironments(input.environments)];
 }

@@ -46,6 +46,24 @@ describe("connection check", () => {
     expect(result.status).toBe("failed");
   });
 
+  it("times out a relay that stalls while sending its body", async () => {
+    const stalled = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: () => new Promise(() => {}),
+      }) as unknown as Response) as unknown as typeof fetch;
+    const result = await checkRelay({
+      relayUrl: "https://relay.example.com",
+      fetch: stalled,
+      timeoutMs: 20,
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      detail: expect.stringContaining("No response"),
+    });
+  });
+
   it("skips unconfigured services", async () => {
     expect((await checkRelay({ relayUrl: null })).status).toBe("skipped");
   });

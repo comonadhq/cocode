@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@cocode/contracts";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -10,7 +10,9 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import {
   type ConnectionCheckResult,
   type ConnectionCheckStatus,
-  runConnectionCheck,
+  checkEnvironments,
+  checkRelay,
+  checkSignIn,
 } from "./connectionCheck";
 import { ConnectionStatusDot, type ConnectionStatusDotState } from "./ConnectionStatusDot";
 
@@ -27,6 +29,16 @@ function summary(results: ReadonlyArray<ConnectionCheckResult>): string {
     : `${failed} of ${results.length} checks failed.`;
 }
 
+const SETTLE_TIMEOUT_MS = 6_000;
+const SETTLE_POLL_MS = 500;
+
+function isSettling(environment: ConnectedEnvironmentSummary): boolean {
+  return (
+    environment.isEnabled &&
+    (environment.connectionState === "connecting" || environment.connectionState === "reconnecting")
+  );
+}
+
 export function ConnectionCheckSection(props: {
   readonly environments: ReadonlyArray<ConnectedEnvironmentSummary>;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
@@ -34,6 +46,11 @@ export function ConnectionCheckSection(props: {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<ReadonlyArray<ConnectionCheckResult> | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  // Reconnects land through props while the check runs; read the latest state, not a snapshot.
+  const environmentsRef = useRef(props.environments);
+  useEffect(() => {
+    environmentsRef.current = props.environments;
+  }, [props.environments]);
 
   const handleCheck = useCallback(async () => {
     setRunning(true);
@@ -44,14 +61,19 @@ export function ConnectionCheckSection(props: {
         }
       }
       const config = resolveCloudPublicConfig();
-      setResults(
-        await runConnectionCheck({
+      const services = Promise.all([
+        checkSignIn({
           supabaseUrl: config.supabase.url,
           supabasePublishableKey: config.supabase.publishableKey,
-          relayUrl: config.relay.url,
-          environments: props.environments,
         }),
-      );
+        checkRelay({ relayUrl: config.relay.url }),
+      ]);
+      const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+      while (Date.now() < deadline && environmentsRef.current.some(isSettling)) {
+        await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+      }
+      setResults([...(await services), ...checkEnvironments(environmentsRef.current)]);
       setCheckedAt(new Date());
     } finally {
       setRunning(false);
