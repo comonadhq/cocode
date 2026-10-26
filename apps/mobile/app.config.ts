@@ -23,6 +23,11 @@ const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
+// The Sentry plugin is always present for production so CI and EAS fingerprints match; without a
+// token (local `ios:release`), skip the source-map/dSYM upload instead of failing the build.
+if (APP_VARIANT === "production" && !process.env.SENTRY_AUTH_TOKEN) {
+  process.env.SENTRY_DISABLE_AUTO_UPLOAD ??= "true";
+}
 const isIosPersonalTeamBuild = repoEnv.COCODE_IOS_PERSONAL_TEAM === "1";
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
