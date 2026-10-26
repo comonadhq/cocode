@@ -62,6 +62,7 @@ export class ElectronUpdater extends Context.Service<
     readonly setAutoDownload: (value: boolean) => Effect.Effect<void>;
     readonly setAutoInstallOnAppQuit: (value: boolean) => Effect.Effect<void>;
     readonly setChannel: (channel: string) => Effect.Effect<void>;
+    readonly setRequestHeaders: (headers: Record<string, string> | null) => Effect.Effect<void>;
     readonly setAllowPrerelease: (value: boolean) => Effect.Effect<void>;
     readonly allowDowngrade: Effect.Effect<boolean>;
     readonly setAllowDowngrade: (value: boolean) => Effect.Effect<void>;
@@ -100,6 +101,11 @@ export const make = ElectronUpdater.of({
   setChannel: (channel) =>
     Effect.suspend(() => {
       autoUpdater.channel = channel;
+      return Effect.void;
+    }),
+  setRequestHeaders: (headers) =>
+    Effect.suspend(() => {
+      autoUpdater.requestHeaders = headers;
       return Effect.void;
     }),
   setAllowPrerelease: (value) =>

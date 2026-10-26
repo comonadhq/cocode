@@ -1,9 +1,13 @@
-// Public release feed for the private vahaah/cocode repository: redirects to
-// release assets using a read-only COCODE_RELEASES_GITHUB_TOKEN. Routes:
+// Release feed for the private repo, for signed-in allowed users only (Supabase
+// Bearer token). Redirects to assets via COCODE_RELEASES_GITHUB_TOKEN. Routes:
 // /releases/latest, /releases/index.json?page=N,
 // /releases/download/v<ver>/<file>, /releases/desktop/<file>.
 
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+
 const GITHUB_API = "https://api.github.com";
+const DEFAULT_SUPABASE_URL = "https://rlzaoxidibcvuoizoimh.supabase.co";
+let jwks: { readonly url: string; readonly getKey: JWTVerifyGetKey } | undefined;
 const TAG_PATTERN = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const FILE_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
 
@@ -109,11 +113,53 @@ function text(status: number, body: string, cacheSeconds = 0): Response {
   });
 }
 
+function supabaseUrl(): string {
+  return (process.env.COCODE_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
+}
+
+export function setReleaseFeedKeysForTesting(getKey: JWTVerifyGetKey | undefined): void {
+  jwks = getKey ? { url: supabaseUrl(), getKey } : undefined;
+}
+
+function jwksKey(): JWTVerifyGetKey {
+  const url = `${supabaseUrl()}/auth/v1/.well-known/jwks.json`;
+  if (jwks?.url !== supabaseUrl()) {
+    jwks = { url: supabaseUrl(), getKey: createRemoteJWKSet(new URL(url)) };
+  }
+  return jwks.getKey;
+}
+
+/** Throws 401 unless the request carries a valid access token of an allowed user. */
+async function authorize(request: Request): Promise<void> {
+  const unauthorized = new HttpError(401, "Sign in required.");
+  const header = request.headers.get("authorization") ?? "";
+  const token = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
+  if (!token) throw unauthorized;
+  const allowed = new Set(
+    (process.env.COCODE_RELEASES_ALLOWED_USER_IDS ?? "")
+      .split(/[\s,]+/)
+      .map((id) => id.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  let subject: unknown;
+  try {
+    const { payload } = await jwtVerify(token, jwksKey(), {
+      issuer: `${supabaseUrl()}/auth/v1`,
+      audience: "authenticated",
+    });
+    subject = payload.sub;
+  } catch {
+    throw unauthorized;
+  }
+  if (typeof subject !== "string" || !allowed.has(subject.toLowerCase())) throw unauthorized;
+}
+
 export async function handleReleaseRequest(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = (url.searchParams.get("path") ?? "").replace(/^\/+|\/+$/g, "");
   const segments = path.split("/");
   try {
+    await authorize(request);
     if (path === "latest") {
       const release = await github<GitHubRelease>("/releases/latest");
       return text(200, release.tag_name.replace(/^v/, ""), 60);

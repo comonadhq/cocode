@@ -40,6 +40,7 @@ import {
 import { decodeServicePreflightResult } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { isExactServiceVersion, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import { withReleaseFeedAuth } from "./releaseFeedAuth.ts";
 
 const PREFLIGHT_TIMEOUT = Duration.seconds(30);
 
@@ -261,7 +262,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         fs,
         path,
         runner,
-        httpClient,
+        httpClient: yield* withReleaseFeedAuth(httpClient),
         platform,
         arch,
         releaseBaseUrl,

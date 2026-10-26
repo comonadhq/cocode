@@ -8,16 +8,27 @@ desktop, web, or mobile app. Set up the machine where the agents will work first
 You need an installed, authenticated provider before starting a thread. You can
 launch CoCode and configure providers afterwards.
 
+## Access
+
+CoCode is private. Releases are served only to signed-in users on the allow
+list, through the release feed at `https://code.comonad.co.uk/releases/`, which
+answers `401` to everyone else. The web app shows only a sign-in form until you
+sign in.
+
 ## Command line
 
+Sign in at https://code.comonad.co.uk and copy the install command shown there.
+It looks like this and carries a short-lived sign-in token:
+
 ```bash
-curl -fsSL https://code.comonad.co.uk/install.sh | sh
+curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_ACCESS_TOKEN=<token> sh
 ```
 
-This installs the `cocode` binary to `~/.local/bin` on macOS or Linux. If your shell reports `command not found`
-afterwards, that directory is not on your `PATH` yet; the installer prints the
-line to add. Set `COCODE_CHANNEL=nightly` to install the nightly train, or
-`COCODE_VERSION` to pin an exact version.
+`install.sh` itself is a public bootstrap; it downloads nothing without the
+token. It installs `cocode` to `~/.local/bin` and only supports macOS on Apple
+silicon. Set `COCODE_VERSION` to pin an exact version. `cocode update` and the
+background service authenticate with the token from `cocode connect`, or with
+`COCODE_ACCESS_TOKEN`.
 
 | Task                                             | Command                                                                     |
 | ------------------------------------------------ | --------------------------------------------------------------------------- |
@@ -36,9 +47,6 @@ If `cocode` or `cocode start` reports an already running server, connect to that
 instead. Stop it before starting a replacement, or use a different `--base-dir`
 for an independent server.
 
-To try CoCode once without installing it, run `npx cocode@latest` instead (needs
-Node.js for `npx`).
-
 ### Intel Macs
 
 There is no `cocode` executable for Intel Macs (the desktop app is available). To
@@ -56,7 +64,10 @@ update it with `git pull` and a rebuild.
 
 ## Desktop app
 
-Download a macOS or Linux release from [GitHub Releases](https://github.com/vahaah/cocode/releases).
+Download the macOS (Apple silicon) app from the private
+[GitHub Releases](https://github.com/vahaah/cocode/releases). It updates itself
+from the release feed while you are signed in. There is one stable release
+stream; to downgrade, install an older release by hand.
 
 | Platform       | Install                           |
 | -------------- | --------------------------------- |

@@ -1,6 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clearReleaseMetadataCache, handleReleaseRequest } from "./releases.ts";
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
+
+import {
+  clearReleaseMetadataCache,
+  handleReleaseRequest,
+  setReleaseFeedKeysForTesting,
+} from "./releases.ts";
+
+const ALEX = "6b8fff31-3efd-4761-8d15-857aa0c5503f";
+const ISSUER = "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1";
+const keys = await generateKeyPair("ES256");
+const otherKeys = await generateKeyPair("ES256");
+setReleaseFeedKeysForTesting(
+  createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "ES256" }] }),
+);
+
+const sign = (sub: string, options: { key?: CryptoKey; exp?: string; iss?: string } = {}) =>
+  new SignJWT({})
+    .setProtectedHeader({ alg: "ES256", kid: "k1" })
+    .setSubject(sub)
+    .setIssuer(options.iss ?? ISSUER)
+    .setAudience("authenticated")
+    .setIssuedAt()
+    .setExpirationTime(options.exp ?? "5m")
+    .sign(options.key ?? keys.privateKey);
+
+let bearer: string | null = null;
 
 const release = (tag: string, assets: ReadonlyArray<string>, draft = false) => ({
   tag_name: tag,
@@ -11,14 +37,21 @@ const release = (tag: string, assets: ReadonlyArray<string>, draft = false) => (
 
 const call = (path: string, query = "") =>
   handleReleaseRequest(
-    new Request(`https://code.comonad.co.uk/api/releases?path=${encodeURIComponent(path)}${query}`),
+    new Request(
+      `https://code.comonad.co.uk/api/releases?path=${encodeURIComponent(path)}${query}`,
+      {
+        headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+      },
+    ),
   );
 
 describe("release feed", () => {
   const github = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv("COCODE_RELEASES_GITHUB_TOKEN", "feed-token");
+    vi.stubEnv("COCODE_RELEASES_ALLOWED_USER_IDS", ALEX);
+    bearer = await sign(ALEX);
     vi.stubGlobal("fetch", github);
   });
   afterEach(() => {
@@ -26,6 +59,26 @@ describe("release feed", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     github.mockReset();
+  });
+
+  it("answers 401 to anyone who is not a signed-in allowed user, without calling GitHub", async () => {
+    const rejected = [
+      null,
+      "not-a-jwt",
+      await sign("11111111-1111-4111-8111-111111111111"),
+      await sign(ALEX, { key: otherKeys.privateKey }),
+      await sign(ALEX, { exp: "-1m" }),
+      await sign(ALEX, { iss: "https://evil.example/auth/v1" }),
+    ];
+    for (const token of rejected) {
+      bearer = token;
+      for (const path of ["latest", "index.json", "desktop/latest-mac.yml", "download/v1.0.0/x"]) {
+        const response = await call(path);
+        expect(response.status).toBe(401);
+        expect(await response.text()).toBe("Sign in required.\n");
+      }
+    }
+    expect(github).not.toHaveBeenCalled();
   });
 
   it("answers 503 without a token and never calls GitHub", async () => {

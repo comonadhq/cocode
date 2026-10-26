@@ -21,6 +21,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAuth } from "../cloud/supabaseAuth";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
@@ -49,6 +50,7 @@ export function SettingsEnvironmentDetailRouteScreen({
 }
 
 function EnvironmentDetail({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const { getToken } = useAuth();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const connections = useRemoteConnections();
@@ -273,7 +275,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         const timeout = setTimeout(() => controller.abort(), 20_000);
                         const fromVersion = config.environment.serverVersion;
                         const result = await settlePromise(() =>
-                          findEnvironmentUpdate(fromVersion, controller.signal),
+                          findEnvironmentUpdate(fromVersion, controller.signal, getToken),
                         );
                         clearTimeout(timeout);
                         checkController.current = null;

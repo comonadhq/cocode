@@ -32,6 +32,7 @@ import {
   serviceStateHasPendingUpdate,
   type ServiceState,
 } from "./serviceProtocol.ts";
+import { withReleaseFeedAuth } from "./releaseFeedAuth.ts";
 
 const BOOT_SERVICE_NAME = BRAND_BOOT_SERVICE_NAME;
 export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
@@ -725,7 +726,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       fs,
       path,
       runner,
-      httpClient,
+      httpClient: yield* withReleaseFeedAuth(httpClient),
       platform,
       arch,
       releaseBaseUrl,
