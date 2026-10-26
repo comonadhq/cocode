@@ -47,8 +47,10 @@ on:
   push:
     branches: [main]
 
+# A called workflow keeps the caller's github.event_name, so a tag push is
+# "push" here. inputs.mode is set only for workflow_call and workflow_dispatch.
 concurrency:
-  group: ${{ github.event_name == 'workflow_call' && format('mobile-eas-release-{0}', inputs.ref || github.sha) || 'mobile-eas-production' }}
+  group: ${{ inputs.mode == 'build' && format('mobile-eas-release-{0}', inputs.ref || github.sha) || 'mobile-eas-production' }}
   cancel-in-progress: false
 
 jobs:
@@ -114,7 +116,7 @@ jobs:
       # EAS Submit reads a bring-your-own App Store Connect key only from the
       # submit profile.
       - name: Configure App Store Connect key for submissions
-        if: github.event_name == 'workflow_call' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'build')
+        if: inputs.mode == 'build'
         working-directory: apps/mobile
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
@@ -141,7 +143,7 @@ jobs:
       # sources, so native changes stop moving the hash and OTAs reach binaries
       # that lack them. Refuse to publish any OTA from such a fingerprint.
       - name: Verify fingerprints hash Expo native modules
-        if: github.event_name == 'push' || inputs.mode == 'update'
+        if: inputs.mode == 'update' || (github.event_name == 'push' && inputs.mode != 'build')
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -153,7 +155,7 @@ jobs:
           fi
 
       - name: Build and submit to TestFlight
-        if: github.event_name == 'workflow_call' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'build')
+        if: inputs.mode == 'build'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -189,7 +191,7 @@ jobs:
       # Production iOS only receives OTAs here. A missing or errored store
       # build is a manual retry, not a build on every merge.
       - name: Publish OTA when the store build matches
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && inputs.mode != 'build'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

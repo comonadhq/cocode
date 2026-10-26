@@ -711,6 +711,7 @@ jobs:
       TAG: ${{ needs.preflight.outputs.tag }}
       MAKE_LATEST: ${{ needs.preflight.outputs.make_latest }}
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       COCODE_ACCESS_TOKEN: ${{ secrets.COCODE_ACCESS_TOKEN }}
       FEED_BASE: ${{ vars.COCODE_WEB_ROUTER_URL }}
     steps:
@@ -979,7 +980,7 @@ jobs:
 
           for domain in "$latest_domain" "$router_domain"; do
             [[ -n "$domain" ]] || continue
-            info="$(vp dlx vercel@53.1.1 inspect "$domain" --token "$VERCEL_TOKEN" "${scope[@]}")"
+            info="$(vp dlx vercel@53.1.1 inspect "$domain" --token "$VERCEL_TOKEN" "${scope[@]}" 2>&1)"
             if ! grep -F "$host" <<<"$info"; then
               echo "::error::$domain does not point at $DEPLOYMENT_URL."
               printf '%s\n' "$info" >&2
