@@ -890,7 +890,8 @@ jobs:
   mobile_testflight:
     name: Dispatch iOS TestFlight build
     needs: [preflight, release]
-    if: needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true'
+    # Pushed tags already start the mobile workflow through its own tag trigger.
+    if: github.event_name != 'push' && needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write
