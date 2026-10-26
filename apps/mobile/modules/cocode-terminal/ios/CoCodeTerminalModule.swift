@@ -8,9 +8,14 @@ public class CoCodeTerminalModule: Module {
     // logs so a stale native binary is distinguishable from a broken key pipeline.
     Constants([
       "hardwareKeyRevision": 3,
+      "outputRevision": 1,
     ])
 
     View(CoCodeTerminalView.self) {
+      AsyncFunction("writeOutput") { (view: CoCodeTerminalView, data: String, reset: Bool) in
+        view.writeOutput(data, reset: reset)
+      }
+
       Prop("terminalKey") { (view: CoCodeTerminalView, terminalKey: String) in
         view.terminalKey = terminalKey
       }
