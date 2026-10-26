@@ -76,6 +76,9 @@
     "production": {
       "android": {
         "track": "internal"
+      },
+      "ios": {
+        "appleTeamId": "2NXKTJVY86"
       }
     }
   }
