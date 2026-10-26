@@ -242,8 +242,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "dark",
   updates: {
     enabled: repoEnv.COCODE_MOBILE_UPDATES_ENABLED !== "0",
-    // PLACEHOLDER: previous Expo project. Replace with the Comonad (`comonad`) EAS project URL.
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+    url: "https://u.expo.dev/c24b4a6e-caac-4027-8770-55a66b4ee65f",
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },
@@ -462,8 +461,7 @@ const config: ExpoConfig = {
     },
     appleTeamName: BRAND_APPLE_TEAM_NAME,
     eas: {
-      // PLACEHOLDER: previous Expo project id. Replace with the Comonad (`comonad`) EAS project id.
-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      projectId: "c24b4a6e-caac-4027-8770-55a66b4ee65f",
     },
   },
   owner: BRAND_EXPO_OWNER,
