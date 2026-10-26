@@ -435,6 +435,12 @@ jobs:
         working-directory: infra/relay
         run: |
           set -euo pipefail
+          # Tracing is optional: without a deployed relay stack the client ships without it.
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]] || ! output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input 2>/dev/null | sed -n '/^{/,$p')" || [[ -z "$output" ]]; then
+            echo "::warning::Relay stack output unavailable; building without client tracing."
+            : > "$RUNNER_TEMP/relay-client-tracing.env"
+            exit 0
+          fi
           output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
           field() {
             jq -er --arg key "$1" '.[$key] | if type == "object" then .__redacted__ else . end | select(. != null and . != "")' <<<"$output" \
