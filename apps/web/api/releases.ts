@@ -1,18 +1,7 @@
-// Public release feed for a private repository.
-//
-// vahaah/cocode is private, so github.com release downloads and the GitHub
-// releases API return 404 without credentials. The desktop auto-updater
-// (electron-updater "generic" provider), install.sh and `cocode update` read
-// releases through this function instead. It holds a read-only GitHub token
-// (COCODE_RELEASES_GITHUB_TOKEN, Contents: read on the repository) and answers
-// with a short-lived redirect to the asset, so release bytes never pass
-// through Vercel.
-//
-//   /releases/latest                    newest stable version, as plain text
-//   /releases/index.json?page=N         stable releases, GitHub list shape
-//   /releases/download/v<ver>/<file>    an asset of one release
-//   /releases/desktop/<file>            an asset of the newest stable release
-//                                       (the electron-updater feed root)
+// Public release feed for the private vahaah/cocode repository: redirects to
+// release assets using a read-only COCODE_RELEASES_GITHUB_TOKEN. Routes:
+// /releases/latest, /releases/index.json?page=N,
+// /releases/download/v<ver>/<file>, /releases/desktop/<file>.
 
 const GITHUB_API = "https://api.github.com";
 const TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
