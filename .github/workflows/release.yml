@@ -892,11 +892,12 @@ jobs:
           token: ${{ github.token }}
 
   # Tags pushed with GITHUB_TOKEN don't trigger workflows, so stable releases
-  # dispatch the iOS TestFlight build explicitly.
+  # created by this workflow dispatch the iOS TestFlight build explicitly.
+  # Externally pushed tags already start the mobile production workflow.
   mobile_testflight:
     name: Dispatch iOS TestFlight build
     needs: [preflight, release]
-    if: needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true'
+    if: needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       actions: write
