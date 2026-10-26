@@ -1,24 +1,27 @@
 #!/bin/sh
-# Installs the CoCode CLI from a GitHub Release archive. Needs only sh, tar,
+# Installs the CoCode CLI from a CoCode release archive. Needs only sh, tar,
 # sha256sum or shasum, and curl or wget; no Node, npm, or compiler.
 #
 #   curl -fsSL https://code.comonad.co.uk/install.sh | sh
 #
 # Environment:
-#   COCODE_CHANNEL           release train to follow: stable, nightly, or preview
-#                            (default: stable; preview is a maintainers' test train)
-#   COCODE_VERSION           exact version to install (overrides COCODE_CHANNEL)
+#   COCODE_VERSION           exact version to install (default: newest release)
 #   COCODE_HOME              CoCode home directory (default: ~/.cocode)
 #   COCODE_INSTALL_BIN_DIR   where the `cocode` symlink goes (default: ~/.local/bin)
-#   COCODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
+#   COCODE_RELEASES_URL      release feed (default: https://code.comonad.co.uk/releases)
+#
+# Releases come from the private vahaah/cocode repository through the hosted
+# release feed, which redirects each download to GitHub. Only macOS on Apple
+# silicon has a release archive.
 #
 # The archive is unpacked into $COCODE_HOME/runtime/versions/<version>, the
 # same layout `cocode service install` uses, so the service reuses this download
 # instead of fetching the release again.
 set -eu
 
-repo="vahaah/cocode"
-base_url="${COCODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
+releases_url="${COCODE_RELEASES_URL:-https://code.comonad.co.uk/releases}"
+releases_url="${releases_url%/}"
+base_url="${releases_url}/download"
 cocode_home="${COCODE_HOME:-$HOME/.cocode}"
 bin_dir="${COCODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 
@@ -125,13 +128,11 @@ download() {
 
 case "$(uname -s)" in
   Darwin) platform="darwin" ;;
-  Linux) platform="linux" ;;
-  *) fail "unsupported operating system $(uname -s); use the desktop app or npm" ;;
+  *) fail "CoCode only ships a CLI for macOS on Apple silicon; $(uname -s) is not supported" ;;
 esac
 case "$(uname -m)" in
   arm64 | aarch64) arch="arm64" ;;
-  x86_64 | amd64) arch="x64" ;;
-  *) fail "unsupported architecture $(uname -m)" ;;
+  *) fail "CoCode only ships a CLI for macOS on Apple silicon; $(uname -m) is not supported" ;;
 esac
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then
@@ -142,31 +143,17 @@ else
   fail "sha256sum or shasum is required"
 fi
 
-channel="${COCODE_CHANNEL:-stable}"
 version="${COCODE_VERSION:-}"
+version="${version#v}"
 if [ -z "$version" ]; then
-  case "$channel" in
-    stable) tag_pattern='v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)' ;;
-    nightly | preview) tag_pattern="v\([0-9][^\"]*-${channel}\.[0-9]*\.[0-9]*\)" ;;
-    *) fail "COCODE_CHANNEL must be stable, nightly, or preview" ;;
-  esac
-  tmp_index="$(mktemp)"
-  fetch "https://api.github.com/repos/${repo}/releases?per_page=100" "$tmp_index"
-  version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
-  rm -f "$tmp_index"
-  [ -n "$version" ] || fail "could not find a ${channel} release; set COCODE_VERSION"
+  tmp_latest="$(mktemp)"
+  fetch "${releases_url}/latest" "$tmp_latest" || fail "could not find the latest CoCode release at ${releases_url}/latest"
+  version="$(tr -d '[:space:]' < "$tmp_latest")"
+  rm -f "$tmp_latest"
 fi
 case "$version" in
-  *-preview.*)
-    printf '%s\n' \
-      "cocode ${version} is a preview build." \
-      "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
-      "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
-      "  Set COCODE_CHANNEL=stable (the default) for a supported build." >&2
-    if [ "$channel" != "preview" ] && [ -z "${COCODE_VERSION:-}" ]; then
-      fail "refusing a preview build that was not explicitly requested"
-    fi
-    ;;
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) fail "not a CoCode release version: ${version}" ;;
 esac
 
 stem="cocode-${version}-${platform}-${arch}"
@@ -190,7 +177,7 @@ else
   fetch_status=0
   fetch "${base_url}/v${version}/SHA256SUMS" "${staging}/SHA256SUMS" || fetch_status=$?
   if [ "$fetch_status" -eq 44 ]; then
-    fail "cocode ${version} has no release archive for ${platform}-${arch}; releases before the self-contained CLI can only be installed with \`npm install -g cocode@${version}\`"
+    fail "cocode ${version} not found, or it has no release archive for ${platform}-${arch}"
   elif [ "$fetch_status" -ne 0 ]; then
     fail "could not download the release checksums"
   fi
@@ -223,6 +210,6 @@ grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled CoCode %s%s\n\n' "$green" "$version" "$reset" >&2
 case ":${PATH}:" in
-  *":${bin_dir}:"*) printf '  Run %st3%s to get started.\n\n' "$bold" "$reset" ;;
-  *) printf '  Add %s to your PATH, then run %st3%s.\n\n' "$bin_dir" "$bold" "$reset" ;;
+  *":${bin_dir}:"*) printf '  Run %scocode connect%s to connect this computer.\n\n' "$bold" "$reset" ;;
+  *) printf '  Add %s to your PATH, then run %scocode connect%s.\n\n' "$bin_dir" "$bold" "$reset" ;;
 esac

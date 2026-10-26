@@ -94,10 +94,10 @@ describe("environment release checks", () => {
       "fetch",
       vi.fn(async (url: string) => {
         if (url === "https://github.com/vahaah/cocode/releases.atom") return feed(...nightlies);
-        if (url === "https://api.github.com/repos/vahaah/cocode/releases?per_page=100&page=1") {
+        if (url === "https://code.comonad.co.uk/releases/index.json?page=1") {
           return Response.json(Array.from({ length: 100 }, () => ({ tag_name: "v2.0.0" })));
         }
-        if (url === "https://api.github.com/repos/vahaah/cocode/releases?per_page=100&page=2") {
+        if (url === "https://code.comonad.co.uk/releases/index.json?page=2") {
           return Response.json([
             { tag_name: "v1.0.0-preview.20260925.1", draft: true },
             { tag_name: "v1.0.0-preview.20260924.3" },

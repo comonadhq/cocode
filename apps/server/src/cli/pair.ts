@@ -71,7 +71,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      "Start one with `npx cocode serve`, or connect this machine with CoCode Connect: `npx cocode connect`.",
+      "Start one with `cocode serve`, or connect this machine with CoCode Connect: `cocode connect`.",
     ].join("\n");
   }
 }
@@ -83,7 +83,7 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
   override get message(): string {
     return [
       `The running CoCode server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      `Pair with the matching CLI instead: \`npx cocode@${this.serverVersion} pair\`.`,
+      `Pair with the matching CLI instead: \`curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_VERSION=${this.serverVersion} sh\`, then \`cocode pair\`.`,
     ].join("\n");
   }
 }

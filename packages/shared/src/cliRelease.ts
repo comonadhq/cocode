@@ -1,3 +1,5 @@
+import { BRAND_RELEASES_URL } from "./brand.ts";
+
 const CLI_RELEASE_REPOSITORY = "vahaah/cocode";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
@@ -36,7 +38,8 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `cocode-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+// The repository is private, so downloads go through the hosted release proxy instead of github.com.
+const CLI_RELEASE_DEFAULT_BASE_URL = `${BRAND_RELEASES_URL}/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -70,7 +73,7 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
 export function cliReleaseIndexPageUrl(page: number): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=100&page=${page}`;
+  return `${BRAND_RELEASES_URL}/index.json?page=${page}`;
 }
 
 /** Draft assets are not downloadable. */

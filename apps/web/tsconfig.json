@@ -27,6 +27,7 @@
   },
   "include": [
     "src",
+    "api",
     "vite",
     "vite.config.ts",
     "vercel.ts",

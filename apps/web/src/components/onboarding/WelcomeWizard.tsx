@@ -525,7 +525,7 @@ function ConnectAccountOption({
             <p className="text-sm text-muted-foreground">
               Run this on each computer you want to connect.
             </p>
-            <CommandBlock command="npx cocode connect" className="mt-3" />
+            <CommandBlock command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode connect" className="mt-3" />
             <p className="mt-3 text-xs text-muted-foreground">
               Keep CoCode running. Select the computers you want to set up above.
             </p>
@@ -634,9 +634,9 @@ function PairingForm({
             <p className="pt-3 text-sm text-muted-foreground">
               Run this on the computer with your code.
             </p>
-            <CommandBlock command="npx cocode pair" className="mt-2" />
+            <CommandBlock command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode pair" className="mt-2" />
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              Start CoCode first, or run <code className="font-mono">npx cocode serve</code>. Add{" "}
+              Start CoCode first, or run <code className="font-mono">cocode serve</code>. Add{" "}
               <code className="font-mono">--tailscale</code> to use your tailnet.
             </p>
           </CollapsiblePanel>
