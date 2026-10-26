@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { handleReleaseRequest } from "./releases.ts";
+import { clearReleaseMetadataCache, handleReleaseRequest } from "./releases.ts";
 
 const release = (tag: string, assets: ReadonlyArray<string>, draft = false) => ({
   tag_name: tag,
@@ -22,6 +22,7 @@ describe("release feed", () => {
     vi.stubGlobal("fetch", github);
   });
   afterEach(() => {
+    clearReleaseMetadataCache();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     github.mockReset();
@@ -73,11 +74,18 @@ describe("release feed", () => {
     expect(github.mock.calls[0]![0]).toMatch(/\/releases\/latest$/);
   });
 
+  it("caches release metadata between update checks", async () => {
+    github.mockImplementation(async () => Response.json(release("v1.2.3", [])));
+    await call("latest");
+    await call("latest");
+    expect(github).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects drafts, missing assets and unsafe paths", async () => {
     github.mockResolvedValueOnce(Response.json(release("v2.0.0", ["SHA256SUMS"], true)));
     expect((await call("download/v2.0.0/SHA256SUMS")).status).toBe(404);
-    github.mockResolvedValueOnce(Response.json(release("v2.0.0", [])));
-    expect((await call("download/v2.0.0/SHA256SUMS")).status).toBe(404);
+    github.mockResolvedValueOnce(Response.json(release("v2.0.1", [])));
+    expect((await call("download/v2.0.1/SHA256SUMS")).status).toBe(404);
     expect((await call("download/v2.0.0/../x")).status).toBe(404);
     expect((await call("../etc/passwd")).status).toBe(404);
   });

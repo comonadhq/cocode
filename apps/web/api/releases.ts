@@ -4,7 +4,7 @@
 // /releases/download/v<ver>/<file>, /releases/desktop/<file>.
 
 const GITHUB_API = "https://api.github.com";
-const TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
+const TAG_PATTERN = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const FILE_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
 
 interface GitHubRelease {
@@ -37,7 +37,29 @@ function githubHeaders(accept = "application/vnd.github+json"): Record<string, s
   };
 }
 
-async function github<T>(path: string): Promise<T> {
+// Release metadata is cached per instance so update polling does not spend
+// the token's GitHub quota; signed asset redirects are never cached.
+const METADATA_TTL_MS = 60_000;
+const metadataCache = new Map<
+  string,
+  { readonly expires: number; readonly value: Promise<unknown> }
+>();
+
+export function clearReleaseMetadataCache(): void {
+  metadataCache.clear();
+}
+
+function github<T>(path: string): Promise<T> {
+  const now = Date.now();
+  const cached = metadataCache.get(path);
+  if (cached && cached.expires > now) return cached.value as Promise<T>;
+  const value = fetchGitHub<T>(path);
+  metadataCache.set(path, { expires: now + METADATA_TTL_MS, value });
+  value.catch(() => metadataCache.delete(path));
+  return value;
+}
+
+async function fetchGitHub<T>(path: string): Promise<T> {
   const response = await fetch(`${GITHUB_API}/repos/${repository()}${path}`, {
     headers: githubHeaders(),
   });
