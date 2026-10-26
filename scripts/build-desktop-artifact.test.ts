@@ -515,13 +515,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           url: "https://code.comonad.co.uk/releases/desktop",
         },
       ]);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: {} }),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
