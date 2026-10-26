@@ -56,6 +56,22 @@ describe("environment maintenance access", () => {
 
 describe("environment release checks", () => {
   const signal = new AbortController().signal;
+  const token = async () => "tok";
+
+  it("requires a sign-in token and sends it to the feed", async () => {
+    const fetchMock = vi.fn(async () => Response.json([{ tag_name: "v1.0.1" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(findEnvironmentUpdate("1.0.0", signal, async () => null)).rejects.toThrow(
+      "Sign in",
+    );
+    expect(await findEnvironmentUpdate("1.0.0", signal, token)).toBe("1.0.1");
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "https://code.comonad.co.uk/releases/index.json?page=1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer tok" }),
+      }),
+    ]);
+  });
   it("reads the hosted stable feed across pages", async () => {
     vi.stubGlobal(
       "fetch",
@@ -71,22 +87,24 @@ describe("environment release checks", () => {
         throw new Error(`Unexpected release request: ${url}`);
       }),
     );
-    expect(await findEnvironmentUpdate("1.0.0", signal)).toBe("1.0.1");
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).toBe("1.0.1");
-    expect(await findEnvironmentUpdate("1.0.1", signal)).toBeNull();
+    expect(await findEnvironmentUpdate("1.0.0", signal, token)).toBe("1.0.1");
+    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal, token)).toBe("1.0.1");
+    expect(await findEnvironmentUpdate("1.0.1", signal, token)).toBeNull();
   });
 
   it("reports failed checks instead of claiming the server is current", async () => {
     for (const status of [403, 429]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
-      await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow(String(status));
+      await expect(findEnvironmentUpdate("1.0.0", signal, token)).rejects.toThrow(String(status));
     }
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(Response.json([{ tag_name: "v1.0.0-nightly.20260923.1" }])),
     );
-    await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow("No stable release");
+    await expect(findEnvironmentUpdate("1.0.0", signal, token)).rejects.toThrow(
+      "No stable release",
+    );
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "invalid" })));
-    await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow();
+    await expect(findEnvironmentUpdate("1.0.0", signal, token)).rejects.toThrow();
   });
 });

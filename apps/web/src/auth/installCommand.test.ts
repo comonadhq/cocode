@@ -8,4 +8,8 @@ describe("install command", () => {
       "curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_ACCESS_TOKEN=tok sh && ~/.local/bin/cocode connect",
     );
   });
+
+  it("shows sign-in guidance instead of a broken command without a token", () => {
+    expect(installCommand(null, "pair")).toMatch(/^# Sign in at https:\/\/code\.comonad\.co\.uk/);
+  });
 });

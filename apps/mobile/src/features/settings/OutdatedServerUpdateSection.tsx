@@ -15,6 +15,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsActionRow } from "./components/SettingsActionRow";
 import { SettingsSection } from "./components/SettingsSection";
+import { useAuth } from "../cloud/supabaseAuth";
 import { findEnvironmentUpdate } from "./environment-maintenance";
 
 export function OutdatedServerUpdateSection({
@@ -24,6 +25,7 @@ export function OutdatedServerUpdateSection({
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }) {
+  const { getToken } = useAuth();
   const describe = useAtomCommand(describeOutdatedServer, { reportFailure: false });
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });
   const state = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
@@ -48,7 +50,7 @@ export function OutdatedServerUpdateSection({
       const description = await describe(environmentId);
       if (AsyncResult.isFailure(description)) throw squashAtomCommandFailure(description);
       const fromVersion = description.value.serverVersion;
-      const targetVersion = await findEnvironmentUpdate(fromVersion, request.signal);
+      const targetVersion = await findEnvironmentUpdate(fromVersion, request.signal, getToken);
       if (!request.signal.aborted) setRelease({ fromVersion, targetVersion });
     });
     clearTimeout(timeout);

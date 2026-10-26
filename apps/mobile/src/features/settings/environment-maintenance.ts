@@ -47,17 +47,26 @@ const Release = Schema.Struct({
 });
 const decodeReleases = Schema.decodeUnknownSync(Schema.Array(Release));
 
-async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
-  const response = await fetch(url, { signal, headers: { Accept: accept } });
+async function fetchReleases(url: string, accessToken: string, signal: AbortSignal) {
+  const response = await fetch(url, {
+    signal,
+    headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
+  });
   if (!response.ok) throw new Error(`Could not check releases (${response.status}). Try again.`);
   return response;
 }
 
-export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
-  // One stable release stream, read from the hosted feed (the repository is private).
+/** The release feed serves signed-in allowed users only, so callers pass the CoCode sign-in token. */
+export async function findEnvironmentUpdate(
+  currentVersion: string,
+  signal: AbortSignal,
+  getAccessToken: () => Promise<string | null>,
+) {
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to CoCode to check for updates.");
   let version: string | undefined;
   for (let page = 1; version === undefined; page++) {
-    const response = await fetchReleases(cliReleaseIndexPageUrl(page), "application/json", signal);
+    const response = await fetchReleases(cliReleaseIndexPageUrl(page), accessToken, signal);
     const releases = decodeReleases(await response.json());
     version = newestCliReleaseVersion(releases, "stable");
     if (releases.length < 100) break;
