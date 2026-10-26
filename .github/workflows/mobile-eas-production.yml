@@ -9,7 +9,8 @@ name: Mobile EAS Production
 # Every merge reconciles native fingerprints and publishes matching OTAs.
 # iOS prereleases use the testflight profile (3.0.0); App Store binaries use
 # production and the committed app version, built manually. Both receive OTAs
-# for their own major version. Android continues using production automatically.
+# for their own major version. Android is off unless the repo variable
+# MOBILE_ANDROID_ENABLED is 'true'; then it uses production automatically.
 # TestFlight beta review may still be required for subsequent builds.
 # Hold native-change PRs (the "📱 Native Change" label) and merge them as a
 # batch to avoid a store build per PR.
@@ -38,7 +39,7 @@ on:
         description: "Target platform"
         required: true
         type: choice
-        default: all
+        default: ios
         options:
           - ios
           - android
@@ -53,6 +54,8 @@ on:
         type: string
   push:
     branches: [main]
+    # Release tags cut an iOS build and submit it to TestFlight.
+    tags: ["v*"]
     paths:
       - apps/mobile/**
       - packages/client-runtime/**
@@ -83,11 +86,27 @@ jobs:
       APP_VARIANT: production
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       NODE_OPTIONS: --max-old-space-size=8192
+      ANDROID_ENABLED: ${{ vars.MOBILE_ANDROID_ENABLED == 'true' }}
     steps:
+      - name: Resolve platform
+        env:
+          REQUESTED: ${{ inputs.platform || 'ios' }}
+        run: |
+          # Android is off. Set the repo variable MOBILE_ANDROID_ENABLED=true to build it again.
+          platform="$REQUESTED"
+          if [ "$ANDROID_ENABLED" != "true" ]; then
+            if [ "$platform" = "android" ]; then
+              echo "::error::Android builds are off. Set the repo variable MOBILE_ANDROID_ENABLED=true to enable them."
+              exit 1
+            fi
+            platform=ios
+          fi
+          echo "MOBILE_PLATFORM=$platform" >> "$GITHUB_ENV"
+
       - name: Validate TestFlight inputs
         if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testflight'
         env:
-          PLATFORM: ${{ inputs.platform }}
+          PLATFORM: ${{ env.MOBILE_PLATFORM }}
           VERSION: ${{ inputs.version }}
         run: |
           if [ "$PLATFORM" != "ios" ] || [ -n "$VERSION" ]; then
@@ -223,28 +242,43 @@ jobs:
             echo "## Manual $MOBILE_BUILD_PROFILE build"
             echo
             echo "- App version: \`$version\`"
-            echo "- Platform: \`${{ inputs.platform }}\`"
+            echo "- Platform: \`$MOBILE_PLATFORM\`"
             echo
             echo "> Apple closes an iOS release train after App Store approval. Before building iOS, confirm \`$version\` is newer than the approved App Store version."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build and submit (manual)
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build'
+      - name: Build and submit (manual or release tag)
+        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && github.ref_type == 'tag'))
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
-        run: eas build --platform ${{ inputs.platform }} --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
+          PLATFORM: ${{ env.MOBILE_PLATFORM }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          EXPO_ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
+          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
+        run: |
+          # The App Store Connect API key authenticates the TestFlight submission.
+          key_path="$RUNNER_TEMP/AuthKey_${EXPO_ASC_KEY_ID}.p8"
+          (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
+          export EXPO_ASC_API_KEY_PATH="$key_path"
+          # EAS Submit reads a bring-your-own key only from the submit profile.
+          jq --arg path "$key_path" --arg id "$EXPO_ASC_KEY_ID" --arg issuer "$EXPO_ASC_ISSUER_ID" \
+            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
+            eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
+          eas build --platform "$PLATFORM" --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
 
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
       # sources, so native changes stop moving the hash and OTAs reach binaries
       # that lack them. Refuse to publish any OTA from such a fingerprint.
       - name: Verify fingerprints hash Expo native modules
-        if: steps.expo-token.outputs.present == 'true' && (github.event_name == 'push' || inputs.mode == 'update')
+        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'push' && github.ref_type == 'branch') || inputs.mode == 'update')
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          PLATFORM: ${{ inputs.platform || 'all' }}
+          PLATFORM: ${{ env.MOBILE_PLATFORM }}
         run: |
           if [ "$PLATFORM" = "all" ]; then platforms="ios android"; else platforms="$PLATFORM"; fi
           failed=0
@@ -274,7 +308,7 @@ jobs:
           eas update \
             --channel production \
             --environment production \
-            --platform ${{ inputs.platform }} \
+            --platform "$MOBILE_PLATFORM" \
             --message "$OTA_MESSAGE" \
             --non-interactive
 
@@ -283,14 +317,16 @@ jobs:
       # Failed prerelease builds are retried manually, not on every merge.
       - id: reconcile
         name: Publish OTA or cut store build
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push' && github.ref_type == 'branch'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           failed=0
           message="$(git log -1 --pretty=%s | head -c 120) ($(git rev-parse --short=9 HEAD))"
-          for target in ios:production ios:testflight android:production; do
+          targets="ios:production ios:testflight"
+          if [ "$ANDROID_ENABLED" = "true" ]; then targets="$targets android:production"; fi
+          for target in $targets; do
             platform="${target%%:*}"
             profile="${target#*:}"
             unset COCODE_MOBILE_VERSION

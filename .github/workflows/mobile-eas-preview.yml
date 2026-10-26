@@ -23,6 +23,8 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       NODE_OPTIONS: --max-old-space-size=8192
       MOBILE_VERSION_POLICY: fingerprint
+      # Android is off. Set the repo variable MOBILE_ANDROID_ENABLED=true to build it again.
+      MOBILE_EAS_PLATFORM: ${{ vars.MOBILE_ANDROID_ENABLED == 'true' && 'all' || 'ios' }}
     steps:
       - id: expo-token
         name: Check for EXPO_TOKEN
@@ -107,7 +109,7 @@ jobs:
         with:
           profile: preview:dev
           branch: pr-${{ github.event.pull_request.number }}
-          platform: all
+          platform: ${{ env.MOBILE_EAS_PLATFORM }}
           environment: preview
           working-directory: apps/mobile
           github-token: ${{ secrets.GITHUB_TOKEN }}
