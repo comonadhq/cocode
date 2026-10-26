@@ -39,6 +39,25 @@ function isSettling(environment: ConnectedEnvironmentSummary): boolean {
   );
 }
 
+async function collectResults(
+  currentEnvironments: () => ReadonlyArray<ConnectedEnvironmentSummary>,
+): Promise<ReadonlyArray<ConnectionCheckResult>> {
+  const config = resolveCloudPublicConfig();
+  const services = Promise.all([
+    checkSignIn({
+      supabaseUrl: config.supabase.url,
+      supabasePublishableKey: config.supabase.publishableKey,
+    }),
+    checkRelay({ relayUrl: config.relay.url }),
+  ]);
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+  while (Date.now() < deadline && currentEnvironments().some(isSettling)) {
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+  }
+  return [...(await services), ...checkEnvironments(currentEnvironments())];
+}
+
 export function ConnectionCheckSection(props: {
   readonly environments: ReadonlyArray<ConnectedEnvironmentSummary>;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
@@ -52,32 +71,19 @@ export function ConnectionCheckSection(props: {
     environmentsRef.current = props.environments;
   }, [props.environments]);
 
-  const handleCheck = useCallback(async () => {
+  const handleCheck = useCallback(() => {
     setRunning(true);
-    try {
-      for (const environment of props.environments) {
-        if (environment.isEnabled && environment.connectionState !== "connected") {
-          props.onReconnect(environment.environmentId);
-        }
+    for (const environment of props.environments) {
+      if (environment.isEnabled && environment.connectionState !== "connected") {
+        props.onReconnect(environment.environmentId);
       }
-      const config = resolveCloudPublicConfig();
-      const services = Promise.all([
-        checkSignIn({
-          supabaseUrl: config.supabase.url,
-          supabasePublishableKey: config.supabase.publishableKey,
-        }),
-        checkRelay({ relayUrl: config.relay.url }),
-      ]);
-      const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-      await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
-      while (Date.now() < deadline && environmentsRef.current.some(isSettling)) {
-        await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
-      }
-      setResults([...(await services), ...checkEnvironments(environmentsRef.current)]);
-      setCheckedAt(new Date());
-    } finally {
-      setRunning(false);
     }
+    void collectResults(() => environmentsRef.current)
+      .then((next) => {
+        setResults(next);
+        setCheckedAt(new Date());
+      })
+      .finally(() => setRunning(false));
   }, [props]);
 
   return (
@@ -128,7 +134,7 @@ export function ConnectionCheckSection(props: {
           fullWidth
           label={results ? "Check again" : "Check connection"}
           loading={running}
-          onPress={() => void handleCheck()}
+          onPress={handleCheck}
           tone="secondary"
         />
       </View>
