@@ -1014,8 +1014,12 @@ jobs:
     needs: [preflight, release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The version-bump commit needs a GitHub App; skip it cleanly when none is configured.
+    env:
+      HAS_RELEASE_APP: ${{ secrets.RELEASE_APP_ID != '' }}
     steps:
       - id: app_token
+        if: env.HAS_RELEASE_APP == 'true'
         name: Mint release app token
         uses: actions/create-github-app-token@v2
         with:
@@ -1024,6 +1028,7 @@ jobs:
           owner: ${{ github.repository_owner }}
 
       - name: Checkout
+        if: env.HAS_RELEASE_APP == 'true'
         uses: actions/checkout@v6
         with:
           ref: main
@@ -1036,6 +1041,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - id: app_bot
+        if: env.HAS_RELEASE_APP == 'true'
         name: Resolve GitHub App bot identity
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
@@ -1046,6 +1052,7 @@ jobs:
           echo "email=${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
 
       - name: Setup Vite+
+        if: env.HAS_RELEASE_APP == 'true'
         uses: voidzero-dev/setup-vp@v1
         with:
           node-version-file: package.json
@@ -1056,21 +1063,22 @@ jobs:
               - --filter=@cocode/oxlint-plugin-cocode...
 
       - id: update_versions
+        if: env.HAS_RELEASE_APP == 'true'
         name: Update version strings
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: node scripts/update-release-package-versions.ts "$RELEASE_VERSION" --github-output
 
       - name: Format package.json files
-        if: steps.update_versions.outputs.changed == 'true'
+        if: env.HAS_RELEASE_APP == 'true' && steps.update_versions.outputs.changed == 'true'
         run: vp fmt apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json
 
       - name: Refresh lockfile
-        if: steps.update_versions.outputs.changed == 'true'
+        if: env.HAS_RELEASE_APP == 'true' && steps.update_versions.outputs.changed == 'true'
         run: vp install --lockfile-only --ignore-scripts
 
       - name: Commit and push version bump
-        if: steps.update_versions.outputs.changed == 'true'
+        if: env.HAS_RELEASE_APP == 'true' && steps.update_versions.outputs.changed == 'true'
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
