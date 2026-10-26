@@ -4,6 +4,8 @@ Releases for `vahaah/cocode` use the secrets below. An empty secret skips that s
 
 ## macOS
 
+The Release workflow builds one desktop target: a macOS arm64 (Apple silicon) DMG, signed with the Comonad Limited Developer ID and notarised with the App Store Connect API key. The Intel macOS and Linux jobs in `.github/workflows/release.yml` are disabled with `if: ${{ false && ... }}`; to bring one back, drop the `false &&` and add the job to the `release` job's `needs` and `if`.
+
 `.github/workflows/release-desktop.yml` signs and notarizes when all six secrets are set.
 
 | Secret             | Role                                                                      |
