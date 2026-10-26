@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import * as NodeFS from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 
@@ -10,7 +10,7 @@ const servedSchemaPath = fileURLToPath(
 );
 
 it("keeps the served cocode.json schema in sync", () => {
-  expect(JSON.parse(readFileSync(servedSchemaPath, "utf8"))).toEqual(
+  expect(JSON.parse(NodeFS.readFileSync(servedSchemaPath, "utf8"))).toEqual(
     buildCoCodeProjectFileJsonSchema(),
   );
 });
