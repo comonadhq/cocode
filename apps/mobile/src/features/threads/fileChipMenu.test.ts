@@ -73,7 +73,19 @@ describe("file chip downloads", () => {
   });
 
   it("does not offer downloads the host asset endpoint cannot serve", () => {
-    for (const href of ["src/app.ts", "/tmp/archive.zip", "/tmp/clip.mp4.txt"]) {
+    for (const href of [
+      "src/app.ts",
+      "/tmp/archive.zip",
+      "/tmp/archive.jar",
+      "/tmp/archive.tar",
+      "/tmp/archive.gz",
+      "/tmp/archive.tgz",
+      "/tmp/archive.7z",
+      "/tmp/data.sqlite",
+      "/tmp/data.sqlite3",
+      "/tmp/data.db",
+      "/tmp/clip.mp4.txt",
+    ]) {
       const target = resolveFileChipTarget(href, "/repo")!;
       expect(fileChipShareSource(target, threadId)).toBeNull();
       expect(fileChipMenu(target).actions.some(({ id }) => id === "save")).toBe(false);

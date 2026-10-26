@@ -222,9 +222,8 @@ const make = Effect.gen(function* () {
       return Effect.sync(() => attachedTabs.has(keyOf(key)));
     }),
     endpoint,
-    turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
-      // The desktop host only decodes cdp, pointer, and release.
-      return Effect.void;
+    turn: Effect.fn("DesktopBrowserChannel.turn")(function (threadId, active) {
+      return command({ type: "turn", threadId, active });
     }),
     pointer: Effect.fn("DesktopBrowserChannel.pointer")(function (key, pointer) {
       return command({ type: "pointer", ...key, ...pointer });
