@@ -902,7 +902,9 @@ jobs:
   publish_cli:
     name: Publish CLI to npm
     needs: [preflight, release]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' }}
+    # Disabled: CoCode is not published to npm, and with Linux release jobs off
+    # the launcher would lack Linux CLI archives. Drop `false &&` to re-enable.
+    if: ${{ false && !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04 # ubuntu-latest
     timeout-minutes: 15
     permissions:
