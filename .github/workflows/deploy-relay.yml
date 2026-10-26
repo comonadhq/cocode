@@ -44,6 +44,7 @@ jobs:
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rlzaoxidibcvuoizoimh.supabase.co' }}
       RELAY_ALLOWED_USER_IDS: ${{ vars.RELAY_ALLOWED_USER_IDS }}
       COCODE_HOSTED_APP_URL: ${{ vars.COCODE_HOSTED_APP_URL || 'https://code.comonad.co.uk' }}
+      APNS_ENABLED: ${{ vars.APNS_ENABLED || 'true' }}
       APNS_ENVIRONMENT: ${{ vars.APNS_ENVIRONMENT }}
       APNS_TEAM_ID: ${{ vars.APNS_TEAM_ID }}
       APNS_KEY_ID: ${{ vars.APNS_KEY_ID }}
