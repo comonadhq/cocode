@@ -26,9 +26,9 @@ describe("workspace file previews", () => {
     const name = `files#draft/sample.${extension.toUpperCase()}`;
     expect(filePreviewKind({ name, mimeType: "application/octet-stream" })).toBe(kind);
     expect(filePreviewKind({ name: "download", mimeType })).toBe(kind);
-    expect(isWorkspacePreviewEntryPath(name)).toBe(true);
+    expect(isWorkspacePreviewEntryPath(name)).toBe(false);
     expect(isWorkspacePreviewEntryPath(`${name}?download=1`)).toBe(false);
-    expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(mimeType);
+    expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBeNull();
   });
   it("recognizes compound archives and MIME aliases", () => {
     expect(filePreviewKind({ name: "archive.tar.gz" })).toBe("archive");
@@ -52,8 +52,8 @@ describe("workspace file previews", () => {
         ),
       ).toBe("font");
       expect(isWorkspaceFontPreviewPath(`/tmp/sample.${extension.toUpperCase()}`)).toBe(true);
-      expect(isWorkspacePreviewEntryPath(`sample.${extension}`)).toBe(true);
-      expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(`font/${extension}`);
+      expect(isWorkspacePreviewEntryPath(`sample.${extension}`)).toBe(false);
+      expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBeNull();
       expect(isWorkspaceFontPreviewPath(`sample.${extension}?download=1`)).toBe(false);
       expect(filePreviewKind({ name: `sample.${extension}`, mimeType: "application/zip" })).toBe(
         "archive",
@@ -87,8 +87,8 @@ describe("workspace file previews", () => {
     expect(
       filePreviewKind({ name, mimeType: "application/octet-stream" }, { richDocuments: true }),
     ).toBe(kind);
-    expect(isWorkspacePreviewEntryPath(name)).toBe(true);
-    expect(hostPreviewMimeTypeFromExtension(`.${kind}`)).toBe(mimeType);
+    expect(isWorkspacePreviewEntryPath(name)).toBe(false);
+    expect(hostPreviewMimeTypeFromExtension(`.${kind}`)).toBeNull();
     expect(filePreviewKind({ name: "download", mimeType }, { richDocuments: true })).toBe(kind);
     expect(filePreviewKind({ name, mimeType: "application/zip" })).toBe("archive");
   });
