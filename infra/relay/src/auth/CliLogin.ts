@@ -23,7 +23,7 @@ import {
   redeemLoopbackCode,
   sha256Hex,
   type LoginCodeRecord,
-} from "@t3tools/shared/auth";
+} from "@cocode/shared/auth";
 
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";

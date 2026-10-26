@@ -1,8 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type {
-  DeleteProjectInput,
-  UpdateProjectInput,
-} from "@t3tools/client-runtime/state/projects";
+import type { DeleteProjectInput, UpdateProjectInput } from "@cocode/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -12,9 +9,9 @@ import {
   ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+} from "@cocode/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -55,7 +52,7 @@ const state = vi.hoisted(() => ({
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
-vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
+vi.mock(import("@cocode/client-runtime/state/session"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -155,7 +152,7 @@ const session = (scopes: ReadonlyArray<AuthEnvironmentScope>): AuthSessionState 
     policy: "remote-reachable",
     bootstrapMethods: ["one-time-token"],
     sessionMethods: ["bearer-access-token"],
-    sessionCookieName: "t3_session",
+    sessionCookieName: "cocode_session",
   },
 });
 const writable = () => AsyncResult.success(session([AuthOrchestrationOperateScope]));

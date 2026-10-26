@@ -15,46 +15,9 @@ a new browser.
 
 Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
 
-## GitCafe mirror (optional)
+## Remotes
 
-GitHub is the source of truth. [git.cafe/pingdotgg/t3code](https://git.cafe/pingdotgg/t3code) is a
-two-way synced mirror with much higher API rate limits, which helps when many agents read PRs and
-issues at once. You never need it to contribute.
-
-Comments, reviews, labels, and issue edits made on GitCafe sync back to GitHub. The exception is
-code: push branches and open PRs on GitHub, where CI runs. GitCafe mirrors a new PR within about a
-minute, and from then on you can work with it through either forge.
-
-```sh
-git remote set-url origin https://git.cafe/pingdotgg/t3code.git
-git remote add github https://github.com/pingdotgg/t3code.git
-# The GitHub remote you push to: `github`, or your fork's remote.
-git config remote.pushDefault github
-gh repo set-default pingdotgg/t3code
-bun install -g @gitcafe/cli   # `cafe` needs Bun 1.2 or newer
-cafe auth login && cafe auth http setup
-cafe skills install --global  # optional: cafe-* skills for coding agents
-```
-
-With `origin` on git.cafe:
-
-- Use `cafe` for existing PRs, issues, comments, reviews, and labels, both reading and writing. Check status
-  comes from `cafe pr status <n> --json`.
-- Create PRs on GitHub: `git push` (to the `pushDefault` remote), then `gh pr create` or `gh stack`.
-  A PR opened with `cafe pr create` or `cafe stack submit` can get a different number on each forge,
-  a sync marker appended to its body, and rewritten references, and it cannot come from a fork.
-- Write or edit text with closing keywords using `gh`. Any text GitCafe writes to GitHub has its
-  `#<n>` references turned into GitCafe links, so a `Fixes #<n>` edited through `cafe` silently stops
-  closing the issue.
-- Merge with `gh pr merge <branch> --match-head-commit <sha>`. `cafe pr merge` only pins the head
-  GitCafe last saw, not the commit you reviewed.
-- Use `gh` where the mirror falls short: CI logs and reruns, a fork PR's head repository, and
-  anything `cafe` returns empty or 403/404 for.
-- PR and issue numbers can differ between the forges. Name PRs by branch
-  (`cafe pr list --head <branch>`, `gh pr view <branch>`), and write `Fixes #<GitHub number>`.
-- `cafe` flags differ from `gh`: `--repo` not `-R`, `cafe issue comments <n>` not `--comments`,
-  `cafe pr status` not `pr checks`. This repository's CI is GitHub Actions on GitHub, so `cafe ci`
-  has no runs for it; read logs with `gh run view`. `cafe api` paths omit `/api` (`cafe api /repos/...`).
+GitHub [`vahaah/cocode`](https://github.com/vahaah/cocode) is this fork. Push branches and open pull requests there. Upstream is applied by [upstream sync](../cocode/upstream-sync.md) onto `upstream/main` and `upstream-cocode`. Do not retarget `origin` at the upstream repository.
 
 ## Choosing a dev process
 
@@ -62,20 +25,20 @@ Use `vp run dev` for server and web, or `vp run dev:desktop` for the Electron cl
 `dev:server` and `dev:web` start those processes separately.
 See the [mobile README](../../apps/mobile/README.md) for native builds and Metro.
 
-Flags go directly after the task name, for example `vp run dev --home-dir /tmp/t3code-dev`.
+Flags go directly after the task name, for example `vp run dev --home-dir /tmp/cocode-dev`.
 Add `--browser` to open a browser automatically.
 
 ### State and ports
 
-Linked worktrees default to their own `.t3/userdata`, even when `T3CODE_HOME` is set.
-The main checkout defaults to `~/.t3/dev`. An explicit `--home-dir` wins in both cases.
+Linked worktrees default to their own `.cocode/userdata`, even when `COCODE_HOME` is set.
+The main checkout defaults to `~/.cocode/dev`. An explicit `--home-dir` wins in both cases.
 The first start in a worktree seeds its empty database from a read-only copy of
-`~/.t3/userdata`; `--no-seed` or `T3CODE_DEV_SEED=0` skips that.
-Never run a development server against the live `~/.t3/userdata`.
+`~/.cocode/userdata`; `--no-seed` or `COCODE_DEV_SEED=0` skips that.
+Never run a development server against the live `~/.cocode/userdata`.
 See [test data](../../AGENTS.md#test-data) for copying a consistent database snapshot.
 
 Read ports from the `[dev-runner]` output. Worktrees derive stable preferences from their paths,
-but occupied ports can shift them. `T3CODE_PORT_OFFSET` or `T3CODE_DEV_INSTANCE` can select a
+but occupied ports can shift them. `COCODE_PORT_OFFSET` or `COCODE_DEV_INSTANCE` can select a
 different preference when needed.
 
 ### Sharing and remote debugging
@@ -88,7 +51,7 @@ Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Vite proxies the backend through 
 origin so the same build works over localhost and remote connections.
 
 Shared runs enable bundled dev to avoid a network round trip for each import level.
-`T3CODE_BUNDLED_DEV=0` opts out when debugging bundler differences. Two reload traps matter
+`COCODE_BUNDLED_DEV=0` opts out when debugging bundler differences. Two reload traps matter
 when changing this setup:
 
 - The web entry must dynamically import the app so React refresh initializes before application
@@ -115,7 +78,7 @@ reloads by itself. The license manifest is not generated in this mode. `--built`
 
 Use this only on a hostname where you trust every service. Browsers send cookies to all ports
 on that hostname. Any service you visit there can receive the reusable admin credential,
-including services unrelated to T3 Code. If you run untrusted services on that hostname, keep
+including services unrelated to CoCode. If you run untrusted services on that hostname, keep
 normal per-environment pairing instead.
 
 To use one browser profile across web dev worktrees on the same hostname, generate one fixed
@@ -128,16 +91,16 @@ openssl rand -hex 32
 Put that value in the main checkout's gitignored `.env`:
 
 ```dotenv
-T3CODE_DEV_AUTH_TOKEN=<the value generated above>
+COCODE_DEV_AUTH_TOKEN=<the value generated above>
 ```
 
-The `t3.json` Setup Worktree action links that file to each worktree's `.env`. The dev runner reads repository env files at startup. `.env.local` and inherited process
+The `cocode.json` Setup Worktree action links that file to each worktree's `.env`. The dev runner reads repository env files at startup. `.env.local` and inherited process
 environment values override `.env`, so no per-worktree export is needed after setup.
 
 For a manual worktree or launcher without that link, export the same fixed value instead:
 
 ```sh
-export T3CODE_DEV_AUTH_TOKEN="<the value generated above>"
+export COCODE_DEV_AUTH_TOKEN="<the value generated above>"
 ```
 
 Do not generate a new value at startup. Start or restart `vp run dev --share` after configuration,
@@ -183,8 +146,6 @@ refactors built in. VS Code uses it through `js/ts.tsdk.path` in `.vscode/settin
 
 Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; see
 [ci.yml](../../.github/workflows/ci.yml) for its current jobs.
-The [manual Windows lane](../../.github/workflows/windows-tests.yml) is available for focused
-Windows investigation while that suite is not a required gate.
 
 ### Unused code
 
@@ -211,7 +172,6 @@ Local artifact builds are unsigned by default and write to `release/`:
 ```sh
 vp run dist:desktop:dmg
 vp run dist:desktop:linux
-vp run dist:desktop:win
 ```
 
 DMGs default to the host architecture. Use `--arch` to choose another target and `--keep-stage`
@@ -253,24 +213,8 @@ For a cross-architecture or universal build, add the requested Rust targets:
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
-### Windows installer prerequisites
+### Signing
 
-Install Rust, Python 3, and Visual Studio Build Tools with **Desktop development with C++**.
-Include the Windows SDK and the MSVC build tools and Spectre-mitigated libraries for the target
-architecture. Add its Rust target:
-
-```powershell
-rustup target add x86_64-pc-windows-msvc
-# For an ARM64 installer:
-rustup target add aarch64-pc-windows-msvc
-```
-
-NSIS is downloaded by electron-builder. WSL support additionally needs the Linux CLI archive
-passed as `--wsl-runtime`; see the
-[release runbook](./release.md#windows-payload-topology-and-update-validation).
-
-### Signing and passkeys
-
-Add `--signed` after configuring the platform credentials in the
-[release runbook](./release.md). macOS passkeys need a signed, provisioned app; follow the
-[Connect setup](./connect-setup.md#desktop-passkeys) for local signing and renderer HMR.
+Add `--signed` after configuring the secrets in
+[Signing and releases](../cocode/signing-and-releases.md). Passkeys also need
+`MACOS_PROVISIONING_PROFILE`. Developer ID signing does not.

@@ -1,0 +1,28 @@
+# Signing and releases
+
+Releases for `vahaah/cocode` use the secrets below. An empty secret skips that step. The Apple Developer team is Comonad Limited, team id `2NXKTJVY86`. Expo's `owner` is `comonad`.
+
+## macOS
+
+`.github/workflows/release-desktop.yml` signs and notarizes when all six secrets are set.
+
+| Secret             | Role                                                                      |
+| ------------------ | ------------------------------------------------------------------------- |
+| `CSC_LINK`         | Base64 Developer ID Application `.p12` for Comonad Limited (`2NXKTJVY86`) |
+| `CSC_KEY_PASSWORD` | Password for that `.p12`                                                  |
+| `APPLE_API_KEY`    | Contents of the App Store Connect API `.p8`                               |
+| `APPLE_API_KEY_ID` | Key id                                                                    |
+| `APPLE_API_ISSUER` | Issuer id                                                                 |
+| `APPLE_TEAM_ID`    | `2NXKTJVY86`                                                              |
+
+The workflow writes `APPLE_API_KEY` to a mode `0600` file under `$RUNNER_TEMP` and exports that path as `APPLE_API_KEY`. electron-builder and `notarytool --key` both receive the path, not the key contents.
+
+`CSC_LINK` stays base64. electron-builder reads it with `CSC_KEY_PASSWORD`. The CLI archive imports the same `.p12` into a temporary keychain, then notarizes with `notarytool --key` pointed at the `.p8` path.
+
+If any of the six is missing, the macOS artifact is not Developer ID signed and the log says which check failed. `MACOS_PROVISIONING_PROFILE`, when present, adds the passkey entitlement. It is not required for Developer ID signing.
+
+## iOS and Android
+
+`.github/workflows/mobile-eas-preview.yml` and `.github/workflows/mobile-eas-production.yml` pass `EXPO_TOKEN` to EAS. That token is a robot on the Expo organization `comonad`. When it is unset, the job logs that EAS is skipped and does not call Expo.
+
+`APPLE_TEAM_ID` is also injected for `apps/mobile/app.config.ts`. The config's `ios.appleTeamId` is that secret, or `2NXKTJVY86` when the environment variable is empty. `owner` is `comonad`.

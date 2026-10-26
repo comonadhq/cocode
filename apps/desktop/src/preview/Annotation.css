@@ -1,55 +1,55 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--t3-font-sans);
-  --font-mono: var(--t3-font-mono);
-  --color-background: var(--t3-background);
-  --color-foreground: var(--t3-foreground);
-  --color-popover: var(--t3-popover);
-  --color-popover-foreground: var(--t3-popover-foreground);
-  --color-primary: var(--t3-primary);
-  --color-primary-foreground: var(--t3-primary-foreground);
-  --color-muted: var(--t3-muted);
-  --color-muted-foreground: var(--t3-muted-foreground);
-  --color-accent: var(--t3-accent);
-  --color-accent-foreground: var(--t3-accent-foreground);
-  --color-border: var(--t3-border);
-  --color-input: var(--t3-input);
-  --color-ring: var(--t3-ring);
-  --radius-sm: calc(var(--t3-radius) - 4px);
-  --radius-md: calc(var(--t3-radius) - 2px);
-  --radius-lg: var(--t3-radius);
-  --radius-xl: calc(var(--t3-radius) + 4px);
-  --radius-2xl: calc(var(--t3-radius) + 8px);
+  --font-sans: var(--cocode-font-sans);
+  --font-mono: var(--cocode-font-mono);
+  --color-background: var(--cocode-background);
+  --color-foreground: var(--cocode-foreground);
+  --color-popover: var(--cocode-popover);
+  --color-popover-foreground: var(--cocode-popover-foreground);
+  --color-primary: var(--cocode-primary);
+  --color-primary-foreground: var(--cocode-primary-foreground);
+  --color-muted: var(--cocode-muted);
+  --color-muted-foreground: var(--cocode-muted-foreground);
+  --color-accent: var(--cocode-accent);
+  --color-accent-foreground: var(--cocode-accent-foreground);
+  --color-border: var(--cocode-border);
+  --color-input: var(--cocode-input);
+  --color-ring: var(--cocode-ring);
+  --radius-sm: calc(var(--cocode-radius) - 4px);
+  --radius-md: calc(var(--cocode-radius) - 2px);
+  --radius-lg: var(--cocode-radius);
+  --radius-xl: calc(var(--cocode-radius) + 4px);
+  --radius-2xl: calc(var(--cocode-radius) + 8px);
 }
 
 :host {
-  --t3-font-sans:
+  --cocode-font-sans:
     "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
     sans-serif;
-  --t3-font-mono:
+  --cocode-font-mono:
     "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
-  --t3-radius: 0.625rem;
-  --t3-background: white;
-  --t3-foreground: oklch(0.269 0 0);
-  --t3-popover: white;
-  --t3-popover-foreground: oklch(0.269 0 0);
-  --t3-primary: __BRAND_ACCENT_LIGHT__;
-  --t3-primary-foreground: white;
-  --t3-muted: rgb(0 0 0 / 4%);
-  --t3-muted-foreground: oklch(0.556 0 0);
-  --t3-accent: rgb(0 0 0 / 4%);
-  --t3-accent-foreground: oklch(0.269 0 0);
-  --t3-border: rgb(0 0 0 / 8%);
-  --t3-input: rgb(0 0 0 / 10%);
-  --t3-ring: __BRAND_ACCENT_LIGHT__;
-  color: var(--t3-foreground);
-  font-family: var(--t3-font-sans);
+  --cocode-radius: 0.625rem;
+  --cocode-background: white;
+  --cocode-foreground: oklch(0.269 0 0);
+  --cocode-popover: white;
+  --cocode-popover-foreground: oklch(0.269 0 0);
+  --cocode-primary: __BRAND_ACCENT_LIGHT__;
+  --cocode-primary-foreground: white;
+  --cocode-muted: rgb(0 0 0 / 4%);
+  --cocode-muted-foreground: oklch(0.556 0 0);
+  --cocode-accent: rgb(0 0 0 / 4%);
+  --cocode-accent-foreground: oklch(0.269 0 0);
+  --cocode-border: rgb(0 0 0 / 8%);
+  --cocode-input: rgb(0 0 0 / 10%);
+  --cocode-ring: __BRAND_ACCENT_LIGHT__;
+  color: var(--cocode-foreground);
+  font-family: var(--cocode-font-sans);
 }
 
 * {
   box-sizing: border-box;
-  border-color: var(--t3-border);
+  border-color: var(--cocode-border);
 }
 
 button,
@@ -63,6 +63,6 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--t3-ring) 72%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--cocode-ring) 72%, transparent);
   outline-offset: -2px;
 }

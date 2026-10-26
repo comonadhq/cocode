@@ -1,4 +1,4 @@
-import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -7,15 +7,15 @@ import {
   type ScopedThreadRef,
   type ThreadId,
   type UserInputAttachments,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import {
   derivePendingThreadRequests,
   seedUserInputDraftAnswers,
-} from "@t3tools/client-runtime/state/thread-requests";
+} from "@cocode/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@cocode/client-runtime/state/runtime";
 import { create } from "zustand";
 import {
   useLayoutEffect,

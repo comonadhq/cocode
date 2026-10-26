@@ -1,6 +1,6 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Platform } from "react-native";
-import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { resolveThreadReferenceCopyTarget } from "@cocode/client-runtime/thread-reference";
 import {
   createContext,
   use,
@@ -19,7 +19,7 @@ import {
   firstWorkspaceDetailOpen,
   workspaceHasColumns,
 } from "../workspace/workspace-selection-store";
-import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
+import { CoCodeKeyboardCommands } from "../../native/CoCodeKeyboardCommands";
 import { useThreadShell } from "../../state/entities";
 import type { GitActionProgress } from "../../state/use-vcs-action-state";
 import { GitActionProgressOverlay } from "../threads/GitActionProgressOverlay";
@@ -194,9 +194,9 @@ export function HardwareKeyboardCommandProvider({
 
   return (
     <CommandPaletteContext value={palette}>
-      <T3KeyboardCommands enabledCommands={enabledCommands} onCommand={onCommand}>
+      <CoCodeKeyboardCommands enabledCommands={enabledCommands} onCommand={onCommand}>
         {children}
-      </T3KeyboardCommands>
+      </CoCodeKeyboardCommands>
       <GitActionProgressOverlay progress={copyFeedback} onDismiss={dismissCopyFeedback} />
     </CommandPaletteContext>
   );

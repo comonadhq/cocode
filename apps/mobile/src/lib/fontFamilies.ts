@@ -1,4 +1,4 @@
-import { BRAND_MOBILE_FONTS } from "@t3tools/shared/brand";
+import { BRAND_MOBILE_FONTS } from "@cocode/shared/brand";
 
 export const FONT_FAMILIES = {
   regular: BRAND_MOBILE_FONTS.regular.family,

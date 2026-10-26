@@ -1,4 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_V2_DIRECTORY,
+} from "@cocode/shared/legacyNames";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -6,17 +11,23 @@ import * as Path from "effect/Path";
 
 import { resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect.each(["t3code-v2", "t3code", "T3 Code (Alpha)"] as const)(
+it.effect.each([
+  LEGACY_ELECTRON_PROFILE_V2_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_DIRECTORY,
+  LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY,
+] as const)(
   "preserves Windows credential keys from %s without copying browser databases",
   (sourceName) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-profile-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-v2-profile-" });
       const source = path.join(directory, sourceName);
       const destination = path.join(directory, "cocode");
       const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(directory, "T3 Code (Alpha)"), { recursive: true });
+      yield* fs.makeDirectory(path.join(directory, LEGACY_ELECTRON_PROFILE_ALPHA_DIRECTORY), {
+        recursive: true,
+      });
       yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
       yield* fs.writeFileString(path.join(source, "Local State"), state);
       yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");
@@ -41,17 +52,27 @@ it.effect.each(["t3code-v2", "t3code", "T3 Code (Alpha)"] as const)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("prefers the t3code-v2 Windows key over older profiles", () =>
+it.effect("prefers the previous v2 Windows key over older profiles", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-profile-" });
-    const current = '{"os_crypt":{"encrypted_key":"t3code-v2"}}';
-    const older = '{"os_crypt":{"encrypted_key":"t3code"}}';
-    yield* fs.makeDirectory(path.join(directory, "t3code-v2"), { recursive: true });
-    yield* fs.makeDirectory(path.join(directory, "t3code"), { recursive: true });
-    yield* fs.writeFileString(path.join(directory, "t3code-v2", "Local State"), current);
-    yield* fs.writeFileString(path.join(directory, "t3code", "Local State"), older);
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-v2-profile-" });
+    const current = '{"os_crypt":{"encrypted_key":"current-profile"}}';
+    const older = '{"os_crypt":{"encrypted_key":"older-profile"}}';
+    yield* fs.makeDirectory(path.join(directory, LEGACY_ELECTRON_PROFILE_V2_DIRECTORY), {
+      recursive: true,
+    });
+    yield* fs.makeDirectory(path.join(directory, LEGACY_ELECTRON_PROFILE_DIRECTORY), {
+      recursive: true,
+    });
+    yield* fs.writeFileString(
+      path.join(directory, LEGACY_ELECTRON_PROFILE_V2_DIRECTORY, "Local State"),
+      current,
+    );
+    yield* fs.writeFileString(
+      path.join(directory, LEGACY_ELECTRON_PROFILE_DIRECTORY, "Local State"),
+      older,
+    );
     yield* resolveUserDataPath({
       appDataDirectory: directory,
       isDevelopment: false,

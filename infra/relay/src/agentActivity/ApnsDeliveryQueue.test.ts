@@ -15,7 +15,7 @@ const config: RelayConfiguration.RelayConfiguration["Service"] = {
     teamId: "team-1",
     keyId: "key-1",
     privateKey: Redacted.make("apns-private-key"),
-    bundleId: "com.t3tools.test",
+    bundleId: "com.cocode.test",
     environment: "sandbox",
   },
   supabaseIssuer: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1",

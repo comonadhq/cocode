@@ -1,6 +1,6 @@
 import type { Root, RootContent } from "mdast";
-import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
-import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
+import { resolveWorkEntryToolPresentation } from "@cocode/client-runtime/work-log/presentation";
+import { isJavaScriptReplTool } from "@cocode/shared/toolActivity";
 import { toolGroupAction } from "./MessagesTimeline.logic";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { type TimelineWorkEntry, type TimelineRow } from "./timelineRowContext";
@@ -24,7 +24,7 @@ export function toolGroupSummaryIconName(
     case "command":
       return "terminal";
     case "thread-create":
-      return "t3-code";
+      return "cocode";
     case "browser":
       return "browser";
     case "device":
@@ -158,7 +158,7 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
       case "background_task":
         return "zap";
       case "system":
-        return "t3-code";
+        return "cocode";
       default:
         source satisfies never;
         return "zap";

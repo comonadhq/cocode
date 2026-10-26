@@ -8,6 +8,7 @@ import {
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
+import { LEGACY_APP_SCHEME, UPSTREAM_REPOSITORY_NAME } from "./legacyNames.ts";
 
 describe("sanitizeLinkedPrompt", () => {
   it("removes characters a reader cannot see and counts them", () => {
@@ -45,7 +46,7 @@ describe("parseNewThreadLink", () => {
       value: {
         kind: "new",
         prompt: { text: "Rate me", hiddenCharacters: 0 },
-        repository: { owner: "pingdotgg", name: "t3code" },
+        repository: { owner: "pingdotgg", name: UPSTREAM_REPOSITORY_NAME },
         provider: "codex",
         model: "gpt-5",
       },
@@ -54,15 +55,15 @@ describe("parseNewThreadLink", () => {
 
   it("reads a pull request link, whose prompt is optional", () => {
     for (const pr of [
-      "pingdotgg/t3code/42",
-      "pingdotgg/t3code%2342",
-      "https://github.com/pingdotgg/t3code/pull/42/files",
+      "pingdotgg/cocode/42",
+      "pingdotgg/cocode%2342",
+      "https://github.com/pingdotgg/cocode/pull/42/files",
     ]) {
       expect(parseNewThreadLink(`?pr=${pr}`)).toEqual({
         ok: true,
         value: {
           kind: "pull-request",
-          pullRequest: { owner: "pingdotgg", name: "t3code", number: 42 },
+          pullRequest: { owner: "pingdotgg", name: "cocode", number: 42 },
           prompt: null,
         },
       });
@@ -93,7 +94,7 @@ describe("link round trips", () => {
   it("builds a link that parses back to the same prompt", () => {
     const link = buildNewThreadLink({
       prompt: "Swear count & rating?",
-      repository: { owner: "pingdotgg", name: "t3code" },
+      repository: { owner: "pingdotgg", name: "cocode" },
       provider: "claudeAgent",
       model: "opus",
     });
@@ -107,6 +108,7 @@ describe("link round trips", () => {
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cocode://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath(`${LEGACY_APP_SCHEME}://new?prompt=hi`)).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("cocode-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",

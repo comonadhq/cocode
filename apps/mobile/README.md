@@ -16,7 +16,7 @@ This app has three variants:
 
 Run commands from `apps/mobile`.
 
-T3 Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+CoCode Connect is optional and disabled in a fresh clone. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 [`../../.env.example`](../../.env.example).
 
@@ -71,8 +71,8 @@ reduced-capability local build. Personal Team builds omit the widget and share e
 entitlement, and native Sign in with Apple entitlement; builds without this opt-in are unchanged.
 
 ```bash
-T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code.dev \
+COCODE_IOS_PERSONAL_TEAM=1 \
+COCODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.cocode.dev \
 vp run ios:dev
 ```
 
@@ -85,8 +85,8 @@ vp run ios:release
 The Personal Team equivalent also needs a unique bundle identifier:
 
 ```bash
-T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code \
+COCODE_IOS_PERSONAL_TEAM=1 \
+COCODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.cocode \
 vp run ios:release
 ```
 
@@ -118,7 +118,7 @@ Preview and production variants use Expo fingerprinting so OTA updates only reac
 The development variant uses `appVersion` to avoid recalculating the native fingerprint for each Metro launch manifest. `MOBILE_VERSION_POLICY` can override either default. If you distribute a custom Release build with the development identity and publish OTA updates to it, set `MOBILE_VERSION_POLICY=fingerprint` for both its build and updates. Changing the runtime policy requires a native rebuild for OTA matching; an existing dev client can still load local Metro bundles.
 
 For preview or production EAS environments, set `COCODE_SUPABASE_URL`,
-`COCODE_SUPABASE_PUBLISHABLE_KEY`, and `T3CODE_RELAY_URL`
+`COCODE_SUPABASE_PUBLISHABLE_KEY`, and `COCODE_RELAY_URL`
 as EAS environment variables. Expo config maps the canonical values into the mobile build.
 See [Supabase setup](../../docs/cocode/supabase-setup.md).
 

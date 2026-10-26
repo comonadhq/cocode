@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 
 import {
   formatThreadLink,
@@ -45,16 +45,16 @@ describe("thread link destinations", () => {
 
 describe("thread links", () => {
   it("takes the thread id verbatim, percent escapes included", () => {
-    expect(parseThreadLinkHref("t3-thread://v1/mcp:1234")).toBe("mcp:1234");
-    expect(parseThreadLinkHref("t3-thread://v1/thread:delegated-task:mcp%3A1")).toBe(
+    expect(parseThreadLinkHref("cocode-thread://v1/mcp:1234")).toBe("mcp:1234");
+    expect(parseThreadLinkHref("cocode-thread://v1/thread:delegated-task:mcp%3A1")).toBe(
       "thread:delegated-task:mcp%3A1",
     );
   });
 
   it("rejects other links and an empty id", () => {
-    expect(parseThreadLinkHref("https://t3.codes")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/ ")).toBeNull();
+    expect(parseThreadLinkHref("https://code.comonad.co.uk")).toBeNull();
+    expect(parseThreadLinkHref("cocode-thread://v1/")).toBeNull();
+    expect(parseThreadLinkHref("cocode-thread://v1/ ")).toBeNull();
   });
 
   it("resolves a percent-encoded id when the id as written names no thread", () => {
@@ -64,50 +64,52 @@ describe("thread links", () => {
     ]);
     expect(
       relabelThreadLinks(
-        "[a](t3-thread://v1/thread%3Aproject%3A1) [b](t3-thread://v1/provider%3A1)",
+        "[a](cocode-thread://v1/thread%3Aproject%3A1) [b](cocode-thread://v1/provider%3A1)",
         (threadId) => titles.get(threadId),
       ),
     ).toBe(
-      "[Decoded](t3-thread://v1/thread:project:1) [Literal escape](t3-thread://v1/provider%3A1)",
+      "[Decoded](cocode-thread://v1/thread:project:1) [Literal escape](cocode-thread://v1/provider%3A1)",
     );
     const untitled = new Map([
       ["a%3A1", ""],
       ["a:1", "Other"],
     ]);
     expect(
-      relabelThreadLinks("[Kept](t3-thread://v1/a%3A1)", (threadId) => untitled.get(threadId)),
-    ).toBe("[Kept](t3-thread://v1/a%3A1)");
+      relabelThreadLinks("[Kept](cocode-thread://v1/a%3A1)", (threadId) => untitled.get(threadId)),
+    ).toBe("[Kept](cocode-thread://v1/a%3A1)");
   });
 
   it("leaves links inside code spans and fences as written", () => {
     const markdown = [
-      "Live [old](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+      "Live [old](cocode-thread://v1/t1), literal `[old](cocode-thread://v1/t1)`.",
       "```md",
-      "[old](t3-thread://v1/t1)",
+      "[old](cocode-thread://v1/t1)",
       "```",
-      "After [old](t3-thread://v1/t1)",
+      "After [old](cocode-thread://v1/t1)",
     ].join("\n");
     expect(relabelThreadLinks(markdown, () => "New")).toBe(
       [
-        "Live [New](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+        "Live [New](cocode-thread://v1/t1), literal `[old](cocode-thread://v1/t1)`.",
         "```md",
-        "[old](t3-thread://v1/t1)",
+        "[old](cocode-thread://v1/t1)",
         "```",
-        "After [New](t3-thread://v1/t1)",
+        "After [New](cocode-thread://v1/t1)",
       ].join("\n"),
     );
   });
 
   it("writes the thread id verbatim so the link opens that exact thread", () => {
     const link = formatThreadLink("thread:delegated-task:mcp%3A1", "Fix");
-    expect(link).toBe("[Fix](t3-thread://v1/thread:delegated-task:mcp%3A1)");
+    expect(link).toBe("[Fix](cocode-thread://v1/thread:delegated-task:mcp%3A1)");
     expect(parseThreadLinkHref(link.slice(link.indexOf("](") + 2, -1))).toBe(
       "thread:delegated-task:mcp%3A1",
     );
   });
 
   it("formats a label that would otherwise break the Markdown link", () => {
-    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe("[Fix ci build](t3-thread://v1/t1)");
-    expect(formatThreadLink("t1", " ] ")).toBe("[t1](t3-thread://v1/t1)");
+    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe(
+      "[Fix ci build](cocode-thread://v1/t1)",
+    );
+    expect(formatThreadLink("t1", " ] ")).toBe("[t1](cocode-thread://v1/t1)");
   });
 });

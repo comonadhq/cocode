@@ -17,10 +17,10 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewerCandidate,
   PullRequestState,
-} from "@t3tools/contracts";
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
-import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+} from "@cocode/contracts";
+import { TrimmedNonEmptyString } from "@cocode/contracts";
+import { quoteGitPatchPath } from "@cocode/shared/gitPatchPath";
+import { decodeJsonResult } from "@cocode/shared/schemaJson";
 
 /** Unknown pipeline or merge status values must not fail the whole payload. */
 const RawUserSchema = Schema.Struct({

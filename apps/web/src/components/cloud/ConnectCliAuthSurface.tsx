@@ -1,4 +1,4 @@
-import { readConnectAuthorizeRequest } from "@t3tools/shared/connectAuth";
+import { readConnectAuthorizeRequest } from "@cocode/shared/connectAuth";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
@@ -30,7 +30,7 @@ const invalidLinkMessage = {
   eyebrow: "Authorization request",
   title: "This connect link is incomplete",
   description:
-    "The link is missing its authorization request. Re-run `t3 connect` in your terminal and open the freshly printed URL.",
+    "The link is missing its authorization request. Re-run `cocode connect` in your terminal and open the freshly printed URL.",
 } as const;
 
 export function ConnectCliAuthorizeSurface() {
@@ -81,7 +81,7 @@ export function ConnectCliAuthorizeSurface() {
             ? "The relay refused this authorization. Sign in again and retry."
             : isSignedIn
               ? "Sending approval back to your terminal…"
-              : "Sign in to continue authorizing T3 Connect for your CLI."
+              : "Sign in to continue authorizing CoCode Connect for your CLI."
         }
       />
       {isLoaded && !isSignedIn ? (

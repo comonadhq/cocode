@@ -25,15 +25,15 @@ describe("ThreadMetadataMcpUpdateInput", () => {
       decodeUpdate({
         action: "link_pull_request",
         pullRequest: {
-          repository: "engineering/t3code",
+          repository: "engineering/cocode",
           number: 42,
-          url: "https://git.corp.example/engineering/t3code/pulls/42",
+          url: "https://git.corp.example/engineering/cocode/pulls/42",
         },
       }).pullRequest,
       {
-        repository: "engineering/t3code",
+        repository: "engineering/cocode",
         number: 42,
-        url: "https://git.corp.example/engineering/t3code/pulls/42",
+        url: "https://git.corp.example/engineering/cocode/pulls/42",
       },
     );
 
@@ -41,7 +41,7 @@ describe("ThreadMetadataMcpUpdateInput", () => {
       assert.throws(() =>
         decodeUpdate({
           action: "link_pull_request",
-          pullRequest: { repository: "pingdotgg/t3code", number: 8690, url },
+          pullRequest: { repository: "pingdotgg/cocode", number: 8690, url },
         }),
       );
     }

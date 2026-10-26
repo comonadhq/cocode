@@ -1,5 +1,5 @@
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS } from "@cocode/contracts/settings";
 import { Link } from "@tanstack/react-router";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -48,14 +48,14 @@ export function BetaSettingsPanel() {
             />
           }
         />
-        {/* Sign-in is mounted only when this build has T3 Connect. */}
+        {/* Sign-in is mounted only when this build has CoCode Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
       </SettingsSection>
     </SettingsPageContainer>
   );
 }
 
-/** Signed out of T3 Connect, the row offers to sign in instead of its switch. */
+/** Signed out of CoCode Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
   const { isSignedIn } = useAuth();
   // `isSignedIn` is undefined until auth loads.
@@ -63,7 +63,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description="Share a thread with a guest who watches it live in their browser and sends messages you approve. Sign in to T3 Connect to use guest links."
+      description="Share a thread with a guest who watches it live in their browser and sends messages you approve. Sign in to CoCode Connect to use guest links."
       control={
         <Button size="sm" variant="outline" onClick={requestSignInDialog}>
           Sign in
@@ -84,7 +84,7 @@ function GuestLinksRow() {
       description={
         <>
           Share a thread with a guest who watches it live in their browser and sends messages you
-          approve. Needs T3 Connect: sign in and link this machine in{" "}
+          approve. Needs CoCode Connect: sign in and link this machine in{" "}
           <Link to="/settings/connections" className="underline underline-offset-2">
             Connections
           </Link>

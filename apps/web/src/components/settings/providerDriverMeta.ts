@@ -3,14 +3,14 @@ import {
   ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
-} from "@t3tools/contracts";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry } from "@t3tools/provider-core/client";
-import { cursorClient } from "@t3tools/provider-cursor/client";
-import { grokClient } from "@t3tools/provider-grok/client";
-import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
+} from "@cocode/contracts";
+import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
+import { makeProviderClientRegistry } from "@cocode/provider-core/client";
+import { cursorClient } from "@cocode/provider-cursor/client";
+import { grokClient } from "@cocode/provider-grok/client";
+import { museClient } from "@cocode/provider-muse/client";
+import { openCodeClient } from "@cocode/provider-opencode/client";
+import { piClient } from "@cocode/provider-pi/client";
 
 export const providerClients = makeProviderClientRegistry([
   {

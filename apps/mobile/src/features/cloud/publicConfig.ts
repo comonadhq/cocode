@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
-import { readSupabasePublicConfig } from "@t3tools/shared/auth";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { readSupabasePublicConfig } from "@cocode/shared/auth";
+import { normalizeSecureRelayUrl } from "@cocode/shared/relayUrl";
 
 export interface CloudPublicConfig {
   readonly supabase: {

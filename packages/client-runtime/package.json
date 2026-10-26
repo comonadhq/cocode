@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/client-runtime",
+  "name": "@cocode/client-runtime",
   "private": true,
   "type": "module",
   "exports": {
@@ -119,9 +119,9 @@
       "types": "./src/voice-input/index.ts",
       "default": "./src/voice-input/index.ts"
     },
-    "./t3ToolSummary": {
-      "types": "./src/t3ToolSummary.ts",
-      "default": "./src/t3ToolSummary.ts"
+    "./cocodeToolSummary": {
+      "types": "./src/cocodeToolSummary.ts",
+      "default": "./src/cocodeToolSummary.ts"
     },
     "./relay": {
       "types": "./src/relay/index.ts",
@@ -473,11 +473,11 @@
     "test": "vp test run"
   },
   "dependencies": {
+    "@cocode/contracts": "workspace:*",
+    "@cocode/shared": "workspace:*",
+    "@cocode/source-control-core": "workspace:*",
+    "@cocode/source-control-definitions": "workspace:*",
     "@pierre/diffs": "catalog:",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
-    "@t3tools/source-control-definitions": "workspace:*",
     "effect": "catalog:",
     "three": "0.180.0"
   },

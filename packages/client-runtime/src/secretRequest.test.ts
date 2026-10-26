@@ -1,4 +1,4 @@
-import { SecretRequestError } from "@t3tools/contracts";
+import { SecretRequestError } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,4 +1,4 @@
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import { BRAND_PROTOCOL, BRAND_PROTOCOL_DEV } from "./brand.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
@@ -99,7 +99,7 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
     if (
       value.length > 32_768 ||
       !(
-        development ? [`${BRAND_PROTOCOL_DEV}:`, "t3code-dev:"] : [`${BRAND_PROTOCOL}:`, "t3code:"]
+        development ? [`${BRAND_PROTOCOL_DEV}:`, "cocode-dev:"] : [`${BRAND_PROTOCOL}:`, "cocode:"]
       ).includes(url.protocol) ||
       url.host !== "auth" ||
       url.pathname !== "/codex" ||

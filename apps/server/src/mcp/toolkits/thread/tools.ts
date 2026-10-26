@@ -18,7 +18,7 @@ import {
   RunId,
   NonNegativeInt,
   ProjectId,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -28,7 +28,7 @@ import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskServ
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
+const ThreadOrganizeTool = Tool.make("cocode_thread_organize", {
   description:
     "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
   parameters: Schema.Struct({
@@ -77,9 +77,9 @@ const queueEntry = Schema.Struct({
   text: Schema.String,
   truncated: Schema.Boolean,
 });
-const QueueListTool = Tool.make("t3_queue_list", {
+const QueueListTool = Tool.make("cocode_queue_list", {
   ...commandTool,
-  description: "List queued messages in send order. For full history, use `t3_thread_read`.",
+  description: "List queued messages in send order. For full history, use `cocode_thread_read`.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
     cursor: Schema.optional(NonNegativeInt),
@@ -92,7 +92,7 @@ const QueueListTool = Tool.make("t3_queue_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const QueueReadTool = Tool.make("t3_queue_read", {
+const QueueReadTool = Tool.make("cocode_queue_read", {
   ...commandTool,
   description: "Read up to 16,000 chars of one queued message. Omit `threadId` for this thread.",
   parameters: Schema.Struct(queueTarget),
@@ -100,7 +100,7 @@ const QueueReadTool = Tool.make("t3_queue_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const QueueEditTool = Tool.make("t3_queue_edit", {
+const QueueEditTool = Tool.make("cocode_queue_edit", {
   ...commandTool,
   description:
     "Replace one queued message's text. Attachments stay. Fails if the run is no longer queued.",
@@ -109,17 +109,17 @@ const QueueEditTool = Tool.make("t3_queue_edit", {
     text: Schema.String.check(Schema.isMaxLength(100000)),
   }),
 }).annotate(Tool.Destructive, true);
-const QueueCancelTool = Tool.make("t3_queue_cancel", {
+const QueueCancelTool = Tool.make("cocode_queue_cancel", {
   ...commandTool,
   description: "Cancel one queued run.",
   parameters: Schema.Struct(queueTarget),
 }).annotate(Tool.Destructive, true);
-const QueueReorderTool = Tool.make("t3_queue_reorder", {
+const QueueReorderTool = Tool.make("cocode_queue_reorder", {
   ...commandTool,
   description: "Move one queued run before another, or to the end with `beforeRunId=null`.",
   parameters: Schema.Struct({ ...queueTarget, beforeRunId: Schema.NullOr(RunId) }),
 }).annotate(Tool.Destructive, true);
-const QueuePromoteTool = Tool.make("t3_queue_promote_to_steer", {
+const QueuePromoteTool = Tool.make("cocode_queue_promote_to_steer", {
   ...commandTool,
   description: "Send one queued message now as steering to the given active run.",
   parameters: Schema.Struct({ ...queueTarget, targetRunId: RunId }),
@@ -146,7 +146,7 @@ const pendingRequest = Schema.Struct({
   requestId: RuntimeRequestId,
   questions: Schema.Array(question),
 });
-const PendingRequestListTool = Tool.make("t3_pending_request_list", {
+const PendingRequestListTool = Tool.make("cocode_pending_request_list", {
   ...commandTool,
   description:
     "List pending user questions in a thread. Omit `threadId` for this thread. Approvals are not listed.",
@@ -155,15 +155,15 @@ const PendingRequestListTool = Tool.make("t3_pending_request_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const PendingRequestReadTool = Tool.make("t3_pending_request_read", {
+const PendingRequestReadTool = Tool.make("cocode_pending_request_read", {
   ...commandTool,
-  description: "Read one pending user question. Answer it with `t3_pending_request_respond`.",
+  description: "Read one pending user question. Answer it with `cocode_pending_request_respond`.",
   parameters: Schema.Struct(requestTarget),
   success: pendingRequest,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const PendingRequestRespondTool = Tool.make("t3_pending_request_respond", {
+const PendingRequestRespondTool = Tool.make("cocode_pending_request_respond", {
   ...commandTool,
   description: "Answer one pending user question. This cannot approve a permission request.",
   parameters: Schema.Struct({ ...requestTarget, answers: ProviderUserInputAnswers }),
@@ -171,7 +171,7 @@ const PendingRequestRespondTool = Tool.make("t3_pending_request_respond", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
-const ThreadConfigurationTool = Tool.make("t3_thread_configuration", {
+const ThreadConfigurationTool = Tool.make("cocode_thread_configuration", {
   ...commandTool,
   description: "Read a thread's provider, model, and modes. Omit `threadId` for this thread.",
   parameters: Schema.Struct({ threadId: Schema.optional(ThreadId) }),
@@ -184,7 +184,7 @@ const ThreadConfigurationTool = Tool.make("t3_thread_configuration", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const ThreadConfigureTool = Tool.make("t3_thread_configure", {
+const ThreadConfigureTool = Tool.make("cocode_thread_configure", {
   ...commandTool,
   description:
     "Set a thread's provider, model, and options. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
@@ -195,7 +195,7 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
 }).annotate(Tool.Destructive, true);
 
 const transferResult = Schema.Struct({ sequence: NonNegativeInt, targetThreadId: ThreadId });
-const ThreadForkTool = Tool.make("t3_thread_fork", {
+const ThreadForkTool = Tool.make("cocode_thread_fork", {
   ...commandTool,
   description:
     "Fork a thread from a stable run or checkpoint. Omit `threadId` for this thread. Keeps source setup. No turn has run yet.",
@@ -206,7 +206,7 @@ const ThreadForkTool = Tool.make("t3_thread_fork", {
   }),
   success: transferResult,
 }).annotate(Tool.Destructive, true);
-const ThreadMergeBackTool = Tool.make("t3_thread_merge_back", {
+const ThreadMergeBackTool = Tool.make("cocode_thread_merge_back", {
   ...commandTool,
   description:
     "Merge context from one thread into a related thread in the same project. Omit `sourceThreadId` for this thread.",
@@ -217,7 +217,7 @@ const ThreadMergeBackTool = Tool.make("t3_thread_merge_back", {
   }),
   success: transferResult,
 }).annotate(Tool.Destructive, true);
-const ThreadTransfersTool = Tool.make("t3_thread_transfers", {
+const ThreadTransfersTool = Tool.make("cocode_thread_transfers", {
   ...commandTool,
   description: "Read context transfer status for a thread. Omit `threadId` for this thread.",
   parameters: Schema.Struct({ threadId: Schema.optional(ThreadId) }),
@@ -235,7 +235,7 @@ const ThreadTransfersTool = Tool.make("t3_thread_transfers", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
-const ThreadSearchTool = Tool.make("t3_thread_search", {
+const ThreadSearchTool = Tool.make("cocode_thread_search", {
   ...commandTool,
   description:
     "Search active threads by title, branch, PR, project, then message text. Skips subagent threads. `projectId`: one project, else yours, else all outside a thread. Not exhaustive.",

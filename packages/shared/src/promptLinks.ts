@@ -1,5 +1,6 @@
 import { BRAND_PROTOCOL } from "./brand.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { LEGACY_APP_SCHEME_ALTERNATION } from "./legacyNames.ts";
 
 export const PROMPT_LINK_MAX_PROMPT_LENGTH = 8_000;
 
@@ -182,7 +183,7 @@ export function buildNewThreadLink(input: {
   return url.toString();
 }
 
-const APP_SCHEME = /^(?:cocode|t3code)(?:-[a-z]+)?:$/;
+const APP_SCHEME = new RegExp(`^(?:${LEGACY_APP_SCHEME_ALTERNATION})(?:-[a-z]+)?:$`);
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(

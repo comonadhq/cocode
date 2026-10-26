@@ -1,9 +1,6 @@
-import type { EnvironmentShellSummary } from "@t3tools/client-runtime/state/shell";
-import {
-  BearerConnectionProfile,
-  BearerConnectionTarget,
-} from "@t3tools/client-runtime/connection";
-import { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentShellSummary } from "@cocode/client-runtime/state/shell";
+import { BearerConnectionProfile, BearerConnectionTarget } from "@cocode/client-runtime/connection";
+import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 

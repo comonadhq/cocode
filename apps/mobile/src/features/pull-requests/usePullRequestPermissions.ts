@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   canEditPullRequestChangeRequest,
   canEditPullRequestComment,
-} from "@t3tools/client-runtime/pull-request-editing";
-import type { PullRequestComment, PullRequestDetail } from "@t3tools/contracts";
+} from "@cocode/client-runtime/pull-request-editing";
+import type { PullRequestComment, PullRequestDetail } from "@cocode/contracts";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { composerPullRequests } from "../../state/pull-requests";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";

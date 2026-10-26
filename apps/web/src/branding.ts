@@ -1,5 +1,5 @@
-import type { DesktopAppBranding } from "@t3tools/contracts";
-import { BRAND_DOWNLOAD_URL, BRAND_NAME } from "@t3tools/shared/brand";
+import type { DesktopAppBranding } from "@cocode/contracts";
+import { BRAND_DOWNLOAD_URL, BRAND_NAME } from "@cocode/shared/brand";
 import { formatAppDisplayName } from "./branding.logic";
 
 function readInjectedDesktopAppBranding(): DesktopAppBranding | null {

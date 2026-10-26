@@ -1,0 +1,4 @@
+interface:
+  display_name: "CoCode App Testing"
+  short_description: "Test web and desktop in CoCode's Browser panel"
+  default_prompt: "Use $test-cocode-app to verify the affected web or desktop flow through CoCode's Browser panel."

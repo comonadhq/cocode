@@ -1,6 +1,6 @@
-import type { ThreadContextRecord, UserInputQuestion } from "@t3tools/contracts";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import type { ThreadContextRecord, UserInputQuestion } from "@cocode/contracts";
+import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
 
 import { collectInlineContextIds } from "./lib/composerContextReferences";
 

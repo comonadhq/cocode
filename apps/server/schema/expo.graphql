@@ -5475,10 +5475,6 @@ type DeleteDeviceRunSessionResult {
   id: ID!
 }
 
-type DeleteDiscordUserResult {
-  id: ID!
-}
-
 type DeleteEmbeddedUpdateResult {
   id: ID!
 }
@@ -5806,24 +5802,6 @@ enum DeviceRunSessionType {
 
   """A session accessed only through its web preview."""
   WEB_PREVIEW_ONLY
-}
-
-type DiscordUser {
-  discordIdentifier: String!
-  id: ID!
-  metadata: DiscordUserMetadata
-  userActor: UserActor!
-}
-
-type DiscordUserMetadata {
-  discordAvatarUrl: String!
-  discordDiscriminator: String!
-  discordUsername: String!
-}
-
-type DiscordUserMutation {
-  """Delete a Discord User by ID"""
-  deleteDiscordUser(id: ID!): DeleteDiscordUserResult!
 }
 
 enum DistributionType {
@@ -7989,9 +7967,6 @@ type RootMutation {
   """Mutations that create, stop, update, and delete device run sessions"""
   deviceRunSession: DeviceRunSessionMutation!
 
-  """Mutations for Discord users"""
-  discordUser: DiscordUserMutation!
-
   """Mutations that register embedded update bundles for bundle diffing."""
   embeddedUpdate: EmbeddedUpdateMutation!
   embeddedUpdateAsset: EmbeddedUpdateAssetMutation!
@@ -8347,9 +8322,6 @@ type SSOUser implements Actor & UserActor {
   appCount: Int!
   bestContactEmail: String
   created: DateTime!
-
-  """Discord account linked to a user"""
-  discordUser: DiscordUser
   displayName: String!
 
   """Experiments associated with this actor"""
@@ -9747,9 +9719,6 @@ type User implements Actor & UserActor {
   appCount: Int!
   bestContactEmail: String
   created: DateTime!
-
-  """Discord account linked to a user"""
-  discordUser: DiscordUser
   displayName: String!
   email: String!
   emailVerified: Boolean!
@@ -9847,9 +9816,6 @@ interface UserActor implements Actor {
   appCount: Int!
   bestContactEmail: String
   created: DateTime!
-
-  """Discord account linked to a user"""
-  discordUser: DiscordUser
 
   """
   Best-effort human readable name for this human actor for use in user interfaces during action attribution.
@@ -10030,7 +9996,6 @@ input UserDataInput {
 
 enum UserEntityTypeName {
   AccessTokenEntity
-  DiscordUserEntity
   GitHubUserEntity
   OAuthIdentityEntity
   PartnerProvisionedActorEntity

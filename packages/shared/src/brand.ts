@@ -1,10 +1,16 @@
 /**
  * User-facing identity for this Comonad fork.
- * Package scopes, env vars, and RPC contracts stay upstream so merges stay possible.
  */
 
 export const BRAND_NAME = "CoCode";
 export const BRAND_ORGANIZATION = "Comonad";
+
+/** Expo organization that owns the EAS project. `EXPO_TOKEN` is that org's robot. */
+export const BRAND_EXPO_OWNER = "comonad";
+
+/** Apple Developer team Comonad Limited. */
+export const BRAND_APPLE_TEAM_NAME = "Comonad Limited";
+export const BRAND_APPLE_TEAM_ID = "2NXKTJVY86";
 
 export const BRAND_HOST = "code.comonad.co.uk";
 export const BRAND_HOSTED_APP_URL = `https://${BRAND_HOST}`;

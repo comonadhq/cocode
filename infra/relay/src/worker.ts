@@ -18,13 +18,13 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 
-import { RelayApi } from "@t3tools/contracts/relay";
+import { RelayApi } from "@cocode/contracts/relay";
 import {
   issuerFromJwksUrl,
   parseAllowedUserIds,
   supabaseIssuerFromUrl,
   supabaseJwksUrlFromUrl,
-} from "@t3tools/shared/auth";
+} from "@cocode/shared/auth";
 
 import {
   RELAY_HTTP_ROUTER_CONFIG,
@@ -496,7 +496,7 @@ export const layer = Api.make(
               if (!(yield* Observability.axiomConfigured)) return Layer.empty;
               const observability = yield* RelayObservability;
               return Axiom.Telemetry({
-                serviceName: "t3code-relay",
+                serviceName: "cocode-relay",
                 token: observability.workerIngestToken,
                 traces: observability.traces,
               });

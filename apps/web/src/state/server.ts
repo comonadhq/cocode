@@ -9,16 +9,16 @@ import {
   type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentEnvironmentConnection,
   type EnvironmentPresentation,
-} from "@t3tools/client-runtime/connection";
-import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
-import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
-import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
+} from "@cocode/client-runtime/connection";
+import { createServerEnvironmentAtoms } from "@cocode/client-runtime/state/server";
+import { createOutdatedServerUpdateCommand } from "@cocode/client-runtime/state/outdatedServerUpdate";
+import { createEnvironmentServerConfigsAtom } from "@cocode/client-runtime/state/shell";
+import { mergeWithDefaultKeybindings } from "@cocode/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

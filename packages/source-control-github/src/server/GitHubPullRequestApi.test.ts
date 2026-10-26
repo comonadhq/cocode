@@ -16,8 +16,8 @@ import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
+import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
 import { KnownWorkflowRuns } from "./gitHubConditionalChecks.ts";
@@ -1178,7 +1178,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
       yield* cli.searchPullRequests({
         cwd: "/w",
         host: "github.com",
-        repositories: ["acme/web", "pingdotgg/t3code"],
+        repositories: ["acme/web", "pingdotgg/cocode"],
         state: "closed",
         involvement: "reviewing",
         viewer: "bilal",
@@ -1191,7 +1191,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
       assert.strictEqual(
         searchQueryOfCall(0),
         'is:pr is:closed is:unmerged review-requested:bilal "pull requests page" ' +
-          "updated:<=2026-07-02T00:00:00Z sort:updated-desc repo:acme/web repo:pingdotgg/t3code",
+          "updated:<=2026-07-02T00:00:00Z sort:updated-desc repo:acme/web repo:pingdotgg/cocode",
       );
     }),
   );
@@ -1246,7 +1246,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
         Effect.succeed(
           searchPage([
             searchItem(7, "acme/web", "2026-07-03T00:00:00Z"),
-            searchItem(9, "pingdotgg/t3code", "2026-07-02T00:00:00Z"),
+            searchItem(9, "pingdotgg/cocode", "2026-07-02T00:00:00Z"),
             {},
           ]),
         ),
@@ -1256,7 +1256,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
       const batch = yield* cli.searchPullRequests({
         cwd: "/w",
         host: "github.com",
-        repositories: ["acme/web", "pingdotgg/t3code"],
+        repositories: ["acme/web", "pingdotgg/cocode"],
         state: "open",
         involvement: "all",
         viewer: "bilal",
@@ -1267,7 +1267,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
         batch.items.map((item) => [item.repository, item.number, item.author?.avatarUrl]),
         [
           ["acme/web", 7, "https://avatars/octocat"],
-          ["pingdotgg/t3code", 9, "https://avatars/octocat"],
+          ["pingdotgg/cocode", 9, "https://avatars/octocat"],
         ],
       );
       assert.deepStrictEqual(
@@ -3045,7 +3045,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
           Effect.succeed(output(reviewThreadsPage([thread("T2", "c2")], "last"))),
         );
         mockedExecute.mockReturnValueOnce(
-          Effect.succeed(output(reviewThreadsPage([thread("T3", "c3")], null))),
+          Effect.succeed(output(reviewThreadsPage([thread("CoCode", "c3")], null))),
         );
         const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
         const read = cli.listReviewThreadComments(pullRequestInput);

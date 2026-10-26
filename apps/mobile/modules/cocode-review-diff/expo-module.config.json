@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoCodeReviewDiffModule"],
+    "podspecPath": "CoCodeReviewDiffNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.cocodereviewdiff.CoCodeReviewDiffModule"]
+  }
+}

@@ -1,14 +1,18 @@
+import { LEGACY_APP_SCHEME } from "@cocode/shared/legacyNames";
 import { describe, expect, it } from "vite-plus/test";
 
 import { shouldHandleAppLink, restoreDraftLinkState } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
-  it.each(["cocode://", "cocode:///", "cocode-dev://", "cocode-preview://"])(
-    "ignores scheme-only URL %s",
-    (url) => {
-      expect(shouldHandleAppLink(url)).toBe(false);
-    },
-  );
+  it.each([
+    "cocode://",
+    "cocode:///",
+    "cocode-dev://",
+    "cocode-preview://",
+    `${LEGACY_APP_SCHEME}://`,
+  ])("ignores scheme-only URL %s", (url) => {
+    expect(shouldHandleAppLink(url)).toBe(false);
+  });
 
   it.each([
     "cocode://threads/env-1/thread-1",

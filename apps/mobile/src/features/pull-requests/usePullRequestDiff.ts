@@ -1,5 +1,5 @@
-import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
-import { EnvironmentId, ProjectId, type PullRequestListEntry } from "@t3tools/contracts";
+import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-control-clients";
+import { EnvironmentId, ProjectId, type PullRequestListEntry } from "@cocode/contracts";
 import { useAtomRefresh } from "@effect/atom-react";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 

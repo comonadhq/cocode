@@ -19,14 +19,14 @@ describe("loadRepoEnv", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
-      "COCODE_SUPABASE_URL=https://root.supabase.co\nCOCODE_SUPABASE_PUBLISHABLE_KEY=sb_root\nT3CODE_RELAY_URL=https://root.example.test\n",
+      "COCODE_SUPABASE_URL=https://root.supabase.co\nCOCODE_SUPABASE_PUBLISHABLE_KEY=sb_root\nCOCODE_RELAY_URL=https://root.example.test\n",
     );
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env.local"),
-      "COCODE_SUPABASE_URL=https://local.supabase.co\nCOCODE_SUPABASE_PUBLISHABLE_KEY=sb_local\nT3CODE_RELAY_URL=https://local.example.test\n",
+      "COCODE_SUPABASE_URL=https://local.supabase.co\nCOCODE_SUPABASE_PUBLISHABLE_KEY=sb_local\nCOCODE_RELAY_URL=https://local.example.test\n",
     );
 
-    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).T3CODE_RELAY_URL).toBe(
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).COCODE_RELAY_URL).toBe(
       "https://local.example.test",
     );
     expect(
@@ -34,7 +34,7 @@ describe("loadRepoEnv", () => {
         baseEnv: {
           COCODE_SUPABASE_URL: "https://ci.supabase.co",
           COCODE_SUPABASE_PUBLISHABLE_KEY: "sb_ci",
-          T3CODE_RELAY_URL: "https://ci.example.test",
+          COCODE_RELAY_URL: "https://ci.example.test",
         },
         repoRoot,
       }),
@@ -45,14 +45,14 @@ describe("loadRepoEnv", () => {
       COCODE_SUPABASE_PUBLISHABLE_KEY: "sb_ci",
       VITE_COCODE_SUPABASE_PUBLISHABLE_KEY: "sb_ci",
       EXPO_PUBLIC_COCODE_SUPABASE_PUBLISHABLE_KEY: "sb_ci",
-      T3CODE_RELAY_URL: "https://ci.example.test",
-      VITE_T3CODE_RELAY_URL: "https://ci.example.test",
+      COCODE_RELAY_URL: "https://ci.example.test",
+      VITE_COCODE_RELAY_URL: "https://ci.example.test",
     });
   });
 });
 
 function makeTemporaryDirectory() {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-public-config-"));
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-public-config-"));
   temporaryDirectories.push(directory);
   return directory;
 }

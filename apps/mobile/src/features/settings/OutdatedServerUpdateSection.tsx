@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import type { EnvironmentId } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";

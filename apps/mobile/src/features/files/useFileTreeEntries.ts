@@ -1,5 +1,5 @@
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectEntry } from "@t3tools/contracts";
+import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectEntry } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import { useEffect, useReducer, useRef, useState } from "react";
 

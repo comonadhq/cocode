@@ -1,11 +1,11 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@cocode/contracts";
 import {
   changeRequestUrlBelow,
   defineSourceControl,
   isChangeRequestAuthorityOfProject,
   parseChangeRequestPath,
   remoteWebOrigin,
-} from "@t3tools/source-control-core/shared/definition";
+} from "@cocode/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
 
 // Azure DevOps Server runs on any hostname; its `_git` route identifies it.

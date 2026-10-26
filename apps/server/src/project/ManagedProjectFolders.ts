@@ -4,9 +4,9 @@ import {
   ProjectId,
   type ThreadId,
   VcsProcessSpawnError,
-} from "@t3tools/contracts";
-import { BRAND_HOSTED_APP_URL } from "@t3tools/shared/brand";
-import { newProjectFolderName } from "@t3tools/shared/path";
+} from "@cocode/contracts";
+import { BRAND_HOSTED_APP_URL } from "@cocode/shared/brand";
+import { newProjectFolderName } from "@cocode/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -109,7 +109,7 @@ export class ManagedProjectFolders extends Context.Service<
       NamedProjectError
     >;
   }
->()("t3/project/ManagedProjectFolders") {}
+>()("cocode/project/ManagedProjectFolders") {}
 
 const folderWords = (text: string) =>
   text

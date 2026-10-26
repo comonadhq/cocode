@@ -8,14 +8,14 @@ import {
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
-} from "@t3tools/contracts";
-import { BRAND_FONTS } from "@t3tools/shared/brand";
+} from "@cocode/contracts";
+import { BRAND_FONTS } from "@cocode/shared/brand";
 
 export const DEFAULT_SANS_FONT_STACK = BRAND_FONTS.sans;
 
 export const DEFAULT_CODE_FONT_STACK = BRAND_FONTS.code;
 
-export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "t3code:typography-advanced";
+export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "cocode:typography-advanced";
 
 export function resolveTerminalFontPreference(input: {
   readonly advanced: boolean;

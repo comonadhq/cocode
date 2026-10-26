@@ -1,5 +1,5 @@
-import { SourceControlProviderKind, type VcsStatusResult } from "@t3tools/contracts";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { SourceControlProviderKind, type VcsStatusResult } from "@cocode/contracts";
+import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { assert, describe, it } from "vite-plus/test";
 import {
   buildMenuItems,
@@ -195,8 +195,8 @@ describe("resolveLiveThreadBranchUpdate", () => {
 
   it("does not regress a semantic thread ref back to a temporary worktree ref", () => {
     const update = resolveLiveThreadBranchUpdate({
-      threadBranch: "t3code/github-query-rate-limit",
-      gitStatus: status({ refName: "t3code/bda76797" }),
+      threadBranch: "cocode/github-query-rate-limit",
+      gitStatus: status({ refName: "cocode/bda76797" }),
     });
 
     assert.equal(update, null);

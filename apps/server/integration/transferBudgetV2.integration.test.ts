@@ -25,7 +25,7 @@ import {
   ProviderDriverKind,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ShellStreamItem,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -399,8 +399,8 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
     const fs = yield* FileSystem.FileSystem;
     const report = formatTransferBudgetReport(runs);
     for (const [path, contents] of [
-      [process.env.T3CODE_TRANSFER_BUDGET_REPORT_PATH, report],
-      [process.env.T3CODE_TRANSFER_BUDGET_RESULT_PATH, formatTransferBudgetResult(runs)],
+      [process.env.COCODE_TRANSFER_BUDGET_REPORT_PATH, report],
+      [process.env.COCODE_TRANSFER_BUDGET_RESULT_PATH, formatTransferBudgetResult(runs)],
     ])
       if (path && contents) yield* fs.writeFileString(path, contents);
     yield* Effect.log(report);

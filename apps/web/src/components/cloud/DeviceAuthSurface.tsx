@@ -36,7 +36,7 @@ export function DeviceAuthSurface() {
         Approve the terminal
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-        Enter the code shown by `t3 connect`.
+        Enter the code shown by `cocode connect`.
       </p>
       <div className="mt-6 flex flex-col gap-3">
         <Input

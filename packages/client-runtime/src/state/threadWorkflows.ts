@@ -2,8 +2,8 @@ import type {
   ChatAttachment,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ProviderCapabilities,
-} from "@t3tools/contracts";
-import { copySorted } from "@t3tools/shared/Array";
+} from "@cocode/contracts";
+import { copySorted } from "@cocode/shared/Array";
 
 import type { ThreadStructure } from "./models.ts";
 

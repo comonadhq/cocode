@@ -21,9 +21,9 @@ describe("rewriteMarkdownFileUriHref", () => {
   it("normalizes file uri hrefs for windows drive paths", () => {
     expect(
       rewriteMarkdownFileUriHref(
-        "file:///D:/Programme/t3code/apps/web/src/components/chat/OpenInPicker.tsx#L69",
+        "file:///D:/Programme/cocode/apps/web/src/components/chat/OpenInPicker.tsx#L69",
       ),
-    ).toBe("D:/Programme/t3code/apps/web/src/components/chat/OpenInPicker.tsx#L69");
+    ).toBe("D:/Programme/cocode/apps/web/src/components/chat/OpenInPicker.tsx#L69");
   });
 
   it("preserves file uri authorities as windows UNC paths", () => {
@@ -99,15 +99,15 @@ describe("chat file chip paths", () => {
     const hostPath = await resolveMarkdownFileHostPath({
       meta,
       cwd,
-      findWorkspaceMatch: async () => "src/discord/events/user.ts",
+      findWorkspaceMatch: async () => "src/chat/events/user.ts",
     });
 
     expect(markdownFileEditorTarget(meta, hostPath)).toBe(
-      String.raw`C:\Users\alice\project\src\discord\events\user.ts:261:7`,
+      String.raw`C:\Users\alice\project\src\chat\events\user.ts:261:7`,
     );
     expect(markdownFileCopyPaths(meta, hostPath, cwd)).toEqual({
-      fullPath: String.raw`C:\Users\alice\project\src\discord\events\user.ts:261:7`,
-      relativePath: "src/discord/events/user.ts:261:7",
+      fullPath: String.raw`C:\Users\alice\project\src\chat\events\user.ts:261:7`,
+      relativePath: "src/chat/events/user.ts:261:7",
     });
   });
 });

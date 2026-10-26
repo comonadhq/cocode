@@ -1,14 +1,14 @@
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@t3tools/contracts";
+import { ComposerContextId } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useEffect, useRef, useState } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEditor";
-import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
+import type { EnvironmentId } from "@cocode/contracts";
+import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
+import { collectComposerContextReferences } from "@cocode/shared/composerContextReferences";
+import { ComposerEditor as NativeComposerEditor } from "../native/CoCodeComposerEditor";
+import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/CoCodeComposerEditor";
 import {
   appendComposerDraftAttachments,
   createComposerDraftContextHistory,
@@ -268,4 +268,4 @@ export type {
   ComposerEditorHandle,
   ComposerEditorSelection,
   ComposerTextPaste,
-} from "../native/T3ComposerEditor";
+} from "../native/CoCodeComposerEditor";

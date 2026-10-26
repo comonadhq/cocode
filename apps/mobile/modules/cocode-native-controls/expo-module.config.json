@@ -1,0 +1,18 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoCodeNativeControlsModule", "CoCodeKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "CoCodeWorkspaceOrientationSubscriber",
+      "CoCodeMenuDismissTouchGateSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.cocodenativecontrols.CoCodeNativeControlsModule",
+      "expo.modules.cocodenativecontrols.CoCodeWorkspaceNavigationModule",
+      "expo.modules.cocodenativecontrols.CoCodeKeyboardCommandsModule",
+      "expo.modules.cocodenativecontrols.CoCodeFoldPostureModule"
+    ]
+  }
+}

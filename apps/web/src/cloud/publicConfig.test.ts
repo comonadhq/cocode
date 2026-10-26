@@ -11,7 +11,7 @@ describe("hasCloudPublicConfig", () => {
   it("rejects an insecure relay URL", () => {
     vi.stubEnv("VITE_COCODE_SUPABASE_URL", "https://rlzaoxidibcvuoizoimh.supabase.co");
     vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_example");
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "http://relay.example.test");
+    vi.stubEnv("VITE_COCODE_RELAY_URL", "http://relay.example.test");
 
     expect(hasCloudPublicConfig()).toBe(false);
   });
@@ -20,7 +20,7 @@ describe("hasCloudPublicConfig", () => {
     beforeEach(() => {
       vi.stubEnv("VITE_COCODE_SUPABASE_URL", "https://rlzaoxidibcvuoizoimh.supabase.co");
       vi.stubEnv("VITE_COCODE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_example");
-      vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://relay.example.test");
+      vi.stubEnv("VITE_COCODE_RELAY_URL", "https://relay.example.test");
     });
 
     it.each(["https://code.comonad.co.uk", "https://nightly.code.comonad.co.uk"])(

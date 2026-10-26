@@ -1,0 +1,65 @@
+import { ServerIcon, SmartphoneIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { useAuth } from "../../auth/AuthProvider";
+import { Button } from "../ui/button";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
+import { CoCodeConnectUserProfilePage } from "./CoCodeConnectUserProfilePage";
+
+export const COCODE_CONNECT_ACCOUNT_PAGES = [
+  {
+    label: "Mobile clients",
+    url: "mobile-clients",
+    icon: <SmartphoneIcon className="size-4" />,
+    content: <MobileClientsUserProfilePage />,
+  },
+  {
+    label: "CoCode Connect",
+    url: "cocode-connect",
+    icon: <ServerIcon className="size-4" />,
+    content: <CoCodeConnectUserProfilePage />,
+  },
+] as const;
+
+export function useCoCodeConnectAccountPage(): {
+  readonly open: (() => void) | null;
+  readonly portals: ReactNode;
+} {
+  const { isSignedIn } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [page, setPage] =
+    useState<(typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"]>("cocode-connect");
+  const current =
+    COCODE_CONNECT_ACCOUNT_PAGES.find((entry) => entry.url === page) ??
+    COCODE_CONNECT_ACCOUNT_PAGES[0];
+  if (!current) return { open: null, portals: null };
+
+  const portals = (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>Account</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex gap-2">
+            {COCODE_CONNECT_ACCOUNT_PAGES.map((entry) => (
+              <Button
+                key={entry.url}
+                type="button"
+                variant={entry.url === current.url ? "secondary" : "ghost"}
+                onClick={() => setPage(entry.url)}
+              >
+                {entry.icon}
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+          {current.content}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+
+  return { open: isSignedIn ? () => setOpen(true) : null, portals };
+}

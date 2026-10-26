@@ -2,8 +2,12 @@ import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
-} from "@t3tools/client-runtime/platform";
-import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+} from "@cocode/client-runtime/platform";
+import { ConnectionTransientError } from "@cocode/client-runtime/connection";
+import {
+  LEGACY_CONNECTION_CATALOG_KEY,
+  LEGACY_CONNECTIONS_STORAGE_KEY,
+} from "@cocode/shared/legacyNames";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -13,8 +17,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
-export const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
-export const LEGACY_CONNECTIONS_KEY = "t3code.connections";
+export const CONNECTION_CATALOG_KEY = LEGACY_CONNECTION_CATALOG_KEY;
+export const LEGACY_CONNECTIONS_KEY = LEGACY_CONNECTIONS_STORAGE_KEY;
 
 function catalogError(operation: string, cause: unknown) {
   return new ConnectionTransientError({

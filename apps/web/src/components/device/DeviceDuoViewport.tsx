@@ -1,14 +1,14 @@
 import { useEffect, useRef, type RefObject } from "react";
-import type { DuoViewer } from "@t3tools/client-runtime/device/duo-viewer";
-import type { DeviceModelSource } from "@t3tools/client-runtime/device/model";
-import { createPhoneInteraction } from "@t3tools/client-runtime/device/phone-interaction";
-import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
-import type { DeviceScreenSize, DeviceStreamClient } from "@t3tools/client-runtime/device/stream";
-import { createDuoPinch } from "@t3tools/client-runtime/device/duo-control";
+import type { DuoViewer } from "@cocode/client-runtime/device/duo-viewer";
+import type { DeviceModelSource } from "@cocode/client-runtime/device/model";
+import { createPhoneInteraction } from "@cocode/client-runtime/device/phone-interaction";
+import { createCanvasFrameSink } from "@cocode/client-runtime/device/frame";
+import type { DeviceScreenSize, DeviceStreamClient } from "@cocode/client-runtime/device/stream";
+import { createDuoPinch } from "@cocode/client-runtime/device/duo-control";
 import { bindPhoneTrackpad } from "./phoneTrackpad";
 import { observeResize } from "../../lib/observeResize";
 
-const loadDuoViewer = () => import("@t3tools/client-runtime/device/duo-viewer");
+const loadDuoViewer = () => import("@cocode/client-runtime/device/duo-viewer");
 
 export function DeviceDuoViewport(props: {
   readonly model: DeviceModelSource;

@@ -3,8 +3,8 @@ import {
   BRAND_LINUX_DESKTOP_ENTRY_DEV,
   BRAND_LINUX_WM_CLASS,
   BRAND_LINUX_WM_CLASS_DEV,
-} from "@t3tools/shared/brand";
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
+} from "@cocode/shared/brand";
+import { fromLenientJson } from "@cocode/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -60,17 +60,17 @@ function resolveEarlyDesktopSettingsPath(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
 }): string {
-  const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
+  const cocodeHome = Option.fromUndefinedOr(input.env.COCODE_HOME);
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
-    t3Home,
+    cocodeHome,
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
     isDevelopment: isDevelopmentEnvironment(input.env),
     joinPath: input.joinPath,
-    t3Home,
+    cocodeHome,
   });
   return input.joinPath(stateDir, "desktop-settings.json");
 }

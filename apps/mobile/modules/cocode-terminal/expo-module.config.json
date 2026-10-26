@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoCodeTerminalModule"],
+    "podspecPath": "CoCodeTerminalNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.cocodeterminal.CoCodeTerminalModule"]
+  }
+}

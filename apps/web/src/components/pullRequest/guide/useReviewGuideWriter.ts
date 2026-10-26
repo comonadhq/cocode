@@ -1,5 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, PullRequestRef } from "@cocode/contracts";
+import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
 

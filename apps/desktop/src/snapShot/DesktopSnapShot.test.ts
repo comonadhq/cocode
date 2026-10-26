@@ -5,7 +5,7 @@ import {
   DesktopPendingSnapShot,
   type ClientSettings,
   type DesktopSnapShotEvent,
-} from "@t3tools/contracts";
+} from "@cocode/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -545,7 +545,7 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
     shouldRenderRichAnimation: true,
   });
   flashWindows.length = 0;
-  const captures = ["Discord", "File Explorer", "Terminal"].map((title, index) => ({
+  const captures = ["Messages", "File Explorer", "Terminal"].map((title, index) => ({
     title,
     id: index + 42,
     processId: index + 100,
@@ -909,7 +909,7 @@ it.effect.each([
         fixture.second.context.resolve({ accessibleText: "Explorer accessibility" });
         yield* Fiber.join(second);
         assert.lengthOf(fixture.readyIds, 1);
-        fixture.first.context.resolve({ accessibleText: "Discord accessibility" });
+        fixture.first.context.resolve({ accessibleText: "Messages accessibility" });
         yield* Fiber.join(first);
         assert.lengthOf(fixture.readyIds, 2);
         assert.equal(new Set(fixture.readyIds).size, 2);
@@ -923,7 +923,7 @@ it.effect.each([
           `data:image/png;base64,${fixture.second.png.toString("base64")}`,
         );
         assert.equal(older.source.windowTitle, fixture.first.title);
-        assert.equal(older.source.accessibleText, "Discord accessibility");
+        assert.equal(older.source.accessibleText, "Messages accessibility");
         assert.equal(
           older.dataUrl,
           `data:image/png;base64,${fixture.first.png.toString("base64")}`,
@@ -963,7 +963,7 @@ it.effect.each(["succeeds", "fails"] as const)(
         yield* TestClock.adjust("200 millis");
         yield* Effect.promise(fixture.trigger);
         assert.equal(fixture.state.snapshots, 2);
-        fixture.first.context.resolve({ accessibleText: "Discord accessibility" });
+        fixture.first.context.resolve({ accessibleText: "Messages accessibility" });
         yield* Fiber.join(first);
         assert.lengthOf(fixture.readyIds, outcome === "succeeds" ? 1 : 0);
         yield* TestClock.adjust("200 millis");
@@ -1508,8 +1508,8 @@ it.each([
 );
 
 it.each([
-  { names: ["⠙ t3code"], expected: "Verified text" },
-  { names: ["⠋ t3code", "⠙ t3code"], expected: undefined },
+  { names: ["⠙ cocode"], expected: "Verified text" },
+  { names: ["⠋ cocode", "⠙ cocode"], expected: undefined },
 ])("reads a changing Wayland title only when unambiguous: $names", async ({ names, expected }) => {
   vi.stubEnv("XDG_SESSION_TYPE", "wayland");
   const tree = vi.fn(async () => ({ value: "Verified text", children: [] }));
@@ -1525,12 +1525,12 @@ it.each([
     assert.strictEqual(
       await readAccessibleWindowText(
         {
-          title: "⠋ t3code",
+          title: "⠋ cocode",
           bounds: { x: 479, y: 342, width: 700, height: 520 },
           owner: { processId: 123 },
         },
         "linux",
-        "⠋ t3code",
+        "⠋ cocode",
       ),
       expected,
     );
@@ -1545,7 +1545,7 @@ it.each([
   ["com.google.Chrome", "Google Chrome – Profile"],
   ["org.chromium.Chromium", "Chromium"],
 ])("reads macOS %s page context with an accessibility title suffix", async (bundleId, suffix) => {
-  const title = "Issues · pingdotgg/t3code";
+  const title = "Issues · pingdotgg/cocode";
   const bounds = { x: 0, y: 33, width: 1470, height: 857 };
   const window = {
     role: "window",
@@ -1575,7 +1575,7 @@ it.each([
 });
 
 it("does not borrow another Chrome process context when the captured PID has no windows", async () => {
-  const title = "Issues · pingdotgg/t3code";
+  const title = "Issues · pingdotgg/cocode";
   const bounds = { x: 0, y: 33, width: 1470, height: 857 };
   const otherWindow = {
     role: "window",

@@ -3,14 +3,14 @@ import {
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
   workspaceRelativeFilePath,
-} from "@t3tools/shared/path";
+} from "@cocode/shared/path";
 
 import {
   normalizeMarkdownLinkDestination,
   safeDecodeURIComponent,
   splitMarkdownLinkSearchAndHash,
-} from "@t3tools/shared/markdownLinks";
-import { parseFileUrlHref } from "@t3tools/shared/fileLinks";
+} from "@cocode/shared/markdownLinks";
+import { parseFileUrlHref } from "@cocode/shared/fileLinks";
 
 const DIRECT_IMAGE_SOURCE_PATTERN = /^(?:https?:|data:|blob:|\/\/)/i;
 const URI_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
