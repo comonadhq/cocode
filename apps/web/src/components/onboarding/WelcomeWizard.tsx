@@ -86,6 +86,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { CoCodeWordmark } from "../CoCodeWordmark";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { useInstallCommand } from "../../auth/installCommand";
 import { CommandBlock } from "../CommandBlock";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -525,10 +526,7 @@ function ConnectAccountOption({
             <p className="text-sm text-muted-foreground">
               Run this on each computer you want to connect.
             </p>
-            <CommandBlock
-              command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode connect"
-              className="mt-3"
-            />
+            <InstallCommandBlock then="connect" className="mt-3" />
             <p className="mt-3 text-xs text-muted-foreground">
               Keep CoCode running. Select the computers you want to set up above.
             </p>
@@ -637,10 +635,7 @@ function PairingForm({
             <p className="pt-3 text-sm text-muted-foreground">
               Run this on the computer with your code.
             </p>
-            <CommandBlock
-              command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode pair"
-              className="mt-2"
-            />
+            <InstallCommandBlock then="pair" className="mt-2" />
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
               Start CoCode first, or run <code className="font-mono">cocode serve</code>. Add{" "}
               <code className="font-mono">--tailscale</code> to use your tailnet.
@@ -1780,4 +1775,14 @@ function StepShell({
       {children}
     </>
   );
+}
+
+function InstallCommandBlock({
+  then,
+  className,
+}: {
+  readonly then: string;
+  readonly className: string;
+}) {
+  return <CommandBlock command={useInstallCommand(then)} className={className} />;
 }

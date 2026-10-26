@@ -5,13 +5,17 @@
 #   curl -fsSL https://code.comonad.co.uk/install.sh | sh
 #
 # Environment:
+#   COCODE_ACCESS_TOKEN      required: your CoCode sign-in token. Sign in at
+#                            https://code.comonad.co.uk and copy the install
+#                            command shown there; it includes a short-lived token.
 #   COCODE_VERSION           exact version to install (default: newest release)
 #   COCODE_HOME              CoCode home directory (default: ~/.cocode)
 #   COCODE_INSTALL_BIN_DIR   where the `cocode` symlink goes (default: ~/.local/bin)
 #   COCODE_RELEASES_URL      release feed (default: https://code.comonad.co.uk/releases)
 #
-# Releases come from the private vahaah/cocode repository through the hosted
-# release feed, which redirects each download to GitHub. Only macOS on Apple
+# This script is a public bootstrap only. Releases come from the private
+# vahaah/cocode repository through the hosted release feed, which serves
+# signed-in allowed users only and redirects each download to GitHub. Only macOS on Apple
 # silicon has a release archive.
 #
 # The archive is unpacked into $COCODE_HOME/runtime/versions/<version>, the
@@ -51,19 +55,27 @@ if "$interactive"; then
   printf '  %s\n' '    ███    ███████▀ ' >&2
   printf '%s\n' "$reset" >&2
 fi
+access_token="${COCODE_ACCESS_TOKEN:-}"
+[ -n "$access_token" ] || fail "COCODE_ACCESS_TOKEN is not set; sign in at https://code.comonad.co.uk and copy the install command from there"
+# Keep the token out of process arguments: curl reads the header from a private file.
+umask 077
+auth_header_file="$(mktemp)"
+printf 'Authorization: Bearer %s\n' "$access_token" > "$auth_header_file"
+trap 'rm -f "$auth_header_file"' EXIT
 step "Finding your release..."
 
 # Exit 44 on a 404 so callers can tell "no such asset" from a network failure.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    status="$(curl -sSL -w '%{http_code}' "$1" -o "$2")" || return 1
+    status="$(curl -sSL -H "@${auth_header_file}" -w '%{http_code}' "$1" -o "$2")" || return 1
     case "$status" in
       2??) return 0 ;;
+      401) fail "the release feed rejected your sign-in token; it may have expired, so copy a fresh install command from https://code.comonad.co.uk" ;;
       404) return 44 ;;
       *) printf 'GET %s returned HTTP %s\n' "$1" "$status" >&2; return 1 ;;
     esac
   elif command -v wget >/dev/null 2>&1; then
-    wget -q --server-response "$1" -O "$2" 2>"$2.headers" && rm -f "$2.headers" && return 0
+    wget -q --header="Authorization: Bearer ${access_token}" --server-response "$1" -O "$2" 2>"$2.headers" && rm -f "$2.headers" && return 0
     if grep -q ' 404 ' "$2.headers" 2>/dev/null; then rm -f "$2.headers"; return 44; fi
     cat "$2.headers" >&2; rm -f "$2.headers"; return 1
   else
@@ -79,9 +91,9 @@ mb() {
 download() {
   if ! "$interactive"; then fetch "$1" "$2"; return; fi
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -D "$2.headers" "$1" -o "$2" 2>"$2.errors" &
+    curl -fsSL -H "@${auth_header_file}" -D "$2.headers" "$1" -o "$2" 2>"$2.errors" &
   else
-    wget -q --server-response "$1" -O "$2" 2>"$2.headers" &
+    wget -q --header="Authorization: Bearer ${access_token}" --server-response "$1" -O "$2" 2>"$2.headers" &
   fi
   download_pid=$!
   previous=-1
@@ -167,7 +179,7 @@ else
   mkdir -p "$versions_dir"
   staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
   download_pid=
-  trap '[ -z "$download_pid" ] || { kill "$download_pid" 2>/dev/null || true; wait "$download_pid" 2>/dev/null || true; }; rm -rf "$staging"' EXIT
+  trap '[ -z "$download_pid" ] || { kill "$download_pid" 2>/dev/null || true; wait "$download_pid" 2>/dev/null || true; }; rm -rf "$staging" "$auth_header_file"' EXIT
   trap 'printf "\n" >&2; exit 130' INT
   trap 'printf "\n" >&2; exit 143' TERM
 
@@ -197,7 +209,7 @@ else
 
   rm -rf "$target_dir"
   mv "$staging" "$target_dir"
-  trap - EXIT
+  trap 'rm -f "$auth_header_file"' EXIT
 fi
 
 step "Setting up the cocode command..."

@@ -3,6 +3,7 @@ import { desktopAuthRedirect } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { requiresSignInGate } from "./signInGate";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -96,15 +97,7 @@ export function useAuth(_options?: { readonly treatPendingAsSignedOut?: boolean 
   return useContext(AuthContext);
 }
 
-function SignInDialog({
-  client,
-  open,
-  onOpenChange,
-}: {
-  readonly client: SupabaseClient;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-}) {
+function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -135,9 +128,52 @@ function SignInDialog({
       setError(result.error.message);
       return;
     }
-    onOpenChange(false);
+    onSignedIn();
   };
 
+  const fields = (
+    <>
+      <Input
+        type="email"
+        autoComplete="email"
+        placeholder="Email"
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+      />
+      {sent ? (
+        <Input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="Code"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+        />
+      ) : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </>
+  );
+  const submit = (
+    <Button
+      type="button"
+      disabled={pending || email.length === 0}
+      onClick={() => void (sent ? verify() : sendEmail())}
+    >
+      {sent ? "Verify" : "Email me a code"}
+    </Button>
+  );
+  return { fields, submit };
+}
+
+function SignInDialog({
+  client,
+  open,
+  onOpenChange,
+}: {
+  readonly client: SupabaseClient;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const { fields, submit } = useSignInForm(client, () => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
@@ -145,36 +181,28 @@ function SignInDialog({
           <DialogTitle>Sign in</DialogTitle>
           <DialogDescription>Use the email on this CoCode account.</DialogDescription>
         </DialogHeader>
-        <DialogPanel>
-          <Input
-            type="email"
-            autoComplete="email"
-            placeholder="Email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          {sent ? (
-            <Input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="Code"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-          ) : null}
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        </DialogPanel>
-        <DialogFooter>
-          <Button
-            type="button"
-            disabled={pending || email.length === 0}
-            onClick={() => void (sent ? verify() : sendEmail())}
-          >
-            {sent ? "Verify" : "Email me a code"}
-          </Button>
-        </DialogFooter>
+        <DialogPanel>{fields}</DialogPanel>
+        <DialogFooter>{submit}</DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** The only view the hosted web app renders before sign-in: no app UI, navigation or links. */
+export function SignInGate({ client }: { readonly client: SupabaseClient }) {
+  const { fields, submit } = useSignInForm(client, () => {});
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background p-6">
+      <form
+        className="flex w-full max-w-xs flex-col gap-3"
+        onSubmit={(event) => event.preventDefault()}
+        aria-label="Sign in"
+      >
+        <h1 className="text-base font-medium">Sign in</h1>
+        {fields}
+        {submit}
+      </form>
+    </main>
   );
 }
 
@@ -213,6 +241,14 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [client]);
 
+  // Desktop update checks download from the signed-in-only release feed.
+  // Supabase refreshes the session before expiry, which re-runs this.
+  const accessToken = session?.access_token ?? null;
+  useEffect(() => {
+    if (!loaded) return;
+    void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
+  }, [accessToken, loaded]);
+
   useEffect(() => {
     const subscribe = (
       window.desktopBridge as
@@ -239,6 +275,22 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         },
       }
     : signedOut;
+
+  if (
+    typeof window !== "undefined" &&
+    requiresSignInGate(window.location.hostname, isDesktopShell())
+  ) {
+    // Fail closed: without sign-in configuration nothing else renders either.
+    if (!client) return <AuthContext value={value}>{null}</AuthContext>;
+    if (!loaded) return <AuthContext value={value}>{null}</AuthContext>;
+    if (session === null) {
+      return (
+        <AuthContext value={value}>
+          <SignInGate client={client} />
+        </AuthContext>
+      );
+    }
+  }
 
   return (
     <AuthContext value={value}>

@@ -9,6 +9,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useRelayEnvironmentDiscovery } from "../state/environments";
+import { useInstallCommand } from "../auth/installCommand";
 import { CommandBlock } from "./CommandBlock";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
 import { Button } from "./ui/button";
@@ -90,7 +91,7 @@ function CoCodeConnectSteps() {
         )}
       </SetupStep>
       <SetupStep number={2}>
-        <RunOnComputer command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode connect" />
+        <RunOnComputer then="connect" />
         {isSignedIn ? (
           <div className="mt-4 space-y-1.5">
             <CloudEnvironmentConnectRows
@@ -121,7 +122,7 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <RunOnComputer command="curl -fsSL https://code.comonad.co.uk/install.sh | sh && ~/.local/bin/cocode pair" />
+        <RunOnComputer then="pair" />
       </SetupStep>
       <SetupStep number={2}>
         <Button render={<Link to="/settings/connections" />} size="sm">
@@ -147,7 +148,8 @@ function SetupStep({
   );
 }
 
-function RunOnComputer({ command }: { readonly command: string }) {
+function RunOnComputer({ then }: { readonly then: string }) {
+  const command = useInstallCommand(then);
   return (
     <>
       <p>Run on your computer:</p>

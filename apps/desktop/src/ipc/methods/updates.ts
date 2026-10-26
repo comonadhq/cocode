@@ -7,6 +7,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import * as ElectronUpdater from "../../electron/ElectronUpdater.ts";
 import * as DesktopUpdates from "../../updates/DesktopUpdates.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -28,6 +29,18 @@ export const setUpdateChannel = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.updates.setChannel")(function* (channel) {
     const updates = yield* DesktopUpdates.DesktopUpdates;
     return yield* updates.setChannel(channel);
+  }),
+});
+
+// The release feed only serves signed-in allowed users, so the renderer hands
+// over its Supabase access token whenever the session changes or refreshes.
+export const setUpdateFeedToken = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_SET_FEED_TOKEN_CHANNEL,
+  payload: Schema.NullOr(Schema.String),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.updates.setFeedToken")(function* (token) {
+    const updater = yield* ElectronUpdater.ElectronUpdater;
+    yield* updater.setRequestHeaders(token ? { Authorization: `Bearer ${token}` } : null);
   }),
 });
 
