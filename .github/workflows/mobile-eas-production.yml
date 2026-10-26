@@ -332,7 +332,9 @@ jobs:
         run: |
           failed=0
           message="$(git log -1 --pretty=%s | head -c 120) ($(git rev-parse --short=9 HEAD))"
-          targets="ios:production ios:testflight"
+          # The 3.0.0 testflight profile only builds on manual dispatch
+          # (profile=testflight); merges build production only.
+          targets="ios:production"
           if [ "$ANDROID_ENABLED" = "true" ]; then targets="$targets android:production"; fi
           for target in $targets; do
             platform="${target%%:*}"
