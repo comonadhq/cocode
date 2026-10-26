@@ -441,7 +441,9 @@ const config: ExpoConfig = {
     "./plugins/withAndroidTabletOrientation.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
     // Uploads source maps and dSYMs to Sentry when the EAS build has an org auth token.
-    ...(process.env.SENTRY_AUTH_TOKEN
+    // Keyed on the variant, not SENTRY_AUTH_TOKEN: the token exists only on EAS, so gating on it
+    // made the CI-computed fingerprint differ from the EAS one and failed the build.
+    ...(APP_VARIANT === "production"
       ? [
           [
             "@sentry/react-native/expo",
