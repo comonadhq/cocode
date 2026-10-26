@@ -82,3 +82,10 @@ test("writes an empty config without a Cloudflare token", () => {
   assert.match(result.stdout, /building without relay client tracing/);
   assert.equal(result.envFile, "");
 });
+
+test("writes an empty config when the relay has no tracing endpoint", () => {
+  const result = runStep(JSON.stringify({ url: "https://relay.example.invalid" }), 0);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /building without it/);
+  assert.equal(result.envFile, "");
+});

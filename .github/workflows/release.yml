@@ -443,6 +443,13 @@ jobs:
             exit 0
           fi
           output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
+          # A relay deployed without Axiom publishes no tracing endpoint.
+          if ! jq -e '.clientTracingUrl | select(. != null and . != "")' <<<"$output" >/dev/null 2>&1 \
+            && jq -e 'type == "object"' <<<"$output" >/dev/null 2>&1; then
+            echo "::warning::Relay has no client tracing endpoint (Axiom not configured); building without it."
+            : > "$RUNNER_TEMP/relay-client-tracing.env"
+            exit 0
+          fi
           field() {
             jq -er --arg key "$1" '.[$key] | if type == "object" then .__redacted__ else . end | select(. != null and . != "")' <<<"$output" \
               || { echo "Relay stack output is missing $1" >&2; exit 1; }
