@@ -76,10 +76,6 @@
     "production": {
       "android": {
         "track": "internal"
-      },
-      "ios": {
-        "appleTeamId": "2NXKTJVY86",
-        "ascAppId": "6827015960"
       }
     }
   }

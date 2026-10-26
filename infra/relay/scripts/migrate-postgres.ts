@@ -13,7 +13,7 @@ const MIGRATIONS_DIR = NodePath.resolve(
 
 export async function applyRelayMigrations(connectionString: string): Promise<void> {
   const client = new pg.Client(
-    connectionString.includes("supabase.co")
+    /supabase\.(co|com)\b/.test(connectionString)
       ? { connectionString, ssl: { rejectUnauthorized: false } }
       : { connectionString },
   );
