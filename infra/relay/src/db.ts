@@ -68,6 +68,6 @@ export const RelayHyperdrive = Effect.gen(function* () {
     origin,
     caching: { disabled: true },
     mtls: { sslmode: "require" },
-    originConnectionLimit: 40,
+    originConnectionLimit: 20,
   });
 });
