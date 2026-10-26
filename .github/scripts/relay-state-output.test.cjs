@@ -18,7 +18,7 @@ const config = {
 };
 const json = JSON.stringify(config, null, 2);
 
-function runStep(stdout, exitCode = 0) {
+function runStep(stdout, exitCode = 0, token = "fixture-cloudflare-token") {
   const runnerTemp = mkdtempSync(join(tmpdir(), "cocode-relay-state-test-"));
   try {
     const result = spawnSync(
@@ -29,6 +29,7 @@ function runStep(stdout, exitCode = 0) {
         env: {
           PATH: process.env.PATH,
           RUNNER_TEMP: runnerTemp,
+          ...(token ? { CLOUDFLARE_API_TOKEN: token } : {}),
           FIXTURE_STDOUT: stdout,
           FIXTURE_EXIT: String(exitCode),
         },
@@ -74,3 +75,10 @@ for (const [name, stdout, exitCode] of [
     assert.equal(result.envFile, undefined);
   });
 }
+
+test("writes an empty config without a Cloudflare token", () => {
+  const result = runStep(json, 0, "");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /building without relay client tracing/);
+  assert.equal(result.envFile, "");
+});

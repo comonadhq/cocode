@@ -53,8 +53,6 @@ on:
         type: string
   push:
     branches: [main]
-    # Release tags cut an iOS build and submit it to TestFlight.
-    tags: ["v*"]
     paths:
       - apps/mobile/**
       - packages/client-runtime/**
@@ -230,34 +228,19 @@ jobs:
             echo "> Apple closes an iOS release train after App Store approval. Before building iOS, confirm \`$version\` is newer than the approved App Store version."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build and submit (manual or release tag)
-        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && github.ref_type == 'tag'))
+      - name: Build and submit (manual)
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
-          PLATFORM: ${{ inputs.platform || 'ios' }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          EXPO_ASC_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          EXPO_ASC_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
-          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
-        run: |
-          # The App Store Connect API key authenticates the TestFlight submission.
-          key_path="$RUNNER_TEMP/AuthKey_${EXPO_ASC_KEY_ID}.p8"
-          (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
-          export EXPO_ASC_API_KEY_PATH="$key_path"
-          # EAS Submit reads a bring-your-own key only from the submit profile.
-          jq --arg path "$key_path" --arg id "$EXPO_ASC_KEY_ID" --arg issuer "$EXPO_ASC_ISSUER_ID" \
-            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
-            eas.json > "$RUNNER_TEMP/eas.json" && mv "$RUNNER_TEMP/eas.json" eas.json
-          eas build --platform "$PLATFORM" --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
+        run: eas build --platform ${{ inputs.platform }} --profile "$MOBILE_BUILD_PROFILE" --auto-submit --non-interactive --no-wait
 
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
       # sources, so native changes stop moving the hash and OTAs reach binaries
       # that lack them. Refuse to publish any OTA from such a fingerprint.
       - name: Verify fingerprints hash Expo native modules
-        if: steps.expo-token.outputs.present == 'true' && ((github.event_name == 'push' && github.ref_type == 'branch') || inputs.mode == 'update')
+        if: steps.expo-token.outputs.present == 'true' && (github.event_name == 'push' || inputs.mode == 'update')
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -300,7 +283,7 @@ jobs:
       # Failed prerelease builds are retried manually, not on every merge.
       - id: reconcile
         name: Publish OTA or cut store build
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push' && github.ref_type == 'branch'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

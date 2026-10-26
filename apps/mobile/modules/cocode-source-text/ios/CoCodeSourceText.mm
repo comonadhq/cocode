@@ -117,7 +117,7 @@ CoCodeSourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
   return coordinator;
 }
 
-@interface CoCodeSourceText () <RCTCoCodeSourceTextViewProtocol, UITextViewDelegate,
+@interface CoCodeSourceText () <RCTT3SourceTextViewProtocol, UITextViewDelegate,
                             CoCodeSourceTextOutsideTapTarget>
 @end
 

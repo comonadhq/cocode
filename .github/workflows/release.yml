@@ -435,9 +435,10 @@ jobs:
         working-directory: infra/relay
         run: |
           set -euo pipefail
-          # Tracing is optional: without a deployed relay stack the client ships without it.
-          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]] || ! output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input 2>/dev/null | sed -n '/^{/,$p')" || [[ -z "$output" ]]; then
-            echo "::warning::Relay stack output unavailable; building without client tracing."
+          # Tracing is optional until the relay is deployed: with no Cloudflare
+          # token the client ships without it. With a token, failures stay fatal.
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN is not set; building without relay client tracing."
             : > "$RUNNER_TEMP/relay-client-tracing.env"
             exit 0
           fi
@@ -890,25 +891,6 @@ jobs:
           files: ${{ steps.release_files.outputs.files }}
           fail_on_unmatched_files: true
           token: ${{ github.token }}
-
-  # Tags pushed with GITHUB_TOKEN don't trigger workflows, so stable releases
-  # created by this workflow dispatch the iOS TestFlight build explicitly.
-  # Externally pushed tags already start the mobile production workflow.
-  mobile_testflight:
-    name: Dispatch iOS TestFlight build
-    needs: [preflight, release]
-    if: needs.release.result == 'success' && needs.preflight.outputs.is_prerelease != 'true' && github.event_name != 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch mobile production build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
-        run: |
-          gh workflow run mobile-eas-production.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" \
-            -f mode=build -f profile=production -f platform=ios
 
   # The `cocode` npm package is a launcher that downloads this version's CLI
   # archive from the GitHub Release, so it publishes only once that release
