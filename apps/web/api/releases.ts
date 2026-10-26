@@ -1,6 +1,5 @@
-// Release feed for the private vahaah/cocode repository, for signed-in allowed
-// users only (Supabase access token as Bearer). Redirects to release assets
-// using a read-only COCODE_RELEASES_GITHUB_TOKEN. Routes:
+// Release feed for the private repo, for signed-in allowed users only (Supabase
+// Bearer token). Redirects to assets via COCODE_RELEASES_GITHUB_TOKEN. Routes:
 // /releases/latest, /releases/index.json?page=N,
 // /releases/download/v<ver>/<file>, /releases/desktop/<file>.
 
