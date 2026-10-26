@@ -833,18 +833,19 @@ jobs:
         name: Resolve release asset list
         shell: bash
         run: |
+          # Only list patterns that matched: disabled targets (Intel macOS, Linux)
+          # produce no files, and fail_on_unmatched_files rejects empty patterns.
+          shopt -s nullglob
+          patterns=(dmg zip AppImage deb tar.gz)
+          if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
+            patterns+=(blockmap yml)
+          fi
           {
             echo 'files<<EOF'
-            echo 'release-assets/*.dmg'
-            echo 'release-assets/*.zip'
-            echo 'release-assets/*.AppImage'
-            echo 'release-assets/*.deb'
-            echo 'release-assets/*.exe'
-            if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-              echo 'release-assets/*.blockmap'
-              echo 'release-assets/*.yml'
-            fi
-            echo 'release-assets/*.tar.gz'
+            for ext in "${patterns[@]}"; do
+              matches=(release-assets/*."$ext")
+              if (( ${#matches[@]} > 0 )); then echo "release-assets/*.$ext"; fi
+            done
             # Only list APKs when Play has a processed internal build available.
             for apk in release-assets/*.apk; do
               [[ -f "$apk" ]] && echo "$apk"
