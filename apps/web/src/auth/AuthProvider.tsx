@@ -43,6 +43,7 @@ const signedOut: AuthState = {
 };
 
 const AuthContext = createContext<AuthState>(signedOut);
+const GateClientContext = createContext<SupabaseClient | null>(null);
 const supabaseClients = new Map<string, SupabaseClient>();
 
 function supabaseClient(url: string, publishableKey: string): SupabaseClient {
@@ -188,6 +189,25 @@ function SignInDialog({
   );
 }
 
+/**
+ * Wraps the app on hosted origins: renders nothing until the session is known,
+ * then only the sign-in form until signed in. Fails closed without sign-in config.
+ * Mount it inside the account-lifecycle providers so they see sign-out.
+ */
+export function HostedSignInGate({ children }: { readonly children: ReactNode }) {
+  const auth = useContext(AuthContext);
+  const client = useContext(GateClientContext);
+  if (
+    typeof window === "undefined" ||
+    !requiresSignInGate(window.location.hostname, isDesktopShell())
+  ) {
+    return children;
+  }
+  if (!client || !auth.isLoaded) return null;
+  if (!auth.isSignedIn) return <SignInGate client={client} />;
+  return children;
+}
+
 /** The only view the hosted web app renders before sign-in: no app UI, navigation or links. */
 export function SignInGate({ client }: { readonly client: SupabaseClient }) {
   const { fields, submit } = useSignInForm(client, () => {});
@@ -276,25 +296,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
     : signedOut;
 
-  if (
-    typeof window !== "undefined" &&
-    requiresSignInGate(window.location.hostname, isDesktopShell())
-  ) {
-    // Fail closed: without sign-in configuration nothing else renders either.
-    if (!client) return <AuthContext value={value}>{null}</AuthContext>;
-    if (!loaded) return <AuthContext value={value}>{null}</AuthContext>;
-    if (session === null) {
-      return (
-        <AuthContext value={value}>
-          <SignInGate client={client} />
-        </AuthContext>
-      );
-    }
-  }
-
   return (
     <AuthContext value={value}>
-      {children}
+      <GateClientContext value={client}>{children}</GateClientContext>
       {client ? (
         <SignInDialog client={client} open={signInOpen} onOpenChange={setSignInOpen} />
       ) : null}

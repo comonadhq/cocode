@@ -15,6 +15,7 @@ import {
 import { AppRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
+import { requiresSignInGate } from "./auth/signInGate";
 
 initErrorReporting();
 prepareProviderAuthDelivery();
@@ -39,6 +40,7 @@ window.addEventListener("vite:preloadError", (event) => {
   }
 });
 
+// Hosted origins without sign-in configuration render nothing (fail closed).
 const app = <AppRoot router={router} />;
 
 const managedAuthShellModule = hasCloudPublicConfig()
@@ -60,7 +62,11 @@ export const startup = Promise.all([
       reactRootErrorHandlers,
     ).render(
       <React.StrictMode>
-        {ManagedAuthShell ? <ManagedAuthShell>{app}</ManagedAuthShell> : app}
+        {ManagedAuthShell ? (
+          <ManagedAuthShell>{app}</ManagedAuthShell>
+        ) : requiresSignInGate(window.location.hostname, isElectron) ? null : (
+          app
+        )}
       </React.StrictMode>,
     );
   })

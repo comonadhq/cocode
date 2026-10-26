@@ -40,6 +40,10 @@ import {
   resolveReleaseFeedToken,
   withReleaseFeedAuth,
 } from "../cloud/releaseFeedAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as CliTokenManager from "../cloud/CliTokenManager.ts";
+import * as ServerConfig from "../config.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
 
 export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpdateError", {
   reason: Schema.String,
@@ -241,7 +245,18 @@ export const updateCommand = Command.make("update", {
         assumeYes: flags.yes,
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(CliService.layer(config), ProcessRunner.layer, FetchHttpClient.layer),
+          Layer.mergeAll(
+            CliService.layer(config),
+            ProcessRunner.layer,
+            // The release feed needs this machine's `cocode connect` sign-in.
+            CliTokenManager.layer.pipe(
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ExternalLauncher.layer),
+            ),
+          ).pipe(
+            Layer.provideMerge(FetchHttpClient.layer),
+            Layer.provideMerge(ServerConfig.layer(config)),
+          ),
         ),
       );
     }),
