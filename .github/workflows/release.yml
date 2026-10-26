@@ -844,7 +844,7 @@ jobs:
             echo 'files<<EOF'
             for ext in "${patterns[@]}"; do
               matches=(release-assets/*."$ext")
-              (( ${#matches[@]} > 0 )) && echo "release-assets/*.$ext"
+              if (( ${#matches[@]} > 0 )); then echo "release-assets/*.$ext"; fi
             done
             # Only list APKs when Play has a processed internal build available.
             for apk in release-assets/*.apk; do
