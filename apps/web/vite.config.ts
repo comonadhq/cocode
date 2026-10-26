@@ -19,6 +19,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -71,12 +72,17 @@ const builtDev = process.env.COCODE_BUILT_DEV === "1";
 const bundledDevEnv = process.env.COCODE_BUNDLED_DEV?.trim().toLowerCase();
 const bundledDev = bundledDevEnv === "1" || bundledDevEnv === "true";
 
+// Uploads source maps to Sentry (org comonad, EU) when CI provides an org auth token.
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim() || "";
+
 const buildSourcemap: boolean | "hidden" =
-  sourcemapEnv === "0" || sourcemapEnv === "false"
-    ? false
-    : sourcemapEnv === "hidden"
-      ? "hidden"
-      : true;
+  sentryAuthToken && !sourcemapEnv
+    ? "hidden"
+    : sourcemapEnv === "0" || sourcemapEnv === "false"
+      ? false
+      : sourcemapEnv === "hidden"
+        ? "hidden"
+        : true;
 
 const unitTestProject = {
   extends: true,
@@ -193,6 +199,17 @@ export default defineConfig(() => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       devCompressionPlugin(),
+      sentryAuthToken
+        ? sentryVitePlugin({
+            org: "comonad",
+            project: process.env.SENTRY_PROJECT?.trim() || "cocode-web",
+            url: "https://de.sentry.io/",
+            authToken: sentryAuthToken,
+            release: { name: configuredAppVersion },
+            sourcemaps: { filesToDeleteAfterUpload: ["**/*.map"] },
+            telemetry: false,
+          })
+        : undefined,
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({
