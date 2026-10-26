@@ -72,7 +72,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { COMPOSER_PLACEHOLDER, DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import {
   deriveComposerSendState,
   getAntigravitySendBlockReason,
@@ -3800,9 +3800,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? "Choose a project above to start a thread"
                               : showProviderUnavailable
                                 ? "Enable a provider in Settings to send a message"
-                                : providerDown
-                                  ? COMPOSER_PLACEHOLDER
-                                  : DEFAULT_COMPOSER_PLACEHOLDER
+                                : COMPOSER_PLACEHOLDER
                     }
                     disabled={
                       isConnecting ||
