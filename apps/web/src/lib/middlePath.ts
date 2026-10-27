@@ -13,8 +13,25 @@ export function diffTitlePath(title: HTMLElement): string {
   return title.getAttribute("data-full-path") ?? title.textContent?.trim() ?? "";
 }
 
+interface PathTitle {
+  textContent: string | null;
+  title: string;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+}
+
+function isPathTitle(node: unknown): node is PathTitle {
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    "getAttribute" in node &&
+    "setAttribute" in node &&
+    "textContent" in node
+  );
+}
+
 /** Visible label is the shortened path. title and aria-label keep the full one. */
-function applyMiddleTruncatedPath(title: HTMLElement): void {
+function applyMiddleTruncatedPath(title: PathTitle): void {
   const stored = title.getAttribute("data-full-path");
   const text = title.textContent ?? "";
   const full =
@@ -28,7 +45,10 @@ function applyMiddleTruncatedPath(title: HTMLElement): void {
 }
 
 export function applyMiddleTruncatedPaths(root: ParentNode): void {
-  for (const node of root.querySelectorAll("[data-title]")) {
-    if (node instanceof HTMLElement) applyMiddleTruncatedPath(node);
+  // Pierre paints file titles inside the container shadow root.
+  const shadow = "shadowRoot" in root ? root.shadowRoot : null;
+  const scope = shadow ?? root;
+  for (const node of scope.querySelectorAll("[data-title]")) {
+    if (isPathTitle(node)) applyMiddleTruncatedPath(node);
   }
 }
