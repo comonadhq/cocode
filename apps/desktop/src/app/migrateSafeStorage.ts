@@ -41,28 +41,39 @@ function copyDarwinKeychain(currentAppName: string): void {
   }
 }
 
+/** Chromium's libsecret key is the `application` attribute, not the macOS service/account pair. */
+export function linuxSafeStorageLookupArgs(appName: string): readonly string[] {
+  return ["lookup", "application", appName];
+}
+
+export function linuxSafeStorageStoreArgs(appName: string): readonly string[] {
+  return ["store", "--label", `${appName} Safe Storage`, "application", appName];
+}
+
 function copyLinuxSecret(currentAppName: string): void {
-  const current = safeStorageKeychainItem(currentAppName);
   const present = NodeChildProcess.spawnSync(
     "secret-tool",
-    ["lookup", "service", current.service, "account", current.account],
-    { encoding: "utf8", timeout: 2000 },
+    linuxSafeStorageLookupArgs(currentAppName),
+    {
+      encoding: "utf8",
+      timeout: 2000,
+    },
   );
   if (present.status === 0 && present.stdout.length > 0) return;
   for (const previousAppName of previousSafeStorageAppNames(currentAppName)) {
-    const legacy = safeStorageKeychainItem(previousAppName);
-    if (current.service === legacy.service) continue;
     const legacySecret = NodeChildProcess.spawnSync(
       "secret-tool",
-      ["lookup", "service", legacy.service, "account", legacy.account],
+      linuxSafeStorageLookupArgs(previousAppName),
       { encoding: "utf8", timeout: 2000 },
     );
     if (legacySecret.status !== 0 || legacySecret.stdout.length === 0) continue;
-    NodeChildProcess.spawnSync(
-      "secret-tool",
-      ["store", "--label", current.service, "service", current.service, "account", current.account],
-      { input: legacySecret.stdout, encoding: "utf8", timeout: 2000 },
-    );
+    const secret = legacySecret.stdout.replace(/\n$/, "");
+    if (secret.length === 0) continue;
+    NodeChildProcess.spawnSync("secret-tool", linuxSafeStorageStoreArgs(currentAppName), {
+      input: secret,
+      encoding: "utf8",
+      timeout: 2000,
+    });
     return;
   }
 }
