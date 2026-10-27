@@ -62,6 +62,7 @@ import {
   type RenderablePatch,
 } from "~/lib/diffRendering";
 import { APP_BASE_NAME } from "~/branding";
+import { diffTitlePath } from "~/lib/middlePath";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { createPullRequestDiffFileContentsLoader } from "~/lib/diffFileContents";
@@ -1414,7 +1415,8 @@ function PullRequestCodeTab({
               }
               if (node.hasAttribute("data-viewed-toggle")) return;
               if (node.hasAttribute("data-diffs-header")) {
-                const filePath = node.querySelector("[data-title]")?.textContent?.trim();
+                const title = node.querySelector("[data-title]");
+                const filePath = title instanceof HTMLElement ? diffTitlePath(title) : "";
                 if (filePath === undefined || filePath === "") return;
                 const item = items.find(
                   (candidate) => resolveFileDiffPath(candidate.fileDiff) === filePath,

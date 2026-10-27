@@ -1,18 +1,19 @@
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { parseDiffFromFile } from "@pierre/diffs";
 import type { FileDiffMetadata } from "@pierre/diffs/types";
-import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
+import { READABLE_DARK_THEME_NAME, READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
 
 export const DIFF_THEME_NAMES = {
   light: "pierre-light",
   dark: "pierre-dark",
   readableLight: READABLE_LIGHT_THEME_NAME,
+  readableDark: READABLE_DARK_THEME_NAME,
 } as const;
 
 export type DiffThemeName = (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES];
 
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  if (theme === "dark") return DIFF_THEME_NAMES.dark;
+  if (theme === "dark") return DIFF_THEME_NAMES.readableDark;
   // The New design (data-redesign on <html>) keeps light syntax readable on every code surface.
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-redesign")
     ? DIFF_THEME_NAMES.readableLight

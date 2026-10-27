@@ -46,6 +46,7 @@ import {
   resolveDiffThemeName,
   resolveFileDiffPath,
 } from "../lib/diffRendering";
+import { diffTitlePath } from "../lib/middlePath";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { areAllDiffFilesCollapsed, toggleAllDiffFiles } from "../lib/diffCollapse";
 import { useWorkspaceMutationRefresh } from "../hooks/useWorkspaceMutationRefresh";
@@ -1055,7 +1056,7 @@ export default function DiffPanel({
                       (node): node is HTMLElement =>
                         node instanceof HTMLElement && node.hasAttribute("data-title"),
                     );
-                    const filePath = title?.textContent;
+                    const filePath = title ? diffTitlePath(title) : "";
                     if (filePath) {
                       openDiffFile(filePath);
                       return;
@@ -1064,7 +1065,9 @@ export default function DiffPanel({
                       (node): node is HTMLElement =>
                         node instanceof HTMLElement && node.hasAttribute("data-diffs-header"),
                     );
-                    const headerFilePath = header?.querySelector("[data-title]")?.textContent;
+                    const headerTitle = header?.querySelector("[data-title]");
+                    const headerFilePath =
+                      headerTitle instanceof HTMLElement ? diffTitlePath(headerTitle) : "";
                     if (!headerFilePath) return;
                     const file = codeViewFiles.find(
                       (candidate) => candidate.filePath === headerFilePath,
@@ -1077,7 +1080,7 @@ export default function DiffPanel({
                       (node): node is HTMLElement =>
                         node instanceof HTMLElement && node.hasAttribute("data-title"),
                     );
-                    const filePath = title?.textContent?.trim();
+                    const filePath = title ? diffTitlePath(title) : "";
                     if (!filePath) return;
                     event.preventDefault();
                     onFileContextMenu(
