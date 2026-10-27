@@ -76,7 +76,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   animateSidebarLayoutChanges,
   hasUnseenCompletion,
-  formatSnoozedUntilLabel,
+  visibleSnoozeLabel,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarThreadStatus,
@@ -263,6 +263,8 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const nowMinute = useNowMinute();
+  const snoozeLabel = visibleSnoozeLabel(thread, nowMinute);
   return (
     <ThreadHoverCardPopup side="right" align="start" sideOffset={4}>
       <ThreadHoverCard
@@ -290,12 +292,10 @@ function SidebarThreadTooltip({
             <div className="min-w-0 truncate text-foreground/75">{environmentLabel}</div>
           </div>
         ) : null}
-        {thread.snoozedUntil != null && formatSnoozedUntilLabel(thread.snoozedUntil) !== null ? (
+        {snoozeLabel !== null ? (
           <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
             <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
-            <div className="min-w-0 truncate">
-              {formatSnoozedUntilLabel(thread.snoozedUntil)?.label}
-            </div>
+            <div className="min-w-0 truncate">{snoozeLabel.label}</div>
           </div>
         ) : null}
         {thread.branch ? (
@@ -970,7 +970,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   const snoozedUntilLabel =
-    thread.snoozedUntil != null ? formatSnoozedUntilLabel(thread.snoozedUntil) : null;
+    variantAction === "unsnooze" ? visibleSnoozeLabel(thread, snoozeGateNow) : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: snoozedUntilLabel?.label ?? topStatus?.label ?? null,
@@ -1199,6 +1199,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />
                       ) : topStatus?.icon === "failed" ? (
                         <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "approval" ? (
+                        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "input" ? (
+                        <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "request" ? (
+                        <UserRoundIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "waiting" ? (
+                        <CircleDotDashedIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : null}
+                      {topStatus?.icon === "approval" ||
+                      topStatus?.icon === "input" ||
+                      topStatus?.icon === "request" ||
+                      topStatus?.icon === "waiting" ? (
+                        <span className={cn("font-sans", topStatus.className)}>
+                          {topStatus.label}
+                        </span>
                       ) : null}
                       <RelativeTimeLabel
                         timestamp={

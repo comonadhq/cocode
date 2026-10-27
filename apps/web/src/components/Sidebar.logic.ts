@@ -63,6 +63,15 @@ export function formatSnoozedUntilLabel(
   return { label: `Snoozed until ${time}`, time };
 }
 
+/** A leftover snoozedUntil still sits on threads that woke early or already expired. */
+export function visibleSnoozeLabel(
+  thread: ThreadSnoozeShell,
+  now: string,
+): { readonly label: string; readonly time: string } | null {
+  if (thread.snoozedUntil == null || !effectiveSnoozed(thread, { now })) return null;
+  return formatSnoozedUntilLabel(thread.snoozedUntil);
+}
+
 export function resolveSidebarRowAccessibility(input: {
   readonly title: string;
   readonly statusLabel: string | null;

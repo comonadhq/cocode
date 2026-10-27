@@ -34,6 +34,7 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   formatSnoozedUntilLabel,
+  visibleSnoozeLabel,
 } from "./Sidebar.logic";
 import { threadSearchMatchKey } from "@cocode/client-runtime/state/thread-search";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
@@ -1364,5 +1365,28 @@ describe("formatSnoozedUntilLabel", () => {
       time,
     });
     expect(formatSnoozedUntilLabel("not-a-date")).toBeNull();
+  });
+});
+
+describe("visibleSnoozeLabel", () => {
+  const snoozedUntil = "2026-10-27T18:00:00.000Z";
+  const shell = {
+    snoozedUntil,
+    snoozedAt: "2026-10-27T12:00:00.000Z",
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+  };
+
+  it("names a snooze that is still in force", () => {
+    expect(visibleSnoozeLabel(shell, "2026-10-27T13:00:00.000Z")?.label).toBe(
+      formatSnoozedUntilLabel(snoozedUntil)?.label,
+    );
+  });
+
+  it("stays quiet after the thread wakes or the timer passes", () => {
+    expect(
+      visibleSnoozeLabel({ ...shell, hasPendingApprovals: true }, "2026-10-27T13:00:00.000Z"),
+    ).toBeNull();
+    expect(visibleSnoozeLabel(shell, "2026-10-27T19:00:00.000Z")).toBeNull();
   });
 });
