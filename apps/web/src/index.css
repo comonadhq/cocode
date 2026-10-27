@@ -1194,7 +1194,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
   --sidebar-control-surface: var(--brand-card);
   --sidebar-row-hover: var(--brand-card);
   --sidebar-row-active: var(--brand-card);
-  --sidebar-row-selected: var(--brand-surface);
+  --sidebar-row-selected: var(--color-neutral-900);
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
   --code-background: var(--brand-surface);
@@ -1228,7 +1228,7 @@ html[data-theme-id]:not(.dark) {
   --sidebar-control-surface: var(--brand-card);
   --sidebar-row-hover: var(--brand-card);
   --sidebar-row-active: var(--brand-card);
-  --sidebar-row-selected: var(--brand-surface);
+  --sidebar-row-selected: var(--color-neutral-900);
   --sidebar-border: var(--brand-border);
   --sidebar-stage-fade: var(--sidebar);
 }
@@ -1257,16 +1257,37 @@ html.dark[data-redesign][data-diff-color-scheme="blue-orange"] {
 
 /* New design: sections in the provider detail pane sit flat in its card instead of nesting
    cards inside it. Headings and row dividers still separate them. */
-[data-redesign] [data-provider-detail] [data-slot="settings-group"] {
+[data-provider-detail] [data-slot="settings-group"] {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
 
-/* New design: a diff header's copy button shows on file hover or focus. */
+/* Copy stays hidden until the file is hovered or the control is focused. Touch has no hover, so it stays. */
 @media (hover: hover) {
-  [data-redesign] diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
+  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
     opacity: 0;
+  }
+}
+
+@keyframes thread-running-dot {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.35;
+  }
+}
+
+.thread-running-dot {
+  animation: thread-running-dot 1.6s steps(2, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-running-dot {
+    animation: none;
   }
 }
 
@@ -1699,6 +1720,9 @@ body {
 @layer base {
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
+  }
+  :where(svg.lucide.size-5[stroke-width="2"]) {
+    stroke-width: 1.5;
   }
 }
 

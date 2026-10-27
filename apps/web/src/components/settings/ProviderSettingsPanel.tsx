@@ -1074,7 +1074,7 @@ export function EnvironmentProviderSettings({
             {selectedRow ? (
               <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
-                <div className="space-y-6 p-4 redesign:px-0">
+                <div className="space-y-6 px-0 py-4">
                   {renderProviderInstance(selectedRow, "editor")}
                 </div>
               </ScrollArea>

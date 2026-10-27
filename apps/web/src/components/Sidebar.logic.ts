@@ -53,6 +53,16 @@ export function shouldNavigateAfterThreadPark(input: {
 const THREAD_SELECTION_SAFE_SELECTOR = "[data-thread-item], [data-thread-selection-safe]";
 const THREAD_JUMP_HINT_SHOW_DELAY_MS = 200;
 
+/** Local clock time, so the row can say "Snoozed until 14:00" without a relative duration. */
+export function formatSnoozedUntilLabel(
+  snoozedUntil: string,
+): { readonly label: string; readonly time: string } | null {
+  const wake = new Date(snoozedUntil);
+  if (Number.isNaN(wake.getTime())) return null;
+  const time = `${String(wake.getHours()).padStart(2, "0")}:${String(wake.getMinutes()).padStart(2, "0")}`;
+  return { label: `Snoozed until ${time}`, time };
+}
+
 export function resolveSidebarRowAccessibility(input: {
   readonly title: string;
   readonly statusLabel: string | null;

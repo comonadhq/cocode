@@ -33,6 +33,7 @@ import {
   type SidebarListMarker,
   type SidebarSection,
   resolveSidebarDropVerb,
+  formatSnoozedUntilLabel,
 } from "./Sidebar.logic";
 import { threadSearchMatchKey } from "@cocode/client-runtime/state/thread-search";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
@@ -1350,5 +1351,18 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, widensScope: false });
+  });
+});
+
+describe("formatSnoozedUntilLabel", () => {
+  it("names the local clock time", () => {
+    const snoozedUntil = "2026-10-27T14:00:00.000Z";
+    const wake = new Date(snoozedUntil);
+    const time = `${String(wake.getHours()).padStart(2, "0")}:${String(wake.getMinutes()).padStart(2, "0")}`;
+    expect(formatSnoozedUntilLabel(snoozedUntil)).toEqual({
+      label: `Snoozed until ${time}`,
+      time,
+    });
+    expect(formatSnoozedUntilLabel("not-a-date")).toBeNull();
   });
 });
