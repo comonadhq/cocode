@@ -42,8 +42,7 @@ export function filePreviewKind(
   const name = file.name.toLowerCase();
   const extension = name.slice(name.lastIndexOf("."));
   const generic = !mime || mime === "application/octet-stream" || mime === "text/plain";
-  // Existing clients only render text, markdown, and HTML for these kinds.
-  const richDocuments = options?.richDocuments === true;
+  const richDocuments = options?.richDocuments !== false;
   const office = richDocuments ? officePreviewKind(file) : null;
   if (office) return office;
   const binary = binaryPreviewKind(file);
@@ -106,7 +105,7 @@ const BINARY_MIME_TYPES = new Map([
   [".db", "application/vnd.sqlite3"],
 ]);
 
-function binaryPreviewKind(file: {
+export function binaryPreviewKind(file: {
   readonly name: string;
   readonly mimeType?: string;
 }): "archive" | "sqlite" | null {
@@ -191,6 +190,13 @@ const BROWSER_MIME_TYPE_BY_EXTENSION = new Map([
   [".pdf", "application/pdf"],
 ]);
 
+const FONT_MIME_TYPE_BY_EXTENSION = new Map([
+  [".ttf", "font/ttf"],
+  [".otf", "font/otf"],
+  [".woff", "font/woff"],
+  [".woff2", "font/woff2"],
+]);
+
 export function isWorkspaceFontPreviewPath(path: string): boolean {
   return /\.(ttf|otf|woff2?)$/i.test(path);
 }
@@ -201,6 +207,11 @@ export function hostPreviewMimeTypeFromExtension(extension: string): string | nu
     mediaMimeTypeFromExtension(extension) ??
     audioMimeTypeFromExtension(extension) ??
     BROWSER_MIME_TYPE_BY_EXTENSION.get(extension.toLowerCase()) ??
+    FONT_MIME_TYPE_BY_EXTENSION.get(extension.toLowerCase()) ??
+    BINARY_MIME_TYPES.get(extension.toLowerCase()) ??
+    (Object.hasOwn(OFFICE_MIME_TYPES, extension.toLowerCase().slice(1))
+      ? OFFICE_MIME_TYPES[extension.toLowerCase().slice(1) as OfficePreviewKind]
+      : null) ??
     null
   );
 }
@@ -220,5 +231,11 @@ export function isWorkspaceVideoPreviewPath(path: string): boolean {
 }
 
 export function isWorkspacePreviewEntryPath(path: string): boolean {
-  return isWorkspaceBrowserPreviewPath(path) || isWorkspaceImagePreviewPath(path);
+  return (
+    isWorkspaceBrowserPreviewPath(path) ||
+    isWorkspaceImagePreviewPath(path) ||
+    isWorkspaceFontPreviewPath(path) ||
+    officePreviewKind({ name: path }) !== null ||
+    binaryPreviewKind({ name: path }) !== null
+  );
 }

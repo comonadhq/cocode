@@ -221,8 +221,22 @@ describe("AssetAccess", () => {
         ["recording.webm", "video/webm"],
         ["report.html", "text/html"],
         ["report.pdf", "application/pdf"],
+        ["notes.odt", "application/vnd.oasis.opendocument.text"],
+        ["budget.ods", "application/vnd.oasis.opendocument.spreadsheet"],
+        ["slides.odp", "application/vnd.oasis.opendocument.presentation"],
+        ["notes.rtf", "application/rtf"],
+        ["book.epub", "application/epub+zip"],
+        ["analysis.ipynb", "application/x-ipynb+json"],
         ["tone.wav", "audio/wav"],
         ["tone.webm-audio", "audio/webm"],
+        ["archive.zip", "application/zip"],
+        ["archive.jar", "application/java-archive"],
+        ["archive.tar", "application/x-tar"],
+        ["archive.gz", "application/gzip"],
+        ["archive.tgz", "application/gzip"],
+        ["data.sqlite", "application/vnd.sqlite3"],
+        ["data.sqlite3", "application/vnd.sqlite3"],
+        ["data.db", "application/vnd.sqlite3"],
       ] as const) {
         const filePath = path.join(outside, name);
         yield* fs.writeFileString(filePath, "media");
@@ -1022,7 +1036,35 @@ describe("AssetAccess", () => {
         path.join(assetsDirectory, "private.docx"),
         "private document",
       );
-      for (const extension of ["pdf", "png", "bmp", "heic", "tif", "tiff"]) {
+      for (const extension of [
+        "pdf",
+        "odt",
+        "ods",
+        "odp",
+        "rtf",
+        "epub",
+        "ipynb",
+        "png",
+        "bmp",
+        "heic",
+        "tif",
+        "tiff",
+        "docx",
+        "xlsx",
+        "pptx",
+        "ttf",
+        "otf",
+        "woff",
+        "woff2",
+        "zip",
+        "jar",
+        "tar",
+        "gz",
+        "tgz",
+        "sqlite",
+        "sqlite3",
+        "db",
+      ]) {
         const name = `preview.${extension}`;
         const filePath = path.join(assetsDirectory, name);
         const siblingName = `other.${extension}`;
@@ -1049,19 +1091,6 @@ describe("AssetAccess", () => {
           expect(yield* resolveAsset(token, `../${name}`)).toBeNull();
         }
       }
-      for (const name of ["archive.zip", "notes.docx", "specimen.ttf", "data.sqlite"]) {
-        const filePath = path.join(assetsDirectory, name);
-        yield* fileSystem.writeFileString(filePath, "later");
-        const error = yield* issueAssetUrl({
-          resource: {
-            _tag: "workspace-file",
-            threadId: ThreadId.make("thread-1"),
-            path: filePath,
-          },
-          workspaceRoot: root,
-        }).pipe(Effect.flip);
-        expect(error).toBeInstanceOf(AssetPreviewTypeValidationError);
-      }
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -1076,6 +1105,19 @@ describe("AssetAccess", () => {
       for (const name of [
         "icon#v2.png",
         "report#draft.pdf",
+        "report.docx",
+        "workbook.xlsx",
+        "slides.pptx",
+        "notes.odt",
+        "budget.ods",
+        "slides.odp",
+        "notes.rtf",
+        "book.epub",
+        "analysis.ipynb",
+        "specimen.ttf",
+        "specimen.otf",
+        "specimen.woff",
+        "specimen.woff2",
         "image.bmp",
         "image.heic",
         "image.tif",
@@ -1167,7 +1209,19 @@ describe("AssetAccess", () => {
         ["pdf", "application/pdf"],
         ["svg", "image/svg+xml"],
         ["bmp", "image/bmp"],
+        ["ttf", "font/ttf"],
+        ["otf", "font/otf"],
+        ["woff", "font/woff"],
+        ["woff2", "font/woff2"],
         ["weba", "audio/webm"],
+        ["zip", "application/zip"],
+        ["jar", "application/java-archive"],
+        ["tar", "application/x-tar"],
+        ["gz", "application/gzip"],
+        ["tgz", "application/gzip"],
+        ["sqlite", "application/vnd.sqlite3"],
+        ["sqlite3", "application/vnd.sqlite3"],
+        ["db", "application/vnd.sqlite3"],
       ] as const) {
         const attachmentId = `thread-1-00000000-0000-4000-8000-000000000001-${extension}`;
         const attachmentPath = path.join(config.attachmentsDir, `${attachmentId}.${extension}`);

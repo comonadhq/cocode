@@ -26,9 +26,9 @@ describe("workspace file previews", () => {
     const name = `files#draft/sample.${extension.toUpperCase()}`;
     expect(filePreviewKind({ name, mimeType: "application/octet-stream" })).toBe(kind);
     expect(filePreviewKind({ name: "download", mimeType })).toBe(kind);
-    expect(isWorkspacePreviewEntryPath(name)).toBe(false);
+    expect(isWorkspacePreviewEntryPath(name)).toBe(true);
     expect(isWorkspacePreviewEntryPath(`${name}?download=1`)).toBe(false);
-    expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBeNull();
+    expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(mimeType);
   });
   it("recognizes compound archives and MIME aliases", () => {
     expect(filePreviewKind({ name: "archive.tar.gz" })).toBe("archive");
@@ -40,20 +40,12 @@ describe("workspace file previews", () => {
     "previews %s fonts through signed host assets",
     (extension) => {
       expect(
-        filePreviewKind(
-          { name: `sample.${extension}`, mimeType: "application/octet-stream" },
-          { richDocuments: true },
-        ),
+        filePreviewKind({ name: `sample.${extension}`, mimeType: "application/octet-stream" }),
       ).toBe("font");
-      expect(
-        filePreviewKind(
-          { name: "download", mimeType: `font/${extension}` },
-          { richDocuments: true },
-        ),
-      ).toBe("font");
+      expect(filePreviewKind({ name: "download", mimeType: `font/${extension}` })).toBe("font");
       expect(isWorkspaceFontPreviewPath(`/tmp/sample.${extension.toUpperCase()}`)).toBe(true);
-      expect(isWorkspacePreviewEntryPath(`sample.${extension}`)).toBe(false);
-      expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBeNull();
+      expect(isWorkspacePreviewEntryPath(`sample.${extension}`)).toBe(true);
+      expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(`font/${extension}`);
       expect(isWorkspaceFontPreviewPath(`sample.${extension}?download=1`)).toBe(false);
       expect(filePreviewKind({ name: `sample.${extension}`, mimeType: "application/zip" })).toBe(
         "archive",
@@ -84,12 +76,10 @@ describe("workspace file previews", () => {
     ["analysis.ipynb", "ipynb", "application/x-ipynb+json"],
   ])("recognizes Office assets at literal path %s", (name, kind, mimeType) => {
     expect(officePreviewKind({ name })).toBe(kind);
-    expect(
-      filePreviewKind({ name, mimeType: "application/octet-stream" }, { richDocuments: true }),
-    ).toBe(kind);
-    expect(isWorkspacePreviewEntryPath(name)).toBe(false);
-    expect(hostPreviewMimeTypeFromExtension(`.${kind}`)).toBeNull();
-    expect(filePreviewKind({ name: "download", mimeType }, { richDocuments: true })).toBe(kind);
+    expect(filePreviewKind({ name, mimeType: "application/octet-stream" })).toBe(kind);
+    expect(isWorkspacePreviewEntryPath(name)).toBe(true);
+    expect(hostPreviewMimeTypeFromExtension(`.${kind}`)).toBe(mimeType);
+    expect(filePreviewKind({ name: "download", mimeType })).toBe(kind);
     expect(filePreviewKind({ name, mimeType: "application/zip" })).toBe("archive");
   });
   // regression: #10311 previews classify by the literal filename, not URL-like suffixes
@@ -180,23 +170,7 @@ describe("attachment preview classification", () => {
     ["misleading.json", "application/pdf", "pdf"],
     ["misleading.pdf", "application/zip", "archive"],
   ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
-    const rich = ["mermaid", "font", "rtf", "ipynb"].includes(expected);
-    expect(filePreviewKind({ name, mimeType }, rich ? { richDocuments: true } : undefined)).toBe(
-      expected,
-    );
-  });
-  it("keeps notebook and mermaid source as text until a viewer opts in", () => {
-    expect(filePreviewKind({ name: "analysis.ipynb", mimeType: "application/json" })).toBe("text");
-    expect(filePreviewKind({ name: "diagram.mmd", mimeType: "text/plain" })).toBe("text");
-    expect(
-      filePreviewKind(
-        { name: "analysis.ipynb", mimeType: "application/json" },
-        { richDocuments: true },
-      ),
-    ).toBe("ipynb");
-    expect(
-      filePreviewKind({ name: "diagram.mmd", mimeType: "text/plain" }, { richDocuments: true }),
-    ).toBe("mermaid");
+    expect(filePreviewKind({ name, mimeType })).toBe(expected);
   });
   it("rejects binary and invalid UTF-8 data", () => {
     expect(() => decodeFilePreviewText(new Uint8Array([65, 0, 66]))).toThrow("binary");
