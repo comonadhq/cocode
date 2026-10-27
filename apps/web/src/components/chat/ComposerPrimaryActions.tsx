@@ -377,19 +377,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           }
         >
           <Minimize2Icon aria-hidden="true" />
-          {/* The new design keeps the token count in the tooltip so the permission label keeps its room. */}
-          {redesign ? (
-            keepFullHistory ? (
-              "Keep full"
-            ) : (
-              "Compact next"
-            )
-          ) : (
-            <>
-              {keepFullHistory ? "Full" : "Compact"}
-              <span>{compactTokens}</span>
-            </>
-          )}
+          {redesign ? (keepFullHistory ? "Keep" : "Compact") : keepFullHistory ? "Full" : "Compact"}
+          <span className={redesign ? "text-muted-foreground" : undefined}>{compactTokens}</span>
         </TooltipTrigger>
         <TooltipPopup>
           <div>
