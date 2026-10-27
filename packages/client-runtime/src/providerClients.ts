@@ -2,6 +2,7 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
+  isProviderDriverKind,
   ProviderDriverKind,
 } from "@cocode/contracts";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
@@ -44,6 +45,10 @@ export const providerClients = makeProviderClientRegistry([
   piClient,
   acpRegistryClient,
 ]);
+
+export function getProviderClient(driver: string | null | undefined) {
+  return isProviderDriverKind(driver) ? providerClients.get(driver) : undefined;
+}
 
 export function resolveModelShortName(
   model: { readonly name: string; readonly shortName?: string | undefined },

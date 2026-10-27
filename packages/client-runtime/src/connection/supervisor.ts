@@ -532,7 +532,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           break;
         case "Wakeup":
           // An attempt that ran into a long suspension is likely stuck.
-          if (ConnectionWakeups.isLongApplicationResume(next.reason)) {
+          if (next.reason === "application-active-long") {
             return true;
           }
           if (next.reason === "credentials-changed" && usesRelay) {
@@ -578,7 +578,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
 
   const isLongResume = (signal: SupervisorSignal) =>
-    signal._tag === "Wakeup" && ConnectionWakeups.isLongApplicationResume(signal.reason);
+    signal._tag === "Wakeup" && signal.reason === "application-active-long";
 
   const answersQuickly = (routeKind: ConnectionRouteKind | undefined) =>
     routeKind === "loopback" || routeKind === "lan";
@@ -599,7 +599,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         // After a long suspension the data on screen is stale, so a slow
         // answer reconnects as quickly as a missing one, even on a remote
         // route where a reconnect takes longer than the wait it replaces.
-        if (ConnectionWakeups.isLongApplicationResume(next.reason)) {
+        if (next.reason === "application-active-long") {
           return QUICK_CONNECTION_PROBE_TIMEOUT;
         }
         if (next.reason !== "application-active-probe" && next.reason !== "network-changed") {
