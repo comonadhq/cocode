@@ -1587,10 +1587,6 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__cocode__list_scheduled_tasks",
   "mcp__cocode__cocode_thread_list",
   "mcp__cocode__cocode_thread_wait",
-  "mcp__cocode__cocode_pending_request_list",
-  "mcp__cocode__cocode_pending_request_read",
-  "mcp__cocode__cocode_thread_configuration",
-  "mcp__cocode__cocode_thread_transfers",
   "mcp__cocode__cocode_worktree_status",
   "mcp__cocode__cocode_worktree_list",
   "mcp__cocode__cocode_project_list",
@@ -1598,8 +1594,6 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__cocode__cocode_thread_search",
   "mcp__cocode__cocode_preview_list",
   "mcp__cocode__cocode_environment_read",
-  "mcp__cocode__cocode_queue_list",
-  "mcp__cocode__cocode_queue_read",
   "mcp__cocode__html_preview",
   "mcp__cocode__html_render",
 ];
@@ -7263,8 +7257,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                         yield* Ref.get(awaitedBackgroundTasksByNativeThread),
                         nativeThreadId,
                       );
+                // A stopped turn that wrote to the transcript moved past the pinned head.
                 const clearConversationHead =
-                  input.status === "completed" &&
+                  (input.status === "completed" || input.context.nativeMessageCursor !== null) &&
                   input.context.input.providerThread.nativeConversationHeadRef !== null;
                 const goal =
                   nativeThreadId === null ? undefined : goalsByNativeThread.get(nativeThreadId);

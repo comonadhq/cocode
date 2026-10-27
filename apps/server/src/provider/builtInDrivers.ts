@@ -3,6 +3,7 @@ import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/Antigrav
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@cocode/provider-cursor/server";
+import { FxDriver, type FxDriverEnv } from "@cocode/provider-fx/server";
 import { GrokDriver, type GrokDriverEnv } from "@cocode/provider-grok/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@cocode/provider-opencode/server";
 import { MuseDriver, type MuseDriverEnv } from "@cocode/provider-muse/server";
@@ -18,6 +19,7 @@ export type BuiltInDriversEnv =
   | ClaudeDriverEnv
   | CodexDriverEnv
   | CursorDriverEnv
+  | FxDriverEnv
   | GrokDriverEnv
   | OpenCodeDriverEnv
   | PiDriverEnv
@@ -28,6 +30,7 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   ClaudeDriver,
   CursorDriver,
   GrokDriver,
+  FxDriver,
   OpenCodeDriver,
   AntigravityDriver,
   PiDriver,
