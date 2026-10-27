@@ -2662,6 +2662,13 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? BRAND_NAME);
 }
 
+const NOTARIZATION_ATTEMPTS = 3;
+
+/** Apple's notary POST often times out after the app is already signed. Other notarization failures are real. */
+export function isTransientNotarizationTimeout(output: string): boolean {
+  return output.includes("Failed to notarize") && /request timed out/i.test(output);
+}
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2678,9 +2685,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
+  const productName = resolveDesktopProductName(version);
   const buildConfig: Record<string, unknown> = {
     appId: DESKTOP_APP_ID,
-    productName: resolveDesktopProductName(version),
+    productName,
+    // Filenames stay CoCode-${version}-${arch}.${ext} so a v0.1.5 install still matches the feed.
     artifactName: "CoCode-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     files: [
@@ -2733,6 +2742,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
+        CFBundleDisplayName: productName,
+        CFBundleName: productName,
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
@@ -2778,7 +2789,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
       // Finder caches DMG backgrounds by volume name; give each installer its own.
-      title: `${resolveDesktopProductName(version)} ${version} Installer`,
+      title: `${productName} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
       window: {
         width: 640,
@@ -3870,17 +3881,34 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     "never",
   ];
   const builderCommand = yield* resolveSpawnCommand("vp", builderArgs, { env: buildEnv });
-  yield* runCommand(
-    ChildProcess.make(builderCommand.command, builderCommand.args, {
-      cwd: repoRoot,
-      env: buildEnv,
-      shell: builderCommand.shell,
-    }),
-    {
-      label: `vp exec --filter @cocode/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
-      verbose: options.verbose,
-    },
-  );
+  const builderLabel = `vp exec --filter @cocode/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`;
+  for (let attempt = 1; attempt <= NOTARIZATION_ATTEMPTS; attempt++) {
+    const failure = yield* runCommand(
+      ChildProcess.make(builderCommand.command, builderCommand.args, {
+        cwd: repoRoot,
+        env: buildEnv,
+        shell: builderCommand.shell,
+      }),
+      {
+        label: builderLabel,
+        verbose: options.verbose,
+      },
+    ).pipe(
+      Effect.as(null),
+      Effect.catchTags({
+        BuildCommandFailedError: (error) => Effect.succeed(error),
+      }),
+    );
+    if (failure === null) break;
+    const output = `${failure.stdoutTail ?? ""}\n${failure.stderrTail ?? ""}`;
+    if (attempt === NOTARIZATION_ATTEMPTS || !isTransientNotarizationTimeout(output)) {
+      return yield* failure;
+    }
+    yield* Effect.logWarning(
+      `[desktop-artifact] Notarization request timed out; retrying electron-builder (attempt ${attempt + 1} of ${NOTARIZATION_ATTEMPTS}).`,
+    );
+    yield* Effect.sleep(Duration.seconds(15));
+  }
 
   const stageDistDir = path.join(stageAppDir, "dist");
   if (!(yield* fs.exists(stageDistDir))) {

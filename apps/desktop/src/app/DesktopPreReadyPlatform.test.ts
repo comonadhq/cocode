@@ -155,7 +155,7 @@ describe("DesktopPreReadyPlatform", () => {
         const identity = yield* Effect.promise(() => portalIdentity);
         assert.equal(identity.desktopName, "uk.co.comonad.cocode.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/Applications/current.AppImage %U");
-        assert.include(identity.desktopEntry ?? "", "Name=CoCode (Beta)");
+        assert.match(identity.desktopEntry ?? "", /^Name=CoCode$/m);
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/cocode;");
         assert.include(
           identity.desktopEntry ?? "",

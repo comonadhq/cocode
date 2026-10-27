@@ -10,6 +10,7 @@ import {
   applyLegacyEnv,
   legacySafeStorageAppName,
   migrateLegacyHomeDirectory,
+  previousSafeStorageAppNames,
   prepareProcessLegacyIdentity,
   safeStorageKeychainItem,
 } from "./legacyIdentity.ts";
@@ -73,6 +74,13 @@ describe("safe storage names", () => {
       service: "CoCode Beta Safe Storage",
       account: "CoCode Beta",
     });
+    expect(previousSafeStorageAppNames("CoCode")).toEqual([
+      "CoCode Beta",
+      "T3 Code Beta",
+      "T3 Code",
+    ]);
+    expect(previousSafeStorageAppNames("CoCode Beta")).toEqual(["T3 Code Beta"]);
+    expect(previousSafeStorageAppNames("CoCode Nightly")).toEqual(["T3 Code Nightly"]);
   });
 });
 

@@ -28,6 +28,7 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   createBuildConfig,
+  isTransientNotarizationTimeout,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   MissingMacPasskeyDomainConfigurationError,
@@ -509,6 +510,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
+      assert.equal(release.appId, "uk.co.comonad.cocode");
+      assert.equal(release.productName, "CoCode");
+      assert.equal(release.artifactName, "CoCode-${version}-${arch}.${ext}");
+      assert.equal(
+        (release.mac as { extendInfo: { CFBundleDisplayName: string; CFBundleName: string } })
+          .extendInfo.CFBundleDisplayName,
+        "CoCode",
+      );
+      assert.equal(
+        (release.mac as { extendInfo: { CFBundleName: string } }).extendInfo.CFBundleName,
+        "CoCode",
+      );
+      assert.equal((release.dmg as { title: string }).title, "CoCode 0.0.33 Installer");
       assert.deepStrictEqual(release.publish, [
         {
           provider: "generic",
@@ -516,6 +530,20 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         },
       ]);
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it.effect("retries electron-builder only after a notarization timeout", () =>
+    Effect.sync(() => {
+      assert.isTrue(
+        isTransientNotarizationTimeout(
+          "Failed to notarize via notarytool. Error: HTTPError: The request timed out.",
+        ),
+      );
+      assert.isFalse(
+        isTransientNotarizationTimeout("Failed to notarize via notarytool. Error: status 400"),
+      );
+      assert.isFalse(isTransientNotarizationTimeout("The request timed out."));
+    }),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
