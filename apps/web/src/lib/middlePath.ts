@@ -46,7 +46,7 @@ function applyMiddleTruncatedPath(title: PathTitle): void {
 
 export function applyMiddleTruncatedPaths(root: ParentNode): void {
   // Pierre paints file titles inside the container shadow root.
-  const shadow = "shadowRoot" in root ? root.shadowRoot : null;
+  const shadow = (root as { readonly shadowRoot?: ParentNode | null }).shadowRoot;
   const scope = shadow ?? root;
   for (const node of scope.querySelectorAll("[data-title]")) {
     if (isPathTitle(node)) applyMiddleTruncatedPath(node);
