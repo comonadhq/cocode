@@ -1,185 +1,29 @@
-import { ManagedRelay, setManagedRelaySession } from "@cocode/client-runtime/relay";
-import {
-  reportAtomCommandResult,
-  settleAsyncResult,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@cocode/client-runtime/state/runtime";
-import * as Effect from "effect/Effect";
 import { type ReactNode, useEffect, useRef } from "react";
 
-import { runtime } from "../../lib/runtime";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { useAtomCommand } from "../../state/use-atom-command";
 import {
-  getComposerCloudAccountId,
-  restoreCloudComposerDrafts,
-} from "../../state/use-composer-drafts";
-import {
-  releaseAgentAwarenessRelayTokenProvider,
-  setAgentAwarenessRelayTokenProvider,
-  unregisterAgentAwarenessDeviceForCurrentUser,
-} from "../agent-awareness/remoteRegistration";
-import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
+  cloudAccountService,
+  createSupabaseAccountSource,
+  deactivateCloudRelayAccount,
+} from "./cloudAccountService";
 import { resolveCloudPublicConfig } from "./publicConfig";
-import { useAuth, SupabaseAuthProvider } from "./supabaseAuth";
-import { removeCloudEnvironments } from "./cloud-drafts";
+import { SupabaseAuthProvider, useAuth } from "./supabaseAuth";
 
-function resetManagedRelayTokenCache() {
-  return settleAsyncResult(() =>
-    runtime.runPromiseExit(
-      ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
-    ),
-  );
-}
-
-export function deactivateCloudRelayAccount(): void {
-  setAgentAwarenessRelayTokenProvider(null);
-  setManagedRelaySession(appAtomRegistry, null);
-}
-
-export function activateCloudRelayAccount(
-  accountId: string,
-  tokenProvider: () => Promise<string | null>,
-): void {
-  setAgentAwarenessRelayTokenProvider(tokenProvider, accountId);
-  setManagedRelaySession(appAtomRegistry, {
-    accountId,
-    readClerkToken: tokenProvider,
-  });
-}
+export { activateCloudRelayAccount, deactivateCloudRelayAccount } from "./cloudAccountService";
 
 function CloudAuthBridge(props: { readonly children: ReactNode }) {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
-  const removeRelayEnvironments = useAtomCommand(removeCloudEnvironments, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const previousTokenProviderRef = useRef<{
-    readonly userId: string;
-    readonly provider: () => Promise<string | null>;
-  } | null>(null);
-  const observedAccountRef = useRef<string | null | undefined>(undefined);
-  const accountTransitionRef = useRef<Promise<void> | null>(null);
+  const source = useRef(createSupabaseAccountSource());
 
   useEffect(() => {
-    let cancelled = false;
-    if (!isLoaded) {
-      return;
-    }
+    source.current.setTokenReader(() => getToken());
+  }, [getToken]);
 
-    const previousObservedAccount = observedAccountRef.current;
-    const nextAccount = isSignedIn && userId ? userId : null;
-    observedAccountRef.current = nextAccount;
+  useEffect(() => cloudAccountService.attach(source.current), []);
 
-    // Request after activateSession cleanup to avoid listing the previous account; sign-out drops pending requests.
-    const isAccountTransition =
-      previousObservedAccount !== undefined && previousObservedAccount !== nextAccount;
-    if (isAccountTransition && nextAccount === null) {
-      clearConnectOnboardingRequest();
-    }
-
-    const cleanUpAccount = async (
-      previous: {
-        readonly userId: string;
-        readonly provider: () => Promise<string | null>;
-      } | null,
-      accountId: string | null,
-    ) => {
-      const removal = await removeRelayEnvironments(accountId);
-      if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
-      const cleanup = [
-        resetManagedRelayTokenCache(),
-        ...(previous
-          ? [
-              settleAsyncResult(() =>
-                runtime.runPromiseExit(
-                  unregisterAgentAwarenessDeviceForCurrentUser(previous.provider),
-                ),
-              ),
-            ]
-          : []),
-      ];
-      const results = await Promise.all(cleanup);
-      for (const result of results) {
-        reportAtomCommandResult(result, { label: "cloud account cleanup" });
-      }
-    };
-    const queueAccountCleanup = (previous: typeof previousTokenProviderRef.current) => {
-      const previousTransition = accountTransitionRef.current ?? Promise.resolve();
-      accountTransitionRef.current = previousTransition
-        .catch(() => {})
-        .then(() => cleanUpAccount(previous, previousObservedAccount ?? null));
-      return accountTransitionRef.current;
-    };
-
-    if (!isSignedIn || !userId) {
-      const previous = previousTokenProviderRef.current;
-      previousTokenProviderRef.current = null;
-      deactivateCloudRelayAccount();
-      if (previousObservedAccount !== null) {
-        void settlePromise(() => queueAccountCleanup(previous)).then((result) => {
-          reportAtomCommandResult(result, { label: "cloud account cleanup" });
-        });
-      }
-      return;
-    }
-
-    const previous = previousTokenProviderRef.current;
-    const tokenProvider = () => getToken();
-    const activateSession = () => {
-      if (cancelled) {
-        return;
-      }
-      previousTokenProviderRef.current = { userId, provider: tokenProvider };
-      activateCloudRelayAccount(userId, tokenProvider);
-      if (isAccountTransition) {
-        requestConnectOnboarding(userId);
-      }
-    };
-    const activateAfterTransition = (transition: Promise<void>) => {
-      const activation = (async () => {
-        await transition;
-        if (cancelled) return;
-        const storedAccount = await getComposerCloudAccountId();
-        if (storedAccount !== null && storedAccount !== userId) {
-          await cleanUpAccount(null, storedAccount);
-        }
-        if (cancelled) return;
-        await restoreCloudComposerDrafts(userId);
-        activateSession();
-      })();
-      accountTransitionRef.current = activation;
-      void settlePromise(() => activation).then((result) => {
-        reportAtomCommandResult(result, { label: "cloud account activation" });
-      });
-    };
-    if (
-      previousObservedAccount !== undefined &&
-      previousObservedAccount !== null &&
-      previousObservedAccount !== userId
-    ) {
-      previousTokenProviderRef.current = null;
-      deactivateCloudRelayAccount();
-      activateAfterTransition(queueAccountCleanup(previous));
-    } else {
-      activateAfterTransition((accountTransitionRef.current ?? Promise.resolve()).catch(() => {}));
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [getToken, isLoaded, isSignedIn, removeRelayEnvironments, userId]);
-
-  useEffect(
-    () => () => {
-      previousTokenProviderRef.current = null;
-      // Unmounting does not imply sign-out; preserve registration and lock-screen activities.
-      releaseAgentAwarenessRelayTokenProvider();
-      setManagedRelaySession(appAtomRegistry, null);
-    },
-    [],
-  );
+  useEffect(() => {
+    if (!isLoaded) return;
+    source.current.emit(isSignedIn && userId ? { id: userId } : null);
+  }, [isLoaded, isSignedIn, userId]);
 
   return props.children;
 }
