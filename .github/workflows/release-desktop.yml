@@ -346,7 +346,7 @@ jobs:
             echo "::error::$zip does not contain an app bundle."
             exit 1
           fi
-          xcrun stapler validate "$app"
+          bash .github/scripts/validate-stapled-app.sh "$app"
           spctl --assess --type execute --verbose=4 "$app"
 
       - name: Collect release assets
