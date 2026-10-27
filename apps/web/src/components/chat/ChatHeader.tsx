@@ -52,6 +52,7 @@ interface ChatHeaderProps {
   rightPanelOpen: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
+  providerStatusPill?: { readonly label: string; readonly onShow: () => void } | null;
 }
 
 function resolveRenameCommit(input: {
@@ -77,6 +78,7 @@ export const ChatHeader = memo(function ChatHeader({
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
+  providerStatusPill = null,
 }: ChatHeaderProps) {
   const activeProjectName = activeProject?.isScratch ? "No project" : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
@@ -409,6 +411,16 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {providerStatusPill ? (
+        <button
+          type="button"
+          className="ml-auto inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border px-2 text-xs text-muted-foreground hover:text-foreground"
+          onClick={providerStatusPill.onShow}
+        >
+          <span aria-hidden className="size-1.5 rounded-full bg-foreground" />
+          {providerStatusPill.label}
+        </button>
+      ) : null}
     </div>
   );
 });

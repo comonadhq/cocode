@@ -55,6 +55,13 @@ export function providerBlocksComposer(status: ServerProvider | null | undefined
   return status.status === "error" || !status.installed || status.auth.status === "unauthenticated";
 }
 
+export function providerStatusPillLabel(status: ServerProvider): string {
+  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+  if (!status.installed || status.status === "error") return `${providerName} offline`;
+  if (status.auth.status === "unauthenticated") return `${providerName} signed out`;
+  return `${providerName} limited`;
+}
+
 export function providerStatusBannerCopy(status: ServerProvider): {
   readonly title: string;
   readonly body: string;

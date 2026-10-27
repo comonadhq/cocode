@@ -707,12 +707,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
   }
 
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
-  /* The app's 2px outlines stay inside controls at clipped and scrollport edges. */
-  *,
-  ::before,
-  ::after {
+  /* 2px brand ring. Offset stays inward: scrollports and overflow clip an outset ring. */
+  *:focus-visible {
+    outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
   :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus,
