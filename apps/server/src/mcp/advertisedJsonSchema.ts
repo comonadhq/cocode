@@ -67,10 +67,9 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
   return { type: "object", properties, required: [tag, ...requiredByAll] };
 };
 
-const compact = (schema: Json, optional: boolean): Json => {
-  if (Array.isArray(schema)) return schema.map((item) => compact(item, false));
+const compact = (schema: Json): Json => {
+  if (Array.isArray(schema)) return schema.map((item) => compact(item));
   if (!Predicate.isObject(schema)) return schema;
-  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
   let result: JsonObject = {};
   for (const [key, value] of Object.entries(schema)) {
     if (key === "additionalProperties" && value === true) continue;
@@ -78,29 +77,31 @@ const compact = (schema: Json, optional: boolean): Json => {
     result[key] =
       key === "properties" && Predicate.isObject(value)
         ? Object.fromEntries(
-            Object.entries(value).map(([name, property]) => [
-              name,
-              compact(property, !required.has(name)),
-            ]),
+            Object.entries(value).map(([name, property]) => [name, compact(property)]),
           )
-        : compact(value, false);
+        : compact(value);
   }
   if (Array.isArray(result.anyOf)) {
     const branches = result.anyOf
       .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))
-      .filter((branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch));
+      .filter((branch) => !isJsonStringSchema(branch));
+    const values = branches.filter((branch) => !isNullSchema(branch));
+    const nulls = branches.filter(isNullSchema);
     const { anyOf: _anyOf, ...rest } = result;
-    const only = branches.length === 1 ? branches[0] : mergeTaggedObjects(branches);
-    result = Predicate.isObject(only) ? { ...only, ...rest } : { ...rest, anyOf: branches };
+    const only = values.length === 1 ? values[0] : mergeTaggedObjects(values);
+    const merged = Predicate.isObject(only) ? only : { anyOf: values };
+    // Null is a value here (`beforeRunId: null`), not the encoding of an omitted field.
+    const compacted = nulls.length === 0 ? merged : { anyOf: [merged, nulls[0]] };
+    result = { ...compacted, ...rest };
   }
   return result;
 };
 
 /**
  * The input schema CoCode advertises for a tool. Drops JSON noise that every thread pays for:
- * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
- * the `null` branch of optional properties. A tagged union of objects becomes one object.
+ * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, and JSON-string fallbacks.
+ * Nullable fields keep `null`. A tagged union of objects becomes one object.
  * Decoding still uses the full schema, so each tag's own required fields still apply.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
-  compact(Tool.getJsonSchema(tool), false) as ReturnType<typeof Tool.getJsonSchema>;
+  compact(Tool.getJsonSchema(tool)) as ReturnType<typeof Tool.getJsonSchema>;
