@@ -48,9 +48,12 @@ describe("resolveCoCodeMcpToolPresentation", () => {
 
   it("matches OpenCode 2's per-thread server names, whose thread ids hold underscores", () => {
     expect(
-      resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_delegate_task")?.displayName,
+      resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_delegate_task")
+        ?.displayName,
     ).toBe("Delegate a child task");
-    expect(resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_not_a_tool")).toBeNull();
+    expect(
+      resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_not_a_tool"),
+    ).toBeNull();
   });
 });
 
@@ -59,9 +62,9 @@ describe("resolveCoCodeMcpToolDefinition", () => {
     expect(
       resolveCoCodeMcpToolDefinition("mcp__cocode__preview_act", { action: "type" })?.labels,
     ).toEqual(resolveCoCodeMcpToolDefinition("preview_type")?.labels);
-    expect(resolveCoCodeMcpToolDefinition("cocode_thread_transfer", { action: "fork" })?.displayName).toBe(
-      resolveCoCodeMcpToolDefinition("cocode_thread_fork")?.displayName,
-    );
+    expect(
+      resolveCoCodeMcpToolDefinition("cocode_thread_transfer", { action: "fork" })?.displayName,
+    ).toBe(resolveCoCodeMcpToolDefinition("cocode_thread_fork")?.displayName);
     expect(resolveCoCodeMcpToolDefinition("preview_act", { action: "unknown" })?.labels[2]).toBe(
       "Used",
     );
@@ -77,7 +80,9 @@ describe("resolveCoCodeMcpSummaryAction", () => {
     expect(resolveCoCodeMcpSummaryAction("cocode_thread_transfer", { action: "status" })).toBe(
       "thread-transfers",
     );
-    expect(resolveCoCodeMcpSummaryAction("cocode_thread_configure", {})).toBe("thread-configuration");
+    expect(resolveCoCodeMcpSummaryAction("cocode_thread_configure", {})).toBe(
+      "thread-configuration",
+    );
     expect(resolveCoCodeMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );

@@ -93,9 +93,7 @@ const compact = (schema: Json, optional = false): Json => {
       (branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch),
     );
     const branches = direct.flatMap((branch) =>
-      isBareAnyOf(branch)
-        ? branch.anyOf.filter((inner) => !isJsonStringSchema(inner))
-        : [branch],
+      isBareAnyOf(branch) ? branch.anyOf.filter((inner) => !isJsonStringSchema(inner)) : [branch],
     );
     const values = branches.filter((branch) => !isNullSchema(branch));
     const nulls = branches.filter(isNullSchema);
