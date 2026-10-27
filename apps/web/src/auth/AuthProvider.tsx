@@ -3,18 +3,10 @@ import { desktopAuthRedirect } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { SignInScreen } from "./SignInScreen";
 import { requiresSignInGate } from "./signInGate";
-import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
+import { normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
+import { Dialog, DialogPopup } from "../components/ui/dialog";
 
 export interface AuthSessionTokens {
   readonly accessToken: string;
@@ -102,14 +94,22 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (sentAt === null) return;
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [sentAt]);
 
   const sendEmail = async () => {
     setPending(true);
     setError(null);
     const result = await client.auth.signInWithOtp({
-      email,
+      email: email.trim(),
       options: { emailRedirectTo: authRedirectTo(), shouldCreateUser: false },
     });
     setPending(false);
@@ -118,12 +118,17 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
       return;
     }
     setSent(true);
+    setSentAt(Date.now());
   };
 
   const verify = async () => {
     setPending(true);
     setError(null);
-    const result = await client.auth.verifyOtp({ email, token: code, type: "email" });
+    const result = await client.auth.verifyOtp({
+      email: email.trim(),
+      token: code,
+      type: "email",
+    });
     setPending(false);
     if (result.error) {
       setError(result.error.message);
@@ -132,37 +137,24 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
     onSignedIn();
   };
 
-  const fields = (
-    <>
-      <Input
-        type="email"
-        autoComplete="email"
-        placeholder="Email"
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-      />
-      {sent ? (
-        <Input
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          placeholder="Code"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-        />
-      ) : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-    </>
-  );
-  const submit = (
-    <Button
-      type="button"
-      disabled={pending || email.length === 0}
-      onClick={() => void (sent ? verify() : sendEmail())}
-    >
-      {sent ? "Verify" : "Email me a code"}
-    </Button>
-  );
-  return { fields, submit };
+  const resendSeconds =
+    sentAt === null ? 0 : Math.ceil(signInResendRemainingMs(sentAt, now) / 1000);
+
+  return {
+    email,
+    code,
+    sent,
+    error,
+    pending,
+    resendSeconds,
+    onEmailChange: setEmail,
+    onCodeChange: (value: string) => setCode(normalizeSignInCode(value)),
+    onSubmit: () => void (sent ? verify() : sendEmail()),
+    onResend: () => {
+      if (resendSeconds > 0) return;
+      void sendEmail();
+    },
+  };
 }
 
 function SignInDialog({
@@ -174,16 +166,11 @@ function SignInDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { fields, submit } = useSignInForm(client, () => onOpenChange(false));
+  const form = useSignInForm(client, () => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>Sign in</DialogTitle>
-          <DialogDescription>Use the email on this CoCode account.</DialogDescription>
-        </DialogHeader>
-        <DialogPanel>{fields}</DialogPanel>
-        <DialogFooter>{submit}</DialogFooter>
+      <DialogPopup className="max-w-[360px] border-[#262626] bg-transparent p-0 shadow-none">
+        <SignInScreen variant="card" {...form} />
       </DialogPopup>
     </Dialog>
   );
@@ -210,20 +197,8 @@ export function HostedSignInGate({ children }: { readonly children: ReactNode })
 
 /** The only view the hosted web app renders before sign-in: no app UI, navigation or links. */
 export function SignInGate({ client }: { readonly client: SupabaseClient }) {
-  const { fields, submit } = useSignInForm(client, () => {});
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <form
-        className="flex w-full max-w-xs flex-col gap-3"
-        onSubmit={(event) => event.preventDefault()}
-        aria-label="Sign in"
-      >
-        <h1 className="text-base font-medium">Sign in</h1>
-        {fields}
-        {submit}
-      </form>
-    </main>
-  );
+  const form = useSignInForm(client, () => {});
+  return <SignInScreen {...form} />;
 }
 
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
