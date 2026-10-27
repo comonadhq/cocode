@@ -76,6 +76,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   animateSidebarLayoutChanges,
   hasUnseenCompletion,
+  visibleSnoozeLabel,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarThreadStatus,
@@ -262,6 +263,8 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const nowMinute = useNowMinute();
+  const snoozeLabel = visibleSnoozeLabel(thread, nowMinute);
   return (
     <ThreadHoverCardPopup side="right" align="start" sideOffset={4}>
       <ThreadHoverCard
@@ -287,6 +290,12 @@ function SidebarThreadTooltip({
               className="size-3 shrink-0 stroke-muted-foreground"
             />
             <div className="min-w-0 truncate text-foreground/75">{environmentLabel}</div>
+          </div>
+        ) : null}
+        {snoozeLabel !== null ? (
+          <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
+            <div className="min-w-0 truncate">{snoozeLabel.label}</div>
           </div>
         ) : null}
         {thread.branch ? (
@@ -701,7 +710,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       ? {
           label: thread.goal?.status === "active" ? "Goal" : "Working",
           icon: "working" as const,
-          className: "text-info-foreground",
+          className: "text-foreground",
         }
       : status === "waiting"
         ? {
@@ -914,7 +923,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*]:text-secondary-label/70 redesign:[&:not(:hover):not(:focus-within)_*]:text-secondary-label",
     props.isActive || isSelected || props.sweepAction !== null
-      ? "border border-sidebar-border bg-sidebar-row-selected text-sidebar-foreground"
+      ? "bg-sidebar-row-selected text-sidebar-foreground"
       : hasUnsentDraft
         ? cn(draftSurfaceClassName, "text-sidebar-foreground")
         : shouldRecede
@@ -960,9 +969,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
 
+  const snoozedUntilLabel =
+    variantAction === "unsnooze" ? visibleSnoozeLabel(thread, snoozeGateNow) : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: topStatus?.label ?? null,
+    statusLabel: snoozedUntilLabel?.label ?? topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -978,7 +989,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <span
       aria-hidden
       className={cn(
-        "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
+        "min-w-0 flex-1 text-start text-13 transition-opacity motion-reduce:transition-none",
         shouldRecede ? "font-normal" : "font-medium",
         variant === "card"
           ? cn(
@@ -1096,7 +1107,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
-          "list-none [content-visibility:auto] [contain-intrinsic-size:auto_36px]",
+          "list-none [content-visibility:auto] [contain-intrinsic-size:auto_32px]",
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -1111,7 +1122,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 aria-current={accessibility.current}
                 data-testid="sidebar-row-slim"
                 aria-busy={isRegeneratingTitle || undefined}
-                className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
+                className={cn(rowSurfaceClassName, "flex h-8 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
                 onDoubleClick={handleDoubleClick}
                 onKeyDown={handleKeyDown}
@@ -1155,11 +1166,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
                   )}
                 >
-                  {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                      {/* The clock tells a wake time from an age at a glance. */}
-                      <AlarmClockIcon aria-hidden className="hidden size-3 redesign:block" />
-                      {props.snoozeWakeLabelText}
+                  {variantAction === "unsnooze" && snoozedUntilLabel !== null ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground tabular-nums">
+                      <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
+                      {snoozedUntilLabel.time}
                     </span>
                   ) : isWoke ? (
                     <Tooltip>
@@ -1179,7 +1189,33 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       <TooltipPopup side="top">Dismiss Woke notification</TooltipPopup>
                     </Tooltip>
                   ) : (
-                    <span className="text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                      {topStatus?.icon === "working" ? (
+                        <span
+                          aria-hidden
+                          className="thread-running-dot size-1.5 shrink-0 rounded-full bg-foreground"
+                        />
+                      ) : topStatus?.icon === "done" ? (
+                        <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "failed" ? (
+                        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "approval" ? (
+                        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "input" ? (
+                        <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "request" ? (
+                        <UserRoundIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : topStatus?.icon === "waiting" ? (
+                        <CircleDotDashedIcon aria-hidden className="size-3.5 shrink-0" />
+                      ) : null}
+                      {topStatus?.icon === "approval" ||
+                      topStatus?.icon === "input" ||
+                      topStatus?.icon === "request" ||
+                      topStatus?.icon === "waiting" ? (
+                        <span className={cn("font-sans", topStatus.className)}>
+                          {topStatus.label}
+                        </span>
+                      ) : null}
                       <RelativeTimeLabel
                         timestamp={
                           variantAction === "unsettle"

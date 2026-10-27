@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -37,7 +38,6 @@ import {
 } from "@cocode/shared/model";
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
@@ -675,7 +675,6 @@ export function ProviderInstanceCard({
   const displayName =
     instance.displayName?.trim() || driverOption?.label || String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
-  const redesign = useClientSettings((settings) => settings.redesignEnabled);
   const { copyToClipboard } = useCopyToClipboard<{ providerName: string }>({
     onCopy: ({ providerName }) => {
       toastManager.add({
@@ -1033,6 +1032,21 @@ export function ProviderInstanceCard({
               />
             </span>
           ) : null}
+          {liveProvider !== undefined &&
+          (!liveProvider.installed ||
+            liveProvider.status === "error" ||
+            liveProvider.auth.status === "unauthenticated") ? (
+            <Link
+              to="/settings/providers"
+              search={{
+                ...(environmentId !== undefined ? { environmentId } : {}),
+                instanceId,
+              }}
+              className="relative z-10 text-13 font-medium text-foreground hover:underline"
+            >
+              Fix
+            </Link>
+          ) : null}
           <Switch
             checked={enabled}
             disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
@@ -1076,7 +1090,6 @@ export function ProviderInstanceCard({
     </div>
   );
 
-  // The New design gives provider status its own row instead of hanging it under the name field.
   const statusContent = (
     <>
       <ProviderStatusDiagnostic detail={statusDiagnostic}>
@@ -1136,10 +1149,9 @@ export function ProviderInstanceCard({
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
-        {redesign ? <SettingsRow title="Status" status={statusContent} /> : null}
+        <SettingsRow title="Status" status={statusContent} />
         <SettingsRow
           title="Display name"
-          {...(redesign ? {} : { status: statusContent })}
           control={
             <div
               inert={readOnly}
