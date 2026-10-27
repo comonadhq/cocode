@@ -67,9 +67,10 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
   return { type: "object", properties, required: [tag, ...requiredByAll] };
 };
 
-const compact = (schema: Json): Json => {
+const compact = (schema: Json, optional = false): Json => {
   if (Array.isArray(schema)) return schema.map((item) => compact(item));
   if (!Predicate.isObject(schema)) return schema;
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
   let result: JsonObject = {};
   for (const [key, value] of Object.entries(schema)) {
     if (key === "additionalProperties" && value === true) continue;
@@ -77,20 +78,30 @@ const compact = (schema: Json): Json => {
     result[key] =
       key === "properties" && Predicate.isObject(value)
         ? Object.fromEntries(
-            Object.entries(value).map(([name, property]) => [name, compact(property)]),
+            Object.entries(value).map(([name, property]) => [
+              name,
+              compact(property, !required.has(name)),
+            ]),
           )
         : compact(value);
   }
   if (Array.isArray(result.anyOf)) {
-    const branches = result.anyOf
-      .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))
-      .filter((branch) => !isJsonStringSchema(branch));
+    // A direct null on an optional property is how Effect encodes omission.
+    // A null nested inside the value (`NullOr`) is a real value, as in
+    // `beforeRunId: null`.
+    const direct = result.anyOf.filter(
+      (branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch),
+    );
+    const branches = direct.flatMap((branch) =>
+      isBareAnyOf(branch)
+        ? branch.anyOf.filter((inner) => !isJsonStringSchema(inner))
+        : [branch],
+    );
     const values = branches.filter((branch) => !isNullSchema(branch));
     const nulls = branches.filter(isNullSchema);
     const { anyOf: _anyOf, ...rest } = result;
     const only = values.length === 1 ? values[0] : mergeTaggedObjects(values);
     const merged = Predicate.isObject(only) ? only : { anyOf: values };
-    // Null is a value here (`beforeRunId: null`), not the encoding of an omitted field.
     const compacted = nulls.length === 0 ? merged : { anyOf: [merged, nulls[0]] };
     result = { ...compacted, ...rest };
   }

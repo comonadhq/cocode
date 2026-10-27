@@ -370,6 +370,9 @@ const COCODE_MCP_PREFIXED = new RegExp(
 
 function resolveCoCodeMcpToolName(value: string): string | null {
   const label = normalizeCoCodeMcpToolLabel(value);
+  // `cocode_queue` is a tool name. The legacy `cocode` prefix would otherwise
+  // split it on the underscore and look up `queue`.
+  if (Object.hasOwn(COCODE_MCP_TOOLS, label)) return label;
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;

@@ -40,10 +40,10 @@ describe("resolveCoCodeMcpToolPresentation", () => {
       );
       expect(resolveCoCodeMcpToolPresentation(`${server}:${tool}`), server).toEqual(presentation);
     }
-    expect(
-      resolveCoCodeMcpToolPresentation("t3-code-thread_opencode2-adapter_delegate_task")
-        ?.displayName,
-    ).toBe("Delegate a child task");
+    const legacyThread = `${LEGACY_MCP_SERVER_NAMES[0]}-thread_opencode2-adapter_delegate_task`;
+    expect(resolveCoCodeMcpToolPresentation(legacyThread)?.displayName).toBe(
+      "Delegate a child task",
+    );
   });
 
   it("matches OpenCode 2's per-thread server names, whose thread ids hold underscores", () => {
