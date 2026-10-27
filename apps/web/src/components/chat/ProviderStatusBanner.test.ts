@@ -5,6 +5,7 @@ import {
   getProviderStatusMessage,
   providerBlocksComposer,
   providerStatusBannerCopy,
+  providerStatusPillLabel,
   shouldShowProviderStatusBanner,
 } from "./ProviderStatusBanner";
 
@@ -128,6 +129,7 @@ describe("compatibility banners", () => {
       body: "The Codex CLI isn't available on this machine.",
       details: missing.message,
     });
+    expect(providerStatusPillLabel(missing)).toBe("Codex offline");
     expect(providerBlocksComposer({ ...provider, status: "ready" })).toBe(false);
     expect(providerBlocksComposer(provider)).toBe(false);
   });

@@ -291,6 +291,7 @@ import {
   getProviderStatusBannerKey,
   ProviderDownEmptyState,
   providerBlocksComposer,
+  providerStatusPillLabel,
   shouldShowProviderStatusBanner,
 } from "./chat/ProviderStatusBanner";
 import {
@@ -3166,6 +3167,16 @@ export default function ChatView(props: ChatViewProps) {
             onOpenThread={onOpenRelatedThreadStable}
             rightPanelOpen={inlineRightPanelOwnsTitleBar}
             onNewThreadInProject={handleNewThreadInActiveProjectStable}
+            providerStatusPill={
+              activeProviderStatus !== null &&
+              providerStatusBannerKey !== null &&
+              dismissedProviderStatusBannerKey === providerStatusBannerKey
+                ? {
+                    label: providerStatusPillLabel(activeProviderStatus),
+                    onShow: () => setDismissedProviderStatusBannerKey(null),
+                  }
+                : null
+            }
             {...(activeDraftLogicalProjectKey
               ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
               : {})}
