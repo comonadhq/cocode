@@ -198,10 +198,12 @@ describe("DesktopAppIdentity", () => {
         yield* identity.configure;
 
         const runtimeName = calls.setName[0];
+        const expectedName = stage === "Beta" ? "CoCode" : `CoCode ${stage}`;
+        const expectedTitle = stage === "Beta" ? "CoCode" : `CoCode (${stage})`;
         assert.isDefined(runtimeName);
-        assert.equal(runtimeName, `CoCode ${stage}`);
+        assert.equal(runtimeName, expectedName);
         assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-        assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `CoCode (${stage})`);
+        assert.equal(calls.setAboutPanelOptions[0]?.applicationName, expectedTitle);
       }),
       { calls, environment },
     );

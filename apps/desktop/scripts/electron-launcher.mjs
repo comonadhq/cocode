@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "CoCode (Dev)" : "CoCode (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "CoCode (Dev)" : "CoCode";
 const APP_BUNDLE_ID = isDevelopment
   ? `uk.co.comonad.cocode.dev.${devBundleIdSuffix || "local"}`
   : "uk.co.comonad.cocode";

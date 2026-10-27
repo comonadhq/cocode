@@ -187,6 +187,20 @@ export function legacySafeStorageAppName(currentAppName: string): string {
   return currentAppName.replace(/^CoCode/, "T3 Code");
 }
 
+/** Earlier safeStorage app names, newest first. Stable "CoCode" used to be "CoCode Beta". */
+export function previousSafeStorageAppNames(currentAppName: string): readonly string[] {
+  const names: string[] = [];
+  const push = (name: string) => {
+    if (name !== currentAppName && !names.includes(name)) names.push(name);
+  };
+  if (currentAppName === "CoCode") {
+    push("CoCode Beta");
+    push(legacySafeStorageAppName("CoCode Beta"));
+  }
+  push(legacySafeStorageAppName(currentAppName));
+  return names;
+}
+
 export function safeStorageKeychainItem(appName: string): {
   readonly service: string;
   readonly account: string;
