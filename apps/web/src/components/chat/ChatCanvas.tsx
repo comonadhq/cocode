@@ -7,7 +7,6 @@ import {
 } from "./chatCanvasLayout";
 import type { PreviewMiniPlayerObstacles } from "../preview/previewMiniPlayerLayout";
 import { observeResize } from "../../lib/observeResize";
-import { useClientSettings } from "~/hooks/useSettings";
 
 export function ChatCanvas({
   composerOverlayElement,
@@ -35,7 +34,7 @@ export function ChatCanvas({
   const [measurements, setMeasurements] = useState({
     width: 0,
     height: 0,
-    padding: 48,
+    padding: 24,
     maxChatWidth: 768,
     minChatWidth: 640,
     composerHeight: 0,
@@ -98,7 +97,6 @@ export function ChatCanvas({
     if (timelineElement) observed.push(timelineElement);
     return observeResize(observed, measure);
   }, [composerOverlayElement, timelineElement, detailsCardTopInset]);
-  const redesign = useClientSettings((s) => s.redesignEnabled);
   const container = { width: measurements.width, height: measurements.height };
   const findBar =
     detailsCardTopInset > 0
@@ -117,7 +115,7 @@ export function ChatCanvas({
       preview,
       detailsCard,
       findBar,
-      centerBesideDetails: redesign,
+      centerBesideDetails: true,
     }),
     previewKey: preview?.key ?? null,
     reportPreview,
@@ -151,7 +149,7 @@ export function ChatCanvas({
         <div
           ref={widthProbeRef}
           aria-hidden
-          className="pointer-events-none invisible absolute h-0 w-(--chat-content-max-width) min-w-[40rem] box-content ps-3 sm:ps-12"
+          className="pointer-events-none invisible absolute h-0 w-(--chat-content-max-width) min-w-[40rem] box-content ps-4 sm:ps-6"
         />
         {children}
       </div>
