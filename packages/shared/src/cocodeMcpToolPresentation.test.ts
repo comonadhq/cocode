@@ -6,6 +6,7 @@ import {
   resolveCoCodeMcpToolDefinition,
   resolveCoCodeMcpToolPresentation,
 } from "./cocodeMcpToolPresentation.ts";
+import { LEGACY_MCP_SERVER_NAMES } from "./legacyNames.ts";
 
 describe("resolveCoCodeMcpToolPresentation", () => {
   it("recognizes every CoCode tool across provider prefixes and completion suffixes", () => {
@@ -28,6 +29,21 @@ describe("resolveCoCodeMcpToolPresentation", () => {
       }
       expect(resolveCoCodeMcpToolPresentation(`mcp__another-server__${tool}`), tool).toBeNull();
     }
+  });
+
+  it("still recognizes tools addressed with the previous server names", () => {
+    const tool = "delegate_task";
+    const presentation = resolveCoCodeMcpToolPresentation(tool);
+    for (const server of LEGACY_MCP_SERVER_NAMES) {
+      expect(resolveCoCodeMcpToolPresentation(`mcp__${server}__${tool}`), server).toEqual(
+        presentation,
+      );
+      expect(resolveCoCodeMcpToolPresentation(`${server}:${tool}`), server).toEqual(presentation);
+    }
+    expect(
+      resolveCoCodeMcpToolPresentation("t3-code-thread_opencode2-adapter_delegate_task")
+        ?.displayName,
+    ).toBe("Delegate a child task");
   });
 
   it("matches OpenCode 2's per-thread server names, whose thread ids hold underscores", () => {

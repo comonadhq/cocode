@@ -1,3 +1,10 @@
+import {
+  LEGACY_MCP_NAMESPACE_PATTERN,
+  LEGACY_MCP_PREFIX_PATTERN,
+  LEGACY_MCP_SERVER_NAMES,
+  LEGACY_MCP_THREAD_PREFIX,
+} from "./legacyNames.ts";
+
 export type CoCodeMcpToolLogo = "cocode";
 
 export interface CoCodeMcpToolPresentation {
@@ -83,7 +90,7 @@ function tool(
   return { displayName, labels, icon, summaryAction };
 }
 
-const COCODE_MCP_SERVER_ALIASES = new Set(["cocode", "cocode", "cocode"]);
+const COCODE_MCP_SERVER_ALIASES = new Set<string>(["cocode", ...LEGACY_MCP_SERVER_NAMES]);
 
 const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -352,6 +359,15 @@ function normalizeCoCodeMcpToolLabel(value: string): string {
 }
 
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
+const COCODE_MCP_NAMESPACE = new RegExp(
+  `^(?<server>${LEGACY_MCP_NAMESPACE_PATTERN})(?:[.:/]|\\s*·\\s*)(?<tool>.+)$`,
+  "i",
+);
+const COCODE_MCP_PREFIXED = new RegExp(
+  `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})(?:__|[-_.:/ ])(?<tool>.+)$`,
+  "i",
+);
+
 function resolveCoCodeMcpToolName(value: string): string | null {
   const label = normalizeCoCodeMcpToolLabel(value);
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
@@ -364,18 +380,16 @@ function resolveCoCodeMcpToolName(value: string): string | null {
       : null;
   }
 
-  const namespaceMatch = /^(?<server>cocode|cocode|cocode)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-    label,
-  );
+  const namespaceMatch = COCODE_MCP_NAMESPACE.exec(label);
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?cocode[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed = COCODE_MCP_PREFIXED.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(COCODE_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^cocode-/i.test(label)) return null;
+  if (!LEGACY_MCP_THREAD_PREFIX.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(COCODE_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;

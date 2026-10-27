@@ -6,14 +6,20 @@ export type ConnectionWakeup =
   | "application-active"
   | "application-active-probe"
   | "application-active-long"
+  // The mobile app still emits this until its batch lands. Same suspension as long.
+  | "application-active-reconnect"
   | "credentials-changed"
   | "network-changed";
+
+export function isLongApplicationResume(reason: ConnectionWakeup): boolean {
+  return reason === "application-active-long" || reason === "application-active-reconnect";
+}
 
 function isApplicationActiveWakeup(reason: ConnectionWakeup): boolean {
   return (
     reason === "application-active" ||
     reason === "application-active-probe" ||
-    reason === "application-active-long"
+    isLongApplicationResume(reason)
   );
 }
 
