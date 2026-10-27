@@ -117,8 +117,10 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
       setError(result.error.message);
       return;
     }
+    const sentNow = Date.now();
     setSent(true);
-    setSentAt(Date.now());
+    setSentAt(sentNow);
+    setNow(sentNow);
   };
 
   const verify = async () => {
