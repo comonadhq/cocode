@@ -1,6 +1,6 @@
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const SIGN_IN_RESEND_COOLDOWN_MS = 30_000;
+const SIGN_IN_RESEND_COOLDOWN_MS = 30_000;
 export const SIGN_IN_SUBTITLE = "We'll email you a one-time code.";
 
 export function isSignInEmailValid(email: string): boolean {

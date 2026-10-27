@@ -17,9 +17,6 @@ export interface SignInScreenProps {
   readonly onResend: () => void;
 }
 
-const fieldClassName =
-  "border-[#262626] bg-[#0a0a0a] text-sm placeholder:text-[#a3a3a3] focus-within:ring-2 focus-within:ring-[#60a5fa] focus-within:ring-offset-2";
-
 export function SignInScreen({
   email,
   code,
@@ -38,24 +35,27 @@ export function SignInScreen({
   const form = (
     <form
       aria-label="Sign in"
-      className="mx-auto w-full max-w-[360px] rounded-lg border border-[#262626] bg-[#0a0a0a] p-6"
+      className="mx-auto w-full max-w-90 rounded-lg border border-border bg-surface-raised p-6"
       style={variant === "page" ? { marginTop: "38vh" } : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (!submitDisabled) onSubmit();
       }}
     >
-      <CoCodeWordmark aria-hidden className="size-6 text-white" />
-      <h1 className="mt-4 font-sans text-[20px] leading-7 font-semibold text-white">
+      <CoCodeWordmark aria-hidden className="size-6 text-foreground" />
+      <h1 className="mt-4 font-sans text-xl font-semibold text-foreground">
         {sent ? `Check ${email.trim()}` : "Sign in to CoCode"}
       </h1>
-      <p className="mt-1 text-[13px] leading-5 text-[#a3a3a3]">
+      <p className="mt-1 text-13 text-muted-foreground">
         {sent ? "Enter the 6-digit code from your email." : SIGN_IN_SUBTITLE}
       </p>
 
       {sent ? (
         <div className="mt-5">
-          <label className="mb-1.5 block text-[13px] font-medium text-white" htmlFor="sign-in-code">
+          <label
+            className="mb-1.5 block text-13 font-medium text-foreground"
+            htmlFor="sign-in-code"
+          >
             Code
           </label>
           <Input
@@ -69,14 +69,13 @@ export function SignInScreen({
             placeholder="000000"
             value={code}
             aria-invalid={error ? true : undefined}
-            className={fieldClassName}
             onChange={(event) => onCodeChange(event.target.value)}
           />
         </div>
       ) : (
         <div className="mt-5">
           <label
-            className="mb-1.5 block text-[13px] font-medium text-white"
+            className="mb-1.5 block text-13 font-medium text-foreground"
             htmlFor="sign-in-email"
           >
             Email
@@ -90,24 +89,21 @@ export function SignInScreen({
             placeholder="you@company.com"
             value={email}
             aria-invalid={error ? true : undefined}
-            className={fieldClassName}
             onChange={(event) => onEmailChange(event.target.value)}
           />
         </div>
       )}
 
-      <Button
-        type="submit"
-        disabled={submitDisabled}
-        className="mt-4 h-9 w-full border-transparent bg-white text-sm font-medium text-black hover:bg-[#e6e6e6] disabled:bg-[#262626] disabled:text-[#a3a3a3] disabled:opacity-100 sm:h-9 sm:text-sm"
-      >
-        {sent ? "Verify" : "Email me a code"}
-      </Button>
+      <div className="mt-4">
+        <Button type="submit" size="signin" disabled={submitDisabled}>
+          {sent ? "Verify" : "Email me a code"}
+        </Button>
+      </div>
 
       {sent ? (
         <button
           type="button"
-          className="mt-3 text-[13px] font-medium text-white underline-offset-2 hover:underline disabled:text-[#737373]"
+          className="mt-3 text-13 font-medium text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground"
           disabled={pending || resendSeconds > 0}
           onClick={onResend}
         >
@@ -115,12 +111,12 @@ export function SignInScreen({
         </button>
       ) : null}
 
-      <p aria-live="polite" className="mt-3 min-h-5 text-[13px] text-[#fca5a5]">
+      <p aria-live="polite" className="mt-3 min-h-5 text-13 text-error-foreground">
         {error ?? ""}
       </p>
     </form>
   );
 
   if (variant === "card") return form;
-  return <main className="min-h-dvh bg-black px-6">{form}</main>;
+  return <main className="min-h-dvh bg-background px-6">{form}</main>;
 }
