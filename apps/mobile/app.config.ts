@@ -237,7 +237,7 @@ const config: ExpoConfig = {
   slug: "cocode",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.COCODE_MOBILE_VERSION ?? "2.1.0",
+  version: repoEnv.COCODE_MOBILE_VERSION ?? "3.0.1",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
