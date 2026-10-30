@@ -83,7 +83,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 
@@ -165,7 +164,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -196,7 +194,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -235,7 +232,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
 
       - name: Resolve Playwright version
         id: playwright_version
@@ -286,7 +282,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
 
       # No Electron setup here: `cocode` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
