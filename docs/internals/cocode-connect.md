@@ -132,6 +132,21 @@ and clients keep their bindings. Every mutation on an allocation bumps its
 `generation`, and deletion locks the row at the generation it claimed, so a
 host that reconnects mid-sweep wins.
 
+## A paid CoCode Chat plan raises the tunnel cap
+
+CoCode Chat uses WorkOS, not Clerk, so the two accounts are linked by consent
+rather than by a shared identity. The relay and CoCode Chat share one secret
+(`T3CHAT_LINK_SECRET` here, `COCODE_LINK_SECRET` there). The relay signs a
+short-lived token naming the Clerk user and email; the user confirms it while
+signed in to CoCode Chat, and CoCode Chat stores the link. CoCode Chat owns the link and the
+plan, so the relay keeps no copy. It asks CoCode Chat only when an account reaches
+its normal cap for a new environment, and any failure keeps the normal cap.
+An environment that already holds a counted slot restarts without asking, so a
+downgrade or a CoCode Chat outage only blocks new environments. A manual override
+row replaces the default for new environments, and a CoCode Chat plan does not
+raise it
+([limits](../../infra/relay/src/environments/ManagedTunnelLimits.ts)).
+
 ## The relay client follows the server's pin
 
 The host runs `cloudflared` pinned by `CLOUDFLARED_VERSION` in

@@ -76,7 +76,7 @@ After Android prebuild, run the native presentation regression tests from `apps/
 
 ### Local verification with existing CoCode services
 
-You do not need to duplicate CoCode Connect's hosted infrastructure to develop Android push. Sign in with Supabase and keep the environment connection. `scripts/android-push-watch.ts` subscribes to one paired environment's shell stream, uses the shared agent-awareness projection, and sends updates through the FCM client. It holds transient state in memory and needs no hosted database.
+You do not need to duplicate CoCode Connect's hosted infrastructure to develop Android push. Sign in with Supabase and keep the environment connection. `infra/relay/scripts/android-push-watch.ts` subscribes to one paired environment's shell stream, uses the shared agent-awareness projection, and sends updates through the FCM client. It holds transient state in memory and needs no hosted database.
 
 Create a private `connection.json` containing `wsUrl` (the environment's `/ws` URL) and `bearerToken` (a normal paired environment access token). Use a separate pairing credential for this watcher. Supply the same device file described above, then run from `infra/relay`:
 

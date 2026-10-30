@@ -106,6 +106,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           AXIOM_TOKEN: ${{ secrets.AXIOM_TOKEN }}
           APNS_PRIVATE_KEY: ${{ secrets.APNS_PRIVATE_KEY }}
+          T3CHAT_LINK_SECRET: ${{ secrets.T3CHAT_LINK_SECRET }}
 
       - name: Smoke production relay
         working-directory: infra/relay

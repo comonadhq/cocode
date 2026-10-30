@@ -34,8 +34,8 @@ From the checkout being tested on the selected device host, run:
 node scripts/mobile-native-client.ts ensure <ios|android> <device-id>
 ```
 
-This reuses a matching native client or builds and installs one. Authorized
-mobile verification includes that build step unless the user prohibits it.
+This reuses a matching native client or builds and installs one. Mobile
+verification includes that build step unless the user prohibits it.
 
 Start `vp run dev:client` from `apps/mobile`, or reuse a healthy Metro belonging
 to this checkout. Open its printed development-client URL with AgentDevice
