@@ -1,6 +1,6 @@
 /// <reference types="vite-plus/client" />
 
-import type { DesktopBridge } from "@cocode/contracts";
+import type { DesktopBridge, ThreadId } from "@cocode/contracts";
 
 interface ImportMetaEnv {
   readonly VITE_HTTP_URL: string;
@@ -11,6 +11,7 @@ interface ImportMetaEnv {
   readonly VITE_COCODE_SUPABASE_PUBLISHABLE_KEY: string;
   readonly VITE_RELEASE_CHANNEL: string;
   readonly COCODE_DESKTOP_UPDATE_REPOSITORY: string;
+  readonly COCODE_FEATURE_SECRETS: string;
   readonly APP_VERSION: string;
 }
 
@@ -21,5 +22,10 @@ interface ImportMeta {
 declare global {
   interface Window {
     desktopBridge?: DesktopBridge;
+    /** Dev builds only, from DevReplayHost. Agents call these from the browser console. */
+    t3dev?: {
+      readonly replayScenarios: () => ReadonlyArray<string>;
+      readonly replay: (scenario?: string) => Promise<ThreadId>;
+    };
   }
 }

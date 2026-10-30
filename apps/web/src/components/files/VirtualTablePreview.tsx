@@ -23,7 +23,7 @@ export default function VirtualTablePreview(props: {
   const widthRef = useRef(0);
   const measureRef = useRef<HTMLTableElement>(null);
   const [measured, setMeasured] = useState<number[] | null>(null);
-  // Measure the viewport before paint and observe container resizes to invalidate column measurements.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the viewport before paint and observe container resizes to invalidate column measurements.
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -39,7 +39,7 @@ export default function VirtualTablePreview(props: {
     update();
     return observeResize(node, update);
   }, []);
-  // Read the browser's laid-out table column widths before displaying the virtual table.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Read the browser's laid-out table column widths before displaying the virtual table.
   useLayoutEffect(() => {
     if (!width || !props.header || !measureRef.current || measured) return;
     const widths = [...measureRef.current.querySelectorAll("thead th")].map(
@@ -184,7 +184,7 @@ function RowPage(
   const rows = props.getRows(props.page);
   // A page stays mounted while the worker fills it, preserving the scroll position.
   const { loadPage, page } = props;
-  // Request missing rows from the indexing worker while preserving the mounted page's scroll position.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Request this page's rows from the indexing worker when they are missing or incomplete.
   useEffect(() => {
     const expected = Math.min(PREVIEW_PAGE_ROWS, props.count - page * PREVIEW_PAGE_ROWS);
     if (!rows || rows.length < expected) loadPage?.(page);
@@ -277,7 +277,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
   // scrollTop rounds to a device pixel; on the scaled track that is several row pixels.
   const [scrollSlip, setScrollSlip] = useState(0);
   const applyingScroll = useRef(false);
-  // Measure native tail rows and preserve the DOM scroll position when the virtual track scale changes.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure native tail rows and preserve the DOM scroll position when the virtual track scale changes.
   useLayoutEffect(() => {
     const previous = scrollModel.current;
     const heights = nativeTail
@@ -310,7 +310,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
     setScrollSlip(node.scrollTop - desired);
     setTop(node.scrollTop);
   });
-  // Scroll the DOM viewport to a requested line after its virtual track has committed.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Scroll the DOM viewport to a requested line after its virtual track has committed.
   useLayoutEffect(() => {
     const node = ref.current;
     if (props.revealLine == null) {
@@ -341,7 +341,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
     pendingEnd.current = false;
     node.scrollTop += delta * (nativeTail ? 1 : (scale * 29) / rowHeight());
   });
-  // Install a non-passive native wheel listener so virtual scrolling can prevent the browser's default scroll.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Install a non-passive native wheel listener so virtual scrolling can prevent the browser's default scroll.
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -353,7 +353,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
   }, []);
   const page = Math.floor(first / PREVIEW_PAGE_ROWS);
   const visibleEnd = (first % PREVIEW_PAGE_ROWS) + Math.ceil(position.height / 29) + 1;
-  // Measure mounted row offsets and observe content resizes to position the virtual rows against the scroll track.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure mounted row offsets and observe content resizes to position the virtual rows against the scroll track.
   useLayoutEffect(() => {
     if (atStart) return;
     const node = contentRef.current;
@@ -372,7 +372,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
     update();
     return observeResize(node, update);
   }, [first, atStart]);
-  // Correct the DOM scroll position once a requested worker row has loaded and its actual bounds are measurable.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Correct the DOM scroll position once a requested worker row has loaded and its actual bounds are measurable.
   useLayoutEffect(() => {
     const pending = pendingReveal.current;
     const node = ref.current;
@@ -412,7 +412,7 @@ function ScaledRows(props: Omit<Parameters<typeof RowPage>[0], "page">) {
     node.scrollTop += delta * (nativeTail ? 1 : (scale * 29) / Math.max(29, bounds.height));
     setTop(node.scrollTop);
   });
-  // Complete End-key scrolling after the final worker row has loaded and its DOM layout has settled.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Complete End-key scrolling after the final worker row has loaded and its DOM layout has settled.
   useLayoutEffect(() => {
     const node = ref.current;
     const content = contentRef.current;

@@ -35,7 +35,7 @@ function ConfiguredCoCodeConnectSidebarAvatar() {
         </MenuTrigger>
         <MenuPopup>
           {COCODE_CONNECT_ACCOUNT_PAGES.map((page) => (
-            <MenuItem key={page.url} onClick={() => account.open?.()}>
+            <MenuItem key={page.url} onClick={() => account.open?.(page.url)}>
               {page.label}
             </MenuItem>
           ))}

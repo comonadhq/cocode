@@ -1,18 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
+  createManagedRelayCoCodeChatLinkRequest,
   deregisterManagedRelayEnvironment,
   ManagedRelay,
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
+  unlinkManagedRelayCoCodeChat,
 } from "@cocode/client-runtime/relay";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  RelayClientDeviceRecord,
-  RelayClientEnvironmentRecord,
+import {
+  DEFAULT_MANAGED_TUNNEL_LIMIT,
+  T3CHAT_PLAN_TUNNEL_LIMITS,
+  type RelayClientDeviceRecord,
+  type RelayClientEnvironmentRecord,
+  type RelayCoCodeChatLinkResponse,
 } from "@cocode/contracts/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import * as Context from "effect/Context";
@@ -49,6 +54,50 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
     execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
   },
 );
+
+const accountSerial = {
+  mode: "serial",
+  key: (input: { readonly accountId: string }) => input.accountId,
+} as const;
+
+export const createManagedRelayCoCodeChatLinkRequestCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:create-t3chat-link-request",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (input: { readonly accountId: string }, registry) =>
+      createManagedRelayCoCodeChatLinkRequest(registry, input),
+  },
+);
+
+export const unlinkManagedRelayCoCodeChatCommand = createRuntimeCommand(managedRelayAtomRuntime, {
+  label: "web:managed-relay:unlink-t3chat",
+  scheduler: managedRelayMutationScheduler,
+  concurrency: accountSerial,
+  execute: (input: { readonly accountId: string }, registry) =>
+    unlinkManagedRelayCoCodeChat(registry, input),
+});
+
+const EMPTY_T3CHAT_LINK_ATOM = Atom.make(
+  AsyncResult.success<RelayCoCodeChatLinkResponse>({ available: false, link: null }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:t3chat-link:null"));
+
+export function useManagedRelayCoCodeChatLink() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.cocodeChatLinkAtom(accountId)
+    : EMPTY_T3CHAT_LINK_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshCoCodeChatLink(appAtomRegistry, accountId);
+    }
+  };
+
+  return { ...snapshot, accountId, refresh };
+}
 
 const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayClientEnvironmentRecord>>([]),
@@ -95,5 +144,53 @@ export function useManagedRelayDevices() {
     ...snapshot,
     accountId,
     refresh,
+  };
+}
+
+/** How this account can raise its tunnel cap: link CoCode Chat, or upgrade the linked plan. */
+export type ManagedTunnelUpgrade = "link" | "pro" | "premier" | null;
+
+// Mirrors the relay's cap without manual overrides, which the relay does not expose.
+function managedTunnelCap(cocodeChat: RelayCoCodeChatLinkResponse): {
+  readonly limit: number;
+  readonly upgrade: ManagedTunnelUpgrade;
+} {
+  if (!cocodeChat.available) return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: null };
+  switch (cocodeChat.link?.plan) {
+    case "premier":
+      return { limit: T3CHAT_PLAN_TUNNEL_LIMITS.premier, upgrade: null };
+    case "pro":
+      return { limit: T3CHAT_PLAN_TUNNEL_LIMITS.pro, upgrade: "premier" };
+    case "free":
+      return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: "pro" };
+    case undefined:
+      return { limit: DEFAULT_MANAGED_TUNNEL_LIMIT, upgrade: "link" };
+  }
+}
+
+/** Refetches the account's environments and CoCode Chat plan after a tunnel changes. */
+export function refreshManagedTunnelUsage() {
+  const accountId = appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
+  if (!accountId) return;
+  managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
+  managedRelayQueryManager.refreshCoCodeChatLink(appAtomRegistry, accountId);
+}
+
+/** Managed tunnels on this account and its cap. Null fields are still loading or failed. */
+export function useManagedTunnelUsage() {
+  const environments = useManagedRelayEnvironments();
+  const cocodeChat = useManagedRelayCoCodeChatLink();
+  const used =
+    environments.accountId === null
+      ? null
+      : (environments.data?.filter(
+          (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
+        ).length ?? null);
+  const cap = cocodeChat.accountId !== null && cocodeChat.data ? managedTunnelCap(cocodeChat.data) : null;
+  return {
+    used,
+    limit: cap?.limit ?? null,
+    upgrade: cap?.upgrade ?? null,
+    refresh: refreshManagedTunnelUsage,
   };
 }

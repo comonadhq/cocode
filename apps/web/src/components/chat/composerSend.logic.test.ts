@@ -2,7 +2,8 @@ import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
-import { threadContextRecord, threadContextReference } from "../../lib/composerContextRecords";
+import { threadContextReference } from "../../lib/composerContextRecords";
+import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import {
   approvalRedirectNotice,
   loadBalancingSendWarning,
