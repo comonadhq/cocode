@@ -12,7 +12,7 @@ it("preserves in-app thread links through the shared Markdown sanitizer", () => 
     .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
   const tree = processor.runSync(
     processor.parse(
-      '[Open thread](cocode-thread://v1/environment/thread)\n\n<a href="javascript:alert(1)">Unsafe</a>',
+      '[Open thread](cocode-thread://v1/thread)\n\n<cocode-thread://v2/environment/thread:a%3A1>\n\n<a href="javascript:alert(1)">Unsafe</a>',
     ),
   );
   expect(tree.children[0]).toMatchObject({
@@ -20,8 +20,18 @@ it("preserves in-app thread links through the shared Markdown sanitizer", () => 
     children: [
       {
         tagName: "a",
-        properties: { href: "cocode-thread://v1/environment/thread" },
+        properties: { href: "cocode-thread://v1/thread" },
         children: [{ type: "text", value: "Open thread" }],
+      },
+    ],
+  });
+  expect(tree.children[2]).toMatchObject({
+    tagName: "p",
+    children: [
+      {
+        tagName: "a",
+        properties: { href: "cocode-thread://v2/environment/thread:a%3A1" },
+        children: [{ type: "text", value: "cocode-thread://v2/environment/thread:a%3A1" }],
       },
     ],
   });

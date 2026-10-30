@@ -32,7 +32,7 @@ export class RelayUrlUnavailableError extends Schema.TaggedError<RelayUrlUnavail
   }
 }
 
-export const relayClientConfigEnv = (config: RelayClientConfig & { readonly url: string }) =>
+const relayClientConfigEnv = (config: RelayClientConfig & { readonly url: string }) =>
   ({
     COCODE_RELAY_URL: config.url,
     COCODE_MOBILE_OTLP_TRACES_URL: config.mobileTracingUrl,

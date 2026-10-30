@@ -412,6 +412,37 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       }),
     );
 
+    it.effect("expands a home-relative CoCode home the way the server does", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const homeFor = (cocodeHome: string) =>
+          createDevRunnerEnv({
+            mode: "dev",
+            baseEnv: {},
+            serverOffset: 0,
+            webOffset: 0,
+            cocodeHome,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, "/home/dev"),
+            Effect.map((env) => env.COCODE_HOME),
+          );
+
+        assert.equal(yield* homeFor("~/cocode-dev"), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("~"), "/home/dev");
+        assert.equal(yield* homeFor("~\\cocode-dev"), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("  ~/cocode-dev  "), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("~someone/cocode-dev"), path.resolve("~someone/cocode-dev"));
+        assert.equal(yield* homeFor("relative/cocode-dev"), path.resolve("relative/cocode-dev"));
+        assert.equal(yield* homeFor("/tmp/cocode-dev"), path.resolve("/tmp/cocode-dev"));
+      }),
+    );
+
     it.effect("rejects a specific non-loopback --host for browser dev modes", () => {
       const spawnerLayer = Layer.succeed(
         ChildProcessSpawner.ChildProcessSpawner,

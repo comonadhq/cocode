@@ -22,6 +22,8 @@ import {
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayPublicClientId,
+  type RelayCoCodeChatLinkRequestResponse,
+  type RelayCoCodeChatLinkResponse,
   RelayRegisterDeviceEndpoint,
   RelayAgentActivitySnapshotEndpoint,
   RelayRegisterLiveActivityEndpoint,
@@ -96,6 +98,9 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "unregister relay mobile device",
   "register relay live activity",
   "read relay agent activity snapshot",
+  "read linked CoCode Chat account",
+  "start CoCode Chat linking",
+  "unlink CoCode Chat account",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -112,6 +117,9 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay mobile device unregistration",
   "Relay Live Activity registration",
   "Relay agent activity snapshot",
+  "Relay CoCode Chat link lookup",
+  "Relay CoCode Chat link request",
+  "Relay CoCode Chat unlinking",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -272,6 +280,15 @@ export class ManagedRelayClient extends Context.Service<
       readonly clerkToken: string;
       readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
+    readonly getCoCodeChatLink: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayCoCodeChatLinkResponse, ManagedRelayClientError>;
+    readonly createCoCodeChatLinkRequest: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayCoCodeChatLinkRequestResponse, ManagedRelayClientError>;
+    readonly unlinkCoCodeChat: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly getEnvironmentStatus: (input: {
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
@@ -426,6 +443,9 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     ),
     linkEnvironment: unavailable("clientRuntime.managedRelay.linkEnvironment"),
     unlinkEnvironment: unavailable("clientRuntime.managedRelay.unlinkEnvironment"),
+    getCoCodeChatLink: unavailable("clientRuntime.managedRelay.getCoCodeChatLink"),
+    createCoCodeChatLinkRequest: unavailable("clientRuntime.managedRelay.createCoCodeChatLinkRequest"),
+    unlinkCoCodeChat: unavailable("clientRuntime.managedRelay.unlinkCoCodeChat"),
     getEnvironmentStatus: unavailable("clientRuntime.managedRelay.getEnvironmentStatus"),
     connectEnvironment: unavailable("clientRuntime.managedRelay.connectEnvironment"),
     registerDevice: unavailable("clientRuntime.managedRelay.registerDevice"),
@@ -789,6 +809,42 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.unlinkEnvironment"),
+      withRelayClientTracing,
+    ),
+    getCoCodeChatLink: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .getCoCodeChatLink({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("read linked CoCode Chat account")),
+            timeoutRelayRequest("Relay CoCode Chat link lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.getCoCodeChatLink"),
+      withRelayClientTracing,
+    ),
+    createCoCodeChatLinkRequest: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .createCoCodeChatLinkRequest({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("start CoCode Chat linking")),
+            timeoutRelayRequest("Relay CoCode Chat link request"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.createCoCodeChatLinkRequest"),
+      withRelayClientTracing,
+    ),
+    unlinkCoCodeChat: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .unlinkCoCodeChat({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("unlink CoCode Chat account")),
+            timeoutRelayRequest("Relay CoCode Chat unlinking"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.unlinkCoCodeChat"),
       withRelayClientTracing,
     ),
     getEnvironmentStatus: Effect.fnUntraced(
