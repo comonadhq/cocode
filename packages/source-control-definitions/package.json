@@ -1,0 +1,23 @@
+{
+  "name": "@cocode/source-control-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": {
+      "types": "./src/registry.ts",
+      "import": "./src/registry.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cocode/source-control-azure-devops": "workspace:*",
+    "@cocode/source-control-bitbucket": "workspace:*",
+    "@cocode/source-control-core": "workspace:*",
+    "@cocode/source-control-forgejo": "workspace:*",
+    "@cocode/source-control-gitcafe": "workspace:*",
+    "@cocode/source-control-github": "workspace:*",
+    "@cocode/source-control-gitlab": "workspace:*"
+  }
+}

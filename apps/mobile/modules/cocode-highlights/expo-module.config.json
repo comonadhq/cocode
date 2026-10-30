@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoCodeHighlightsModule"],
+    "podspecPath": "CoCodeHighlightsNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.cocodehighlights.CoCodeHighlightsModule"]
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test CoCode Mobile"
+  short_description: "Test iOS and Android in CoCode's Device panel"
+  default_prompt: "Use $test-cocode-mobile to verify the affected native mobile flow through CoCode's Device panel and AgentDevice."

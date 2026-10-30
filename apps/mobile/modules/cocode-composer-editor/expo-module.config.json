@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoCodeComposerEditorModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.cocodecomposereditor.CoCodeComposerEditorModule"]
+  }
+}
