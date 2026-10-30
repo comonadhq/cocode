@@ -66,7 +66,15 @@ class CoCodeTerminalModule : Module() {
       Prop("captureRequest") { view: CoCodeTerminalView, request: Double ->
         view.captureRequest = request
       }
+
+      Prop("sharedGrid") { view: CoCodeTerminalView, sharedGrid: List<Int> ->
+        view.sharedGrid = sharedGrid
+      }
       Events("onInput", "onResize", "onCapture")
+
+      OnViewDidUpdateProps { view: CoCodeTerminalView ->
+        view.applyPendingBuffer()
+      }
 
       OnViewDestroys { view: CoCodeTerminalView ->
         view.cleanup()

@@ -62,6 +62,7 @@ export function ThreadScreenHost({ children }: { readonly children: ReactNode })
 
 export function ThreadScreenBinding(props: ThreadDetailScreenProps) {
   const store = useContext(ThreadScreenContext)!;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the route's thread screen props to the external store the outlet reads
   useLayoutEffect(() => {
     store.publish({ props });
   });
@@ -70,6 +71,7 @@ export function ThreadScreenBinding(props: ThreadDetailScreenProps) {
 
 export function ThreadScreenFallback({ children }: { readonly children: ReactNode }) {
   const store = useContext(ThreadScreenContext)!;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the fallback content and header to the external store the outlet reads
   useLayoutEffect(() => {
     store.publish({ fallback: children });
   });
