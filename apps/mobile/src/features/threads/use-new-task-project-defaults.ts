@@ -49,7 +49,9 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
   );
   const cocodeProjectFileData = cocodeProjectFileQuery.data as ProjectReadFileResult | null;
   const cocodeProjectFile =
-    cocodeProjectFileData === null || cocodeProjectFileData.exists === false || cocodeProjectFileData.truncated
+    cocodeProjectFileData === null ||
+    cocodeProjectFileData.exists === false ||
+    cocodeProjectFileData.truncated
       ? null
       : parseCoCodeProjectFile(cocodeProjectFileData.contents);
   const projectSettings = resolveProjectSettings(

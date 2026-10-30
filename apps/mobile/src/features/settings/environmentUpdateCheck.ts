@@ -25,22 +25,22 @@ export const environmentReleaseCheckAtom = Atom.family((environmentId: Environme
       readonly readServerVersion: () => Promise<string>;
       readonly getAccessToken: () => Promise<string | null>;
     }) =>
-    Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({
-        try: input.readServerVersion,
-        catch: asError,
-      });
-      const targetVersion = yield* Effect.tryPromise({
-        try: (signal) => findEnvironmentUpdate(fromVersion, signal, input.getAccessToken),
-        catch: asError,
-      }).pipe(
-        Effect.timeoutOrElse({
-          duration: "20 seconds",
-          orElse: () => Effect.fail(new Error("Checking for updates timed out. Try again.")),
-        }),
-      );
-      return { fromVersion, targetVersion } satisfies EnvironmentReleaseCheck;
-    }),
+      Effect.gen(function* () {
+        const fromVersion = yield* Effect.tryPromise({
+          try: input.readServerVersion,
+          catch: asError,
+        });
+        const targetVersion = yield* Effect.tryPromise({
+          try: (signal) => findEnvironmentUpdate(fromVersion, signal, input.getAccessToken),
+          catch: asError,
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: "20 seconds",
+            orElse: () => Effect.fail(new Error("Checking for updates timed out. Try again.")),
+          }),
+        );
+        return { fromVersion, targetVersion } satisfies EnvironmentReleaseCheck;
+      }),
   ).pipe(Atom.withLabel(`mobile:environment-release-check:${environmentId}`)),
 );
 
