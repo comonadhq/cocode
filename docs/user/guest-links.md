@@ -6,7 +6,7 @@ until you send or dismiss it.
 
 ## Share a thread
 
-Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
+Guest links are an experiment. Turn on **Settings → Labs → Guest links** for the machine that runs the
 thread. They also need [CoCode Connect](./remote-access.md): sign in and link that machine, because the
 link points at its CoCode Connect address. The machine must stay online while the guest uses it.
 While the setting is off, every guest link on that machine stops working; links that have not

@@ -447,34 +447,38 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "boring-sidebar",
     title: "Boring sidebar (group by project)",
     to: "/settings/labs",
-    searchTerms: ["beta folders project tree legacy old classic sidebar"],
+    searchTerms: ["experiments beta folders project tree legacy old classic sidebar"],
   },
   {
     id: "boring-sidebar-multiline",
     title: "Two-line folder rows",
     to: "/settings/labs",
-    searchTerms: ["beta boring sidebar folder rows multiline branch pull request details"],
+    searchTerms: [
+      "experiments beta boring sidebar folder rows multiline branch pull request details",
+    ],
   },
   {
     id: "guest-links",
     title: "Guest links",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["beta share guest invite link teammate watch cocode connect tunnel"],
+    searchTerms: ["experiments beta share guest invite link teammate watch cocode connect tunnel"],
   },
   {
     id: "linked-environments-beta",
     title: "Linked environments",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["beta link another machine vps peer agents work there delegate"],
+    searchTerms: ["experiments beta link another machine vps peer agents work there delegate"],
   },
   {
     id: "simlock-hosts",
     title: "Simlock device hosts (alpha)",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["beta alpha simlock callstack simulator emulator ios android pool lease gateway"],
+    searchTerms: [
+      "experiments beta alpha simlock callstack simulator emulator ios android pool lease gateway",
+    ],
   },
   {
     id: "auto-settle-inactive-threads",
@@ -1005,7 +1009,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "review-guides",
-    title: "Review guides (beta)",
+    title: "Review guides (experimental)",
     to: "/settings/source-control",
     searchTerms: ["pull request pr guided review guide tour beta experimental"],
     environmentOnly: true,

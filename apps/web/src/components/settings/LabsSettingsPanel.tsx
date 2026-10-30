@@ -14,7 +14,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
-      <SettingsSection id="beta" title="Beta">
+      <SettingsSection id="beta" title="Experiments">
         <BoringSidebarRow />
         <BoringSidebarMultilineRow />
         {/* Sign-in is mounted only when this build has CoCode Connect. */}
