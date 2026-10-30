@@ -25,7 +25,6 @@ export function usePreviewPresentation(
   // can describe a different route. The preview belongs to this navigation route.
   const navigation = useNavigation();
   const close = useEffectEvent(onRequestClose);
-  // oxlint-disable-next-line cocode/react-effect-budget -- Navigation blur is an external event and the open state belongs to the caller.
   useEffect(() => {
     if (presentationKey === null) return;
     Keyboard.dismiss();
