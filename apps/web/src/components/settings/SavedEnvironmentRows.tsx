@@ -39,7 +39,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
   resolveServerConfigVersionMismatch,
@@ -466,13 +466,13 @@ function CloudLinkSwitch({
   );
 }
 
-/** Tunnel meter, plus the upgrade prompt after the relay refuses a tunnel at the cap. */
+/** Tunnel meter, plus the at-cap alert after the relay refuses a tunnel. */
 function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | null }) {
   const usage = useManagedTunnelUsage();
   const accountPage = useCoCodeConnectAccountPage();
   const openAccountPage = accountPage.open;
   // Usage when the relay refused. The relay also counts tunnels still being set up, so only
-  // a freed tunnel or a higher cap clears the alert, not a meter that merely shows room.
+  // a freed tunnel clears the alert, not a meter that merely shows room.
   const [usedAtRefusal, setUsedAtRefusal] = useState<number | null>(null);
   if (tunnelLimit === null) {
     if (usedAtRefusal !== null) setUsedAtRefusal(null);
@@ -481,21 +481,9 @@ function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: numbe
   }
   const showLimitAlert =
     tunnelLimit !== null &&
-    !(usedAtRefusal !== null && usage.used !== null && usage.used < usedAtRefusal) &&
-    !(usage.limit !== null && usage.limit > tunnelLimit);
+    !(usedAtRefusal !== null && usage.used !== null && usage.used < usedAtRefusal);
   const meter =
-    usage.used !== null && usage.limit !== null ? (
-      <TunnelUsageMeter
-        used={usage.used}
-        limit={usage.limit}
-        action={
-          // At the cap the alert below carries the same action.
-          usage.upgrade && openAccountPage && !showLimitAlert ? (
-            <InlineButton onClick={() => openAccountPage("cocode-chat")}>Get more tunnels</InlineButton>
-          ) : null
-        }
-      />
-    ) : null;
+    usage.used !== null ? <TunnelUsageMeter used={usage.used} limit={usage.limit} /> : null;
   return (
     <>
       {meter || showLimitAlert ? (
@@ -503,8 +491,6 @@ function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: numbe
           {meter}
           {showLimitAlert ? (
             <TunnelLimitAlert
-              upgrade={usage.upgrade}
-              onLinkCoCodeChat={openAccountPage ? () => openAccountPage("cocode-chat") : null}
               onManageTunnels={openAccountPage ? () => openAccountPage("cocode-connect") : null}
             />
           ) : null}

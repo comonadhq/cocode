@@ -11,11 +11,9 @@ import { useRef, useState } from "react";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
-  useManagedTunnelUsage,
 } from "../../cloud/managedRelayState";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { T3CHAT_SUBSCRIPTION_URL, TunnelUsageMeter, tunnelUpgradeCopy } from "../cloud/TunnelUsage";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { toastManager } from "../ui/toast";
@@ -24,7 +22,6 @@ import {
   ClerkUserProfileRefreshButton,
   ClerkUserProfileRow,
 } from "./ClerkUserProfilePage";
-import { useCoCodeChatLink } from "./useCoCodeChatLink";
 
 const linkedAtFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
@@ -113,53 +110,6 @@ function CoCodeConnectEnvironmentRow(props: {
   );
 }
 
-function CoCodeConnectTunnelUsage() {
-  const usage = useManagedTunnelUsage();
-  const cocodeChat = useCoCodeChatLink();
-  if (usage.used === null || usage.limit === null) return null;
-  return (
-    <div className="border-t py-4">
-      <TunnelUsageMeter used={usage.used} limit={usage.limit} />
-      {usage.upgrade ? (
-        <p className="mt-2 text-xs leading-4.5 text-muted-foreground">
-          {usage.upgrade === "link" && cocodeChat.linkUrl ? (
-            <>
-              Confirm on{" "}
-              <a
-                className="underline"
-                href={cocodeChat.linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                cocode.chat
-              </a>
-              , then select Refresh.
-            </>
-          ) : (
-            <>
-              {tunnelUpgradeCopy(usage.upgrade)}{" "}
-              {usage.upgrade === "link" ? (
-                <InlineButton disabled={cocodeChat.pending !== null} onClick={() => void cocodeChat.link()}>
-                  {cocodeChat.pending === "link" ? "Opening…" : "Link CoCode Chat"}
-                </InlineButton>
-              ) : (
-                <a
-                  className="underline"
-                  href={T3CHAT_SUBSCRIPTION_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Upgrade on CoCode Chat
-                </a>
-              )}
-            </>
-          )}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 export function CoCodeConnectUserProfilePage() {
   const environmentsState = useManagedRelayEnvironments();
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
@@ -238,8 +188,6 @@ export function CoCodeConnectUserProfilePage() {
     (environment) =>
       removedEnvironmentLinkedAt.get(environment.environmentId) !== environment.linkedAt,
   );
-  const usage = useManagedTunnelUsage();
-  const refreshAll = usage.refresh;
   const isInitialLoad =
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
 
@@ -251,12 +199,11 @@ export function CoCodeConnectUserProfilePage() {
         <ClerkUserProfileRefreshButton
           disabled={deregisteringEnvironmentId !== null}
           isPending={environmentsState.isPending}
-          onClick={refreshAll}
+          onClick={environmentsState.refresh}
         />
       }
     >
       <div>
-        <CoCodeConnectTunnelUsage />
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">

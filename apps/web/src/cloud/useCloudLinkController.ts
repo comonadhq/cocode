@@ -194,7 +194,7 @@ export function useCloudLinkController() {
         if (linkResult._tag === "Failure") {
           if (!isAtomCommandInterrupted(linkResult)) {
             const cause = squashAtomCommandFailure(linkResult);
-            // The caller shows an upgrade prompt instead of an error.
+            // The caller shows the tunnel limit alert instead of an error.
             const limit = tunnelLimitFromLinkFailure(cause);
             if (limit === null) reportUpdateFailure(cause);
             else setTunnelLimit(limit);

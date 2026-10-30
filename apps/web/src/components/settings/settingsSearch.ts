@@ -1084,7 +1084,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "CoCode Connect",
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: ["managed tunnel cloud other devices remote tunnels limit cocode chat"],
+    searchTerms: ["managed tunnel cloud other devices remote tunnels limit"],
     desktopOnly: true,
     cloudOnly: true,
   },

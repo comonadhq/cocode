@@ -9,7 +9,6 @@ import {
   ConnectOnboardingOptOutSchema,
   EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE,
 } from "~/cloud/connectOnboarding";
-import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -20,10 +19,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { environmentSession, readEnvironmentScope, useEnvironmentScope } from "~/state/session";
-import {
-  type CoCodeConnectAccountPageUrl,
-  useCoCodeConnectAccountPage,
-} from "../clerk/CoCodeConnectAccountPages";
+import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
 import { Button } from "../ui/button";
@@ -188,113 +184,113 @@ function ConfiguredConnectOnboardingDialog() {
   };
 
   const openAccountPage = accountPage.open;
-  // The account page is a Clerk modal, so close this dialog before it opens.
-  const leaveForAccountPage = openAccountPage
-    ? (page: CoCodeConnectAccountPageUrl) => {
+  const leaveToManageTunnels = openAccountPage
+    ? () => {
         complete();
-        openAccountPage(page);
+        openAccountPage("cocode-connect");
       }
     : null;
 
   return (
-    <Dialog
-      open={openForAccount !== null}
-      onOpenChange={(open) => {
-        if (!open && !isApplying) complete();
-      }}
-    >
-      <WizardPopup>
-        <WizardHeader
-          title="Set up CoCode Connect"
-          description={
-            <>
-              Mesh your devices together. Publish this environment and connect the rest, all in one
-              place.
-            </>
-          }
-        >
-          {steps.length > 1 ? (
-            <WizardSteps
-              steps={steps.map((id) => STEP_LABELS[id])}
-              currentStep={steps.indexOf(step)}
-              isStepDisabled={() => isApplying}
-              onStepChange={(index) => {
-                const next = steps[index];
-                if (
-                  next === "publish" &&
-                  (primaryEnvironmentId === null ||
-                    !readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) ||
-                    !readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope))
-                )
-                  return;
-                if (next) setStep(next);
-              }}
-            />
-          ) : null}
-        </WizardHeader>
-        <WizardPanel>
-          {step === "publish" ? (
-            <PublishStep
-              exposeEnvironment={exposeEnvironment}
-              publishAgentActivity={publishAgentActivity}
-              disabled={isApplying || !canManageRelay || linkStateData === null}
-              operationError={controller.operationError ?? controller.linkState.error}
-              tunnelLimit={controller.tunnelLimit}
-              onOpenAccountPage={leaveForAccountPage}
-              onExposeEnvironmentChange={(enabled) => {
-                if (
-                  primaryEnvironmentId !== null &&
-                  readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
-                  readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
-                )
-                  setExposeEnvironment(enabled);
-              }}
-              onPublishAgentActivityChange={(enabled) => {
-                if (
-                  primaryEnvironmentId !== null &&
-                  readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
-                  readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
-                )
-                  setPublishAgentActivity(enabled);
-              }}
-            />
-          ) : (
-            <DevicesStep />
-          )}
-        </WizardPanel>
-        <WizardFooter
-          leading={
-            <label className="flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground sm:self-center">
-              <Checkbox
-                checked={dontShowAgain}
-                onCheckedChange={(checked) => setDontShowAgain(checked === true)}
+    <>
+      <Dialog
+        open={openForAccount !== null}
+        onOpenChange={(open) => {
+          if (!open && !isApplying) complete();
+        }}
+      >
+        <WizardPopup>
+          <WizardHeader
+            title="Set up CoCode Connect"
+            description={
+              <>
+                Mesh your devices together. Publish this environment and connect the rest, all in
+                one place.
+              </>
+            }
+          >
+            {steps.length > 1 ? (
+              <WizardSteps
+                steps={steps.map((id) => STEP_LABELS[id])}
+                currentStep={steps.indexOf(step)}
+                isStepDisabled={() => isApplying}
+                onStepChange={(index) => {
+                  const next = steps[index];
+                  if (
+                    next === "publish" &&
+                    (primaryEnvironmentId === null ||
+                      !readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) ||
+                      !readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope))
+                  )
+                    return;
+                  if (next) setStep(next);
+                }}
               />
-              Don&apos;t show this again
-            </label>
-          }
-        >
-          {step === "publish" ? (
-            <>
-              <Button variant="ghost" disabled={isApplying} onClick={() => setStep("devices")}>
-                Not now
-              </Button>
-              <Button
+            ) : null}
+          </WizardHeader>
+          <WizardPanel>
+            {step === "publish" ? (
+              <PublishStep
+                exposeEnvironment={exposeEnvironment}
+                publishAgentActivity={publishAgentActivity}
                 disabled={isApplying || !canManageRelay || linkStateData === null}
-                onClick={() => void applyPublishSelection()}
-              >
-                {isApplying ? "Enabling…" : "Continue"}
+                operationError={controller.operationError ?? controller.linkState.error}
+                tunnelLimit={controller.tunnelLimit}
+                onManageTunnels={leaveToManageTunnels}
+                onExposeEnvironmentChange={(enabled) => {
+                  if (
+                    primaryEnvironmentId !== null &&
+                    readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
+                    readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
+                  )
+                    setExposeEnvironment(enabled);
+                }}
+                onPublishAgentActivityChange={(enabled) => {
+                  if (
+                    primaryEnvironmentId !== null &&
+                    readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
+                    readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
+                  )
+                    setPublishAgentActivity(enabled);
+                }}
+              />
+            ) : (
+              <DevicesStep />
+            )}
+          </WizardPanel>
+          <WizardFooter
+            leading={
+              <label className="flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground sm:self-center">
+                <Checkbox
+                  checked={dontShowAgain}
+                  onCheckedChange={(checked) => setDontShowAgain(checked === true)}
+                />
+                Don&apos;t show this again
+              </label>
+            }
+          >
+            {step === "publish" ? (
+              <>
+                <Button variant="ghost" disabled={isApplying} onClick={() => setStep("devices")}>
+                  Not now
+                </Button>
+                <Button
+                  disabled={isApplying || !canManageRelay || linkStateData === null}
+                  onClick={() => void applyPublishSelection()}
+                >
+                  {isApplying ? "Enabling…" : "Continue"}
+                </Button>
+              </>
+            ) : (
+              <Button disabled={isApplying} onClick={complete}>
+                Done
               </Button>
-            </>
-          ) : (
-            <Button disabled={isApplying} onClick={complete}>
-              Done
-            </Button>
-          )}
-        </WizardFooter>
-      </WizardPopup>
-      {/* Base UI renders Root children while closed, so this keeps the account page mounted. */}
+            )}
+          </WizardFooter>
+        </WizardPopup>
+      </Dialog>
       {accountPage.portals}
-    </Dialog>
+    </>
   );
 }
 
@@ -309,7 +305,7 @@ function PublishStep({
   disabled,
   operationError,
   tunnelLimit,
-  onOpenAccountPage,
+  onManageTunnels,
   onExposeEnvironmentChange,
   onPublishAgentActivityChange,
 }: {
@@ -318,7 +314,7 @@ function PublishStep({
   readonly disabled: boolean;
   readonly operationError: string | null;
   readonly tunnelLimit: number | null;
-  readonly onOpenAccountPage: ((page: CoCodeConnectAccountPageUrl) => void) | null;
+  readonly onManageTunnels: (() => void) | null;
   readonly onExposeEnvironmentChange: (enabled: boolean) => void;
   readonly onPublishAgentActivityChange: (enabled: boolean) => void;
 }) {
@@ -341,25 +337,8 @@ function PublishStep({
         />
       </div>
       {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
-      {tunnelLimit !== null ? (
-        <OnboardingTunnelLimitAlert onOpenAccountPage={onOpenAccountPage} />
-      ) : null}
+      {tunnelLimit !== null ? <TunnelLimitAlert onManageTunnels={onManageTunnels} /> : null}
     </div>
-  );
-}
-
-function OnboardingTunnelLimitAlert({
-  onOpenAccountPage,
-}: {
-  readonly onOpenAccountPage: ((page: CoCodeConnectAccountPageUrl) => void) | null;
-}) {
-  const { upgrade } = useManagedTunnelUsage();
-  return (
-    <TunnelLimitAlert
-      upgrade={upgrade}
-      onLinkCoCodeChat={onOpenAccountPage ? () => onOpenAccountPage("cocode-chat") : null}
-      onManageTunnels={onOpenAccountPage ? () => onOpenAccountPage("cocode-connect") : null}
-    />
   );
 }
 
