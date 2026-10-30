@@ -8,6 +8,7 @@ import {
   restoreDraftLinkState,
   shouldHandleAppLink,
   updateLinkedRoute,
+  withoutPairingTarget,
 } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
@@ -181,5 +182,42 @@ describe("findStackRoute", () => {
     ]);
     expect(findStackRoute(root, "NewTaskProject")?.routeKey).toBe("second");
     expect(findStackRoute(root, "Thread")).toBeUndefined();
+  });
+});
+
+describe("pairing links", () => {
+  it.each([
+    {
+      form: "ConnectionsNew",
+      expected: { pairingUrl: "x", autoConnect: "1" },
+      link: {
+        routes: [
+          { name: "Home" },
+          {
+            name: "ConnectionsNew",
+            params: { routeFor: "victim", pairingUrl: "x", autoConnect: "1" },
+          },
+        ],
+      },
+    },
+    {
+      form: "SettingsEnvironmentNew",
+      expected: { pairingUrl: "x" },
+      link: {
+        routes: [
+          {
+            name: "SettingsSheet",
+            state: {
+              routes: [
+                { name: "Settings" },
+                { name: "SettingsEnvironmentNew", params: { routeFor: "victim", pairingUrl: "x" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ])("a link cannot aim $form at a saved environment", ({ form, expected, link }) => {
+    expect(findLinkedRoute(withoutPairingTarget(link), [form])?.params).toEqual(expected);
   });
 });
