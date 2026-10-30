@@ -85,6 +85,9 @@ jobs:
       - name: Check CoCode rename
         run: node scripts/cocode-rename-check.mjs
 
+      - name: Check for upstream tracking
+        run: node scripts/tracking-check.mjs
+
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
 

@@ -49,6 +49,8 @@
     "packages/contracts/src/legacyWire.test.ts",
     "scripts/legacy-env.test.mjs",
     "docs/cocode/upstream-sync.md",
+    "scripts/tracking-check.mjs",
+    "scripts/tracking-check.test.mjs",
     ".github/workflows/sync-upstream.yml"
   ],
   "preserve": [
