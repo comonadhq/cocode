@@ -5,12 +5,17 @@ import { InfoIcon } from "lucide-react";
 import { serverEnvironment } from "../../state/server";
 import { Alert, AlertDescription } from "../ui/alert";
 
-const MULTIPLE_ACCOUNTS_FAQ_URL =
-  "https://github.com/pingdotgg/cocode/blob/main/docs/user/faq.md#can-i-add-a-bunch-of-accounts-for-one-provider";
+const USER_DOCS_URL = "https://github.com/vahaah/cocode/blob/main/docs/user";
 
-const PROVIDER_NAMES = new Map<string, string>([
-  ["codex", "Codex"],
-  ["claudeAgent", "Claude"],
+const MULTIPLE_ACCOUNT_DOCS = new Map<string, { readonly name: string; readonly url: string }>([
+  ["codex", { name: "Codex", url: `${USER_DOCS_URL}/providers-codex.md#use-multiple-accounts` }],
+  [
+    "claudeAgent",
+    {
+      name: "Claude",
+      url: `${USER_DOCS_URL}/providers-claude.md#separate-accounts-or-configurations`,
+    },
+  ],
 ]);
 
 /** Shown while adding a Claude or Codex account when the environment already has one signed in. */
@@ -22,21 +27,19 @@ export function MultipleAccountsNote({
   readonly driver: ProviderDriverKind;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const providerName = PROVIDER_NAMES.get(driver);
-  const hasSignedInAccount =
-    providerName !== undefined &&
-    providers?.some(
-      (provider) => provider.driver === driver && provider.auth.status === "authenticated",
-    );
-  if (!hasSignedInAccount) return null;
+  const docs = MULTIPLE_ACCOUNT_DOCS.get(driver);
+  const hasSignedInAccount = providers?.some(
+    (provider) => provider.driver === driver && provider.auth.status === "authenticated",
+  );
+  if (!docs || !hasSignedInAccount) return null;
   return (
     <Alert variant="info" role="note">
       <InfoIcon aria-hidden />
       <AlertDescription>
         <p>
-          We do not recommend managing multiple {providerName} accounts in CoCode.{" "}
+          We do not recommend managing multiple {docs.name} accounts in CoCode.{" "}
           <a
-            href={MULTIPLE_ACCOUNTS_FAQ_URL}
+            href={docs.url}
             target="_blank"
             rel="noreferrer"
             className="underline underline-offset-2 hover:text-foreground"
