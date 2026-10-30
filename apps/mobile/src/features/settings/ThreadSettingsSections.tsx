@@ -223,13 +223,13 @@ function BetaSettingsSection() {
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "linked environments beta update",
+    label: "linked environments update",
     reportFailure: true,
   });
   if (supported.length === 0) return null;
   return (
     <View className="gap-3">
-      <SettingsSection title="Beta: Linked environments">
+      <SettingsSection title="Linked environments (experimental)">
         {supported.map((environment) => (
           <SettingsSwitchRow
             key={environment.environmentId}
