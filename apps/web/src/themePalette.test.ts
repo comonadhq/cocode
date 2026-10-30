@@ -621,9 +621,10 @@ describe("context chip colors", () => {
   });
 
   it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
+    const comonadDarkInBothAppearances = ["#000000", "#0a0a0a", "#171717"];
     const painted = {
-      light: ["#fcfcfc", "#ffffff", "#ebebed"],
-      dark: ["#000000", "#0a0a0a", "#111111", "#141414", "#1e1e1e"],
+      light: comonadDarkInBothAppearances,
+      dark: comonadDarkInBothAppearances,
     } as const;
     const properties = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: () => null } });
@@ -673,12 +674,12 @@ describe("context chip colors", () => {
 
   it("leaves a bubble with opposite-shade text out of the shared solve", () => {
     const colors = {
-      ...getStandardThemeColors("light"),
-      messageSurface: "#1b4ed8",
-      messageForeground: "#ffffff",
+      ...getStandardThemeColors("dark"),
+      messageSurface: "#f4f4f5",
+      messageForeground: "#18181b",
     };
     const variables = contextChipVariables(colors);
-    expect(variables["--context-chip-message"]).toBe("#ffffff");
+    expect(variables["--context-chip-message"]).toBe("#18181b");
     for (const kind of Object.keys(CONTEXT_CHIP_ACCENTS) as Array<
       keyof typeof CONTEXT_CHIP_ACCENTS
     >) {
