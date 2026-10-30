@@ -1,4 +1,3 @@
-import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AdaptiveWorkspaceContext, useAdaptiveWorkspaceLayout } from "./adaptive-workspace-context";
 import { threadSelectionDeferral } from "./deferred-navigation";
@@ -48,13 +47,9 @@ import {
   parseActiveThreadPath,
   useHardwareKeyboardCommand,
 } from "../keyboard/hardwareKeyboardCommands";
-import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { useEnabledNavigationTabs } from "../workspace/navigation-tabs";
-import { FLOATING_TABS, floatingTabsMetrics } from "../workspace/floating-workspace-tabs";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
   AndroidWorkspaceNavigation,
-  FloatingWorkspaceTabs,
   ANDROID_WORKSPACE_RAIL_WIDTH,
 } from "../workspace/AndroidWorkspaceNavigation";
 import { AndroidWorkspaceSidebar } from "../workspace/AndroidWorkspaceSidebar";
@@ -169,7 +164,6 @@ function AdaptiveWorkspaceLayoutContent(
     readonly savedThreadListFilters?: ThreadListFilters | undefined;
   },
 ) {
-  const floatingTabsEnabled = useAndroidFloatingTabs();
   const projectGroupingMode = props.projectGroupingMode;
   const nativeWorkspace = use(NativeWorkspaceModeContext);
   const windowDimensions = useWindowDimensions();
@@ -246,11 +240,7 @@ function AdaptiveWorkspaceLayoutContent(
   const showPrimarySidebar =
     !workspacePage &&
     (primarySidebarPinned || (preferredSidebarVisible && !composerKeyboardActive));
-  const shouldRenderNavigationRail =
-    Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled;
-  const enabledTabs = useEnabledNavigationTabs();
-  const { scale, fabSize } = useAndroidControlSizing();
-  const floatingTabs = floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize);
+  const shouldRenderNavigationRail = Platform.OS === "android" && baseLayout.usesSplitView;
   const navigationRailWidth =
     shouldRenderNavigationRail && (showPrimarySidebar || workspacePage)
       ? ANDROID_WORKSPACE_RAIL_WIDTH
@@ -261,31 +251,16 @@ function AdaptiveWorkspaceLayoutContent(
     setHinge(next);
     setWindowHinge(nextWindow);
   };
-  const layout = useMemo(() => {
-    const aligned = alignListPaneToHinge({
-      layout: baseLayout,
-      hinge,
-      viewportWidth,
-      leadingWidth: navigationRailWidth,
-    });
-    if (
-      !floatingTabsEnabled ||
-      !aligned.usesSplitView ||
-      aligned.listPaneGap !== undefined ||
-      aligned.listPaneWidth === null ||
-      aligned.listPaneWidth >= floatingTabs.row ||
-      viewportWidth - floatingTabs.row < 320
-    )
-      return aligned;
-    return { ...aligned, listPaneWidth: floatingTabs.row };
-  }, [
-    baseLayout,
-    hinge,
-    navigationRailWidth,
-    viewportWidth,
-    floatingTabs.row,
-    floatingTabsEnabled,
-  ]);
+  const layout = useMemo(
+    () =>
+      alignListPaneToHinge({
+        layout: baseLayout,
+        hinge,
+        viewportWidth,
+        leadingWidth: navigationRailWidth,
+      }),
+    [baseLayout, hinge, navigationRailWidth, viewportWidth],
+  );
   const width = viewportWidth - navigationRailWidth;
   // The sidebar stays mounted under a workspace page, so its list is ready on the way back.
   const shouldRenderPrimarySidebar = layout.usesSplitView;
@@ -755,10 +730,7 @@ function AdaptiveWorkspaceLayoutContent(
   }));
   const sidebarAnimatedStyle = useAnimatedStyle(() => ({
     // Fading a UIKit glass ancestor can leave remounted header effects missing.
-    opacity:
-      Platform.OS === "ios" || floatingTabsEnabled
-        ? 1
-        : Math.min(1, renderedSidebarWidth.value / 80),
+    opacity: Platform.OS === "ios" ? 1 : Math.min(1, renderedSidebarWidth.value / 80),
     width: renderedSidebarWidth.value,
   }));
 
@@ -854,12 +826,12 @@ function AdaptiveWorkspaceLayoutContent(
             {shouldRenderPrimarySidebar && layout.listPaneWidth !== null ? (
               <Animated.View
                 className="self-stretch overflow-hidden"
-                accessibilityElementsHidden={workspacePage || !panes.primarySidebarVisible}
+                accessibilityElementsHidden={!panes.primarySidebarVisible}
                 collapsable={false}
                 importantForAccessibility={
-                  !workspacePage && panes.primarySidebarVisible ? "auto" : "no-hide-descendants"
+                  panes.primarySidebarVisible ? "auto" : "no-hide-descendants"
                 }
-                pointerEvents={!workspacePage && panes.primarySidebarVisible ? "auto" : "none"}
+                pointerEvents={panes.primarySidebarVisible ? "auto" : "none"}
                 // Under a workspace page the sidebar leaves the row but keeps its size, so its
                 // lists never lay out at zero size and are ready, unchanged, on the way back. The
                 // content pane, laid out after it, covers it, in the same mount as the page.
@@ -882,12 +854,7 @@ function AdaptiveWorkspaceLayoutContent(
                       onRequestVisibility={revealPrimarySidebar}
                       selectedPullRequestKey={props.selectedPullRequestKey ?? null}
                     >
-                      <AndroidHomeFabLayout
-                        sidebar
-                        disabled={workspacePage}
-                        paneWidth={layout.listPaneWidth}
-                        onStartNewTask={handleStartNewTask}
-                      >
+                      <AndroidHomeFabLayout sidebar onStartNewTask={handleStartNewTask}>
                         <ThreadNavigationSidebar
                           width={layout.listPaneWidth}
                           visible={panes.primarySidebarVisible}
@@ -906,14 +873,6 @@ function AdaptiveWorkspaceLayoutContent(
                       </AndroidHomeFabLayout>
                     </AndroidWorkspaceSidebar>
                   </RenderErrorBoundary>
-                  {/* Keep the pill under the content throughout the sidebar's clipping animation. */}
-                  {floatingTabsEnabled && !workspacePage ? (
-                    <FloatingWorkspaceTabs
-                      paneWidth={layout.listPaneWidth}
-                      onNewThread={handleStartNewTask}
-                      onSelect={revealPrimarySidebar}
-                    />
-                  ) : null}
                 </Animated.View>
               </Animated.View>
             ) : null}
@@ -951,33 +910,12 @@ function AdaptiveWorkspaceLayoutContent(
                     {/* Compact Settings keeps the bottom navigation under all of its pages. */}
                     <SafeAreaInsetsContext
                       value={
-                        floatingTabsEnabled &&
-                        (compactAndroidSettings || (layout.usesSplitView && workspacePage))
-                          ? {
-                              ...safeAreaInsets,
-                              bottom:
-                                safeAreaInsets.bottom +
-                                FLOATING_TABS.bottom +
-                                FLOATING_TABS.edge +
-                                floatingTabs.height,
-                            }
-                          : compactAndroidSettings
-                            ? { ...safeAreaInsets, bottom: 0 }
-                            : safeAreaInsets
+                        compactAndroidSettings ? { ...safeAreaInsets, bottom: 0 } : safeAreaInsets
                       }
                     >
                       <View className="flex-1">{props.children}</View>
                     </SafeAreaInsetsContext>
-                    {floatingTabsEnabled &&
-                    (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
-                      <FloatingWorkspaceTabs
-                        paneWidth={
-                          layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined
-                        }
-                        fillWidth={compactAndroidSettings}
-                        onNewThread={handleStartNewTask}
-                      />
-                    ) : compactAndroidSettings ? (
+                    {compactAndroidSettings ? (
                       <AndroidWorkspaceNavigation onNewThread={handleStartNewTask} />
                     ) : null}
                   </WorkspaceSettledContentWidthContext>
