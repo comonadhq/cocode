@@ -55,7 +55,7 @@ import {
 } from "@cocode/contracts";
 import { renderAssistantCitationsAsText } from "@cocode/shared/assistantCitations";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
-import { parseThreadLinkHref, resolveThreadLinkRef } from "@cocode/shared/threadLinks";
+import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@cocode/shared/promptLinks";
 import {
   parseComposerContextHref,
@@ -237,6 +237,7 @@ import {
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
 } from "@cocode/client-runtime/workspace-basename-lookup";
 import {
+  resolveThreadLink,
   useLiveThreadLinkLabels,
   useQuietThreadShell,
   useThreadChipIcons,
@@ -2270,12 +2271,11 @@ export const ThreadFeed = memo(function ThreadFeed({
     });
   };
   const resolveLinkedThread = (href: string) => {
-    const linkedThreadId = parseThreadLinkHref(href);
-    if (!linkedThreadId) return null;
-    const source = scopeThreadRef(props.environmentId, linkedThreadId);
+    const link = parseThreadLinkHref(href);
+    if (!link) return null;
     return (
-      resolveThreadLinkRef(source, appAtomRegistry.get(environmentThreadShells.threadRefsAtom)) ??
-      source
+      resolveThreadLink((atom) => appAtomRegistry.get(atom), link, props.environmentId) ??
+      scopeThreadRef(link.environmentId ?? props.environmentId, link.threadId)
     );
   };
   const onMarkdownLinkPress = (href: string, imageEmbed = false) => {

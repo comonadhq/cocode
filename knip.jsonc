@@ -112,25 +112,45 @@
       // React Native codegen discovers component specifications by filename.
       "entry": ["src/*NativeComponent.ts!"],
     },
-    "infra/task-cache": {
-      "ignore": ["vendor/**"],
-      // The bootstrap and Vite+ hook are loaded by shell/package configuration.
-      "entry": [
-        "alchemy.run.ts!",
-        "scripts/install.ts",
-        "scripts/install-ci.ts",
-        "src/runHook.ts",
-        "src/flush.ts",
-        "src/nativeRunHook.js",
-        "src/preload.mjs",
-      ],
-    },
     "infra/relay": {
-      "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!"],
+      // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
+      "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      // Upstream sync: the web and iOS batches bring the callers of these exports.
+      "ignoreIssues": {
+        "src/linkRequest.ts": ["exports"],
+        "src/pullRequestEditing.ts": ["exports"],
+        "src/pullRequestProjectFilter.ts": ["exports"],
+        "src/state/peerLinks.ts": ["exports"],
+        "src/state/peerPairingCode.ts": ["exports"],
+        "src/state/pendingUserInput.ts": ["exports"],
+        "src/state/threadCheckpoints.ts": ["exports"],
+        "src/state/threadSettled.ts": ["exports"],
+        "src/state/threadShell.ts": ["exports"],
+        "src/state/threadState.ts": ["exports"],
+        "src/threadReference.ts": ["exports"],
+        "src/zip/boundedZip.ts": ["exports"],
+      },
+    },
+    "packages/contracts": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/settings.ts": ["exports"] },
+    },
+    "packages/shared": {
+      "includeEntryExports": true,
+      "ignoreIssues": {
+        "src/authScopeOptions.ts": ["exports"],
+        "src/changedFileKind.ts": ["exports"],
+        "src/fileLinks.ts": ["exports"],
+        "src/markdownWindowsPaths.ts": ["exports"],
+        "src/threadLinks.ts": ["exports"],
+      },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

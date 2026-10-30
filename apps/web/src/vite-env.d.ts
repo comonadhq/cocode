@@ -10,9 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_COCODE_SUPABASE_URL: string;
   readonly VITE_COCODE_SUPABASE_PUBLISHABLE_KEY: string;
   readonly VITE_RELEASE_CHANNEL: string;
-  readonly VITE_RELAY_OTLP_TRACES_URL: string;
-  readonly VITE_RELAY_OTLP_TRACES_DATASET: string;
-  readonly VITE_RELAY_OTLP_TRACES_TOKEN: string;
   readonly COCODE_DESKTOP_UPDATE_REPOSITORY: string;
   readonly APP_VERSION: string;
 }

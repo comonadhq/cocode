@@ -273,6 +273,12 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
   const path = yield* Path.Path;
   const configured = baseDir?.trim();
 
+  if (configured === "~") {
+    return yield* HostProcess.HomeDirectory;
+  }
+  if (configured?.startsWith("~/") || configured?.startsWith("~\\")) {
+    return path.join(yield* HostProcess.HomeDirectory, configured.slice(2));
+  }
   if (configured) {
     return path.resolve(configured);
   }
@@ -331,10 +337,6 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   // Dev-runner servers are never launcher-managed (serviceLauncherClient.ts resolveStartup).
   delete output.COCODE_SERVICE_LAUNCHER_CONTEXT;
   delete output.COCODE_BOOT_SERVICE_UNIT;
-
-  // Each worktree has its own state, so a dev server would count as a new
-  // install of the developer's real accounts. Set it explicitly to opt in.
-  output.COCODE_TELEMETRY_ENABLED = baseEnv.COCODE_TELEMETRY_ENABLED ?? "false";
 
   if (!isDesktopMode) {
     output.COCODE_PORT = String(serverPort);

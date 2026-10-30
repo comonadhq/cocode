@@ -61,10 +61,6 @@ function relayStageSlug(stage: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-export function relayResourceNameForStage(name: string, stage: string): string {
-  return `${name}-${relayStageSlug(stage)}`;
-}
-
 export function relayOwnsManagedEndpointZone(stage: string): boolean {
   return stage === MANAGED_ENDPOINT_ZONE_OWNER_STAGE;
 }

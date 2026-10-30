@@ -41,6 +41,5 @@ Copy the publishable key into `COCODE_SUPABASE_PUBLISHABLE_KEY`. Leave it empty 
 - Deploy the worker with Alchemy from `infra/relay`. Postgres is provisioned only for the `prod` stage. Migrations run against `DATABASE_URL` when that variable is set.
 - DNS zones come from `RELAY_API_ZONE_NAME` (relay hostname) and `RELAY_TUNNEL_ZONE_NAME` (managed tunnels).
 - Place the worker in `aws:eu-west-2`, next to the database.
-- `AXIOM_TOKEN` or `AXIOM_API_TOKEN` turns tracing on. Unset, the deploy skips Axiom.
 
 Do not commit the database password, the service-role key, or the publishable key.

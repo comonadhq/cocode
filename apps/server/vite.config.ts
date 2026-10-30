@@ -113,15 +113,6 @@ export default mergeConfig(
         __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__: JSON.stringify(
           repoEnv.COCODE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "",
         ),
-        __COCODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
-          repoEnv.COCODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
-        ),
-        __COCODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
-          repoEnv.COCODE_RELAY_CLIENT_OTLP_TRACES_DATASET?.trim() ?? "",
-        ),
-        __COCODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
-          repoEnv.COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
-        ),
       },
     },
     test: {

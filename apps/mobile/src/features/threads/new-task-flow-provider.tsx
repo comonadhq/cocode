@@ -778,6 +778,7 @@ export function NewTaskFlowProvider(
         text: draft.text,
         records: draft.context?.records ?? [],
         environmentId: selectedProject.environmentId,
+        linkedEnvironments: new Map(),
       }).length > 0
     ) {
       return null;

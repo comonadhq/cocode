@@ -266,7 +266,6 @@ export const RelayAgentActivityPublishProofPayload = Schema.Struct({
 });
 export type RelayAgentActivityPublishProofPayload =
   typeof RelayAgentActivityPublishProofPayload.Type;
-export type RelayAgentActivityPublishProof = string;
 
 export const RelayAgentActivityPublishRequest = Schema.Struct({
   state: Schema.NullOr(RelayAgentActivityState).annotate({
@@ -963,6 +962,8 @@ export const RelayOkResponse = Schema.Struct({
   ok: Schema.Boolean,
 });
 export type RelayOkResponse = typeof RelayOkResponse.Type;
+
+export const DEFAULT_MANAGED_TUNNEL_LIMIT = 3;
 
 export const RelayPublishResponse = Schema.Struct({
   ok: Schema.Boolean,

@@ -19,7 +19,6 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import type { RelayRequestError } from "./relayResponse.ts";
-import { traceRelayRequest } from "./traceRelayRequest.ts";
 
 const CLOUD_CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -147,16 +146,9 @@ export const layer = HttpApiBuilder.group(
           Effect.tap(() => appendCloudCredentialResponseHeaders),
         ),
       )
-      .handle("mintCredential", ({ payload }) =>
+      .handle("cocodeMintCredential", ({ payload }) =>
         toHttpError(cloudLink.mintCredential(payload)).pipe(
           Effect.tap(() => appendCloudCredentialResponseHeaders),
-        ),
-      )
-      .handle("cocodeMintCredential", ({ payload }) =>
-        traceRelayRequest(
-          toHttpError(cloudLink.mintCredential(payload)).pipe(
-            Effect.tap(() => appendCloudCredentialResponseHeaders),
-          ),
         ),
       );
   }),

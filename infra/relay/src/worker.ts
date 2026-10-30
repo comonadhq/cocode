@@ -1,7 +1,6 @@
 import * as Alchemy from "alchemy";
-import * as Axiom from "alchemy/Axiom";
-import * as Cloudflare from "alchemy/Cloudflare";
-import * as Drizzle from "alchemy/Drizzle/Postgres";
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Drizzle from "@alchemy.run/drizzle/Postgres";
 import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -34,8 +33,6 @@ import {
 import * as RelayHttpApi from "./http/Api.ts";
 import { reportRelayCause, reportRelayEvent } from "./sentry.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
-import { RelayObservability } from "./observability.ts";
-import * as Observability from "./observability.ts";
 import * as DeliveryAttempts from "./agentActivity/DeliveryAttempts.ts";
 import * as AgentActivityRows from "./agentActivity/AgentActivityRows.ts";
 import * as Devices from "./agentActivity/Devices.ts";
@@ -188,8 +185,8 @@ export const layer = Api.make(
     const cloudMintPublicKey = yield* cloudMintKeyPair.publicKey;
     const hyperdrive = yield* Cloudflare.Hyperdrive.Connect(yield* RelayDb.RelayHyperdrive);
     // Named statements collide behind Hyperdrive transaction pooling (Effect-TS/effect#8320); use unnamed statements.
-    const db = yield* Drizzle.Postgres(hyperdrive.connectionString, undefined, {
-      prepare: false,
+    const db = yield* Drizzle.Postgres(hyperdrive.connectionString, {
+      client: { prepare: false },
     });
 
     const managedEndpointTunnelBinding = yield* Cloudflare.Tunnel.ReadWriteTunnel();
@@ -431,6 +428,11 @@ export const layer = Api.make(
                 ),
               ),
             ),
+            Effect.andThen(
+              DeliveryAttempts.DeliveryAttempts.pipe(
+                Effect.flatMap((attempts) => attempts.pruneExpired),
+              ),
+            ),
             Effect.catchCause((cause) =>
               Cause.hasInterrupts(cause)
                 ? Effect.interrupt
@@ -460,11 +462,7 @@ export const layer = Api.make(
           ),
         ],
         { concurrency: 3, discard: true },
-      ).pipe(
-        Effect.withSpan("relay.cron.prune_expired_state"),
-        Observability.withSchemaErrorSpanAttributes,
-        Effect.provide(layerRuntime),
-      ),
+      ).pipe(Effect.withSpan("relay.cron.prune_expired_state"), Effect.provide(layerRuntime)),
     );
 
     const fetch = Layer.merge(
@@ -500,7 +498,7 @@ export const layer = Api.make(
             Effect.tapCause((cause) => Effect.forkDetach(reportRelayCause(cause))),
           ),
           Layer.empty,
-        ).pipe(Observability.withSchemaErrorSpanAttributes),
+        ),
       ),
     );
 
@@ -519,19 +517,6 @@ export const layer = Api.make(
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.
         Layer.provideMerge(
           Alchemy.Telemetry.layer(Layer.succeed(HttpMiddleware.TracerDisabledWhen)(() => true)),
-        ),
-        Layer.provideMerge(
-          Layer.unwrap(
-            Effect.gen(function* () {
-              if (!(yield* Observability.axiomConfigured)) return Layer.empty;
-              const observability = yield* RelayObservability;
-              return Axiom.Telemetry({
-                serviceName: "cocode-relay",
-                token: observability.workerIngestToken,
-                traces: observability.traces,
-              });
-            }),
-          ),
         ),
       ),
     ),

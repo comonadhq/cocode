@@ -17,9 +17,12 @@ import {
 } from "@cocode/contracts";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
+  guessThreadLinkRef,
   hasThreadLinks,
+  parseThreadLinkHref,
   relabelThreadLinks,
-  resolveThreadLinkRef,
+  threadLinkCandidates,
+  type ThreadLink,
 } from "@cocode/shared/threadLinks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -119,10 +122,10 @@ const threadChipIconsAtom = Atom.family((key: string) => {
   return Atom.make((get) => {
     const icons = new Map<string, string>();
     for (const target of targets) {
-      const source = scopeThreadRef(target.environmentId, target.threadId);
-      const ref = target.link
-        ? (resolveThreadLinkRef(source, get(environmentThreadShells.threadRefsAtom)) ?? source)
-        : source;
+      const link = target.link ? parseThreadLinkHref(target.href) : null;
+      const ref =
+        (link ? resolveThreadLink(get, link, target.environmentId) : null) ??
+        scopeThreadRef(target.environmentId, target.threadId);
       const icon = get(
         threadProjectChipIconAtom(JSON.stringify([ref.environmentId, ref.threadId])),
       );
@@ -197,9 +200,25 @@ export function useLiveThreadLinkLabels(markdown: string, environmentId: Environ
     () =>
       titles.size === 0
         ? markdown
-        : relabelThreadLinks(markdown, (threadId) => titles.get(threadId)),
-    [markdown, titles],
+        : relabelThreadLinks(markdown, environmentId, (ref) =>
+            ref.environmentId === environmentId ? titles.get(ref.threadId) : undefined,
+          ),
+    [environmentId, markdown, titles],
   );
+}
+
+export function resolveThreadLink(
+  read: <A>(atom: Atom.Atom<A>) => A,
+  link: ThreadLink,
+  messageEnvironmentId: EnvironmentId,
+): ScopedThreadRef | null {
+  const known = threadLinkCandidates(link, messageEnvironmentId).find(
+    (ref) => read(environmentThreadShells.threadShellAtom(ref)) !== null,
+  );
+  if (known) return known;
+  return link.environmentId === null
+    ? guessThreadLinkRef(link, read(environmentThreadShells.threadRefsAtom))
+    : null;
 }
 
 export function useThreadChipIcons(

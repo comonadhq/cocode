@@ -39,6 +39,19 @@ describe("findPromptLinkProjects", () => {
     expect(ids("me", "cocode")).toEqual(["fork"]);
     expect(ids("gitlab", "x")).toEqual([]);
   });
+
+  it("matches a checkout of the repository's GitCafe mirror", () => {
+    const projects = [
+      { id: "gitcafe", repositoryIdentity: identity("git.cafe/pingdotgg/cocode") },
+      { id: "staging", repositoryIdentity: identity("staging.git.cafe/pingdotgg/cocode") },
+      { id: "gitlab", repositoryIdentity: identity("gitlab.com/pingdotgg/cocode") },
+    ];
+    expect(
+      findPromptLinkProjects(projects, { owner: "pingdotgg", name: "cocode" }).map(
+        (project) => project.id,
+      ),
+    ).toEqual(["gitcafe", "staging"]);
+  });
 });
 
 describe("pickPromptLinkPullRequestThread", () => {

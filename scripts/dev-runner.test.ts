@@ -90,31 +90,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       }),
     );
 
-    it.effect("turns product analytics off unless the developer opts in", () =>
-      Effect.gen(function* () {
-        const input = {
-          mode: "dev",
-          serverOffset: 0,
-          webOffset: 0,
-          cocodeHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        } as const;
-        const byDefault = yield* createDevRunnerEnv({ ...input, baseEnv: {} });
-        const optedIn = yield* createDevRunnerEnv({
-          ...input,
-          baseEnv: { COCODE_TELEMETRY_ENABLED: "true" },
-        });
-
-        assert.equal(byDefault.COCODE_TELEMETRY_ENABLED, "false");
-        assert.equal(optedIn.COCODE_TELEMETRY_ENABLED, "true");
-      }),
-    );
-
     it.effect("strips inherited service-launcher context", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
@@ -406,6 +381,37 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         });
 
         assert.equal(env.COCODE_HOME, undefined);
+      }),
+    );
+
+    it.effect("expands a home-relative CoCode home the way the server does", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const homeFor = (cocodeHome: string) =>
+          createDevRunnerEnv({
+            mode: "dev",
+            baseEnv: {},
+            serverOffset: 0,
+            webOffset: 0,
+            cocodeHome,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, "/home/dev"),
+            Effect.map((env) => env.COCODE_HOME),
+          );
+
+        assert.equal(yield* homeFor("~/cocode-dev"), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("~"), "/home/dev");
+        assert.equal(yield* homeFor("~\\cocode-dev"), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("  ~/cocode-dev  "), path.join("/home/dev", "cocode-dev"));
+        assert.equal(yield* homeFor("~someone/cocode-dev"), path.resolve("~someone/cocode-dev"));
+        assert.equal(yield* homeFor("relative/cocode-dev"), path.resolve("relative/cocode-dev"));
+        assert.equal(yield* homeFor("/tmp/cocode-dev"), path.resolve("/tmp/cocode-dev"));
       }),
     );
 

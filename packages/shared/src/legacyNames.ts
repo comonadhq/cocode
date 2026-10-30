@@ -7,7 +7,6 @@ export const LEGACY_CONNECTION_DATABASE_NAME = "t3code:connection-runtime";
 export const LEGACY_ROUTING_KEY_PREFIX = "t3code:github-routing:";
 export const LEGACY_ROUTING_CHANGED_KEY = "t3code:github-routing-changed";
 export const ORCHESTRATION_CHECKPOINT_REFS_PREFIX = "refs/t3code/orchestration-v2/checkpoints";
-export const THREAD_CHECKPOINT_REFS_PREFIX = "refs/t3code/checkpoints";
 export const LEGACY_WORKTREE_BRANCH_PREFIX = "t3";
 export const LEGACY_WORKTREE_PRODUCT_BRANCH = "t3code";
 export const UPSTREAM_REPOSITORY_NAME = "t3code";

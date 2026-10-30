@@ -1,0 +1,3 @@
+{
+  "merge": { "authority": "turn", "standingBases": ["main"], "requireChecks": true }
+}

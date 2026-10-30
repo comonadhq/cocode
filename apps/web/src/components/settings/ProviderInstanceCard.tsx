@@ -99,7 +99,7 @@ const nextEnvironmentVariableDraftId = () => `provider-env-${environmentVariable
 type EnvironmentDraftRow = {
   readonly id: string;
   readonly name: string;
-  readonly value: string;
+  readonly value: ProviderInstanceEnvironmentVariable["value"];
   readonly sensitive: boolean;
   readonly valueRedacted?: boolean;
 };
@@ -256,7 +256,8 @@ function ProviderEnvironmentFieldRow(props: {
   readonly onRemove: (field: ProviderEnvironmentField) => void;
 }) {
   const inputId = `${props.idPrefix}-environment-${props.field.name}`;
-  const value = props.variable?.valueRedacted ? "" : (props.variable?.value ?? "");
+  const storedValue = props.variable?.value;
+  const value = props.variable?.valueRedacted || typeof storedValue !== "string" ? "" : storedValue;
 
   return (
     <SettingsRow
@@ -329,7 +330,7 @@ export function ProviderEnvironmentSection(props: {
       if (!ENVIRONMENT_VARIABLE_NAME_PATTERN.test(name)) {
         if (
           name.length > 0 ||
-          row.value.length > 0 ||
+          row.value !== "" ||
           row.sensitive !== true ||
           row.valueRedacted !== undefined
         ) {
@@ -408,7 +409,11 @@ export function ProviderEnvironmentSection(props: {
                   size="sm"
                   font="mono"
                   className="min-w-0 flex-1"
-                  value={variable.valueRedacted ? "" : variable.value}
+                  value={
+                    variable.valueRedacted || typeof variable.value !== "string"
+                      ? ""
+                      : variable.value
+                  }
                   onCommit={(value) => updateVariable(variable.id, { value })}
                   placeholder="value"
                   configured={variable.valueRedacted === true}
@@ -420,7 +425,11 @@ export function ProviderEnvironmentSection(props: {
                   size="sm"
                   font="mono"
                   className="min-w-0 flex-1"
-                  value={variable.valueRedacted ? "" : variable.value}
+                  value={
+                    variable.valueRedacted || typeof variable.value !== "string"
+                      ? ""
+                      : variable.value
+                  }
                   onCommit={(value) => updateVariable(variable.id, { value })}
                   autoComplete="off"
                   placeholder="value"

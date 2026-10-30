@@ -75,10 +75,9 @@ export function useLinkedPullRequestActions(input: {
         capabilities,
         threadId: thread.id,
         reference,
-        legacyProjectId: null,
         linked,
       });
-      if (mutation === null || mutation.type === "thread.meta.update") return;
+      if (mutation === null) return;
       const environmentId = thread.environmentId;
       void run(
         linked

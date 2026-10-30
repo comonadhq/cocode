@@ -447,6 +447,7 @@ export function useComposerCommandMenu({
         ? matchComposerThreadItems({
             shells: threadShells,
             environmentId,
+            linkedEnvironments: new Map(),
             excludeThreadId: currentThreadId,
             query: trigger.query,
             now,

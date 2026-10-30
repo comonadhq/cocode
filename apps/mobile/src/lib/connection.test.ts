@@ -13,8 +13,6 @@ const mobileDevice = vi.hoisted(() => ({
     DESKTOP: 3,
     TV: 4,
   },
-  osVersion: "18.4.1",
-  modelName: "iPhone 15 Pro",
 }));
 
 vi.mock("./runtime", () => ({
@@ -33,8 +31,6 @@ describe("mobile remote connection records", () => {
   afterEach(() => {
     mobilePlatform.OS = "ios";
     mobileDevice.deviceType = mobileDevice.DeviceType.PHONE;
-    mobileDevice.osVersion = "18.4.1";
-    mobileDevice.modelName = "iPhone 15 Pro";
   });
 
   it("drops short-lived managed environment credentials from stable records", () => {

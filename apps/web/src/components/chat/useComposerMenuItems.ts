@@ -165,6 +165,7 @@ export function useComposerMenuItems({
         ...matchComposerThreadItems({
           shells: environmentThreadShells,
           environmentId,
+          linkedEnvironments: new Map<EnvironmentId, string>(),
           excludeThreadId: activeThreadId,
           query: composerTrigger.query,
           now,

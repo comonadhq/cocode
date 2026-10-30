@@ -250,7 +250,6 @@ export function buildPiRpcLaunch(input: {
 }): {
   readonly args: ReadonlyArray<string>;
   readonly env: NodeJS.ProcessEnv;
-  readonly hasCoCodeMcp: boolean;
 } {
   const hasCoCodeExtension = input.disableExtensions !== true && input.extensionPath !== undefined;
   const hasCoCodeMcp = hasCoCodeExtension && input.mcpSession !== undefined;
@@ -308,6 +307,5 @@ export function buildPiRpcLaunch(input: {
           }
         : {}),
     },
-    hasCoCodeMcp,
   };
 }
