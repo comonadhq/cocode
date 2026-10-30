@@ -38,8 +38,8 @@ Up to 4 short sentences. Name only the new features a user would care about most
 
 How to write:
 - Pick only significant, user-facing changes. Leave out visual polish (focus rings, spacing, colors), layout tweaks, refactors, tests, CI, build, docs, deps, internal tooling, and performance or efficiency work a user would not feel.
-- Include Labs and beta features, with "(beta)" after the feature. Leave out work marked internal testing or dev-only.
-- Describe each feature as it is at the end of the range. If a beta feature became standard later in the range, it is not beta.
+- Include Labs, beta and experimental features, with "(experimental)" after the feature. Never write "beta". Leave out work marked internal testing or dev-only.
+- Describe each feature as it is at the end of the range. If an experimental feature became standard later in the range, it is not experimental.
 - Say what the user gets, as short as possible. Cut details, conditions, and mechanics.
 - No defaults or rollout state ("on by default", "now available", "behind a flag").
 - For lists of file types or formats, use common extensions: "previews for .docx, .ttf, .sqlite, .zip and more".
