@@ -2,8 +2,15 @@ import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../state/atom-registry";
-import { activateCloudRelayAccount, deactivateCloudRelayAccount } from "./CloudAuthProvider";
+import { restoreCloudComposerDrafts } from "../../state/use-composer-drafts";
 import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRegistration";
+import { requestConnectOnboarding } from "./connectOnboarding";
+import {
+  activateCloudRelayAccount,
+  cloudAccountService,
+  createSupabaseAccountSource,
+  deactivateCloudRelayAccount,
+} from "./cloudAccountService";
 
 vi.mock("./supabaseAuth", () => ({
   SupabaseAuthProvider: (props: { readonly children?: unknown }) => props.children,
@@ -63,5 +70,37 @@ describe("CloudAuthProvider relay account isolation", () => {
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
     expect(vi.mocked(setAgentAwarenessRelayTokenProvider)).toHaveBeenLastCalledWith(null);
     await cleanup;
+  });
+});
+
+describe("cloudAccountService", () => {
+  it("activates the signed-in account once its drafts are restored", async () => {
+    const source = createSupabaseAccountSource();
+    using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+
+    source.emit({ id: "account-1" });
+    expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
+
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
+    );
+    expect(vi.mocked(restoreCloudComposerDrafts)).toHaveBeenCalledWith("account-1");
+    // The first loaded session is not a fresh sign-in.
+    expect(vi.mocked(requestConnectOnboarding)).not.toHaveBeenCalled();
+  });
+
+  it("retries an activation whose draft restore failed on the next emission", async () => {
+    const source = createSupabaseAccountSource();
+    using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+    vi.mocked(restoreCloudComposerDrafts).mockRejectedValueOnce(new Error("Storage busy."));
+
+    source.emit({ id: "account-1" });
+    await vi.waitFor(() => expect(cloudAccountService.getState()._tag).toBe("Failed"));
+    expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
+
+    source.emit({ id: "account-1" });
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
+    );
   });
 });

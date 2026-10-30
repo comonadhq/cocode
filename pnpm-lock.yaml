@@ -485,27 +485,6 @@ importers:
       '@cocode/mobile-terminal-native':
         specifier: file:./modules/cocode-terminal
         version: file:apps/mobile/modules/cocode-terminal
-      '@cocode/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../../packages/provider-acp-registry
-      '@cocode/provider-core':
-        specifier: workspace:*
-        version: link:../../packages/provider-core
-      '@cocode/provider-cursor':
-        specifier: workspace:*
-        version: link:../../packages/provider-cursor
-      '@cocode/provider-grok':
-        specifier: workspace:*
-        version: link:../../packages/provider-grok
-      '@cocode/provider-muse':
-        specifier: workspace:*
-        version: link:../../packages/provider-muse
-      '@cocode/provider-opencode':
-        specifier: workspace:*
-        version: link:../../packages/provider-opencode
-      '@cocode/provider-pi':
-        specifier: workspace:*
-        version: link:../../packages/provider-pi
       '@cocode/shared':
         specifier: workspace:*
         version: link:../../packages/shared
