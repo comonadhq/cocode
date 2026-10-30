@@ -126,6 +126,7 @@ export function SupabaseAuthProvider(props: {
   const [session, setSession] = useState<Session | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- AppState listener that runs Supabase token auto-refresh only while the app is active
   useEffect(() => {
     void supabase.auth.startAutoRefresh();
     const subscription = AppState.addEventListener("change", (state) => {
@@ -141,6 +142,7 @@ export function SupabaseAuthProvider(props: {
     };
   }, [supabase]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to Supabase auth state changes for the session this provider exposes
   useEffect(() => {
     let cancelled = false;
     void supabase.auth.getSession().then(({ data }) => {
@@ -158,6 +160,7 @@ export function SupabaseAuthProvider(props: {
     };
   }, [supabase]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Linking URL listener that finishes Supabase auth redirects
   useEffect(() => {
     const handleUrl = (url: string) => {
       if (!isAuthCallbackUrl(url)) return;

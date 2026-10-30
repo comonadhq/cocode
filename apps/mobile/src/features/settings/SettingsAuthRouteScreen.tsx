@@ -42,6 +42,7 @@ function ConfiguredSettingsAuthRouteScreen() {
   const [hasBeenSignedIn, setHasBeenSignedIn] = useState(isSignedIn === true);
   if (isSignedIn && !hasBeenSignedIn) setHasBeenSignedIn(true);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pops the navigator when Supabase auth reports a sign-out from this screen or an ended session
   useEffect(() => {
     if (hasBeenSignedIn && isLoaded && isSignedIn === false) {
       navigation.goBack();
