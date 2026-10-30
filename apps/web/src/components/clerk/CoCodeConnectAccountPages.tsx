@@ -1,9 +1,10 @@
 import { useAuth, useClerk } from "@clerk/react";
-import { ServerIcon, SmartphoneIcon } from "lucide-react";
+import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
+import { CoCodeChatUserProfilePage } from "./CoCodeChatUserProfilePage";
 import { CoCodeConnectUserProfilePage } from "./CoCodeConnectUserProfilePage";
 
 export const COCODE_CONNECT_ACCOUNT_PAGES = [
@@ -19,24 +20,32 @@ export const COCODE_CONNECT_ACCOUNT_PAGES = [
     icon: <ServerIcon className="size-4" />,
     content: <CoCodeConnectUserProfilePage />,
   },
+  {
+    label: "CoCode Chat",
+    url: "cocode-chat",
+    icon: <MessageSquareIcon className="size-4" />,
+    content: <CoCodeChatUserProfilePage />,
+  },
 ] as const;
+
+export type CoCodeConnectAccountPageUrl = (typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"];
 
 type PortalTargets = Readonly<Record<string, HTMLDivElement | undefined>>;
 
 /** Keep portals rendered while the modal can open; Clerk owns the custom-page DOM nodes. */
 export function useCoCodeConnectAccountPage(): {
-  readonly open: (() => void) | null;
+  readonly open: ((page?: CoCodeConnectAccountPageUrl) => void) | null;
   readonly portals: ReactNode;
 } {
   const clerk = useClerk();
   const { isSignedIn } = useAuth();
   const [targets, setTargets] = useState<PortalTargets>({});
 
-  const open = () => {
+  const open = (page: CoCodeConnectAccountPageUrl = "cocode-connect") => {
     const setTarget = (key: string, element: HTMLDivElement | undefined) =>
       setTargets((current) => ({ ...current, [key]: element }));
     clerk.openUserProfile({
-      __experimental_startPath: "/cocode-connect",
+      __experimental_startPath: `/${page}`,
       customPages: COCODE_CONNECT_ACCOUNT_PAGES.map((page) => ({
         label: page.label,
         url: page.url,
