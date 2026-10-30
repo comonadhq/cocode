@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
-import { DEFAULT_MANAGED_TUNNEL_LIMIT, T3CHAT_PLAN_TUNNEL_LIMITS } from "@cocode/contracts/relay";
+import { DEFAULT_MANAGED_TUNNEL_LIMIT } from "@cocode/contracts/relay";
 
 import * as RelayDb from "../db.ts";
 import {
@@ -14,7 +14,6 @@ import {
   relayManagedEndpointAllocations,
   relayManagedTunnelLimits,
 } from "../persistence/schema.ts";
-import * as CoCodeChatAccounts from "../t3chat/CoCodeChatAccounts.ts";
 
 // Reserve-to-tunnel takes two Cloudflare calls capped at 8 seconds each; a reservation older than this was abandoned.
 const MANAGED_TUNNEL_PENDING_WINDOW_MINUTES = 15;
@@ -67,18 +66,17 @@ const withdrawnLink = (since: typeof allocation.updatedAt) =>
   );
 
 // Counts allocations, not links: a link is written only after its tunnel exists.
-// `environment` is `ne` for the user's other environments or `eq` for this one, which relinks without counting itself.
+// Excludes this environment so relinking at the limit stays idempotent.
 // updatedAt moves only on provisioning writes and release, never on teardown claims, so a link
 // withdrawn at or after it means cleanup is owed; an older withdrawal means a relink that never finished.
 export const countedAllocations = (input: {
   readonly userId: string;
   readonly environmentId: string;
   readonly pendingCutoff: string;
-  readonly environment: typeof eq;
 }) =>
   and(
     eq(allocation.userId, input.userId),
-    input.environment(allocation.environmentId, input.environmentId),
+    ne(allocation.environmentId, input.environmentId),
     or(
       // Reserved but not yet holding a tunnel. Release writes updatedAt = tunnelReleasedAt and
       // a relink reserves before rewriting its link, so only a newer reservation counts here.
@@ -111,20 +109,6 @@ export class ManagedTunnelLimits extends Context.Service<
 
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
-  const cocodeChat = yield* CoCodeChatAccounts.CoCodeChatAccounts;
-
-  // Asked only at the cap, so most links never call CoCode Chat. Any failure keeps the lower cap.
-  const cocodeChatTunnelLimit = (userId: string) =>
-    cocodeChat.getLink({ userId }).pipe(
-      Effect.map((link) =>
-        link && link.plan !== "free" ? T3CHAT_PLAN_TUNNEL_LIMITS[link.plan] : 0,
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("CoCode Chat plan check failed", { userId, error: error.message }).pipe(
-          Effect.as(0),
-        ),
-      ),
-    );
 
   return ManagedTunnelLimits.of({
     withCapacity: Effect.fn("relay.managed_tunnel_limits.with_capacity")(function* <A, E, R>(
@@ -163,42 +147,28 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-        const baseMaxTunnels = overrides[0]?.maxTunnels ?? DEFAULT_MANAGED_TUNNEL_LIMIT;
+        const maxTunnels = overrides[0]?.maxTunnels ?? DEFAULT_MANAGED_TUNNEL_LIMIT;
 
         const pendingCutoff = DateTime.formatIso(
           DateTime.subtract(yield* DateTime.now, {
             minutes: MANAGED_TUNNEL_PENDING_WINDOW_MINUTES,
           }),
         );
-        const countSlots = (environment: typeof eq) =>
-          db
-            .select({ slots: count() })
-            .from(allocation)
-            .where(countedAllocations({ ...input, pendingCutoff, environment }))
-            .pipe(
-              Effect.map((rows) => rows[0]?.slots ?? 0),
-              Effect.mapError(
-                (cause) =>
-                  new ManagedTunnelLimitPersistenceError({
-                    operation: "count-tunnels",
-                    userId: input.userId,
-                    cause,
-                  }),
-              ),
-            );
-        const activeTunnels = yield* countSlots(ne);
-        if (activeTunnels < baseMaxTunnels) return yield* reserve;
-
-        // An environment that already holds a counted slot relinks without asking CoCode Chat,
-        // so a downgrade or a CoCode Chat outage only blocks new environments.
-        if ((yield* countSlots(eq)) > 0) return yield* reserve;
-
-        // A manual override is the exact cap; a CoCode Chat plan raises only the default.
-        // Runs under the user lock, bounded by the CoCode Chat request timeout.
-        const maxTunnels =
-          cocodeChat.available && overrides.length === 0
-            ? Math.max(baseMaxTunnels, yield* cocodeChatTunnelLimit(input.userId))
-            : baseMaxTunnels;
+        const activeTunnels = yield* db
+          .select({ activeTunnels: count() })
+          .from(allocation)
+          .where(countedAllocations({ ...input, pendingCutoff }))
+          .pipe(
+            Effect.map((rows) => rows[0]?.activeTunnels ?? 0),
+            Effect.mapError(
+              (cause) =>
+                new ManagedTunnelLimitPersistenceError({
+                  operation: "count-tunnels",
+                  userId: input.userId,
+                  cause,
+                }),
+            ),
+          );
         if (activeTunnels >= maxTunnels) {
           return yield* new ManagedTunnelLimitExceeded({
             userId: input.userId,

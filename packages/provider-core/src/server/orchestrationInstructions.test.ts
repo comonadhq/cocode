@@ -69,7 +69,11 @@ describe("CoCode device instructions", () => {
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
-    const state = { interactionMode: "default", hasCoCodeMcp: true, hasDeviceTools: false } as const;
+    const state = {
+      interactionMode: "default",
+      hasCoCodeMcp: true,
+      hasDeviceTools: false,
+    } as const;
     const withDevices = cocodeAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },
@@ -80,6 +84,9 @@ describe("CoCode device instructions", () => {
       cocodeAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
       "Again.",
     );
-    assert.notInclude(cocodeAcpPromptWithInstructions({ prompt: "Hi.", state }), "## CoCode devices");
+    assert.notInclude(
+      cocodeAcpPromptWithInstructions({ prompt: "Hi.", state }),
+      "## CoCode devices",
+    );
   });
 });

@@ -338,10 +338,6 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   delete output.COCODE_SERVICE_LAUNCHER_CONTEXT;
   delete output.COCODE_BOOT_SERVICE_UNIT;
 
-  // Each worktree has its own state, so a dev server would count as a new
-  // install of the developer's real accounts. Set it explicitly to opt in.
-  output.COCODE_TELEMETRY_ENABLED = baseEnv.COCODE_TELEMETRY_ENABLED ?? "false";
-
   if (!isDesktopMode) {
     output.COCODE_PORT = String(serverPort);
     // An inherited HOST pins Vite's HMR socket via explicitHost in apps/web/vite.config.ts.

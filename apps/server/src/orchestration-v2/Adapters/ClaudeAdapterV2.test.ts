@@ -674,7 +674,7 @@ describe("ClaudeAdapterV2 device instructions", () => {
       resume: false,
       cwd: "/workspace",
       ...(input.mcp
-        ? { mcpServers: { "cocode": { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
+        ? { mcpServers: { cocode: { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
       environment: {},
@@ -1091,7 +1091,9 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-claude-settings-" });
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cocode-claude-settings-",
+        });
         yield* fileSystem.writeFileString(
           NodePath.join(cwd, "user-settings.json"),
           '{"skillOverrides":{"lint":"off"},"showThinkingSummaries":false}',

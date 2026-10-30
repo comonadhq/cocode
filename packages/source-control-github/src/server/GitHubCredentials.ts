@@ -101,14 +101,6 @@ export function isGitHubHost(host: string): boolean {
   return HOSTNAME.test(host);
 }
 
-const HOSTNAME =
-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
-
-/** API URLs are built from the host text, so anything but a bare hostname could redirect a token. */
-export function isGitHubHost(host: string): boolean {
-  return HOSTNAME.test(host);
-}
-
 function isGitHubDotCom(host: string): boolean {
   return host === "github.com" || host.endsWith(".ghe.com");
 }

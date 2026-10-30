@@ -84,7 +84,9 @@ describe("thread links", () => {
         local,
         title,
       ),
-    ).toBe("[Decoded](cocode-thread://v1/thread:project:1) [Literal](cocode-thread://v1/provider%3A1)");
+    ).toBe(
+      "[Decoded](cocode-thread://v1/thread:project:1) [Literal](cocode-thread://v1/provider%3A1)",
+    );
     const untitled = titlesIn({ local: { "a%3A1": "", "a:1": "Other" } });
     expect(relabelThreadLinks("[Kept](cocode-thread://v1/a%3A1)", local, untitled)).toBe(
       "[Kept](cocode-thread://v1/a%3A1)",

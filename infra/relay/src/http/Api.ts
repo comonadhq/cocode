@@ -81,8 +81,6 @@ import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvide
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
-import * as CoCodeChatAccounts from "../t3chat/CoCodeChatAccounts.ts";
-import { withSpanAttributes } from "../observability.ts";
 import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
 import * as RelayDb from "../db.ts";
 
@@ -174,7 +172,7 @@ export const layerDocsRedirectRoute = HttpRouter.add(
   HttpServerResponse.redirect("/docs"),
 );
 
-// Finish before the mobile client's 10 s timeout so request cancellation cannot discard unexported spans.
+// Finish before the mobile client's 10 s timeout.
 const RELAY_REQUEST_DEADLINE_MS = 9_000;
 /** Allow body reading, upstream wait, and inbox hold; an API-sized deadline would drop held webhooks. */
 const RELAY_HOOK_REQUEST_DEADLINE_MS = 25_000;
@@ -344,7 +342,6 @@ export const layerClientAuth = Layer.effect(
         });
 
         return yield* httpEffect.pipe(
-          withSpanAttributes({ "user.id": verified.sub }),
           Effect.provideService(RelayClientPrincipal, {
             userId: verified.sub,
             token,
@@ -378,9 +375,6 @@ export const layerEnvironmentAuth = Layer.effect(
           "relay.auth.mode": "environment_credential",
         });
         return yield* httpEffect.pipe(
-          withSpanAttributes({
-            "relay.environment_id": principal.value.environmentId,
-          }),
           Effect.provideService(RelayEnvironmentPrincipal, principal.value),
         );
       }),
@@ -413,7 +407,6 @@ export const layerDpopClientAuth = Layer.effect(
           "relay.auth.subject": verified.sub,
         });
         return yield* httpEffect.pipe(
-          withSpanAttributes({ "user.id": verified.sub }),
           Effect.provideService(RelayClientPrincipal, {
             userId: verified.sub,
             token,
@@ -828,7 +821,6 @@ export const layerClientApi = HttpApiBuilder.group(
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const managedEndpointProvider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
     const devices = yield* Devices.Devices;
-    const cocodeChat = yield* CoCodeChatAccounts.CoCodeChatAccounts;
     return handlers
       .handle(
         "listEnvironments",
@@ -994,41 +986,6 @@ export const layerClientApi = HttpApiBuilder.group(
             })
             .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")));
           return { ok: released };
-        }, mapRelayCommonApiErrors("not_authorized")),
-      )
-      .handle(
-        "getCoCodeChatLink",
-        Effect.fn("relay.api.client.getCoCodeChatLink")(function* () {
-          yield* appendRelayCredentialResponseHeaders;
-          if (!cocodeChat.available) return { available: false, link: null };
-          const { userId } = yield* RelayClientPrincipal;
-          const link = yield* cocodeChat
-            .getLink({ userId })
-            .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")));
-          return { available: true, link };
-        }, mapRelayCommonApiErrors("not_authorized")),
-      )
-      .handle(
-        "createCoCodeChatLinkRequest",
-        Effect.fn("relay.api.client.createCoCodeChatLinkRequest")(function* () {
-          const { userId } = yield* RelayClientPrincipal;
-          const url = yield* cocodeChat.createLinkUrl({ userId }).pipe(
-            Effect.catchTags({
-              CoCodeChatNotConfigured: () => relayInternalErrorResponse("internal_error"),
-              ClerkUserLookupFailed: () => relayInternalErrorResponse("upstream_unavailable"),
-            }),
-          );
-          return { url };
-        }, mapRelayCommonApiErrors("not_authorized")),
-      )
-      .handle(
-        "unlinkCoCodeChat",
-        Effect.fn("relay.api.client.unlinkCoCodeChat")(function* () {
-          const { userId } = yield* RelayClientPrincipal;
-          yield* cocodeChat
-            .unlink({ userId })
-            .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")));
-          return { ok: true };
         }, mapRelayCommonApiErrors("not_authorized")),
       );
   }),

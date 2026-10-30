@@ -29,7 +29,6 @@ import {
   type RelayManagedEndpointRuntimeConfig,
   RelayOkResponse,
 } from "@cocode/contracts/relay";
-import { withRelayClientTracing } from "@cocode/shared/relayTracing";
 import {
   normalizeRelayIssuer,
   RELAY_HEALTH_REQUEST_TYP,
@@ -832,7 +831,6 @@ const make = Effect.gen(function* () {
       Effect.flatMap(HttpClientResponse.schemaBodyJson(input.schema)),
       Effect.timeout(input.timeout ?? "10 seconds"),
       Effect.mapError(relayRequestError),
-      withRelayClientTracing,
     );
 
   const reconcileDesiredCloudLinkWith = Effect.fn("environment.cloud.reconcileDesiredLinkWith")(
@@ -1244,7 +1242,6 @@ const make = Effect.gen(function* () {
       httpClient.execute,
       Effect.flatMap(filterRelayResponse),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(RelayOkResponse)),
-      withRelayClientTracing,
     );
     // ok:false means concurrent provisioning owns the tunnel; preserve its config.
     if (!response.ok) {

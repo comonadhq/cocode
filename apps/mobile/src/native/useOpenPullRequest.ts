@@ -19,13 +19,10 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
   const replace = options?.replace;
   return useCallback(
     async (url: string, context: PullRequestContext | null) => {
-      // Read at press time so a capability push does not hand every link a new handler.
+      // Read at press time so a config push does not hand every link a new handler.
       const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
-      const params = nativePullRequestDestination(
-        url,
-        context,
-        projects,
-        (environmentId) => serverConfigs.get(environmentId)?.environment.capabilities,
+      const params = nativePullRequestDestination(url, context, projects, (environmentId) =>
+        serverConfigs.has(environmentId),
       );
       if (!params) return tryOpenExternalUrl(url, "pull-request");
       // Android shows one page at a time; iOS opens it over the current page, so Back returns.

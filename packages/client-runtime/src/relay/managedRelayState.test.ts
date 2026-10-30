@@ -66,9 +66,6 @@ function createClient(overrides?: Partial<ManagedRelay.ManagedRelayClient["Servi
     createEnvironmentLinkChallenge: () => Effect.die("unused"),
     linkEnvironment: () => Effect.die("unused"),
     unlinkEnvironment: () => Effect.die("unused"),
-    getCoCodeChatLink: () => Effect.die("unused"),
-    createCoCodeChatLinkRequest: () => Effect.die("unused"),
-    unlinkCoCodeChat: () => Effect.die("unused"),
     getEnvironmentStatus: () =>
       Effect.succeed({
         environmentId: environment.environmentId,

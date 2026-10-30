@@ -65,7 +65,6 @@ import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllo
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
-import * as CoCodeChatAccounts from "../t3chat/CoCodeChatAccounts.ts";
 
 const ALLOWED_USER_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -126,7 +125,6 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
-          Layer.mock(CoCodeChatAccounts.CoCodeChatAccounts, { available: false }),
         ),
       ),
       Layer.provideMerge(
@@ -237,7 +235,6 @@ describe("device listing compatibility", () => {
               return Effect.succeed([iphone, android]);
             },
           }),
-          Layer.mock(CoCodeChatAccounts.CoCodeChatAccounts, { available: false }),
         ),
       ),
       Layer.provideMerge(
@@ -318,7 +315,6 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
-          Layer.mock(CoCodeChatAccounts.CoCodeChatAccounts, { available: false }),
         ),
       ),
       Layer.provideMerge(

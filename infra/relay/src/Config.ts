@@ -48,12 +48,6 @@ export interface ApnsCredentials {
   readonly environment: ApnsEnvironment;
 }
 
-export interface CoCodeChatSettings {
-  readonly baseUrl: string;
-  // Shared with CoCode Chat: signs link tokens and authenticates relay calls.
-  readonly linkSecret: Redacted.Redacted<string>;
-}
-
 export class RelayConfiguration extends Context.Service<
   RelayConfiguration,
   {
@@ -72,7 +66,6 @@ export class RelayConfiguration extends Context.Service<
     readonly managedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyManagedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyTunnelGraceMinutes?: number;
-    readonly cocodeChat?: CoCodeChatSettings;
   }
 >()("cocode-relay/Config/RelayConfiguration") {}
 

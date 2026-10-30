@@ -471,11 +471,6 @@ const config: ExpoConfig = {
         repoEnv.EXPO_PUBLIC_COCODE_SUPABASE_PUBLISHABLE_KEY ??
         null,
     },
-    observability: {
-      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://api.axiom.co/v1/traces",
-      tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
-      tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
-    },
     appleTeamName: BRAND_APPLE_TEAM_NAME,
     eas: {
       projectId: "c24b4a6e-caac-4027-8770-55a66b4ee65f",

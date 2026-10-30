@@ -41,7 +41,7 @@ export interface ManagedRelaySnapshotState<A> {
 }
 
 export interface ManagedRelayQueryEvent {
-  readonly operation: "environments" | "devices" | "t3chat-link";
+  readonly operation: "environments" | "devices";
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -206,27 +206,6 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
   yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
 });
 
-/** Returns the CoCode Chat page URL where the signed-in user confirms the link. */
-export const createManagedRelayCoCodeChatLinkRequest = Effect.fn(
-  "clientRuntime.managedRelaySession.createCoCodeChatLinkRequest",
-)(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
-  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "linking CoCode Chat");
-  const relay = yield* ManagedRelay.ManagedRelayClient;
-  return (yield* relay.createCoCodeChatLinkRequest({ clerkToken })).url;
-});
-
-export const unlinkManagedRelayCoCodeChat = Effect.fn("clientRuntime.managedRelaySession.unlinkCoCodeChat")(
-  function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
-    const clerkToken = yield* requireSessionClerkToken(
-      registry,
-      input.accountId,
-      "unlinking CoCode Chat",
-    );
-    const relay = yield* ManagedRelay.ManagedRelayClient;
-    yield* relay.unlinkCoCodeChat({ clerkToken });
-  },
-);
-
 function requireClerkToken(
   get: Atom.AtomContext,
   accountId: string,
@@ -365,41 +344,14 @@ export function createManagedRelayQueryManager(
       ),
   );
 
-  const cocodeChatLinkAtom = Atom.family((accountId: string) =>
-    runtime
-      .atom((get) =>
-        Effect.gen(function* () {
-          const base = { operation: "t3chat-link" as const, accountId };
-          const clerkToken = yield* observe(
-            { ...base, stage: "clerk-token" },
-            requireClerkToken(get, accountId),
-          );
-          const relay = yield* ManagedRelay.ManagedRelayClient;
-          return yield* observe(
-            { ...base, stage: "relay-request" },
-            relay.getCoCodeChatLink({ clerkToken }),
-          );
-        }),
-      )
-      .pipe(
-        Atom.swr({ staleTime, revalidateOnMount: true }),
-        Atom.setIdleTTL(idleTtl),
-        Atom.withLabel(`managed-relay:t3chat-link:${accountId}`),
-      ),
-  );
-
   return {
     environmentsAtom,
     devicesAtom,
-    cocodeChatLinkAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
     },
     refreshDevices(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(devicesAtom(accountId));
-    },
-    refreshCoCodeChatLink(registry: AtomRegistry.AtomRegistry, accountId: string): void {
-      registry.refresh(cocodeChatLinkAtom(accountId));
     },
   };
 }

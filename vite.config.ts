@@ -1,7 +1,6 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
-import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 
 const TEST_EXCLUDE = [
   "**/.repos/**",
@@ -77,16 +76,9 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
     "Pick a glyph by meaning from PullRequestGlyph in apps/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
 };
 
-// Vite+ supports remote configuration before its published types include it.
-const cacheUrl = remoteCacheUrl(import.meta.dirname);
-const taskCacheConfig = {
-  scripts: false,
-  ...(cacheUrl ? { remote: { url: cacheUrl } } : {}),
-};
-
 export default defineConfig({
   run: {
-    cache: taskCacheConfig,
+    cache: { scripts: false },
   },
   resolve: {
     alias: {
@@ -95,8 +87,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    // Fixture subprocesses must not inherit the outer task runner’s cache policy.
-    env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "" },
     exclude: TEST_EXCLUDE,
     hookTimeout: 60_000,
     testTimeout: 60_000,
@@ -156,7 +146,6 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
-      "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
       ".alchemy",
@@ -191,7 +180,6 @@ export default defineConfig({
     ignorePatterns: [
       ".repos",
       ".repos/**",
-      "infra/task-cache/vendor/**",
       "dist",
       "dist-electron",
       "node_modules",
@@ -498,6 +486,9 @@ export default defineConfig({
                 "transition",
                 "rounded-[inherit]",
                 "gap-[0.33em]",
+                "px-[0.5em]",
+                "rounded-[0.5em]",
+                "text-[0.86em]",
                 "gap-[0.2em]",
                 "leading-[normal]",
                 "underline-offset-[0.2em]",

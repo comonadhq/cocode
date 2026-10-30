@@ -622,6 +622,7 @@ export function NewTaskDraftScreen(props: {
       text: draft.text,
       records: draft.context?.records ?? [],
       environmentId: selectedProject.environmentId,
+      linkedEnvironments: new Map(),
     })[0];
     if (strandedThread) {
       const owner =

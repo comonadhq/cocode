@@ -35,14 +35,11 @@ jobs:
       name: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      AXIOM_ORG_ID: ${{ vars.AXIOM_ORG_ID }}
       RELAY_DOMAIN: ${{ vars.RELAY_DOMAIN }}
       RELAY_API_ZONE_NAME: ${{ vars.RELAY_API_ZONE_NAME }}
       RELAY_TUNNEL_ZONE_NAME: ${{ vars.RELAY_TUNNEL_ZONE_NAME }}
       RELAY_TUNNEL_CLEANUP_MODE: ${{ vars.RELAY_TUNNEL_CLEANUP_MODE }}
       RELAY_LEGACY_TUNNEL_CLEANUP_MODE: ${{ vars.RELAY_LEGACY_TUNNEL_CLEANUP_MODE }}
-      RELAY_ALERT_NOTIFIER_ID: ${{ vars.RELAY_ALERT_NOTIFIER_ID }}
-      RELAY_WARNING_NOTIFIER_ID: ${{ vars.RELAY_WARNING_NOTIFIER_ID }}
       SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rlzaoxidibcvuoizoimh.supabase.co' }}
       RELAY_ALLOWED_USER_IDS: ${{ vars.RELAY_ALLOWED_USER_IDS }}
       COCODE_HOSTED_APP_URL: ${{ vars.COCODE_HOSTED_APP_URL || 'https://code.comonad.co.uk' }}
@@ -104,14 +101,9 @@ jobs:
           COCODE_RELAY_CLIENT_CONFIG_ENV: ${{ runner.temp }}/relay-client-config.env
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          AXIOM_TOKEN: ${{ secrets.AXIOM_TOKEN }}
           APNS_PRIVATE_KEY: ${{ secrets.APNS_PRIVATE_KEY }}
-          T3CHAT_LINK_SECRET: ${{ secrets.T3CHAT_LINK_SECRET }}
 
       - name: Smoke production relay
-        working-directory: infra/relay
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           domain="${RELAY_DOMAIN:-}"
@@ -123,8 +115,6 @@ jobs:
             exit 1
           fi
           curl -fsS "https://${domain}/health" | jq -e '.ok == true and .service == "relay"'
-          output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
-          jq -e '(.clientTracingUrl | type == "string") or (.clientTracingUrl | type == "object" and has("__redacted__"))' <<<"$output" >/dev/null
 
       - name: Publish relay deploy commit status
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8

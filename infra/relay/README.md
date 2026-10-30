@@ -23,7 +23,7 @@ The relay currently owns:
 - Listing linked environments and registered mobile devices for an account.
 - Registering mobile notification preferences and APNs or FCM tokens.
 - Receiving published agent activity and delivering notifications or Live Activity updates.
-- Persisting relay state and exposing relay-specific traces for diagnostics.
+- Persisting relay state.
 
 The environment server and relay have separate credentials and trust boundaries. Read
 [Environment Authentication Profile](../../docs/internals/environment-auth.md) before changing token,
@@ -84,10 +84,10 @@ in this directory):
 vp run --filter cocode-relay deploy
 ```
 
-The stack provisions the Cloudflare Worker and queues, managed endpoint resources, database
-connectivity, and relay tracing resources. Copy [`infra/relay/.env.example`](./.env.example) to
+The stack provisions the Cloudflare Worker and queues, managed endpoint resources, and database
+connectivity. Copy [`infra/relay/.env.example`](./.env.example) to
 `infra/relay/.env` and fill in the deployment-specific values before deploying. Alchemy loads that
-file from the relay directory. Runtime secrets include Clerk, APNs, and optional FCM credentials. Set
+file from the relay directory. Runtime secrets include the Supabase JWT settings and APNs credentials. Set
 `APNS_ENABLED=false` for an Android-only development deployment without Apple credentials. Production adopts
 the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
 the production-owned zones.
@@ -111,9 +111,8 @@ DNS-safe sanitization as Alchemy physical resource names, so `prod` uses
 domain override.
 
 The stack's `PublishClientConfig` action ([`src/clientConfig.ts`](./src/clientConfig.ts)) writes the
-deployed relay URL and tracing configuration into the repository-root `.env`, so subsequent source
-builds point at the relay that was just deployed without copying values manually. It runs only when
-one of those outputs changed, and `COCODE_RELAY_CLIENT_CONFIG_ENV` redirects it to another file.
+deployed relay URL into the repository-root `.env`, so subsequent source builds point at the relay
+that was just deployed without copying values manually. It runs only when that URL changed, and `COCODE_RELAY_CLIENT_CONFIG_ENV` redirects it to another file.
 
 ### Deployment CI
 
@@ -121,30 +120,23 @@ The relay is versioned separately from client releases. `.github/workflows/deplo
 the Alchemy `prod` stage on every push to `main`. A missing `CLOUDFLARE_API_TOKEN` or `DATABASE_URL`
 fails that job. `workflow_dispatch` can redeploy an ancestor of `main` by passing its sha; the job
 refuses any other commit. It does not run `alchemy destroy` on `prod`. After a deploy it requests
-`https://<relay-domain>/health` and checks that the Alchemy output still has `clientTracingUrl`
-(empty when tracing is off). Release builds read the same `production` environment for the public
+`https://<relay-domain>/health`. Release builds read the same `production` environment for the public
 relay URL and Supabase key. Developers can deploy personal non-production stages locally with any
 stage name other than `prod`.
 
 The repository must define these Actions variables shared by relay deployments:
 
 - `CLOUDFLARE_ACCOUNT_ID`
-- `AXIOM_ORG_ID` when `AXIOM_TOKEN` is set
 
 The repository must define these Actions secrets shared by relay deployments:
 
 - `CLOUDFLARE_API_TOKEN`
-- `AXIOM_TOKEN`, optional. Unset skips Axiom resources.
 
 The `production` GitHub environment must define these Actions variables:
 
 - `RELAY_API_ZONE_NAME`
 - `RELAY_TUNNEL_ZONE_NAME`
 - `RELAY_DOMAIN` if overriding the derived production relay domain
-- `RELAY_ALERT_NOTIFIER_ID`, the Axiom notifier that relay alerts page. Without it the deployment
-  creates no monitors or health dashboard. See
-  [Relay alerts](../../docs/operations/relay-observability.md#alerts).
-- `RELAY_WARNING_NOTIFIER_ID`, optional, the Axiom notifier for relay warnings
 - `SUPABASE_URL` (`https://rlzaoxidibcvuoizoimh.supabase.co` when unset in the workflow)
 - `RELAY_ALLOWED_USER_IDS`, comma-separated Supabase user UUIDs. Empty rejects every token.
 - `COCODE_SUPABASE_PUBLISHABLE_KEY`, the public Supabase key baked into client builds
@@ -158,18 +150,13 @@ The `production` GitHub environment must define these Actions secrets:
 
 - `DATABASE_URL`, the Supabase direct connection on port 5432
 - `APNS_PRIVATE_KEY`
-- `T3CHAT_LINK_SECRET`, optional, shared with CoCode Chat's `COCODE_LINK_SECRET`. Without it the
-  CoCode Chat account link is off. Local and preview stages can set `T3CHAT_URL` to point
-  at another CoCode Chat deployment; production uses `https://cocode.chat`.
 
 The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
-are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
-so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The release workflow reads the production relay's
+are not bound into the relay Worker. The release workflow reads the production relay's
 derived public URL and the Supabase publishable key from the same environment for downstream desktop, CLI,
 and hosted web builds. Postgres is the prod stage only.
 
 See:
 
 - [Supabase setup](../../docs/cocode/supabase-setup.md) for the project, allowlist, and redirect URLs.
-- [Relay Observability](../../docs/operations/relay-observability.md) for deployment tracing and diagnostics.
 - [CoCode Connect architecture](../../docs/internals/cocode-connect.md) for environment linking and trust boundaries.

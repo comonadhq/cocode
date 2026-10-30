@@ -963,31 +963,7 @@ export const RelayOkResponse = Schema.Struct({
 });
 export type RelayOkResponse = typeof RelayOkResponse.Type;
 
-export const RelayCoCodeChatPlan = Schema.Literals(["free", "pro", "premier"]);
-export type RelayCoCodeChatPlan = typeof RelayCoCodeChatPlan.Type;
-
 export const DEFAULT_MANAGED_TUNNEL_LIMIT = 3;
-
-// A linked paid CoCode Chat plan raises the default managed tunnel cap.
-export const T3CHAT_PLAN_TUNNEL_LIMITS = { pro: 10, premier: 100 } as const;
-
-export const RelayCoCodeChatLink = Schema.Struct({
-  email: Schema.String,
-  plan: RelayCoCodeChatPlan,
-});
-export type RelayCoCodeChatLink = typeof RelayCoCodeChatLink.Type;
-
-export const RelayCoCodeChatLinkResponse = Schema.Struct({
-  // False when this relay has no CoCode Chat secret, so clients hide the feature.
-  available: Schema.Boolean,
-  link: Schema.NullOr(RelayCoCodeChatLink),
-});
-export type RelayCoCodeChatLinkResponse = typeof RelayCoCodeChatLinkResponse.Type;
-
-export const RelayCoCodeChatLinkRequestResponse = Schema.Struct({
-  url: TrimmedNonEmptyString,
-});
-export type RelayCoCodeChatLinkRequestResponse = typeof RelayCoCodeChatLinkRequestResponse.Type;
 
 export const RelayPublishResponse = Schema.Struct({
   ok: Schema.Boolean,
@@ -1133,21 +1109,6 @@ const RelayClientGroup = HttpApiGroup.make("client")
         OpenApi.Description,
         "Deletes the provisioned Cloudflare tunnel while keeping the environment link and its hostname reservation, so a later link re-provisions the tunnel under the same URL. Environments call this when they shut down; Cloudflare bills per provisioned tunnel, so idle tunnels should not outlive their environment.",
       ),
-    HttpApiEndpoint.get("getCoCodeChatLink", "/v1/client/t3chat-link", {
-      headers: RelayBearerRequestHeaders,
-      success: RelayCoCodeChatLinkResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Get the linked CoCode Chat account"),
-    HttpApiEndpoint.post("createCoCodeChatLinkRequest", "/v1/client/t3chat-link-requests", {
-      headers: RelayBearerRequestHeaders,
-      success: RelayCoCodeChatLinkRequestResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Start linking a CoCode Chat account"),
-    HttpApiEndpoint.delete("unlinkCoCodeChat", "/v1/client/t3chat-link", {
-      headers: RelayBearerRequestHeaders,
-      success: RelayOkResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Unlink the CoCode Chat account"),
   )
   .annotate(OpenApi.Description, "Cloud-user environment links and registered devices.")
   .middleware(RelayClientAuth);
@@ -1290,22 +1251,6 @@ const RelayHooksGroup = HttpApiGroup.make("hooks")
   )
   .annotate(OpenApi.Description, "Forward webhook requests to an environment.");
 
-export const RelayMobileTelemetrySignal = Schema.Literals(["logs", "metrics", "traces"]);
-export type RelayMobileTelemetrySignal = typeof RelayMobileTelemetrySignal.Type;
-
-// expo-observe appends `<easProjectId>/v1/<signal>` to its endpoint URL and cannot send credentials.
-const RelayMobileTelemetryParams = Schema.Struct({
-  projectId: Schema.String.check(Schema.isGUID()),
-  signal: RelayMobileTelemetrySignal,
-});
-const RelayMobileTelemetryGroup = HttpApiGroup.make("mobileTelemetry")
-  .add(
-    HttpApiEndpoint.post("ingest", "/v1/mobile/observe/:projectId/v1/:signal", {
-      params: RelayMobileTelemetryParams,
-    }),
-  )
-  .annotate(OpenApi.Description, "Receive mobile app telemetry from expo-observe.");
-
 export const RelayApi = HttpApi.make("RelayApi")
   .add(
     RelayHealthGroup,
@@ -1316,7 +1261,6 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayDpopClientGroup,
     RelayServerGroup,
     RelayHooksGroup,
-    RelayMobileTelemetryGroup,
   )
   .annotate(OpenApi.Title, "CoCode Relay API")
   .annotate(OpenApi.Version, "1.0.0")

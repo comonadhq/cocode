@@ -39,7 +39,8 @@ const omitInitializeModelState = process.env.COCODE_ACP_OMIT_INITIALIZE_MODEL_ST
 const completeFirstPromptOnCancel = process.env.COCODE_ACP_COMPLETE_FIRST_PROMPT_ON_CANCEL === "1";
 const floodStderr = process.env.COCODE_ACP_FLOOD_STDERR === "1";
 const hangPromptForever = process.env.COCODE_ACP_HANG_PROMPT_FOREVER === "1";
-const emitTrackedToolCallKindThenHang = process.env.COCODE_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG;
+const emitTrackedToolCallKindThenHang =
+  process.env.COCODE_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG;
 const clientFsProbePath = process.env.COCODE_ACP_CLIENT_FS_PROBE_PATH;
 const clientFsProbeLogPath = process.env.COCODE_ACP_CLIENT_FS_PROBE_LOG_PATH;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

@@ -7,13 +7,10 @@ import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { ne } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
-import { DEFAULT_MANAGED_TUNNEL_LIMIT, type RelayCoCodeChatPlan } from "@cocode/contracts/relay";
+import { DEFAULT_MANAGED_TUNNEL_LIMIT } from "@cocode/contracts/relay";
 
 import * as RelayDb from "../db.ts";
 import { relayManagedEndpointAllocations } from "../persistence/schema.ts";
-import * as CoCodeChatAccounts from "../t3chat/CoCodeChatAccounts.ts";
 import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 
 const BACKFILL_MIGRATION = "20261028062605_backfill_withdrawn_tunnel_allocations";
@@ -24,14 +21,12 @@ class FakeTransaction extends Context.Service<FakeTransaction, { holdsLock: bool
 
 interface FakeDbInput {
   readonly otherSlots: () => number;
-  readonly ownSlot?: boolean;
   readonly override?: number;
 }
 
 // Models Postgres just enough: the advisory lock only works inside a transaction and is held until it ends.
 function makeFakeDb(input: FakeDbInput) {
   const userLock = Semaphore.makeUnsafe(1);
-  const dialect = new PgDialect();
   return {
     $client: {
       withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => {
@@ -56,7 +51,7 @@ function makeFakeDb(input: FakeDbInput) {
       }),
     select: () => ({
       from: (table: unknown) => ({
-        where: (condition: unknown) => {
+        where: () => {
           if (table !== relayManagedEndpointAllocations) {
             return {
               limit: () =>
@@ -65,15 +60,8 @@ function makeFakeDb(input: FakeDbInput) {
                 ),
             };
           }
-          const countsOthers = dialect
-            .sqlToQuery(condition as never)
-            .sql.includes('"relay_managed_endpoint_allocations"."environment_id" <>');
           return Effect.yieldNow.pipe(
-            Effect.andThen(
-              Effect.sync(() => [
-                { slots: countsOthers ? input.otherSlots() : input.ownSlot ? 1 : 0 },
-              ]),
-            ),
+            Effect.andThen(Effect.sync(() => [{ activeTunnels: input.otherSlots() }])),
           );
         },
       }),
@@ -81,27 +69,9 @@ function makeFakeDb(input: FakeDbInput) {
   } as unknown as RelayDb.RelayDb["Service"];
 }
 
-const cocodeChatLayer = (plan: RelayCoCodeChatPlan | "lookup-fails", lookups?: Array<string>) =>
-  Layer.mock(CoCodeChatAccounts.CoCodeChatAccounts, {
-    available: true,
-    getLink: ({ userId }) => {
-      lookups?.push(userId);
-      return plan === "lookup-fails"
-        ? Effect.fail(
-            new CoCodeChatAccounts.CoCodeChatRequestFailed({
-              operation: "get-link",
-              cause: new Error("down"),
-            }),
-          )
-        : Effect.succeed({ email: "theo@example.com", plan });
-    },
-  });
-
 const reserve = (
   input: Omit<FakeDbInput, "otherSlots"> & {
     readonly activeTunnels: number;
-    readonly plan: RelayCoCodeChatPlan | "lookup-fails";
-    readonly lookups?: Array<string>;
   },
 ) =>
   Effect.gen(function* () {
@@ -116,7 +86,6 @@ const reserve = (
             makeFakeDb({ ...input, otherSlots: () => input.activeTunnels }),
           ),
         ),
-        Layer.provide(cocodeChatLayer(input.plan, input.lookups)),
       ),
     ),
   );
@@ -153,7 +122,6 @@ describe("ManagedTunnelLimits", () => {
           Layer.provide(
             Layer.succeed(RelayDb.RelayDb, makeFakeDb({ otherSlots: () => reserved.length })),
           ),
-          Layer.provide(cocodeChatLayer("free")),
         ),
       ),
     );
@@ -331,7 +299,6 @@ describe("ManagedTunnelLimits", () => {
               userId: "user-1",
               environmentId: "self",
               pendingCutoff: at(45),
-              environment: ne,
             }),
           ),
       );
@@ -345,54 +312,12 @@ describe("ManagedTunnelLimits", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("does not ask CoCode Chat while the account is under its cap", () =>
-    Effect.gen(function* () {
-      const lookups: Array<string> = [];
-      yield* reserve({ activeTunnels: 2, plan: "free", lookups });
-      expect(lookups).toEqual([]);
-    }),
-  );
-
-  it.effect("raises the cap to the linked CoCode Chat plan's limit", () =>
-    Effect.gen(function* () {
-      for (const [plan, limit] of [
-        ["pro", 10],
-        ["premier", 100],
-      ] as const) {
-        yield* reserve({ activeTunnels: limit - 1, plan });
-        const error = yield* Effect.flip(reserve({ activeTunnels: limit, plan }));
-        expect(error).toMatchObject({ _tag: "ManagedTunnelLimitExceeded", maxTunnels: limit });
-      }
-    }),
-  );
-
-  it.effect("keeps the default cap for free plans and failed lookups", () =>
-    Effect.gen(function* () {
-      for (const plan of ["free", "lookup-fails"] as const) {
-        const error = yield* Effect.flip(reserve({ activeTunnels: 3, plan }));
-        expect(error).toMatchObject({ _tag: "ManagedTunnelLimitExceeded", maxTunnels: 3 });
-      }
-    }),
-  );
-
   it.effect("treats a manual override as the exact cap", () =>
     Effect.gen(function* () {
-      const lookups: Array<string> = [];
       for (const override of [1, 200]) {
-        const error = yield* Effect.flip(
-          reserve({ override, activeTunnels: override, plan: "premier", lookups }),
-        );
+        const error = yield* Effect.flip(reserve({ override, activeTunnels: override }));
         expect(error).toMatchObject({ _tag: "ManagedTunnelLimitExceeded", maxTunnels: override });
       }
-      expect(lookups).toEqual([]);
-    }),
-  );
-
-  it.effect("lets an environment holding a slot relink without asking CoCode Chat", () =>
-    Effect.gen(function* () {
-      const lookups: Array<string> = [];
-      yield* reserve({ activeTunnels: 10, plan: "lookup-fails", ownSlot: true, lookups });
-      expect(lookups).toEqual([]);
     }),
   );
 });

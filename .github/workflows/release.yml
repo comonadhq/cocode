@@ -84,7 +84,6 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.COCODE_TASK_CACHE_READ_TOKEN }}
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 
@@ -167,7 +166,6 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.COCODE_TASK_CACHE_READ_TOKEN }}
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -199,7 +197,6 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.COCODE_TASK_CACHE_READ_TOKEN }}
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -239,7 +236,6 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.COCODE_TASK_CACHE_READ_TOKEN }}
 
       - name: Resolve Playwright version
         id: playwright_version
@@ -291,7 +287,6 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.COCODE_TASK_CACHE_READ_TOKEN }}
 
       # No Electron setup here: `cocode` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
@@ -317,79 +312,11 @@ jobs:
       supabase_publishable_key: ${{ steps.public_config.outputs.supabase_publishable_key }}
       relay_url: ${{ steps.public_config.outputs.relay_url }}
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       RELAY_DOMAIN: ${{ vars.RELAY_DOMAIN }}
       RELAY_API_ZONE_NAME: ${{ vars.RELAY_API_ZONE_NAME }}
       COCODE_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://rlzaoxidibcvuoizoimh.supabase.co' }}
       COCODE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.COCODE_SUPABASE_PUBLISHABLE_KEY }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ needs.resolve_commit.outputs.ref }}
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
-
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: |
-            args:
-              - --filter=cocode-relay...
-
-      # The deployed stack's outputs, read from Alchemy's state store without
-      # planning or applying. Select the backend explicitly to avoid loading
-      # the stack's unrelated provider credentials; suppress informational logs
-      # and strip the credential-refresh progress prefix before parsing JSON.
-      # Redacted values are persisted as
-      # {"__redacted__": "<value>"}; the token is masked before it is written.
-      - name: Read production relay tracing config
-        shell: bash
-        working-directory: infra/relay
-        run: |
-          set -euo pipefail
-          # Tracing is optional until the relay is deployed: with no Cloudflare
-          # token the client ships without it. With a token, failures stay fatal.
-          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-            echo "::warning::CLOUDFLARE_API_TOKEN is not set; building without relay client tracing."
-            : > "$RUNNER_TEMP/relay-client-tracing.env"
-            exit 0
-          fi
-          output="$(npx alchemy state read CoCodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
-          # A relay deployed without Axiom publishes no tracing endpoint.
-          if ! jq -e '.clientTracingUrl | select(. != null and . != "")' <<<"$output" >/dev/null 2>&1 \
-            && jq -e 'type == "object"' <<<"$output" >/dev/null 2>&1; then
-            echo "::warning::Relay has no client tracing endpoint (Axiom not configured); building without it."
-            : > "$RUNNER_TEMP/relay-client-tracing.env"
-            exit 0
-          fi
-          field() {
-            jq -er --arg key "$1" '.[$key] | if type == "object" then .__redacted__ else . end | select(. != null and . != "")' <<<"$output" \
-              || { echo "Relay stack output is missing $1" >&2; exit 1; }
-          }
-          url="$(field clientTracingUrl)"
-          dataset="$(field clientTracingDataset)"
-          token="$(field clientTracingToken)"
-          echo "::add-mask::$token"
-          {
-            echo "COCODE_RELAY_CLIENT_OTLP_TRACES_URL=$url"
-            echo "COCODE_RELAY_CLIENT_OTLP_TRACES_DATASET=$dataset"
-            echo "COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN=$token"
-          } > "$RUNNER_TEMP/relay-client-tracing.env"
-
-      - name: Upload relay client tracing config
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: relay-client-tracing-config
-          path: ${{ runner.temp }}/relay-client-tracing.env
-          if-no-files-found: error
-          retention-days: 1
-
       - id: public_config
         name: Resolve production relay public config
         shell: bash
@@ -466,20 +393,6 @@ jobs:
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
         run: vp install --filter=cocode... --filter=@cocode/web... --filter=@cocode/desktop... --filter=@cocode/scripts...
-
-      - name: Download relay client tracing config
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: relay-client-tracing-config
-          path: ${{ runner.temp }}/relay-client-tracing
-
-      - name: Load relay client tracing config
-        shell: bash
-        run: |
-          config_path="$RUNNER_TEMP/relay-client-tracing/relay-client-tracing.env"
-          tracing_token="$(sed -n 's/^COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN=//p' "$config_path")"
-          echo "::add-mask::$tracing_token"
-          cat "$config_path" >> "$GITHUB_ENV"
 
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
@@ -853,20 +766,6 @@ jobs:
               - --filter=@cocode/scripts...
               - --filter=@cocode/web...
 
-      - name: Download relay client tracing config
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: relay-client-tracing-config
-          path: ${{ runner.temp }}/relay-client-tracing
-
-      - name: Load relay client tracing config
-        shell: bash
-        run: |
-          config_path="$RUNNER_TEMP/relay-client-tracing/relay-client-tracing.env"
-          tracing_token="$(sed -n 's/^COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN=//p' "$config_path")"
-          echo "::add-mask::$tracing_token"
-          cat "$config_path" >> "$GITHUB_ENV"
-
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
 
@@ -900,9 +799,6 @@ jobs:
               --build-env "COCODE_SUPABASE_URL=${COCODE_SUPABASE_URL:-}" \
               --build-env "COCODE_SUPABASE_PUBLISHABLE_KEY=${COCODE_SUPABASE_PUBLISHABLE_KEY:-}" \
               --build-env "COCODE_RELAY_URL=${COCODE_RELAY_URL:-}" \
-              --build-env "COCODE_RELAY_CLIENT_OTLP_TRACES_URL=${COCODE_RELAY_CLIENT_OTLP_TRACES_URL:-}" \
-              --build-env "COCODE_RELAY_CLIENT_OTLP_TRACES_DATASET=${COCODE_RELAY_CLIENT_OTLP_TRACES_DATASET:-}" \
-              --build-env "COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN=${COCODE_RELAY_CLIENT_OTLP_TRACES_TOKEN:-}" \
               --build-env "VITE_HOSTED_APP_URL=$router_url" \
               --build-env "VITE_HOSTED_APP_CHANNEL=$channel_name"
           )"

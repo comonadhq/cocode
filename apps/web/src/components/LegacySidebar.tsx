@@ -77,13 +77,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import { threadRuntimeCanArchive } from "@cocode/client-runtime/state/models";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import {
-  MAX_SIDEBAR_THREAD_PREVIEW_COUNT,
-  MIN_SIDEBAR_THREAD_PREVIEW_COUNT,
-  type SidebarProjectSortOrder,
-  type SidebarThreadPreviewCount,
-  type SidebarThreadSortOrder,
-} from "@cocode/contracts/settings";
+import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@cocode/contracts/settings";
 import { isDesktopLocalConnectionTarget, isWslConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { isElectron } from "../env";
@@ -165,13 +159,6 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Menu, MenuGroup, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import {
-  NumberField,
-  NumberFieldDecrement,
-  NumberFieldGroup,
-  NumberFieldIncrement,
-  NumberFieldInput,
-} from "./ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -223,7 +210,6 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import {
   derivePhysicalProjectKey,
-  deriveProjectGroupingOverrideKey,
   getProjectOrderKey,
   selectProjectGroupingSettings,
 } from "../logicalProject";
@@ -264,12 +250,7 @@ function SidebarThreadDetailPrewarmer({ threadRef }: { readonly threadRef: Scope
   return null;
 }
 
-function clampSidebarThreadPreviewCount(value: number): SidebarThreadPreviewCount {
-  return Math.min(
-    MAX_SIDEBAR_THREAD_PREVIEW_COUNT,
-    Math.max(MIN_SIDEBAR_THREAD_PREVIEW_COUNT, value),
-  ) as SidebarThreadPreviewCount;
-}
+const SIDEBAR_THREAD_PREVIEW_COUNT = 6;
 
 function formatProjectMemberActionLabel(
   member: SidebarProjectGroupMember,
@@ -1191,7 +1172,7 @@ function useProjectThreads(project: SidebarProjectSnapshot) {
   };
 }
 
-function useProjectThreadPanel(input: {
+function projectThreadPanel(input: {
   visibleProjectThreads: readonly SidebarThreadSummary[];
   lastVisitedAtByThreadKey: ReadonlyMap<string, string | undefined>;
   activeRouteThreadKey: string | null;
@@ -1205,9 +1186,6 @@ function useProjectThreadPanel(input: {
     projectExpanded,
     isThreadListExpanded,
   } = input;
-  const sidebarThreadPreviewCount = useClientSettings<SidebarThreadPreviewCount>(
-    (settings) => settings.sidebarThreadPreviewCount,
-  );
   const activeThreadKey = activeRouteThreadKey ?? undefined;
   const activeThread = activeThreadKey
     ? (visibleProjectThreads.find(
@@ -1220,13 +1198,13 @@ function useProjectThreadPanel(input: {
   // collapsed project, so it alone does not overflow the preview.
   const hasOverflowingThreads = visibleProjectThreads.some(
     (thread, index) =>
-      index >= sidebarThreadPreviewCount &&
+      index >= SIDEBAR_THREAD_PREVIEW_COUNT &&
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) !== activeThreadKey,
   );
   const previewThreads =
     isThreadListExpanded || !hasOverflowingThreads
       ? visibleProjectThreads
-      : visibleProjectThreads.slice(0, sidebarThreadPreviewCount);
+      : visibleProjectThreads.slice(0, SIDEBAR_THREAD_PREVIEW_COUNT);
   const visibleThreadKeys = new Set(
     [...previewThreads, ...(activeThread ? [activeThread] : [])].map((thread) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
@@ -1385,7 +1363,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     renderedThreads,
     showEmptyThreadState,
     shouldShowThreadPanel,
-  } = useProjectThreadPanel({
+  } = projectThreadPanel({
     visibleProjectThreads,
     lastVisitedAtByThreadKey,
     activeRouteThreadKey,
@@ -1448,7 +1426,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   };
 
   const openProjectGroupingDialog = (member: SidebarProjectGroupMember) => {
-    const overrideKey = deriveProjectGroupingOverrideKey(member);
+    const overrideKey = derivePhysicalProjectKey(member);
     setProjectGroupingTarget(member);
     setProjectGroupingSelection(
       projectGroupingSettings.sidebarProjectGroupingOverrides?.[overrideKey] ?? "inherit",
@@ -2138,7 +2116,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       return;
     }
 
-    const overrideKey = deriveProjectGroupingOverrideKey(projectGroupingTarget);
+    const overrideKey = derivePhysicalProjectKey(projectGroupingTarget);
     const nextOverrides = {
       ...projectGroupingSettings.sidebarProjectGroupingOverrides,
     };
@@ -2633,29 +2611,14 @@ type SortableProjectHandleProps = Pick<
 function ProjectSortMenu({
   projectSortOrder,
   threadSortOrder,
-  threadPreviewCount,
   onProjectSortOrderChange,
   onThreadSortOrderChange,
-  onThreadPreviewCountChange,
 }: {
   projectSortOrder: SidebarProjectSortOrder;
   threadSortOrder: SidebarThreadSortOrder;
-  threadPreviewCount: SidebarThreadPreviewCount;
   onProjectSortOrderChange: (sortOrder: SidebarProjectSortOrder) => void;
   onThreadSortOrderChange: (sortOrder: SidebarThreadSortOrder) => void;
-  onThreadPreviewCountChange: (count: SidebarThreadPreviewCount) => void;
 }) {
-  const handleThreadPreviewCountChange = (nextValue: number | null) => {
-    if (nextValue === null) {
-      return;
-    }
-
-    const clampedValue = clampSidebarThreadPreviewCount(nextValue);
-    if (clampedValue !== threadPreviewCount) {
-      onThreadPreviewCountChange(clampedValue);
-    }
-  };
-
   return (
     <Menu>
       <Tooltip>
@@ -2709,41 +2672,6 @@ function ProjectSortMenu({
             ))}
           </MenuRadioGroup>
         </MenuGroup>
-        <MenuGroup>
-          <div className="px-2 pt-2 pb-1 text-muted-foreground sm:text-xs font-medium">
-            Visible threads
-          </div>
-          <div className="px-2 py-1">
-            <NumberField
-              aria-label="Visible thread count"
-              className="w-28"
-              max={MAX_SIDEBAR_THREAD_PREVIEW_COUNT}
-              min={MIN_SIDEBAR_THREAD_PREVIEW_COUNT}
-              onValueChange={handleThreadPreviewCountChange}
-              size="sm"
-              step={1}
-              value={threadPreviewCount}
-            >
-              <NumberFieldGroup>
-                <NumberFieldDecrement
-                  aria-label="Decrease visible thread count"
-                  className="[&_svg]:size-3.5"
-                />
-                <NumberFieldInput
-                  aria-label="Visible thread count"
-                  inputMode="numeric"
-                  onKeyDownCapture={(event) => {
-                    event.stopPropagation();
-                  }}
-                />
-                <NumberFieldIncrement
-                  aria-label="Increase visible thread count"
-                  className="[&_svg]:size-3.5"
-                />
-              </NumberFieldGroup>
-            </NumberField>
-          </div>
-        </MenuGroup>
       </MenuPopup>
     </Menu>
   );
@@ -2795,7 +2723,6 @@ interface SidebarProjectsContentProps {
   handleDesktopUpdateButtonClick: () => void;
   projectSortOrder: SidebarProjectSortOrder;
   threadSortOrder: SidebarThreadSortOrder;
-  threadPreviewCount: SidebarThreadPreviewCount;
   openAddProject: () => void;
   isManualProjectSorting: boolean;
   projectDnDSensors: ReturnType<typeof useSensors>;
@@ -2838,7 +2765,6 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     handleDesktopUpdateButtonClick,
     projectSortOrder,
     threadSortOrder,
-    threadPreviewCount,
     openAddProject,
     isManualProjectSorting,
     projectDnDSensors,
@@ -2874,9 +2800,6 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
   };
   const handleThreadSortOrderChange = (sortOrder: SidebarThreadSortOrder) => {
     updateClientSettings({ sidebarThreadSortOrder: sortOrder });
-  };
-  const handleThreadPreviewCountChange = (count: SidebarThreadPreviewCount) => {
-    updateClientSettings({ sidebarThreadPreviewCount: count });
   };
 
   return (
@@ -2928,10 +2851,8 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
             <ProjectSortMenu
               projectSortOrder={projectSortOrder}
               threadSortOrder={threadSortOrder}
-              threadPreviewCount={threadPreviewCount}
               onProjectSortOrderChange={handleProjectSortOrderChange}
               onThreadSortOrderChange={handleThreadSortOrderChange}
-              onThreadPreviewCountChange={handleThreadPreviewCountChange}
             />
             <Tooltip>
               <TooltipTrigger
@@ -3277,7 +3198,6 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
   const navigate = useNavigate();
   const sidebarThreadSortOrder = useClientSettings((s) => s.sidebarThreadSortOrder);
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
-  const sidebarThreadPreviewCount = useClientSettings((s) => s.sidebarThreadPreviewCount);
   const handleNewThread = useNewThreadHandler();
   const { archiveThread, deleteThread, markThreadUnread } = useThreadActions();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -3332,7 +3252,7 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
     projectPhysicalKeyByScopedRef,
     routeThreadKey,
     sidebarThreadSortOrder,
-    sidebarThreadPreviewCount,
+    sidebarThreadPreviewCount: SIDEBAR_THREAD_PREVIEW_COUNT,
     expandedThreadListsByProject,
   });
   const revealActiveRow = useActiveRowReveal(routeReveal, routeThreadKey);
@@ -3644,7 +3564,6 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
         handleDesktopUpdateButtonClick={handleDesktopUpdateButtonClick}
         projectSortOrder={sidebarProjectSortOrder}
         threadSortOrder={sidebarThreadSortOrder}
-        threadPreviewCount={sidebarThreadPreviewCount}
         openAddProject={openAddProjectCommandPalette}
         isManualProjectSorting={isManualProjectSorting}
         projectDnDSensors={projectDnDSensors}

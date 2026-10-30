@@ -75,7 +75,9 @@ export const servePeer = <E, R>(
       Layer.provide(Sqlite.layerMemory),
       Layer.provideMerge(ServerSecretStore.layer),
       Layer.provideMerge(ServerEnvironment.layerIdentity),
-      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-peer-link-peer-" })),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "cocode-peer-link-peer-" }),
+      ),
       Layer.provideMerge(NodeServices.layer),
       Layer.fresh,
       Layer.build,

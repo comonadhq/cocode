@@ -4,7 +4,6 @@ import {
   type ExecutionEnvironmentDescriptor,
 } from "@cocode/contracts";
 import { RelayEnvironmentConnectScope } from "@cocode/contracts/relay";
-import { withRelayClientTracing } from "@cocode/shared/relayTracing";
 import {
   exchangeRemoteDpopAccessToken,
   type RemoteEnvironmentAuthError,
@@ -164,8 +163,6 @@ export const make = Effect.gen(function* () {
         wsBaseUrl: input.wsBaseUrl,
         httpBaseUrl: input.httpBaseUrl,
         bearerToken: input.bearerToken,
-        clientMetadata: presentation.metadata,
-        connectionMethod: input.connectionMethod,
       }).pipe(
         Effect.mapError(mapRemoteEnvironmentError),
         Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -204,8 +201,6 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           ),
-        clientMetadata: presentation.metadata,
-        connectionMethod: "relay",
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     },
@@ -522,13 +517,8 @@ export const make = Effect.gen(function* () {
     authorizeDpop: Effect.fn("environment.authorization")(function (input) {
       return authorizeDpop(input);
     }),
-    // The relay tracer must wrap span creation, not just the token request.
-    authorizeDpopHttp: Effect.fnUntraced(function* (input) {
-      return yield* getDpopToken(input).pipe(
-        Effect.map(({ token }) => httpAuthorization(token)),
-        Effect.withSpan("environment.authorization.http"),
-        withRelayClientTracing,
-      );
+    authorizeDpopHttp: Effect.fn("environment.authorization.http")(function* (input) {
+      return yield* getDpopToken(input).pipe(Effect.map(({ token }) => httpAuthorization(token)));
     }),
   });
 });

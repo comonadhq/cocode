@@ -330,6 +330,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         ),
     },
     {
+      kind: "environment",
+      render: (_record, context) => <UnavailableUserMessageContextChip {...context} />,
+    },
+    {
       kind: "image",
       canRender: (record, context) =>
         record.kind === "image" &&
