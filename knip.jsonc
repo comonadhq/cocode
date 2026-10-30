@@ -120,22 +120,6 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
-    "packages/client-runtime": {
-      "includeEntryExports": true,
-      // Upstream sync: the iOS batch brings the callers of these exports.
-      "ignoreIssues": { "src/state/threadState.ts": ["exports"] },
-    },
-    "packages/contracts": {
-      "includeEntryExports": true,
-    },
-    "packages/shared": {
-      "includeEntryExports": true,
-      // Upstream sync: the iOS batch brings the callers of these exports.
-      "ignoreIssues": {
-        "src/fileLinks.ts": ["exports"],
-        "src/markdownWindowsPaths.ts": ["exports"],
-      },
-    },
     "packages/effect-acp": {
       "includeEntryExports": true,
       "entry": ["test/fixtures/*.ts"],
