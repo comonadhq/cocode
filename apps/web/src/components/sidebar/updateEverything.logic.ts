@@ -1,6 +1,7 @@
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
 import type { EnvironmentId, ServerConfig } from "@cocode/contracts";
 import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
+import { compareSemverVersions } from "@cocode/shared/semver";
 
 import {
   resolveServerSelfUpdateCapability,
