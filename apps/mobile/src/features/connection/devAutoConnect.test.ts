@@ -63,12 +63,14 @@ vi.mock("../../lib/rootNavigation", () => ({
   },
 }));
 
+import { findLinkedRoute } from "../../lib/appLinking";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   autoConnectReport,
   devAutoConnectAttemptAtom,
   pairingFormLinkAction,
   startDevAutoConnect,
+  withoutPairingTarget,
 } from "./devAutoConnect";
 
 const PAIRING_URL = "http://192.168.1.10:3773/pair#token=abc";
@@ -253,4 +255,39 @@ it("a pairing link fills the pairing form already on screen instead of stacking 
     key: open.routes[2]!.key,
     params: { pairingUrl: PAIRING_URL },
   });
+});
+
+it.each([
+  {
+    form: "ConnectionsNew",
+    expected: { pairingUrl: "x", autoConnect: "1" },
+    link: {
+      routes: [
+        { name: "Home" },
+        {
+          name: "ConnectionsNew",
+          params: { routeFor: "victim", pairingUrl: "x", autoConnect: "1" },
+        },
+      ],
+    },
+  },
+  {
+    form: "SettingsEnvironmentNew",
+    expected: { pairingUrl: "x" },
+    link: {
+      routes: [
+        {
+          name: "SettingsSheet",
+          state: {
+            routes: [
+              { name: "Settings" },
+              { name: "SettingsEnvironmentNew", params: { routeFor: "victim", pairingUrl: "x" } },
+            ],
+          },
+        },
+      ],
+    },
+  },
+])("a link cannot aim $form at a saved environment", ({ form, expected, link }) => {
+  expect(findLinkedRoute(withoutPairingTarget(link), [form])?.params).toEqual(expected);
 });
