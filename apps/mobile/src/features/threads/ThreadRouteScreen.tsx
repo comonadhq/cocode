@@ -211,7 +211,6 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
       }),
     );
   });
-  // oxlint-disable-next-line cocode/react-effect-budget -- replaces this route in the navigator
   useEffect(() => {
     openDraft();
   }, []);
