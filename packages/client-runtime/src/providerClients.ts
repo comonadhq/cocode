@@ -14,7 +14,7 @@ import { museClient } from "@cocode/provider-muse/client";
 import { openCodeClient } from "@cocode/provider-opencode/client";
 import { piClient } from "@cocode/provider-pi/client";
 
-const providerClients = makeProviderClientRegistry([
+export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("codex"),
     label: "Codex",
