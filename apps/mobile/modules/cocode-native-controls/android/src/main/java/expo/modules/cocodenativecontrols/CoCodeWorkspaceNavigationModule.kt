@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -71,6 +72,11 @@ class CoCodeWorkspaceNavigationModule : Module() {
       Prop("selectedTab") { view: CoCodeWorkspaceNavigationView, value: String ->
         view.selectedTab = value
       }
+      Prop("floating") { view: CoCodeWorkspaceNavigationView, value: Boolean ->
+        view.floating = value
+        view.clipToPadding = !value
+        view.clipChildren = !value
+      }
       Prop("rail") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: CoCodeWorkspaceNavigationView, value: Boolean -> view.dark = value }
       Prop("textScale") { view: CoCodeWorkspaceNavigationView, value: Float -> view.textScale = value }
@@ -123,6 +129,7 @@ class CoCodeWorkspaceNavigationView(
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "usage", "settings"))
   var selectedTab by mutableStateOf("threads")
   var rail by mutableStateOf(false)
+  var floating by mutableStateOf(false)
   var dark by mutableStateOf(false)
   var textScale by mutableStateOf(1f)
   var newEnabled by mutableStateOf(false)
@@ -161,6 +168,7 @@ class CoCodeWorkspaceNavigationView(
   init {
     addView(
       ComposeView(context).apply {
+        clipChildren = false
         setViewCompositionStrategy(
           ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool
         )
@@ -168,6 +176,8 @@ class CoCodeWorkspaceNavigationView(
           MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
             if (rail) {
               rail()
+            } else if (floating) {
+              floatingTabs()
             } else {
               NavigationBar(
                 modifier = Modifier.fillMaxSize(),
@@ -197,6 +207,48 @@ class CoCodeWorkspaceNavigationView(
       },
       LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     )
+  }
+
+  @Composable
+  private fun floatingTabs() {
+    Surface(
+      modifier = Modifier.fillMaxSize().padding(8.dp),
+      shape = CircleShape,
+      color = Color(containerColor),
+      shadowElevation = 6.dp,
+    ) {
+      Row(
+        modifier = Modifier.fillMaxSize().selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        tabs.forEach { tab ->
+          val selected = selectedTab == tab
+          val tint = Color(if (selected) selectedColor else unselectedColor)
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .clip(CircleShape)
+              .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = { onTabSelected(mapOf("tab" to tab)) },
+              )
+              .semantics { contentDescription = expandedTabTitle(tab) }
+              .padding(4.dp)
+              .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              tabIconPainter(tab),
+              contentDescription = null,
+              modifier = Modifier.size((24 * textScale).dp),
+              tint = tint,
+            )
+          }
+        }
+      }
+    }
   }
 
   @Composable
@@ -267,11 +319,14 @@ class CoCodeWorkspaceNavigationView(
             )
           }
         }
+        // Other tabs keep the button's slot so the destinations below never move between tabs.
         if (selectedTab == "threads") {
           newThreadButton(fraction) {
             expanded = false
             onNewThread(emptyMap<String, Any>())
           }
+        } else {
+          Spacer(Modifier.padding(top = 12.dp).height(FAB_SIZE))
         }
         Spacer(Modifier.weight(1f))
         tabs.forEach { tab ->
