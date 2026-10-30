@@ -46,7 +46,6 @@ try {
       XDG_CONFIG_HOME: NodePath.join(home, ".config"),
       XDG_DATA_HOME: NodePath.join(home, ".local/share"),
       COCODE_HOME: cocodeHome,
-      COCODE_TELEMETRY_ENABLED: "false",
       COCODE_DISABLE_AUTO_UPDATE: "true",
     },
     timeout: STEP_TIMEOUT_MS,
