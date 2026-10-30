@@ -27,6 +27,7 @@
     "record:cursor-replay": "node --env-file-if-exists=../../.env --experimental-strip-types scripts/record-cursor-agent-sdk-replay-fixture.ts",
     "record:pi-replay": "node scripts/record-pi-rpc-replay-fixture.ts",
     "record:grok-replay": "node scripts/record-grok-acp-replay-fixture.ts",
+    "record:fx-replay": "node scripts/record-fx-acp-replay-fixture.ts",
     "record:muse-replay": "node scripts/record-muse-msp-replay-fixture.ts",
     "generate": "graphqlgen",
     "generate:expo-schema": "node scripts/fetch-expo-schema.ts"
@@ -37,6 +38,7 @@
     "@cocode/provider-acp-registry": "workspace:*",
     "@cocode/provider-core": "workspace:*",
     "@cocode/provider-cursor": "workspace:*",
+    "@cocode/provider-fx": "workspace:*",
     "@cocode/provider-grok": "workspace:*",
     "@cocode/provider-muse": "workspace:*",
     "@cocode/provider-opencode": "workspace:*",
@@ -49,7 +51,7 @@
     "@cocode/source-control-gitcafe": "workspace:*",
     "@cocode/source-control-github": "workspace:*",
     "@cocode/source-control-gitlab": "workspace:*",
-    "@cursor/sdk": "1.0.35",
+    "@cursor/sdk": "1.0.38",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@ff-labs/fff-node": "0.11.0",
@@ -67,7 +69,8 @@
     "stream-json": "3.6.0",
     "undici": "catalog:",
     "yaml": "catalog:",
-    "yauzl": "^3.4.0"
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@cocode/contracts": "workspace:*",

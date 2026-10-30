@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@cocode/contracts";
 import {
+  resolveCoCodeMcpSummaryAction,
   resolveCoCodeMcpToolDefinition,
   type CoCodeMcpToolDefinition,
   type CoCodeMcpToolSummaryAction,
@@ -143,6 +144,16 @@ function workEntryToolName(
   return resolveCoCodeMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
+function workEntryToolInput(
+  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+): unknown {
+  const item = entry.structuredPayload;
+  const data = asRecord(entry.toolData);
+  return item?.type === "dynamic_tool"
+    ? item.input
+    : (data?.arguments ?? data?.input ?? data?.rawInput);
+}
+
 function workEntryToolOutput(
   entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
 ): unknown {
@@ -219,7 +230,10 @@ export function resolveWorkEntryToolPresentation(
   >,
   fallbackStatus?: "inProgress" | "completed",
 ) {
-  const definition = resolveCoCodeMcpToolDefinition(workEntryToolName(entry));
+  const definition = resolveCoCodeMcpToolDefinition(
+    workEntryToolName(entry),
+    workEntryToolInput(entry),
+  );
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
   return resolveCoCodeMcpToolPresentation(
     definition,
@@ -454,16 +468,8 @@ function toolGroupActionLabel(action: ToolGroupAction, count: number): string {
 }
 
 function cocodeToolSummaryCall(entry: WorkLogPresentationEntry): CoCodeToolSummaryCall {
-  const item = entry.structuredPayload;
-  const data =
-    entry.toolData !== null && typeof entry.toolData === "object"
-      ? (entry.toolData as Record<string, unknown>)
-      : undefined;
   return {
-    input:
-      item?.type === "dynamic_tool"
-        ? item.input
-        : (data?.arguments ?? data?.input ?? data?.rawInput),
+    input: workEntryToolInput(entry),
     output: workEntryToolOutput(entry),
     outcome:
       entry.toolLifecycleStatus === "failed" ||
@@ -541,8 +547,10 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const cocodeAction =
-      resolveCoCodeMcpToolDefinition(workEntryToolName(entry))?.summaryAction ?? null;
+    const cocodeAction = resolveCoCodeMcpSummaryAction(
+      workEntryToolName(entry),
+      cocodeToolSummaryCall(entry).input,
+    );
     if (entry.toolSource && cocodeAction === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;

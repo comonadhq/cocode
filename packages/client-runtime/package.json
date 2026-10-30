@@ -478,6 +478,10 @@
     "./model-traits": {
       "types": "./src/modelTraits.ts",
       "default": "./src/modelTraits.ts"
+    },
+    "./provider-clients": {
+      "types": "./src/providerClients.ts",
+      "default": "./src/providerClients.ts"
     }
   },
   "scripts": {
@@ -486,6 +490,14 @@
   },
   "dependencies": {
     "@cocode/contracts": "workspace:*",
+    "@cocode/provider-acp-registry": "workspace:*",
+    "@cocode/provider-core": "workspace:*",
+    "@cocode/provider-cursor": "workspace:*",
+    "@cocode/provider-fx": "workspace:*",
+    "@cocode/provider-grok": "workspace:*",
+    "@cocode/provider-muse": "workspace:*",
+    "@cocode/provider-opencode": "workspace:*",
+    "@cocode/provider-pi": "workspace:*",
     "@cocode/shared": "workspace:*",
     "@cocode/source-control-core": "workspace:*",
     "@cocode/source-control-definitions": "workspace:*",

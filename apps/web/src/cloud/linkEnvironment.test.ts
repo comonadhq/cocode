@@ -86,6 +86,7 @@ function layerRegistry(options?: {
         ready: Effect.void,
         probe: Effect.void,
         closed: Effect.never,
+        inboundFrames: Effect.succeed(0),
       };
       const target = new PrimaryConnectionTarget({
         environmentId: EnvironmentId.make(TARGET.environmentId),

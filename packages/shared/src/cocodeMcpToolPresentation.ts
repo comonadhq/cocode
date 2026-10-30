@@ -200,6 +200,7 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     "browser",
     "Snapshot the preview page",
   ),
+  preview_act: tool(["Use", "Using", "Used", "the preview browser"], "browser", "browser"),
   preview_click: tool(
     ["Click", "Clicking", "Clicked", "in the preview browser"],
     "browser",
@@ -282,6 +283,11 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Run", "Running", "Requested a run of", "a scheduled task"],
     "schedule-run",
   ),
+  cocode_queue: tool(["Manage", "Managing", "Managed", "queued messages"], "queue-edit"),
+  cocode_pending_request: tool(
+    ["Handle", "Handling", "Handled", "pending questions"],
+    "question-respond",
+  ),
   cocode_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
   cocode_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),
   cocode_queue_edit: tool(["Edit", "Editing", "Edited", "a queued message"], "queue-edit"),
@@ -313,7 +319,11 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Read", "Reading", "Read", "thread configuration"],
     "thread-configuration",
   ),
-  cocode_thread_configure: tool(["Set", "Setting", "Set", "thread model"], "thread-configure"),
+  cocode_thread_configure: tool(
+    ["Use", "Using", "Used", "thread model settings"],
+    "thread-configure",
+  ),
+  cocode_thread_transfer: tool(["Use", "Using", "Used", "thread transfers"], "thread-fork"),
   cocode_thread_fork: tool(
     ["Fork", "Forking", "Requested a fork of", "this thread"],
     "thread-fork",
@@ -396,6 +406,8 @@ const COCODE_MCP_PREFIXED = new RegExp(
 
 function resolveCoCodeMcpToolName(value: string): string | null {
   const label = normalizeCoCodeMcpToolLabel(value);
+  // `cocode_queue` is a tool name. The legacy `cocode` prefix would otherwise
+  // split it on the underscore and look up `queue`.
   if (Object.hasOwn(COCODE_MCP_TOOLS, label)) return label;
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
@@ -429,16 +441,63 @@ export function resolveCoCodeMcpToolId(toolName: string | null | undefined): str
   return name !== null && Object.hasOwn(COCODE_MCP_TOOLS, name) ? name : null;
 }
 
+type SummaryInput = Readonly<Record<string, unknown>>;
+
+const asSummaryInput = (input: unknown): SummaryInput | undefined =>
+  typeof input === "object" && input !== null ? (input as SummaryInput) : undefined;
+
+/** Action tools present each call as the single-purpose tool its action replaced. */
+const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
+  preview_act: (action) => `preview_${action}`,
+  cocode_queue: (action) => `cocode_queue_${action}`,
+  cocode_pending_request: (action) => `cocode_pending_request_${action}`,
+  cocode_thread_transfer: (action) =>
+    ({
+      fork: "cocode_thread_fork",
+      merge_back: "cocode_thread_merge_back",
+      status: "cocode_thread_transfers",
+    })[action],
+};
+
+/** Pass the call's input so an action tool resolves to the labels and summary of its action. */
 export function resolveCoCodeMcpToolDefinition(
   toolName: string | null | undefined,
+  input?: unknown,
 ): CoCodeMcpToolDefinition | null {
   const name = toolName == null ? null : resolveCoCodeMcpToolName(toolName);
-  return name !== null && Object.hasOwn(COCODE_MCP_TOOLS, name) ? COCODE_MCP_TOOLS[name]! : null;
+  if (name === null || !Object.hasOwn(COCODE_MCP_TOOLS, name)) return null;
+  const action = asSummaryInput(input)?.action;
+  const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
+  return actionTool !== undefined && Object.hasOwn(COCODE_MCP_TOOLS, actionTool)
+    ? COCODE_MCP_TOOLS[actionTool]!
+    : COCODE_MCP_TOOLS[name]!;
+}
+
+/** Tools whose summary depends on which fields a call sets. */
+const ACTION_SUMMARIES: Readonly<
+  Record<string, (input: SummaryInput) => CoCodeMcpToolSummaryAction | undefined>
+> = {
+  cocode_thread_configure: ({ modelSelection }) =>
+    modelSelection === undefined ? "thread-configuration" : "thread-configure",
+  schedule_task: ({ scheduledTaskId }) =>
+    scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
+};
+
+export function resolveCoCodeMcpSummaryAction(
+  toolName: string | null | undefined,
+  input: unknown,
+): CoCodeMcpToolSummaryAction | null {
+  const definition = resolveCoCodeMcpToolDefinition(toolName, input);
+  if (definition === null) return null;
+  const summarize = ACTION_SUMMARIES[resolveCoCodeMcpToolName(toolName!) ?? ""];
+  const fields = asSummaryInput(input);
+  return (fields && summarize?.(fields)) ?? definition.summaryAction;
 }
 
 export function resolveCoCodeMcpToolPresentation(
   toolName: string | null | undefined,
+  input?: unknown,
 ): CoCodeMcpToolPresentation | null {
-  const definition = resolveCoCodeMcpToolDefinition(toolName);
+  const definition = resolveCoCodeMcpToolDefinition(toolName, input);
   return definition === null ? null : { displayName: definition.displayName, logo: "cocode" };
 }
