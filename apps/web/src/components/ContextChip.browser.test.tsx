@@ -11,21 +11,23 @@ function BaselineMarker(props: { id: string }) {
 }
 
 describe("ContextChip", () => {
-  it("sets its label on the sentence baseline at the sentence size without growing the line", async () => {
+  it("in the redesign, sets its label on the sentence baseline at the sentence size without growing the line", async () => {
     await using screen = await render(
-      <p className="w-[60ch] text-sm leading-relaxed">
-        Open
-        <BaselineMarker id="text" /> the{" "}
-        <ContextChip kind="mention" render={<button type="button" />}>
-          <FileIcon />
-          <ContextChipLabel>
-            src/
-            <BaselineMarker id="chip" />
-            Typography.tsx
-          </ContextChipLabel>
-        </ContextChip>{" "}
-        file
-      </p>,
+      <div data-redesign="">
+        <p className="w-[60ch] text-sm leading-relaxed">
+          Open
+          <BaselineMarker id="text" /> the{" "}
+          <ContextChip kind="mention" render={<button type="button" />}>
+            <FileIcon />
+            <ContextChipLabel>
+              src/
+              <BaselineMarker id="chip" />
+              Typography.tsx
+            </ContextChipLabel>
+          </ContextChip>{" "}
+          file
+        </p>
+      </div>,
     );
     const paragraph = screen.container.querySelector("p")!;
     const label = screen.container.querySelector<HTMLElement>('[data-slot="context-chip-label"]')!;
