@@ -10,9 +10,10 @@ import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  RelayClientDeviceRecord,
-  RelayClientEnvironmentRecord,
+import {
+  DEFAULT_MANAGED_TUNNEL_LIMIT,
+  type RelayClientDeviceRecord,
+  type RelayClientEnvironmentRecord,
 } from "@cocode/contracts/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import * as Context from "effect/Context";
@@ -96,4 +97,22 @@ export function useManagedRelayDevices() {
     accountId,
     refresh,
   };
+}
+
+export function refreshManagedTunnelUsage() {
+  const accountId = appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
+  if (!accountId) return;
+  managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
+}
+
+/** Managed tunnels on this account and its cap. A null count is loading or failed. */
+export function useManagedTunnelUsage() {
+  const environments = useManagedRelayEnvironments();
+  const used =
+    environments.accountId === null
+      ? null
+      : (environments.data?.filter(
+          (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
+        ).length ?? null);
+  return { used, limit: DEFAULT_MANAGED_TUNNEL_LIMIT };
 }

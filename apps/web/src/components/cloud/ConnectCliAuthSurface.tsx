@@ -57,6 +57,7 @@ export function ConnectCliAuthorizeSurface() {
   };
   const authorizeOnLoad = useEffectEvent(authorize);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Authorizes the CLI request once Supabase has loaded a signed-in session.
   useEffect(() => {
     if (!request || !isLoaded || !isSignedIn) return;
     // oxlint-disable-next-line react/set-state-in-effect -- The relay response is what marks the page failed; a success navigates away.

@@ -22,14 +22,15 @@ export const COCODE_CONNECT_ACCOUNT_PAGES = [
   },
 ] as const;
 
+type CoCodeConnectAccountPageUrl = (typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"];
+
 export function useCoCodeConnectAccountPage(): {
-  readonly open: (() => void) | null;
+  readonly open: ((page?: CoCodeConnectAccountPageUrl) => void) | null;
   readonly portals: ReactNode;
 } {
   const { isSignedIn } = useAuth();
   const [open, setOpen] = useState(false);
-  const [page, setPage] =
-    useState<(typeof COCODE_CONNECT_ACCOUNT_PAGES)[number]["url"]>("cocode-connect");
+  const [page, setPage] = useState<CoCodeConnectAccountPageUrl>("cocode-connect");
   const current =
     COCODE_CONNECT_ACCOUNT_PAGES.find((entry) => entry.url === page) ??
     COCODE_CONNECT_ACCOUNT_PAGES[0];
@@ -61,5 +62,10 @@ export function useCoCodeConnectAccountPage(): {
     </Dialog>
   );
 
-  return { open: isSignedIn ? () => setOpen(true) : null, portals };
+  const openPage = (next: CoCodeConnectAccountPageUrl = "cocode-connect") => {
+    setPage(next);
+    setOpen(true);
+  };
+
+  return { open: isSignedIn ? openPage : null, portals };
 }

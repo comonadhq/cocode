@@ -489,6 +489,7 @@ export default defineConfig({
                 "px-[0.5em]",
                 "rounded-[0.5em]",
                 "text-[0.86em]",
+                "text-[1em]",
                 "gap-[0.2em]",
                 "leading-[normal]",
                 "underline-offset-[0.2em]",
@@ -597,6 +598,10 @@ export default defineConfig({
         rules: {
           "cocode/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
+      },
+      {
+        files: ["apps/web/src/**", "packages/*/src/**"],
+        rules: { "cocode/no-unreasoned-state-sync": "error" },
       },
     ],
     options: {

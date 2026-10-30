@@ -1,10 +1,10 @@
 import { SourceControlProviderKind, type VcsStatusResult } from "@cocode/contracts";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { resolveAutoFeatureBranchName } from "@cocode/shared/git";
 import { assert, describe, it } from "vite-plus/test";
 import {
   buildMenuItems,
   requiresDefaultBranchConfirmation,
-  resolveAutoFeatureBranchName,
   resolveDefaultBranchActionDialogCopy,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
