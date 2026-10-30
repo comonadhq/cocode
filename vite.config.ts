@@ -598,6 +598,10 @@ export default defineConfig({
           "cocode/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
       },
+      {
+        files: ["apps/web/src/**", "packages/*/src/**"],
+        rules: { "cocode/no-unreasoned-state-sync": "error" },
+      },
     ],
     options: {
       reportUnusedDisableDirectives: "error",

@@ -99,6 +99,7 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A timer ticks the resend countdown while the code is pending.
   useEffect(() => {
     if (sentAt === null) return;
     const id = window.setInterval(() => setNow(Date.now()), 250);
@@ -213,6 +214,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [loaded, setLoaded] = useState(client === null);
   const [signInOpen, setSignInOpen] = useState(false);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Registers the module-level sign-in opener while the provider is mounted.
   useEffect(() => {
     openSignInDialog = () => setSignInOpen(true);
     return () => {
@@ -220,6 +222,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     };
   }, []);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Subscribes to Supabase auth state for the provider's lifetime.
   useEffect(() => {
     if (!client) return;
     let active = true;
@@ -241,11 +244,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   // Desktop update checks download from the signed-in-only release feed.
   // Supabase refreshes the session before expiry, which re-runs this.
   const accessToken = session?.access_token ?? null;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Pushes the access token to the desktop update feed in the main process.
   useEffect(() => {
     if (!loaded) return;
     void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
   }, [accessToken, loaded]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Listens for desktop auth callbacks from the main process while mounted.
   useEffect(() => {
     const subscribe = (
       window.desktopBridge as

@@ -38,6 +38,7 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
   const observedAccountRef = useRef<string | null | undefined>(undefined);
   const accountTransitionRef = useRef<Promise<void> | null>(null);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Keeps the managed relay account service in step with the Supabase account.
   useEffect(() => {
     if (!isLoaded) {
       return;
@@ -101,6 +102,7 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
     };
   }, [getToken, isLoaded, isSignedIn, removeRelayEnvironments, userId]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Detaches the managed relay authentication when the provider unmounts.
   useEffect(() => () => deactivateManagedRelayAuthentication(), []);
 
   return children;

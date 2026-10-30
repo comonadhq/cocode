@@ -15,6 +15,7 @@ export function installCommand(accessToken: string | null, then: string): string
 export function useInstallCommand(then: string): string {
   const auth = useAuth();
   const [token, setToken] = useState<string | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Reads the Supabase access token, which the auth client holds outside React.
   useEffect(() => {
     let active = true;
     void auth.getToken().then((next) => {
