@@ -3,21 +3,27 @@
 Agents that CoCode did not start can work with an environment through its MCP
 server. They can read projects and threads, start and message threads, and
 check which providers and models are available. This covers Claude Code or
-Codex in your own terminal, ChatGPT, and bots that support MCP. Each agent signs
-in once, and you choose what it may do.
+Codex in your own terminal, ChatGPT, Claude, and bots that support MCP. An
+agent signs in once or uses an access token, and you choose what it can do.
+
+Set agents up in **Settings → Outside agents**, and pick the environment with
+the machine picker. The page shows the environment's MCP URL, setup for common
+agents, and the agents that can reach your environments.
 
 ## Get the MCP URL
 
-In **Settings → Environments**, open a saved environment's menu and choose
-**Copy MCP URL**. The URL is the environment's address followed by `/mcp`, for
-example:
+**Settings → Outside agents** shows the MCP URL and the address of each route
+to the environment. The URL is the environment's address followed by `/mcp`,
+for example:
 
 ```text
 https://<environment-address>/mcp
 ```
 
-The copied URL uses the route this device is connected over, so an agent on the
-same device can reach it.
+The URL at the top uses the route this device is connected over, so an agent on
+the same device can reach it. For an agent that runs elsewhere, use the address
+of a route that it can reach. **Copy MCP URL** in a saved environment's menu in
+**Settings → Environments** gives the same URL as the top of the page.
 
 - **An agent on your own computers** can use `localhost` on the host, CoCode
   Connect, or any `https` address, such as
@@ -25,7 +31,8 @@ same device can reach it.
   agent's credentials to the environment, and agents only do that over `https`
   or to `localhost`. A plain-`http` LAN or Tailscale address, like
   `http://100.x.y.z:3773`, lets an agent find the environment but not finish
-  signing in.
+  signing in. With an access token, CoCode also accepts a plain-`http` address,
+  but anyone on that network can read the token.
 - **A hosted agent**, such as ChatGPT or a bot running in the cloud, must reach
   the environment from the internet. Use the CoCode Connect address. A Tailscale
   address only works from your own tailnet.
@@ -33,7 +40,8 @@ same device can reach it.
 ## Approve a sign-in
 
 The first time an agent connects, it opens a sign-in page on the environment.
-The page names the agent and where its access goes:
+The page names the agent, shows its client ID and how long the sign-in lasts,
+and says where its access goes:
 
 - For an agent on your computer, approval returns to a `localhost` address on
   the computer that opened the page.
@@ -41,9 +49,11 @@ The page names the agent and where its access goes:
   Anyone who runs that service gets the access.
 
 Only approve a sign-in you just started. To approve, enter a pairing code from
-**Settings → Sharing & access** or from `cocode auth pairing create` on the host. A
-browser already signed in to the environment with permission to manage access
-can approve without a code.
+**Create pairing code** in **Settings → Outside agents**, or from
+`cocode auth pairing create` on the host. A code from the page carries the
+access you pick there, so pick the same access on the sign-in page. A browser
+already signed in to the environment with permission to manage access can
+approve without a code.
 
 Then choose what the agent may do:
 
@@ -77,20 +87,84 @@ codex mcp login cocode
 
 ## ChatGPT
 
+These steps follow OpenAI's documentation. They are not tested with CoCode yet.
 Add the environment as a custom MCP app in ChatGPT's apps settings:
 
 1. Create a new app or plugin with a custom MCP server.
 2. Set the server URL to `https://<environment-address>/mcp`, using the CoCode
    Connect address.
-3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
+3. Choose **OAuth** for authentication. ChatGPT discovers the rest. You do not
    need a client ID or secret.
 4. Create the app, then approve the sign-in page that opens.
+
+## Claude on the web, desktop and mobile
+
+These steps follow Anthropic's documentation. They are not tested with CoCode
+yet. Claude connects from Anthropic's cloud, not from your device, so it needs
+the CoCode Connect address:
+
+1. In Claude, add a custom connector.
+2. Set the URL to `https://<environment-address>/mcp`, using the CoCode Connect
+   address.
+3. Approve the sign-in page that opens.
 
 ## Other agents and bots
 
 Any agent that supports remote MCP servers over HTTP with OAuth can connect. Give
 it the MCP URL and choose OAuth, and the agent finds the sign-in settings itself.
-Agents without OAuth support cannot connect.
+**Settings → Outside agents** also shows the setup for Cursor and VS Code. The
+server speaks MCP version `2025-06-18`. An agent without OAuth support can
+connect with an access token if it can send a custom header.
+
+## Use an access token
+
+An access token is for agents that send a fixed header instead of signing in,
+such as scripts, CI jobs and headless runs. A token works only on the MCP
+server. It cannot open the app or connect a client.
+
+To create one, choose **Create access token** in **Settings → Outside agents**.
+Give it a label. Then pick its access and lifetime. On the host, you can also
+run:
+
+```sh
+cocode auth token create --label ci --access read-only --ttl 30d
+```
+
+`--access` takes `read-only`, `approval-required`, `auto-accept-edits`, `auto`
+or `full-access`. Add `--token-only` to print only the token.
+
+- **Read only** is the default. With **Auto** or **Full access**, anyone who has
+  the token can start threads that run commands without your approval. The page
+  asks you to type the level before it creates the token.
+- A token lasts 30 days by default and 365 days at most. No token lasts forever.
+- One environment holds 25 active tokens at most. Revoke one to create another.
+- On the page, your session needs permission to manage access and every
+  permission that the token gets.
+- If the server that runs from the same CoCode home is too old to accept tokens,
+  `cocode auth token create` stops and asks you to update it.
+
+CoCode shows the token only once. Store it as `COCODE_TOKEN` where the agent
+runs, then add the server.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http cocode https://<environment-address>/mcp --header "Authorization: Bearer $COCODE_TOKEN"
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.cocode]
+url = "https://<environment-address>/mcp"
+bearer_token_env_var = "COCODE_TOKEN"
+```
+
+The page shows the token setup for Cursor and VS Code too. ChatGPT cannot send
+a token, so it needs a sign-in.
+
+CoCode refuses a revoked or expired token and does not offer a sign-in instead,
+so the agent stops connecting. Create a new token. Then give it to the agent.
 
 ## Scripts on the host
 
@@ -114,8 +188,50 @@ the message to read it from stdin.
 2 when the agent waits for an answer you give in the app. Add `--json` for a
 result that always includes the thread id.
 
-## Remove an agent
+## See and revoke agents
 
-Approved agents appear under **Settings → Sharing & access** like other clients.
-Revoke one there to cut off its access immediately. A sign-in lasts 30 days;
-after that the agent asks you to approve it again.
+**Settings → Outside agents** lists the agents of each environment. Each one
+shows how it connected, what it can do, when it was last used and when it
+expires. **Settings → Sharing & access** lists them too, with your other
+clients. An environment that runs an older CoCode shows a notice to update it
+instead of its agents.
+
+To revoke an agent, choose **Revoke** next to it. The agent cannot make new
+requests after that. Threads it already started keep running. On the host,
+`cocode auth session list` and `cocode auth session revoke <id>` work for every
+agent. `cocode auth token list` and `cocode auth token revoke <id>` work for
+access tokens. **Revoke others** in **Settings → Sharing & access** also revokes
+every outside agent and access token.
+
+### How long access lasts
+
+- A sign-in lasts 90 days. The agent renews its access every hour in the
+  background, so you approve it again only after 90 days.
+- An agent that does not renew loses access after an hour and must sign in
+  again. Give such an agent an access token instead.
+- CoCode ends a sign-in when an agent renews with a credential that it already
+  replaced, because a reused credential can show that someone copied it. This
+  also happens when two computers share one agent's saved sign-in. Sign in on
+  each computer instead.
+- An access token lasts the number of days you chose.
+- A [linked environment](./remote-access.md#link-another-environment) lasts 30
+  days.
+
+### Environments this browser cannot reach
+
+When you are signed in to CoCode Connect, the page also lists the agents of
+every environment linked to your account. This includes environments that this
+browser cannot reach. CoCode Connect keeps a copy of each linked environment's
+agent list. The environment updates it every hour, and a few seconds after an
+agent signs in or you revoke one in the app. The list shows **As of** with the age
+of the copy.
+
+A copied row has no **Revoke** button. Its agent can still act on the
+environment if the agent reaches it another way. To revoke the agent, open this
+page on a device that reaches the environment. You can also run
+`cocode auth session list` and `cocode auth session revoke <id>` on the host.
+
+The copy holds each agent's name, kind, access, times, and the host that its
+access goes to. It never holds a token or an agent's address. Removing the
+environment from CoCode Connect deletes the copy. Environments that are not
+linked to CoCode Connect send no copy.

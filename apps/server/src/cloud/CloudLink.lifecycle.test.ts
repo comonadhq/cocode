@@ -24,6 +24,7 @@ import {
 } from "./serviceProtocol.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import * as McpClientMirror from "../relay/McpClientMirror.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "./CliState.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 import { RelayManagedEndpointRecoveryRegistrationRequest } from "@cocode/contracts/relay";
@@ -60,6 +61,11 @@ const unusedSecretStoreOperation = () => Effect.die("unused secret-store operati
 const idleAwarenessRelay = AgentAwarenessRelay.AgentAwarenessRelay.of({
   publishThread: () => Effect.void,
   drain: Effect.void,
+  requestCatchUp: () => Effect.void,
+  start: () => Effect.void,
+});
+
+const idleMcpClientMirror = McpClientMirror.McpClientMirror.of({
   requestCatchUp: () => Effect.void,
   start: () => Effect.void,
 });
@@ -172,6 +178,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         }),
         Effect.provideService(ServerSecretStore.ServerSecretStore, harness.store),
         Effect.provideService(AgentAwarenessRelay.AgentAwarenessRelay, idleAwarenessRelay),
+        Effect.provideService(McpClientMirror.McpClientMirror, idleMcpClientMirror),
         Effect.provideService(
           ServerEnvironment.ServerEnvironment,
           ServerEnvironment.ServerEnvironment.of({

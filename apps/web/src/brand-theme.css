@@ -1,4 +1,7 @@
 /* Generated from packages/shared/src/brand.ts by scripts/generate-cocode-brand-assets.mjs. */
 :root {
+  --brand-accent: #3b82f6;
+}
+.dark {
   --brand-accent: #60a5fa;
 }

@@ -4,6 +4,7 @@ import {
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
+  MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
@@ -11,6 +12,8 @@ import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -18,15 +21,18 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as SessionStore from "./SessionStore.ts";
 import * as AuthHttp from "./http.ts";
 
 class AuthTestApi extends HttpApi.make("environment")
@@ -34,29 +40,39 @@ class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.mcpOAuth) {}
 
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-test-" });
-const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+const layerAuth = McpClients.layer.pipe(
+  Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provide(Sqlite.layerMemory),
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
   Layer.provide(layerConfig),
 );
-const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void) =>
+interface RouteServices {
+  readonly auth: EnvironmentAuth.EnvironmentAuth["Service"];
+  readonly clients: McpClients.McpClients["Service"];
+}
+
+const makeLayerRoutes = (capture: (services: RouteServices) => void) =>
   Layer.mergeAll(
     Layer.effectDiscard(
-      EnvironmentAuth.EnvironmentAuth.pipe(Effect.tap((auth) => Effect.sync(() => capture(auth)))),
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const clients = yield* McpClients.McpClients;
+        capture({ auth, clients });
+      }),
     ),
     HttpApiBuilder.layer(AuthTestApi).pipe(
       Layer.provide(AuthHttp.layer),
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
   ).pipe(
-    Layer.provideMerge(layerEnvironmentAuth),
+    Layer.provideMerge(layerAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
       HttpPlatform.layer.pipe(
@@ -87,14 +103,18 @@ const form = (body: Record<string, string>) => ({
 type Handler = (request: Request) => Effect.Effect<Response>;
 
 const withRoutes = <A, E>(
-  use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
+  use: (
+    handler: Handler,
+    auth: EnvironmentAuth.EnvironmentAuth["Service"],
+    clients: McpClients.McpClients["Service"],
+  ) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const crypto = yield* Crypto.Crypto;
     const context = Context.make(Crypto.Crypto, crypto);
-    let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
-    const layerRoutes = makeLayerRoutes((auth) => {
-      routerAuth = auth;
+    let routeServices = Option.none<RouteServices>();
+    const layerRoutes = makeLayerRoutes((services) => {
+      routeServices = Option.some(services);
     });
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
@@ -102,7 +122,10 @@ const withRoutes = <A, E>(
         Effect.gen(function* () {
           const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
           yield* handler(at("/.well-known/oauth-authorization-server"));
-          return yield* use(handler, routerAuth!);
+          return yield* Option.match(routeServices, {
+            onNone: () => Effect.die("The routes started without their auth services."),
+            onSome: (services) => use(handler, services.auth, services.clients),
+          });
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
@@ -229,8 +252,10 @@ it.live("registers loopback and https clients and never redirects for an unverif
       ).pipe(Effect.flatMap(json<Record<string, unknown>>));
       expect(details).toEqual({
         clientName: "Claude Code",
+        clientId,
         redirectHost: "localhost:51234",
         environmentHost: "box.example.ts.net",
+        grantDays: 90,
       });
 
       const forgedDetails = yield* handler(
@@ -242,8 +267,66 @@ it.live("registers loopback and https clients and never redirects for an unverif
   ),
 );
 
+it.live("the approval details give a peer link its 30-day lifetime", () =>
+  withRoutes((handler) =>
+    Effect.gen(function* () {
+      const clientId = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "Studio Mac",
+            redirect_uris: [REDIRECT],
+            software_id: MCP_PEER_LINK_SOFTWARE_ID,
+          }),
+        }),
+      ).pipe(
+        Effect.flatMap(json<{ client_id: string }>),
+        Effect.map((body) => body.client_id),
+      );
+      const details = yield* handler(
+        postJson("/oauth/mcp/approval", authorizeParams(clientId)),
+      ).pipe(Effect.flatMap(json<Record<string, unknown>>));
+      expect(details).toEqual({
+        clientName: "Studio Mac",
+        clientId,
+        redirectHost: "localhost:51234",
+        environmentHost: "box.example.ts.net",
+        grantDays: 30,
+      });
+    }),
+  ),
+);
+
+it.live(
+  "registers the refresh grant for agents and only the code grant older environments read for peer links",
+  () =>
+    withRoutes((handler) =>
+      Effect.gen(function* () {
+        const grantTypes = (softwareId: Option.Option<string>) =>
+          handler(
+            postJson("/oauth/mcp/register", {
+              client_name: "Studio Mac",
+              redirect_uris: [REDIRECT],
+              ...Option.match(softwareId, {
+                onNone: () => ({}),
+                onSome: (software_id) => ({ software_id }),
+              }),
+            }),
+          ).pipe(
+            Effect.flatMap(json<{ grant_types: unknown }>),
+            Effect.map((body) => body.grant_types),
+          );
+        expect(yield* grantTypes(Option.none())).toEqual(["authorization_code", "refresh_token"]);
+        expect(yield* grantTypes(Option.some(MCP_PEER_LINK_SOFTWARE_ID))).toEqual([
+          "authorization_code",
+        ]);
+      }),
+    ),
+);
+
 it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
-  withRoutes((handler, auth) =>
+  withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
       const pairing = yield* auth.issuePairingCredential();
@@ -293,7 +376,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
 
       expect((yield* exchange(verifier)).status).toBe(400);
 
-      const client = yield* auth.authenticateMcpClient(
+      const client = yield* clients.authenticate(
         HttpServerRequest.fromWeb(
           at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
         ),
@@ -315,8 +398,154 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
   ),
 );
 
+it.live("refreshes a grant only for the client and resource it was issued to", () =>
+  withRoutes((handler, auth, clients) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const otherClientId = yield* register(handler, "http://localhost/other").pipe(
+        Effect.flatMap((response) => json<{ client_id: string }>(response)),
+        Effect.map((body) => body.client_id),
+      );
+      const params = authorizeParams(clientId);
+      const pairing = yield* auth.issuePairingCredential();
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: pairing.credential,
+      });
+      const code = new URL(approved.redirectTo ?? "").searchParams.get("code") ?? "";
+      const issued = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: params.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ refresh_token: string; expires_in: number }>));
+      expect(issued.expires_in).toBe(3600);
+      const refresh = (body: Record<string, string>) =>
+        handler(
+          at(
+            "/oauth/mcp/token",
+            form({ grant_type: "refresh_token", refresh_token: issued.refresh_token, ...body }),
+          ),
+        );
+
+      for (const refused of [
+        { client_id: otherClientId },
+        { client_id: clientId, resource: "https://elsewhere.example/mcp" },
+      ]) {
+        const response = yield* refresh(refused);
+        expect(response.status).toBe(400);
+        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_grant" });
+      }
+
+      const refreshed = yield* refresh({ client_id: clientId, resource: `${ORIGIN}/mcp` });
+      expect(refreshed.status).toBe(200);
+      const body = yield* json<{ access_token: string; refresh_token: string }>(refreshed);
+      expect(body).toEqual({
+        access_token: expect.any(String),
+        refresh_token: expect.any(String),
+        token_type: "Bearer",
+        expires_in: 3600,
+        scope: "orchestration:read orchestration:operate",
+      });
+      expect(body.refresh_token).toMatch(/^cocode_rt_/);
+      expect(body.refresh_token).not.toBe(issued.refresh_token);
+      const client = yield* clients.authenticate(
+        HttpServerRequest.fromWeb(
+          at("/mcp", { headers: { authorization: `Bearer ${body.access_token}` } }),
+        ),
+      );
+      expect(client).toMatchObject({ label: "Claude Code", access: "auto" });
+    }),
+  ),
+);
+
+const layerSlowSigning = Layer.effect(
+  SessionStore.SessionStore,
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const slow = <A, E>(sign: Effect.Effect<A, E>) =>
+      TestClock.adjust("1 second").pipe(
+        Effect.andThen(sign),
+        Effect.tap(() => TestClock.adjust("1 second")),
+      );
+    return SessionStore.SessionStore.of({
+      ...sessions,
+      issue: (input) => slow(sessions.issue(input)),
+      reissueToken: (input) => slow(sessions.reissueToken(input)),
+    });
+  }),
+);
+
+const layerOAuthWithSlowSigning = McpOAuth.layer.pipe(
+  Layer.provideMerge(McpClients.layer.pipe(Layer.provide(layerSlowSigning))),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(Sqlite.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(layerConfig),
+  Layer.provide(NodeServices.layer),
+);
+
+it.effect("counts expires_in from the instant the access token was signed", () =>
+  Effect.gen(function* () {
+    const oauth = yield* McpOAuth.McpOAuth;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const request = HttpServerRequest.fromWeb(at("/oauth/mcp/token"));
+    const urls = { issuer: ORIGIN, resource: `${ORIGIN}/mcp` };
+    const client = yield* oauth.register({ client_name: "Claude Code", redirect_uris: [REDIRECT] });
+    const authorization = yield* oauth.validateAuthorization({
+      urls,
+      request: {
+        response_type: "code",
+        client_id: client.clientId,
+        redirect_uri: REDIRECT,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      },
+    });
+    const pairing = yield* auth.issuePairingCredential();
+    const approved = yield* oauth.approve({
+      request,
+      authorization,
+      decision: { _tag: "pairing-code", access: "auto", code: pairing.credential },
+    });
+    const code = new URL(approved).searchParams.get("code") ?? "";
+
+    const issued = yield* oauth.exchangeCode({
+      request,
+      urls,
+      token: {
+        grant_type: "authorization_code",
+        code: Redacted.make(code),
+        redirect_uri: REDIRECT,
+        client_id: client.clientId,
+        code_verifier: Redacted.make(verifier),
+      },
+    });
+    const refreshed = yield* oauth.exchangeCode({
+      request,
+      urls,
+      token: {
+        grant_type: "refresh_token",
+        refresh_token: Option.getOrThrow(Option.fromUndefinedOr(issued.refresh_token)),
+        client_id: client.clientId,
+      },
+    });
+
+    expect([issued.expires_in, refreshed.expires_in]).toEqual([3600, 3600]);
+  }).pipe(Effect.provide(layerOAuthWithSlowSigning)),
+);
+
 it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>
-  withRoutes((handler, auth) =>
+  withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const callbackUrl = "https://bot.example/oauth/callback";
       const registered = yield* handler(
@@ -367,12 +596,20 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
       );
       expect(tokenResponse.status).toBe(200);
       const token = (yield* json<unknown>(tokenResponse)) as { access_token: string };
-      const signedIn = yield* auth.authenticateMcpClient(
+      const signedIn = yield* clients.authenticate(
         HttpServerRequest.fromWeb(
           at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
         ),
       );
       expect(signedIn).toMatchObject({ label: "Hosted bot", access: "approval-required" });
+      expect(yield* clients.list).toMatchObject([
+        {
+          label: "Hosted bot",
+          credential: "oauth",
+          access: "approval-required",
+          redirectHost: "bot.example",
+        },
+      ]);
     }),
   ),
 );
@@ -413,7 +650,7 @@ it.live("rejects a wrong PKCE verifier and spends the code", () =>
 it.live(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
-    withRoutes((handler, auth) =>
+    withRoutes((handler, auth, clients) =>
       Effect.gen(function* () {
         const clientId = yield* registeredClientId(handler);
         const params = authorizeParams(clientId);
@@ -477,7 +714,7 @@ it.live(
           ),
         ).pipe(Effect.flatMap(json<{ access_token: string; scope: string }>));
         expect(readOnlyToken.scope).toBe("orchestration:read");
-        const readOnlyClient = yield* auth.authenticateMcpClient(
+        const readOnlyClient = yield* clients.authenticate(
           HttpServerRequest.fromWeb(
             at("/mcp", { headers: { authorization: `Bearer ${readOnlyToken.access_token}` } }),
           ),

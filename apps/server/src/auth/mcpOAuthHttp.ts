@@ -5,6 +5,7 @@ import {
   EnvironmentHttpApi,
   mcpClientScopes,
 } from "@cocode/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -12,6 +13,7 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
 
@@ -77,7 +79,9 @@ export const layer = HttpApiBuilder.group(
             client_id: client.clientId,
             client_name: client.name,
             redirect_uris: client.redirectUris,
-            grant_types: ["authorization_code" as const],
+            grant_types: client.peerLink
+              ? (["authorization_code"] as const)
+              : (["authorization_code", "refresh_token"] as const),
             response_types: ["code" as const],
             token_endpoint_auth_method: "none" as const,
           })),
@@ -119,8 +123,10 @@ export const layer = HttpApiBuilder.group(
           yield* noStore;
           return {
             clientName: resolved.client.name,
+            clientId: resolved.client.clientId,
             redirectHost: new URL(resolved.redirectUri).host,
             environmentHost: new URL(urls.issuer).host,
+            grantDays: Duration.toDays(McpClients.mcpGrantTtl(resolved.client.peerLink)),
             ...(session === undefined
               ? {}
               : {

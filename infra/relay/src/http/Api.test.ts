@@ -12,7 +12,15 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { exportJWK, importJWK, SignJWT, type JWTVerifyGetKey } from "jose";
+import {
+  exportJWK,
+  exportPKCS8,
+  exportSPKI,
+  generateKeyPair,
+  importJWK,
+  SignJWT,
+  type JWTVerifyGetKey,
+} from "jose";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
@@ -25,6 +33,7 @@ import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -41,7 +50,11 @@ import {
   RelayEnvironmentLinkRequest,
 } from "@cocode/contracts/relay";
 import { relayProtectedErrorMessage } from "@cocode/client-runtime/relay";
-import { RELAY_MANAGED_TUNNEL_RECOVERY_TYP, signRelayJwt } from "@cocode/shared/relayJwt";
+import {
+  RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
+  RELAY_MCP_CLIENTS_PUBLISH_TYP,
+  signRelayJwt,
+} from "@cocode/shared/relayJwt";
 
 import {
   RELAY_HTTP_ROUTER_CONFIG,
@@ -65,6 +78,10 @@ import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllo
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
+import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
+import * as DpopProofs from "../auth/DpopProofs.ts";
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import { relayEnvironmentLinks, relayMcpClientSnapshots } from "../persistence/schema.ts";
 
 const ALLOWED_USER_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -102,6 +119,7 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provide(
@@ -125,6 +143,7 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provideMerge(
@@ -219,6 +238,7 @@ describe("device listing compatibility", () => {
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provide(
@@ -235,6 +255,7 @@ describe("device listing compatibility", () => {
               return Effect.succeed([iphone, android]);
             },
           }),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provideMerge(
@@ -304,6 +325,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provide(
@@ -315,6 +337,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
+          Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
         ),
       ),
       Layer.provideMerge(
@@ -493,10 +516,14 @@ function layerRelayUnlinkTest(input?: {
   readonly reconcileOrigin?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["reconcileOrigin"];
   readonly release?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["release"];
   readonly clearInbox?: HookInbox.HookInbox["Service"]["clear"];
+  readonly removeSnapshot?: McpClientSnapshots.McpClientSnapshots["Service"]["removeUnlinked"];
 }) {
   return Layer.mergeAll(
     Layer.mock(HookInbox.HookInbox, {
       clear: input?.clearInbox ?? (() => Effect.void),
+    }),
+    Layer.mock(McpClientSnapshots.McpClientSnapshots, {
+      removeUnlinked: input?.removeSnapshot ?? (() => Effect.void),
     }),
     Layer.succeed(
       RelayDb.RelayTransactions,
@@ -548,6 +575,25 @@ const linkedEnvironmentRecord = {
   environmentPublicKey: "public-key",
   linkedAt: "2026-07-28T00:00:00.000Z",
 } as const;
+
+const SNAPSHOT_TIME = "2026-10-31T12:00:00.000Z";
+
+const insertEnvironmentLink = Effect.fn("test.insertEnvironmentLink")(function* (input: {
+  readonly userId: string;
+  readonly environmentPublicKey: string;
+}) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(relayEnvironmentLinks).values({
+    userId: input.userId,
+    environmentId: linkedEnvironmentRecord.environmentId,
+    environmentPublicKey: input.environmentPublicKey,
+    endpointHttpBaseUrl: linkedEnvironmentRecord.endpoint.httpBaseUrl,
+    endpointWsBaseUrl: linkedEnvironmentRecord.endpoint.wsBaseUrl,
+    endpointProviderKind: linkedEnvironmentRecord.endpoint.providerKind,
+    createdAt: SNAPSHOT_TIME,
+    updatedAt: SNAPSHOT_TIME,
+  });
+});
 
 describe("relay managed tunnel recovery", () => {
   it.effect("binds recovery requests to the host, cloud user, and CoCode service origin", () =>
@@ -1123,6 +1169,7 @@ describe("relay environment unlink", () => {
         "transaction",
         "link",
         "credential",
+        "snapshot",
         "deprovision",
       ]);
     }).pipe(
@@ -1146,6 +1193,10 @@ describe("relay environment unlink", () => {
             Effect.sync(() => {
               calls.push("credential");
               return true;
+            }),
+          removeSnapshot: () =>
+            Effect.sync(() => {
+              calls.push("snapshot");
             }),
           prepareDeprovision: () =>
             Effect.sync(() => {
@@ -1280,6 +1331,204 @@ describe("relay environment unlink", () => {
       ),
     );
   });
+
+  it.effect("deletes the MCP client snapshot once no live link holds its environment key", () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* insertEnvironmentLink({ userId: "user-1", environmentPublicKey: "public-key" });
+      yield* insertEnvironmentLink({ userId: "user-2", environmentPublicKey: "public-key" });
+      yield* db.insert(relayMcpClientSnapshots).values({
+        environmentId: "environment-1",
+        environmentPublicKey: "public-key",
+        clients: [],
+        generatedAt: SNAPSHOT_TIME,
+        expiresAt: null,
+        createdAt: SNAPSHOT_TIME,
+        updatedAt: SNAPSHOT_TIME,
+      });
+      const storedSnapshots = () =>
+        db
+          .select({ environmentId: relayMcpClientSnapshots.environmentId })
+          .from(relayMcpClientSnapshots);
+
+      expect(
+        yield* unlinkEnvironmentRecord({ userId: "user-1", environmentId: "environment-1" }),
+      ).toBe(true);
+      expect(yield* storedSnapshots()).toEqual([{ environmentId: "environment-1" }]);
+      expect(
+        yield* unlinkEnvironmentRecord({ userId: "user-2", environmentId: "environment-1" }),
+      ).toBe(true);
+      expect(yield* storedSnapshots()).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          EnvironmentLinks.layer,
+          EnvironmentCredentials.layer,
+          McpClientSnapshots.layer.pipe(Layer.provide(DpopProofs.layer)),
+          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
+            prepareDeprovision: () => Effect.succeed(null),
+            deprovision: () => Effect.succeed(true),
+          }),
+          Layer.mock(HookInbox.HookInbox, {}),
+        ).pipe(
+          Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
+          Layer.provideMerge(PgliteRelayDb.layerMigrated),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("relay MCP client snapshot routes", () => {
+  it.effect("store the snapshot an environment signs and list it to the user who linked it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.makeUnsafe(SNAPSHOT_TIME).epochMilliseconds);
+      const keys = yield* Effect.promise(() => generateKeyPair("EdDSA", { extractable: true }));
+      const environmentPublicKey = yield* Effect.promise(() => exportSPKI(keys.publicKey));
+      yield* insertEnvironmentLink({ userId: "user-1", environmentPublicKey });
+      const client = {
+        sessionId: "session-claude",
+        label: "Claude Code",
+        credential: "oauth",
+        access: "read-only",
+        redirectHost: "localhost",
+        issuedAt: "2026-10-01T00:00:00.000Z",
+        expiresAt: "2026-12-30T00:00:00.000Z",
+        lastUsedAt: null,
+      };
+      const issuedAt = DateTime.makeUnsafe(SNAPSHOT_TIME).epochMilliseconds / 1_000;
+      const proof = yield* signRelayJwt({
+        privateKey: yield* Effect.promise(() => exportPKCS8(keys.privateKey)),
+        typ: RELAY_MCP_CLIENTS_PUBLISH_TYP,
+        payload: {
+          iss: "cocode-env:environment-1",
+          aud: relaySettings.relayIssuer,
+          sub: "environment-1",
+          jti: "publish-1",
+          iat: issuedAt,
+          exp: issuedAt + 300,
+          environmentId: "environment-1",
+          snapshot: { generatedAt: SNAPSHOT_TIME, clients: [client] },
+        },
+      });
+      const httpEffect = yield* HttpRouter.toHttpEffect(
+        HttpApiBuilder.layer(
+          HttpApi.make("RelayApi").add(RelayApi.groups.client, RelayApi.groups.server),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(RelayHttpApi.layerClientApi, RelayHttpApi.layerServerApi).pipe(
+              HttpRouter.provideRequest(
+                Layer.mergeAll(
+                  Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
+                  Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
+                  Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
+                  Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
+                  Layer.mock(HookInbox.HookInbox, {}),
+                  Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
+                ),
+              ),
+            ),
+          ),
+          Layer.provide([
+            Layer.succeed(RelayClientAuth, {
+              clientBearer: (effect) =>
+                Effect.provideService(effect, RelayClientPrincipal, {
+                  userId: "user-1",
+                  token: "client-token",
+                }),
+            }),
+            Layer.succeed(RelayEnvironmentAuth, {
+              environmentBearer: (effect) =>
+                Effect.provideService(effect, RelayEnvironmentPrincipal, {
+                  environmentId: "environment-1",
+                  environmentPublicKey,
+                }),
+            }),
+            Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
+            Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
+            Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
+            Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
+            Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
+            Layer.mock(Devices.Devices, {}),
+            Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
+            Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
+            Layer.mock(HeldHooks.HeldHooks, {}),
+          ]),
+          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
+        ),
+      );
+      const send = (request: Request) =>
+        httpEffect.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(request),
+          ),
+          Effect.flatMap((response) =>
+            Effect.promise(async () => {
+              const web = HttpServerResponse.toWeb(response);
+              const body: unknown = await web.json();
+              return { status: web.status, body };
+            }),
+          ),
+        );
+      const publish = (environmentId: string) =>
+        send(
+          new Request(`https://relay.test/v1/environments/${environmentId}/mcp-clients`, {
+            method: "POST",
+            headers: {
+              authorization: "Bearer environment-credential",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ proof }),
+          }),
+        );
+
+      expect(yield* publish("environment-2")).toEqual({
+        status: 401,
+        body: {
+          _tag: "RelayAuthInvalidError",
+          code: "auth_invalid",
+          reason: "not_authorized",
+          traceId: expect.any(String),
+        },
+      });
+      expect(yield* publish("environment-1")).toEqual({ status: 200, body: { ok: true } });
+      expect(yield* publish("environment-1")).toEqual({
+        status: 401,
+        body: {
+          _tag: "RelayMcpClientsPublishProofInvalidError",
+          code: "mcp_clients_publish_proof_invalid",
+          reason: "replayed_nonce",
+          traceId: expect.any(String),
+        },
+      });
+      expect(
+        yield* send(
+          new Request("https://relay.test/v1/client/mcp-clients", {
+            headers: { authorization: "Bearer client-token" },
+          }),
+        ),
+      ).toEqual({
+        status: 200,
+        body: {
+          environments: [
+            { environmentId: "environment-1", receivedAt: SNAPSHOT_TIME, clients: [client] },
+          ],
+        },
+      });
+    }).pipe(
+      Effect.provide(
+        McpClientSnapshots.layer.pipe(
+          Layer.provide(DpopProofs.layer),
+          Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
+          Layer.provideMerge(PgliteRelayDb.layerMigrated),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
 });
 
 describe("relay request tracing", () => {
@@ -1389,7 +1638,12 @@ describe("relay routing fallback", () => {
                 Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
               ),
             ),
-            Layer.provide([layerPublisher, layerSignatures, Layer.mock(HeldHooks.HeldHooks, {})]),
+            Layer.provide([
+              layerPublisher,
+              layerSignatures,
+              Layer.mock(HeldHooks.HeldHooks, {}),
+              Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+            ]),
           ),
         ),
         Layer.provide(layerAuth),

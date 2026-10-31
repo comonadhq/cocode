@@ -14,6 +14,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { AuthMcpClient } from "./auth.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
@@ -277,6 +278,42 @@ export const RelayAgentActivityPublishRequest = Schema.Struct({
 }).annotate({ description: "Publishes a signed agent-awareness update from an environment." });
 export type RelayAgentActivityPublishRequest = typeof RelayAgentActivityPublishRequest.Type;
 
+export const RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS = 500;
+
+export const RelayMcpClientSnapshot = Schema.Struct({
+  generatedAt: Schema.DateTimeUtc,
+  clients: Schema.Array(AuthMcpClient).check(
+    Schema.isMaxLength(RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS),
+  ),
+});
+export type RelayMcpClientSnapshot = typeof RelayMcpClientSnapshot.Type;
+
+export const RelayMcpClientsPublishProofPayload = Schema.Struct({
+  ...RelaySignedJwtRegisteredClaims,
+  environmentId: EnvironmentId,
+  snapshot: RelayMcpClientSnapshot,
+});
+export type RelayMcpClientsPublishProofPayload = typeof RelayMcpClientsPublishProofPayload.Type;
+
+export const RelayMcpClientsPublishRequest = Schema.Struct({
+  proof: TrimmedNonEmptyString.annotate({
+    description: "Environment-signed JWT whose `snapshot` claim is the published snapshot.",
+  }),
+}).annotate({ description: "Replaces the environment's MCP client snapshot." });
+export type RelayMcpClientsPublishRequest = typeof RelayMcpClientsPublishRequest.Type;
+
+export const RelayMcpClientEnvironmentSnapshot = Schema.Struct({
+  environmentId: EnvironmentId,
+  receivedAt: Schema.DateTimeUtc,
+  clients: Schema.Array(AuthMcpClient),
+});
+export type RelayMcpClientEnvironmentSnapshot = typeof RelayMcpClientEnvironmentSnapshot.Type;
+
+export const RelayListMcpClientsResponse = Schema.Struct({
+  environments: Schema.Array(RelayMcpClientEnvironmentSnapshot),
+});
+export type RelayListMcpClientsResponse = typeof RelayListMcpClientsResponse.Type;
+
 export const RelayEnvironmentLinkScope = Schema.Literals([
   "agent_activity_notifications",
   "managed_tunnels",
@@ -402,6 +439,14 @@ export const RelayAgentActivityPublishProofInvalidReason = Schema.Literals([
 ]);
 export type RelayAgentActivityPublishProofInvalidReason =
   typeof RelayAgentActivityPublishProofInvalidReason.Type;
+
+export const RelayMcpClientsPublishProofInvalidReason = Schema.Literals([
+  "invalid_signature_or_payload",
+  "expired",
+  "replayed_nonce",
+]);
+export type RelayMcpClientsPublishProofInvalidReason =
+  typeof RelayMcpClientsPublishProofInvalidReason.Type;
 
 export const RelayAuthInvalidReason = Schema.Literals([
   "missing_bearer",
@@ -592,6 +637,20 @@ export class RelayAgentActivityPublishProofInvalidError extends Schema.TaggedErr
   }
 }
 
+export class RelayMcpClientsPublishProofInvalidError extends Schema.TaggedError<RelayMcpClientsPublishProofInvalidError>()(
+  "RelayMcpClientsPublishProofInvalidError",
+  {
+    code: Schema.Literal("mcp_clients_publish_proof_invalid"),
+    reason: RelayMcpClientsPublishProofInvalidReason,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 401 },
+) {
+  override get message(): string {
+    return `Relay MCP client publish proof is invalid: ${this.reason}`;
+  }
+}
+
 export class RelayInternalError extends Schema.TaggedError<RelayInternalError>()(
   "RelayInternalError",
   {
@@ -639,6 +698,12 @@ const RelayEnvironmentConnectErrors = [
   RelayEnvironmentConnectNotAuthorizedError,
   RelayEnvironmentEndpointUnavailableError,
   RelayEnvironmentEndpointTimedOutError,
+  RelayInternalError,
+] as const;
+
+const RelayMcpClientsPublishErrors = [
+  RelayAuthInvalidError,
+  RelayMcpClientsPublishProofInvalidError,
   RelayInternalError,
 ] as const;
 
@@ -1062,6 +1127,11 @@ const RelayClientGroup = HttpApiGroup.make("client")
       success: RelayListEnvironmentsResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "List linked environments"),
+    HttpApiEndpoint.get("listMcpClients", "/v1/client/mcp-clients", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayListMcpClientsResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "List MCP client snapshots of linked environments"),
     HttpApiEndpoint.get("listDevices", "/v1/client/devices", {
       headers: RelayBearerRequestHeaders,
       success: RelayListDevicesResponseV1,
@@ -1211,6 +1281,12 @@ const RelayServerGroup = HttpApiGroup.make("server")
         error: RelayAgentActivityPublishErrors,
       },
     ).annotate(OpenApi.Summary, "Publish agent activity"),
+    HttpApiEndpoint.post("publishMcpClients", "/v1/environments/:environmentId/mcp-clients", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayMcpClientsPublishRequest,
+      success: RelayOkResponse,
+      error: RelayMcpClientsPublishErrors,
+    }).annotate(OpenApi.Summary, "Publish an environment's MCP client snapshot"),
     HttpApiEndpoint.post(
       "updateLinkPreferences",
       "/v1/environments/:environmentId/link-preferences",

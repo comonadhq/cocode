@@ -15,11 +15,14 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   DeviceToolError,
+  MCP_PAT_PREFIX,
+  mcpClientScopes,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@cocode/contracts";
+import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -72,6 +75,8 @@ const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
     Option.map((url) => `${url.origin}/.well-known/oauth-protected-resource/mcp`),
   );
 
+const challengeScope = encodeOAuthScope(mcpClientScopes("read-only"));
+
 /** Launched agents cannot open OAuth browsers; OAuth would mint credentials outliving their session. */
 const unauthorized = (input: {
   readonly request: HttpServerRequest.HttpServerRequest;
@@ -84,7 +89,9 @@ const unauthorized = (input: {
   const challenge = [
     "Bearer",
     [
-      ...(metadataUrl === undefined ? [] : [`resource_metadata="${metadataUrl}"`]),
+      ...(metadataUrl === undefined
+        ? []
+        : [`resource_metadata="${metadataUrl}"`, `scope="${challengeScope}"`]),
       ...(input.presentedToken ? ['error="invalid_token"'] : []),
     ].join(", "),
   ]
@@ -208,7 +215,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return unauthorized({
         request,
         presentedToken: token.length > 0,
-        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
+        offerOAuth:
+          Option.isSome(clients) &&
+          !looksLikeProviderToken(token) &&
+          !token.startsWith(MCP_PAT_PREFIX),
       });
     }
     const limited = withModeLimit(invocation, request);

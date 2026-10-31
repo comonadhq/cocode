@@ -191,7 +191,7 @@ export const COCODE_DARK_THEME_COLORS: ThemeColors = {
   textMuted: "#818181",
   border: "#191919",
   input: "#1e1e1e",
-  focus: BRAND_ACCENT.light,
+  focus: BRAND_ACCENT.dark,
   accent: "#346bf1",
   accentForeground: "#ffffff",
   secondary: "#111111",

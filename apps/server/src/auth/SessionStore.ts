@@ -39,12 +39,15 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 
+export const MCP_CLIENT_SUBJECT = "mcp-client";
+
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
   readonly token: string;
   readonly method: ServerAuthSessionMethod;
   readonly client: AuthClientMetadata;
   readonly expiresAt: DateTime.DateTime;
+  readonly tokenExpiresAt: DateTime.Utc;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
 }
@@ -376,6 +379,7 @@ export class SessionStore extends Context.Service<
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
+      readonly tokenTtl?: Duration.Duration;
       readonly subject?: string;
       readonly method?: ServerAuthSessionMethod;
       readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
@@ -383,9 +387,18 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      readonly mcpGrant?: AuthSessions.AuthSessionMcpGrant;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
+    readonly reissueToken: (input: {
+      readonly sessionId: AuthSessionId;
+      readonly ttl: Duration.Duration;
+      readonly runtimeModeCeiling?: RuntimeMode;
+    }) => Effect.Effect<
+      { readonly token: string; readonly issuedAt: DateTime.Utc; readonly expiresAt: DateTime.Utc },
+      SessionCredentialError
+    >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     readonly issueWebSocketToken: (
       sessionId: AuthSessionId,
@@ -640,6 +653,27 @@ const make = Effect.gen(function* () {
     );
 
   const encodeClaims = Schema.encodeEffect(Schema.fromJsonString(SessionClaims));
+  const signClaims = (claims: SessionClaims) =>
+    encodeClaims(claims).pipe(
+      Effect.map(base64UrlEncode),
+      Effect.map(
+        (encodedPayload) => `${encodedPayload}.${signPayload(encodedPayload, signingSecret)}`,
+      ),
+      Effect.mapError(
+        (cause) =>
+          new SessionCredentialIssueError({
+            sessionId: claims.sid,
+            cause: new SessionClaimsEncodingError({
+              sessionId: claims.sid,
+              operation: "encode_session_claims",
+              cause,
+            }),
+          }),
+      ),
+    );
+  const tokenExpiry = (now: DateTime.Utc, ttl: Duration.Duration, sessionEnd: DateTime.Utc) =>
+    DateTime.min(DateTime.add(now, { milliseconds: Duration.toMillis(ttl) }), sessionEnd);
+
   const issue: SessionStore["Service"]["issue"] = Effect.fn("SessionStore.issue")(
     function* (input) {
       const sessionId = AuthSessionId.make(
@@ -648,9 +682,9 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ cause }))),
       );
       const issuedAt = yield* DateTime.now;
-      const expiresAt = DateTime.add(issuedAt, {
-        milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
-      });
+      const sessionTtl = input?.ttl ?? DEFAULT_SESSION_TTL;
+      const expiresAt = DateTime.add(issuedAt, { milliseconds: Duration.toMillis(sessionTtl) });
+      const tokenExpiresAt = tokenExpiry(issuedAt, input?.tokenTtl ?? sessionTtl, expiresAt);
       const claims: SessionClaims = {
         v: 1,
         kind: "session",
@@ -662,24 +696,10 @@ const make = Effect.gen(function* () {
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
         ...(input?.peerLink === true ? { plk: 1 as const } : {}),
         iat: issuedAt.epochMilliseconds,
-        exp: expiresAt.epochMilliseconds,
+        exp: tokenExpiresAt.epochMilliseconds,
       };
 
-      const encodedPayload = yield* encodeClaims(claims).pipe(
-        Effect.map(base64UrlEncode),
-        Effect.mapError(
-          (cause) =>
-            new SessionCredentialIssueError({
-              sessionId,
-              cause: new SessionClaimsEncodingError({
-                sessionId,
-                operation: "encode_session_claims",
-                cause,
-              }),
-            }),
-        ),
-      );
-      const signature = signPayload(encodedPayload, signingSecret);
+      const token = yield* signClaims(claims);
       const client = input?.client ?? createDefaultClientMetadata();
       const sessionRecord = {
         sessionId,
@@ -694,6 +714,7 @@ const make = Effect.gen(function* () {
           os: client.os ?? null,
           browser: client.browser ?? null,
         },
+        ...(input?.mcpGrant ? { mcpGrant: input.mcpGrant } : {}),
         issuedAt,
         expiresAt,
       } satisfies AuthSessions.CreateAuthSessionInput;
@@ -738,15 +759,50 @@ const make = Effect.gen(function* () {
 
       return {
         sessionId,
-        token: `${encodedPayload}.${signature}`,
+        token,
         method: claims.method,
         client,
         expiresAt: expiresAt,
+        tokenExpiresAt,
         scopes: claims.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;
     },
   );
+
+  const reissueToken: SessionStore["Service"]["reissueToken"] = Effect.fn(
+    "SessionStore.reissueToken",
+  )(function* ({ sessionId, ttl, runtimeModeCeiling }) {
+    const row = yield* authSessions
+      .getById({ sessionId })
+      .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+    if (Option.isNone(row)) return yield* new UnknownSessionTokenError({ sessionId });
+    const session = row.value;
+    if (session.revokedAt !== null) {
+      return yield* new SessionTokenRevokedError({ sessionId, revokedAt: session.revokedAt });
+    }
+    const issuedAt = yield* DateTime.now;
+    if (session.expiresAt.epochMilliseconds <= issuedAt.epochMilliseconds) {
+      return yield* new SessionTokenExpiredError({
+        sessionId,
+        expiresAt: session.expiresAt,
+        observedAt: issuedAt,
+      });
+    }
+    const expiresAt = tokenExpiry(issuedAt, ttl, session.expiresAt);
+    const token = yield* signClaims({
+      v: 1,
+      kind: "session",
+      sid: sessionId,
+      sub: session.subject,
+      scopes: session.scopes,
+      method: session.method,
+      ...(runtimeModeCeiling ? { rtc: runtimeModeCeiling } : {}),
+      iat: issuedAt.epochMilliseconds,
+      exp: expiresAt.epochMilliseconds,
+    });
+    return { token, issuedAt, expiresAt };
+  });
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
@@ -985,6 +1041,19 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
 
+  const announceRevoked = (revoked: AuthSessions.RevokedAuthSession) =>
+    emitRemoved(revoked.sessionId).pipe(
+      Effect.andThen(
+        revoked.subject === MCP_CLIENT_SUBJECT
+          ? Effect.logInfo("Revoked an outside agent.", {
+              sessionId: revoked.sessionId,
+              credential: revoked.credential,
+              label: revoked.label,
+            })
+          : Effect.void,
+      ),
+    );
+
   const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
     function* (sessionId) {
       const revokedAt = yield* DateTime.now;
@@ -994,15 +1063,14 @@ const make = Effect.gen(function* () {
           revokedAt,
         })
         .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
-      if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
-      }
-      return revoked;
+      if (Option.isNone(revoked)) return false;
+      yield* Ref.update(connectedSessionsRef, (current) => {
+        const next = new Map(current);
+        next.delete(sessionId);
+        return next;
+      });
+      yield* announceRevoked(revoked.value);
+      return true;
     },
   );
 
@@ -1010,7 +1078,7 @@ const make = Effect.gen(function* () {
     "SessionStore.revokeAllExcept",
   )(function* (sessionId) {
     const revokedAt = yield* DateTime.now;
-    const revokedSessionIds = yield* authSessions
+    const revokedSessions = yield* authSessions
       .revokeAllExcept({
         currentSessionId: sessionId,
         revokedAt,
@@ -1020,24 +1088,20 @@ const make = Effect.gen(function* () {
           (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
         ),
       );
-    if (revokedSessionIds.length > 0) {
+    if (revokedSessions.length > 0) {
       yield* Ref.update(connectedSessionsRef, (current) => {
         const next = new Map(current);
-        for (const revokedSessionId of revokedSessionIds) {
-          next.delete(revokedSessionId);
+        for (const revoked of revokedSessions) {
+          next.delete(revoked.sessionId);
         }
         return next;
       });
-      yield* Effect.forEach(
-        revokedSessionIds,
-        (revokedSessionId) => emitRemoved(revokedSessionId),
-        {
-          concurrency: "unbounded",
-          discard: true,
-        },
-      );
+      yield* Effect.forEach(revokedSessions, announceRevoked, {
+        concurrency: "unbounded",
+        discard: true,
+      });
     }
-    return revokedSessionIds.length;
+    return revokedSessions.length;
   });
 
   const awaitInvalidation = Effect.fn(function* (
@@ -1103,6 +1167,7 @@ const make = Effect.gen(function* () {
     cookieName,
     legacyCookieName,
     issue,
+    reissueToken,
     verify,
     issueWebSocketToken,
     verifyWebSocketToken,

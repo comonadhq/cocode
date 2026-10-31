@@ -13,6 +13,8 @@ import {
   AuthAccessTokenResult,
   AuthBrowserSessionRequest,
   AuthBrowserSessionResult,
+  AuthCreateMcpPatInput,
+  AuthCreateMcpPatResult,
   AuthCreatePairingCredentialInput,
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
@@ -104,6 +106,7 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 
 export const EnvironmentOperationForbiddenReason = Schema.Literals([
   "current_session_revoke_not_allowed",
+  "mcp_pat_limit_reached",
 ]);
 export type EnvironmentOperationForbiddenReason = typeof EnvironmentOperationForbiddenReason.Type;
 
@@ -116,6 +119,7 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "pairing_credential_issuance_failed",
   "pairing_links_load_failed",
   "pairing_link_revoke_failed",
+  "mcp_pat_issuance_failed",
   "client_sessions_load_failed",
   "client_session_revoke_failed",
   "project_snapshot_failed",
@@ -346,6 +350,11 @@ const EnvironmentScopedOperationErrors = [
 const EnvironmentPairingCredentialErrors = [
   EnvironmentRequestInvalidError,
   ...EnvironmentScopedOperationErrors,
+] as const;
+const EnvironmentMcpPatErrors = [
+  EnvironmentScopeRequiredError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentInternalError,
 ] as const;
 const EnvironmentSessionRevokeErrors = [
   EnvironmentScopeRequiredError,
@@ -578,6 +587,14 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       payload: AuthCreatePairingCredentialInput,
       success: AuthPairingCredentialResult,
       error: EnvironmentPairingCredentialErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("createMcpPat", "/api/auth/mcp-tokens", {
+      headers: OptionalBearerHeaders,
+      payload: AuthCreateMcpPatInput,
+      success: AuthCreateMcpPatResult,
+      error: EnvironmentMcpPatErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

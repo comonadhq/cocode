@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -357,6 +358,51 @@ it.layer(NodeServices.layer)("SessionStore.layer", (it) => {
 
       expect((yield* sessions.verify(capped.token)).runtimeModeCeiling).toBe("auto");
       expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
+  it.effect("signs tokens that end before their session, capped at the session's end", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const start = yield* DateTime.now;
+      const issued = yield* sessions.issue({
+        subject: "mcp-client",
+        method: "bearer-access-token",
+        ttl: Duration.days(90),
+        tokenTtl: Duration.hours(1),
+        runtimeModeCeiling: "auto",
+      });
+      const reissue = sessions.reissueToken({
+        sessionId: issued.sessionId,
+        ttl: Duration.hours(1),
+        runtimeModeCeiling: "auto",
+      });
+      expect([issued.expiresAt, issued.tokenExpiresAt]).toEqual([
+        DateTime.add(start, { days: 90 }),
+        DateTime.add(start, { hours: 1 }),
+      ]);
+
+      yield* TestClock.adjust(Duration.hours(1));
+      expect((yield* Effect.flip(sessions.verify(issued.token)))._tag).toBe(
+        "SessionTokenExpiredError",
+      );
+      expect((yield* sessions.listActive()).map((session) => session.sessionId)).toEqual([
+        issued.sessionId,
+      ]);
+      const reissued = yield* reissue;
+      expect(yield* sessions.verify(reissued.token)).toMatchObject({
+        sessionId: issued.sessionId,
+        subject: "mcp-client",
+        method: "bearer-access-token",
+        expiresAt: DateTime.add(start, { hours: 2 }),
+        runtimeModeCeiling: "auto",
+      });
+
+      yield* TestClock.adjust(Duration.subtract(Duration.days(90), Duration.minutes(90)));
+      expect((yield* reissue).expiresAt).toEqual(DateTime.add(start, { days: 90 }));
+
+      yield* sessions.revoke(issued.sessionId);
+      expect((yield* Effect.flip(reissue))._tag).toBe("SessionTokenRevokedError");
     }).pipe(Effect.provide(layerSessionStore())),
   );
   it.effect("takes scopes from the session record", () =>
