@@ -252,7 +252,7 @@ export function SettingInheritance({
                 <Button
                   size="icon-micro"
                   variant="ghost-muted"
-                  aria-label={`Can be overridden per project. ${overrideSummary}`}
+                  aria-label={`${overrideSummary}. Show where this value comes from`}
                 />
               }
             />
@@ -266,7 +266,7 @@ export function SettingInheritance({
             )}
           />
         </TooltipTrigger>
-        <TooltipPopup side="top">Can be overridden per project. {overrideSummary}</TooltipPopup>
+        <TooltipPopup side="top">{overrideSummary}</TooltipPopup>
       </Tooltip>
       <PopoverPopup align="start" width="md" padding="none">
         <div className="divide-y divide-border/60">

@@ -41,11 +41,11 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "cocode:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "dark",
-  resolvedTheme: "dark",
+  theme: "system",
+  resolvedTheme: "light",
   systemDark: false,
-  followSystem: false,
-  appearanceMode: "dark",
+  followSystem: true,
+  appearanceMode: "system",
   themeHalves: null,
 };
 

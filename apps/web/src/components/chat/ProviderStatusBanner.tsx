@@ -2,9 +2,9 @@ import { type ProviderInstanceId, type ServerProvider } from "@cocode/contracts"
 import { memo } from "react";
 import { InfoIcon, XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Button, InlineButton } from "../ui/button";
 import { formatProviderDriverKindLabel } from "../../providerModels";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 function getIncompatibleVersion(status: ServerProvider) {
   const compatibility = status.compatibilityAdvisory;
@@ -49,57 +49,16 @@ export function shouldShowProviderStatusBanner(
   return bannerKey !== null && bannerKey !== dismissedBannerKey;
 }
 
-/** A provider that cannot take a turn. Version warnings on a ready provider do not count. */
 export function providerBlocksComposer(status: ServerProvider | null | undefined): boolean {
   if (!status || status.status === "disabled" || status.status === "ready") return false;
   return status.status === "error" || !status.installed || status.auth.status === "unauthenticated";
 }
 
-export function providerStatusPillLabel(status: ServerProvider): string {
+export function providerStatusLabel(status: ServerProvider): string {
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed || status.status === "error") return `${providerName} offline`;
   if (status.auth.status === "unauthenticated") return `${providerName} signed out`;
   return `${providerName} limited`;
-}
-
-export function providerStatusBannerCopy(status: ServerProvider): {
-  readonly title: string;
-  readonly body: string;
-  readonly details: string | null;
-} {
-  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
-  const message = getProviderStatusMessage(status);
-  const incompatible = getIncompatibleVersion(status);
-  const unauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
-
-  let title: string;
-  let body: string;
-  if (status.driver === "codex" && status.status === "error" && !status.installed) {
-    title = "Codex isn't running";
-    body = "The Codex CLI isn't available on this machine.";
-  } else if (unauthenticated) {
-    title = `${providerName} isn't signed in`;
-    body = "Sign in before you can send a message.";
-  } else if (incompatible) {
-    const broken = incompatible.status === "broken";
-    title = broken ? `${providerName} needs an update` : `${providerName} version isn't supported`;
-    body =
-      incompatible.message?.split("\n")[0]?.trim() ||
-      `${providerName} ${broken ? "is known to be broken" : "isn't supported"} on this machine.`;
-  } else if (status.status === "warning") {
-    title = `${providerName} is limited`;
-    body = message.split("\n")[0] ?? message;
-  } else {
-    title = `${providerName} isn't available`;
-    body = message.split("\n")[0] ?? message;
-  }
-
-  const detailSource = (incompatible?.message ?? message).trim();
-  return {
-    title,
-    body,
-    details: detailSource === body.trim() ? null : detailSource,
-  };
 }
 
 export function hasProviderSetup(status: ServerProvider): boolean {
@@ -152,45 +111,39 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   }
 
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
+  const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
   const incompatible = getIncompatibleVersion(status);
-  const copy = providerStatusBannerCopy(status);
+  const title = isUnauthenticated
+    ? `${providerName} is unauthenticated`
+    : incompatible
+      ? `${providerName} ${status.version ?? ""} is ${incompatible.status === "broken" ? "known to be broken" : "unsupported"}`
+      : `${providerName} provider status`;
+  const message = incompatible?.message ?? getProviderStatusMessage(status);
   const isWarning =
     incompatible?.status !== "broken" && (status.status === "warning" || incompatible !== null);
 
   return (
-    <div className="pointer-events-auto w-full px-3 pt-3 sm:px-12">
+    <div className="pointer-events-auto mx-auto w-fit max-w-[calc(100%-2rem)] pt-3">
       <Alert
         variant={isWarning ? "warning" : "error"}
         role={incompatible && incompatible.status !== "broken" ? "status" : "alert"}
+        surface="glass"
         controlAlignment="first-line"
       >
         <InfoIcon />
-        <AlertTitle>{copy.title}</AlertTitle>
+        <AlertTitle>{title}</AlertTitle>
         <AlertDescription>
-          <p className="whitespace-pre-wrap break-words text-sm">{copy.body}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            {onOpenProviderSetup ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onOpenProviderSetup(status.instanceId)}
-              >
-                Open settings
-              </Button>
-            ) : null}
-            {copy.details ? (
-              <Collapsible>
-                <CollapsibleTrigger className="text-sm text-muted-foreground underline-offset-2 hover:underline">
-                  Details
-                </CollapsibleTrigger>
-                <CollapsiblePanel>
-                  <p className="pt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                    {copy.details}
-                  </p>
-                </CollapsiblePanel>
-              </Collapsible>
-            ) : null}
-          </div>
+          <Tooltip>
+            <TooltipTrigger render={<div className="line-clamp-3" />}>{message}</TooltipTrigger>
+            <TooltipPopup side="top" className="whitespace-pre-wrap">
+              {message}
+            </TooltipPopup>
+          </Tooltip>
+          {onOpenProviderSetup ? (
+            <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
+              Open provider setup
+            </InlineButton>
+          ) : null}
         </AlertDescription>
         <AlertAction>
           <Button
@@ -206,20 +159,3 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     </div>
   );
 });
-
-export function ProviderDownEmptyState({
-  onOpenProviderSettings,
-  status,
-}: {
-  onOpenProviderSettings: () => void;
-  status: ServerProvider;
-}) {
-  const copy = providerStatusBannerCopy(status);
-  return (
-    <div className="flex max-w-sm flex-col items-center gap-3 px-6 text-center">
-      <p className="text-sm font-medium text-foreground">{copy.title}</p>
-      <p className="text-sm text-muted-foreground">{copy.body}</p>
-      <Button onClick={onOpenProviderSettings}>Open provider settings</Button>
-    </div>
-  );
-}

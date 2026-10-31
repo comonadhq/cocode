@@ -3273,11 +3273,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
+                        const isCard =
+                          section === "active" || section === "pinned" || section === "working";
                         const rowVariant = folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : "slim";
+                          : isCard
+                            ? "card"
+                            : "slim";
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3496,7 +3500,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                             break;
                           case "settled-header":
-                            if (settledCount === 0 && from === null) break;
                             items.push(
                               <SidebarSectionHeader
                                 key="settled-shelf-header"
@@ -3538,31 +3541,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       return items;
                     })()}
                     {settledShelfExpanded && hiddenSettledCount > 0 ? (
-                      olderSettledShelf.loading ? (
-                        <li className="list-none">
-                          <SidebarThreadSkeletonRows />
-                        </li>
-                      ) : (
-                        <li className="list-none">
-                          <button
-                            type="button"
-                            role="treeitem"
-                            tabIndex={-1}
-                            data-sidebar-row="settled:more"
-                            data-sidebar-parent="shelf:settled"
-                            onClick={() => {
-                              olderSettledShelf.retry();
-                              showMoreSettled();
-                            }}
-                            className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-13 text-sidebar-muted-foreground/55 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                          >
-                            <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-                            {olderSettledShelf.failed
+                      <li className="list-none">
+                        <button
+                          type="button"
+                          role="treeitem"
+                          tabIndex={-1}
+                          data-sidebar-row="settled:more"
+                          data-sidebar-parent="shelf:settled"
+                          disabled={olderSettledShelf.loading}
+                          onClick={() => {
+                            olderSettledShelf.retry();
+                            showMoreSettled();
+                          }}
+                          className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground disabled:cursor-default"
+                        >
+                          {/* Plus means "add", so revealing more uses a chevron. */}
+                          <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
+                          {olderSettledShelf.loading
+                            ? "Loading"
+                            : olderSettledShelf.failed
                               ? "Could not load older threads. Retry"
                               : `Show ${Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT)} more`}
-                          </button>
-                        </li>
-                      )
+                        </button>
+                      </li>
                     ) : null}
                   </ul>
                 </SortableContext>
@@ -3580,7 +3581,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             0 ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {!shellsBootstrapped ? (
-                <SidebarThreadSkeletonRows />
+                <span role="status">Loading threads</span>
               ) : projects.length === 0 ? (
                 <>
                   <span>No projects yet</span>
@@ -3606,16 +3607,5 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarChromeFooter />
     </>
-  );
-}
-
-function SidebarThreadSkeletonRows() {
-  return (
-    <div className="flex w-full flex-col gap-px px-2.5" role="status">
-      <span className="sr-only">Loading threads</span>
-      {["one", "two", "three", "four", "five", "six"].map((key) => (
-        <div key={key} aria-hidden className="h-8 rounded-lg bg-sidebar-row-selected" />
-      ))}
-    </div>
   );
 }

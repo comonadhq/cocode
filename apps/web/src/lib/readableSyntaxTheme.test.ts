@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  readableOnDarkCode,
-  readableOnLightCode,
-  readableSyntaxColor,
-} from "./readableSyntaxTheme";
+import { readableOnLightCode, readableSyntaxColor } from "./readableSyntaxTheme";
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((start) => {
@@ -48,20 +44,6 @@ describe("readableOnLightCode", () => {
   it("leaves colors that already read unchanged", () => {
     expect(readableOnLightCode("#693acf")).toBe("#693acf");
     expect(readableOnLightCode("#0a0a0a")).toBe("#0a0a0a");
-  });
-
-  it("lifts faint dark-theme colors, including neutral-500 comments, to 4.5:1 on #0a0a0a", () => {
-    const ratio = (foreground: string, background: string) => {
-      const [lighter, darker] = [luminance(foreground), luminance(background)].sort(
-        (left, right) => right - left,
-      );
-      return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05);
-    };
-    for (const color of ["#737373", "#525252", "#6b7280", "#3f3f46"]) {
-      expect(ratio(readableOnDarkCode(color), "#0a0a0a")).toBeGreaterThanOrEqual(4.5);
-    }
-    expect(readableOnDarkCode("#e5e5e5")).toBe("#e5e5e5");
-    expect(readableOnDarkCode("inherit")).toBe("inherit");
   });
 
   it("keeps an alpha suffix and ignores non-hex values", () => {

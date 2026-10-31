@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -1045,7 +1044,7 @@ export function ProviderInstanceCard({
         data-slot="settings-row"
         className={cn(
           "group flex min-h-18 items-center gap-3 px-3 py-3 transition-colors sm:px-4",
-          selected ? "bg-muted/45 redesign:bg-foreground/[0.06]" : "hover:bg-muted/25",
+          selected ? "bg-foreground/[0.06]" : "hover:bg-muted/25",
         )}
       >
         <div
@@ -1110,21 +1109,6 @@ export function ProviderInstanceCard({
               />
             </span>
           ) : null}
-          {liveProvider !== undefined &&
-          (!liveProvider.installed ||
-            liveProvider.status === "error" ||
-            liveProvider.auth.status === "unauthenticated") ? (
-            <Link
-              to="/settings/providers"
-              search={{
-                ...(environmentId !== undefined ? { environmentId } : {}),
-                instanceId,
-              }}
-              className="relative z-10 text-13 font-medium text-foreground hover:underline"
-            >
-              Fix
-            </Link>
-          ) : null}
           <Switch
             checked={enabled}
             disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
@@ -1168,6 +1152,7 @@ export function ProviderInstanceCard({
     </div>
   );
 
+  // Provider status gets its own row instead of hanging under the name field.
   const statusContent = (
     <>
       <ProviderStatusDiagnostic detail={statusDiagnostic}>

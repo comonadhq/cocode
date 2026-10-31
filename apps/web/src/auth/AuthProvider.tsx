@@ -172,7 +172,7 @@ function SignInDialog({
   const form = useSignInForm(client, () => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-90">
+      <DialogPopup>
         <SignInScreen variant="card" {...form} />
       </DialogPopup>
     </Dialog>

@@ -113,7 +113,7 @@ function AudioChip(props: AudioPreviewProps) {
       kind="file"
       {...(props.failed ? { state: "invalid" as const } : {})}
       {...(props.variant === "bubble" ? { shape: "bubble" as const } : {})}
-      className="relative isolate overflow-hidden has-[button:enabled]:hover:border-(--context-chip-border-hover) has-[button:enabled]:hover:bg-(--context-chip-accent)/17 redesign:has-[button:enabled]:hover:bg-transparent"
+      className="relative isolate overflow-hidden"
       title={props.failed ? "Audio unavailable. Open the file or retry playback." : props.name}
     >
       <span
@@ -122,7 +122,7 @@ function AudioChip(props: AudioPreviewProps) {
         style={{ width: `${duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0}%` }}
       />
       <ContextChipAction
-        className="ml-0 [&_svg]:size-[1.17em] redesign:[&_svg]:size-[1em]"
+        className="ml-0 [&_svg]:size-[1em]"
         aria-label={`${props.failed ? "Audio unavailable. " : ""}${action} ${props.name}`}
         disabled={loading}
         onClick={() => {

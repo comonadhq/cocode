@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  CHAT_BANNER_CLEARANCE,
-  resolveChatBannerInsetEnd,
-  resolveChatCanvasLayout,
-  type ChatCanvasPreview,
-} from "./chatCanvasLayout";
+import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
 import { resizePreviewMiniPlayer } from "../preview/previewMiniPlayerLayout";
 import {
   resolveThreadDetailsCardDensity,
@@ -320,35 +315,5 @@ describe("workspace card beside chat", () => {
       expect(chat.width).toBeGreaterThanOrEqual(640);
       expect(card.x - chat.left - chat.width).toBeGreaterThanOrEqual(32);
     }
-  });
-});
-
-describe("banner clearance", () => {
-  it("ends the banner 16px before the details card", () => {
-    const width = 1028;
-    const cardLeft = width - 292;
-    const layout = resolveChatCanvasLayout({
-      container: { width, height: 900 },
-      maxChatWidth: 736,
-      detailsCard: { left: cardLeft, right: width - 12, bottom: 400 },
-      preview: null,
-    });
-    const inset = resolveChatBannerInsetEnd({
-      containerWidth: width,
-      laneInsetEnd: layout.chat.insetEnd,
-      detailsCardLeft: cardLeft,
-    });
-    expect(width - inset).toBe(cardLeft - CHAT_BANNER_CLEARANCE);
-    expect(inset).toBeGreaterThan(layout.chat.insetEnd);
-  });
-
-  it("keeps the lane inset when the details card is closed", () => {
-    expect(
-      resolveChatBannerInsetEnd({
-        containerWidth: 1440,
-        laneInsetEnd: 12,
-        detailsCardLeft: null,
-      }),
-    ).toBe(12);
   });
 });
