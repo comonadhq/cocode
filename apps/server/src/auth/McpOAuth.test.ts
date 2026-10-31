@@ -4,6 +4,7 @@ import {
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
+  MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
@@ -62,7 +63,7 @@ const makeLayerRoutes = (capture: (services: RouteServices) => void) =>
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -248,8 +249,10 @@ it.live("registers loopback and https clients and never redirects for an unverif
       ).pipe(Effect.flatMap(json<Record<string, unknown>>));
       expect(details).toEqual({
         clientName: "Claude Code",
+        clientId,
         redirectHost: "localhost:51234",
         environmentHost: "box.example.ts.net",
+        grantDays: 90,
       });
 
       const forgedDetails = yield* handler(
@@ -257,6 +260,37 @@ it.live("registers loopback and https clients and never redirects for an unverif
       );
       expect(forgedDetails.status).toBe(400);
       expect(yield* json<Record<string, unknown>>(forgedDetails)).not.toHaveProperty("redirectTo");
+    }),
+  ),
+);
+
+it.live("the approval details give a peer link its 30-day lifetime", () =>
+  withRoutes((handler) =>
+    Effect.gen(function* () {
+      const clientId = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "Studio Mac",
+            redirect_uris: [REDIRECT],
+            software_id: MCP_PEER_LINK_SOFTWARE_ID,
+          }),
+        }),
+      ).pipe(
+        Effect.flatMap(json<{ client_id: string }>),
+        Effect.map((body) => body.client_id),
+      );
+      const details = yield* handler(
+        postJson("/oauth/mcp/approval", authorizeParams(clientId)),
+      ).pipe(Effect.flatMap(json<Record<string, unknown>>));
+      expect(details).toEqual({
+        clientName: "Studio Mac",
+        clientId,
+        redirectHost: "localhost:51234",
+        environmentHost: "box.example.ts.net",
+        grantDays: 30,
+      });
     }),
   ),
 );

@@ -50,6 +50,9 @@ const DEFAULT_MCP_CLIENT_LABEL = "MCP client";
 const MCP_REFRESH_TOKEN_PREFIX = "cocode_rt_";
 const REFRESH_SIGNING_SECRET_NAME = "mcp-refresh-signing-key";
 
+export const mcpGrantTtl = (peerLink: boolean) =>
+  peerLink ? MCP_CLIENT_SESSION_TTL : MCP_OAUTH_GRANT_TTL;
+
 const RefreshTokenClaims = Schema.Struct({
   sid: AuthSessionId,
   gen: NonNegativeInt,
@@ -275,7 +278,8 @@ const make = Effect.gen(function* () {
       const refreshable = !input.peerLink;
       const issued = yield* issue({
         ...input,
-        ...(refreshable ? { ttl: MCP_OAUTH_GRANT_TTL, tokenTtl: MCP_OAUTH_ACCESS_TOKEN_TTL } : {}),
+        ttl: mcpGrantTtl(input.peerLink),
+        ...(refreshable ? { tokenTtl: MCP_OAUTH_ACCESS_TOKEN_TTL } : {}),
         mcpGrant: {
           credential: input.peerLink ? "peer-link" : "oauth",
           access: input.access,

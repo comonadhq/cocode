@@ -7,6 +7,7 @@ import {
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
+  PositiveInt,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 
@@ -562,8 +563,10 @@ export type AuthMcpAuthorizationRequest = typeof AuthMcpAuthorizationRequest.Typ
 export const AuthMcpApprovalDetails = Schema.Struct({
   /** Self-declared by the client, so shown as such. */
   clientName: Schema.String,
+  clientId: Schema.String,
   redirectHost: Schema.String,
   environmentHost: Schema.String,
+  grantDays: PositiveInt,
   csrfToken: Schema.optionalKey(Schema.String),
   /** Only scopes held by this session qualify; others need a pairing code. Absent with `csrfToken`. */
   oneClickAccess: Schema.optionalKey(Schema.Array(AuthMcpClientAccess)),

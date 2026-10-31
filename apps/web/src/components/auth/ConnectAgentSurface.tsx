@@ -191,6 +191,12 @@ export function ConnectAgentSurface() {
           </>
         )}
       </p>
+      <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
+        <dt className="text-muted-foreground">Lasts</dt>
+        <dd>{details.grantDays} days, unless you revoke it sooner in Settings → Outside agents</dd>
+        <dt className="text-muted-foreground">Client ID</dt>
+        <dd className="font-mono break-all text-muted-foreground">{details.clientId}</dd>
+      </dl>
 
       <form
         className="mt-6 space-y-5"
