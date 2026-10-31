@@ -5,6 +5,7 @@ import type {
   ServerSelfUpdateCapability,
 } from "@cocode/contracts";
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { compareSemverVersions, parseSemver } from "@cocode/shared/semver";
 import * as Schema from "effect/Schema";
 
@@ -101,11 +102,11 @@ export function manualServerUpdateCommand(
 ): string {
   if (installation?.kind === "npm-global") {
     const prefix = `'${installation.prefix.replaceAll("'", "'\\''")}'`;
-    return `npm install --global --prefix ${prefix} cocode@${targetVersion}`;
+    return `npm install --global --prefix ${prefix} ${BRAND_NPM_PACKAGE}@${targetVersion}`;
   }
   const runner =
     installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} cocode@${targetVersion}`;
+  return `${runner} ${BRAND_NPM_PACKAGE}@${targetVersion}`;
 }
 
 export function buildVersionMismatchDismissalKey(

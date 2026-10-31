@@ -5,6 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import type { ServerInstallation } from "@cocode/contracts";
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveCommandPath } from "@cocode/shared/shell";
 
@@ -38,6 +39,11 @@ const InstallManifest = Schema.Struct({
 });
 const decodeInstallManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(InstallManifest));
 
+const NPM_GLOBAL_PACKAGE_PATH = `lib/node_modules/${BRAND_NPM_PACKAGE}`;
+const NPM_GLOBAL_ENTRY_SUFFIXES = ["dist/bin.mjs", "bin/cocode.mjs"].map(
+  (file) => `/${NPM_GLOBAL_PACKAGE_PATH}/${file}`,
+);
+
 /**
  * `COCODE_NPM_LAUNCHER_PATH` is inherited by child shells, so accept it only for this package
  * version to avoid claiming another `cocode` invocation is the npm install.
@@ -52,7 +58,7 @@ export const resolveEntryPath = Effect.gen(function* () {
       .pipe(Effect.flatMap(decodeInstallManifest), Effect.option);
     if (
       Option.isSome(manifest) &&
-      manifest.value.name === "cocode" &&
+      manifest.value.name === BRAND_NPM_PACKAGE &&
       manifest.value.version === packageJson.version
     ) {
       return npmLauncher;
@@ -67,17 +73,15 @@ export const resolveServerInstallation = Effect.gen(function* () {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const entry = yield* fs.realPath(yield* resolveEntryPath);
-  const match = /^(.*)\/lib\/node_modules\/cocode\/(?:dist\/bin\.mjs|bin\/cocode\.mjs)$/.exec(
-    entry,
-  );
-  if (!match) {
+  const entrySuffix = NPM_GLOBAL_ENTRY_SUFFIXES.find((suffix) => entry.endsWith(suffix));
+  if (entrySuffix === undefined) {
     const runner = detectCliRunner(entry);
     return runner === null
       ? null
       : ({ kind: runner === "pnpm dlx" ? "pnpm-dlx" : runner } satisfies ServerInstallation);
   }
   if (platform === "win32") return null;
-  const prefix = match[1] || "/";
+  const prefix = entry.slice(0, -entrySuffix.length) || "/";
   if (
     prefix.includes("/node_modules/") ||
     /\/(?:Cellar|Caskroom)\//i.test(prefix) ||
@@ -85,11 +89,11 @@ export const resolveServerInstallation = Effect.gen(function* () {
   )
     return null;
 
-  const packageRoot = path.join(prefix, "lib/node_modules/cocode");
+  const packageRoot = path.join(prefix, NPM_GLOBAL_PACKAGE_PATH);
   const manifest = yield* fs
     .readFileString(path.join(packageRoot, "package.json"))
     .pipe(Effect.flatMap(decodeInstallManifest));
-  if (manifest.name !== "cocode" || !manifest.bin) return null;
+  if (manifest.name !== BRAND_NPM_PACKAGE || !manifest.bin) return null;
   const bin = yield* fs.realPath(path.join(packageRoot, manifest.bin.cocode));
   const globalBin = yield* fs.realPath(path.join(prefix, "bin/cocode"));
   if (globalBin !== bin || bin !== entry) return null;
@@ -99,7 +103,7 @@ export const resolveServerInstallation = Effect.gen(function* () {
 /** The original package spec is unavailable at startup; infer its channel from the version. */
 function suggestedPackageSpec(version: string): string {
   const channel = /^[^-+]+-(nightly|preview)\./.exec(version)?.[1];
-  return channel === undefined ? "cocode" : `cocode@${channel}`;
+  return channel === undefined ? BRAND_NPM_PACKAGE : `${BRAND_NPM_PACKAGE}@${channel}`;
 }
 
 function formatCliCommand(input: {

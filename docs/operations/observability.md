@@ -151,7 +151,7 @@ You do not need any extra env vars. Just run the app normally and inspect `serve
 Examples:
 
 ```bash
-npx cocode
+npx @comonad/cocode
 ```
 
 ```bash
@@ -186,7 +186,7 @@ Default Grafana login:
 
 For endpoint settings and startup precedence, see the
 [diagnostics guide](../user/diagnostics.md#export-diagnostics-to-your-own-receiver).
-In a worktree, use `vp run dev` instead of `npx cocode` to keep state isolated.
+In a worktree, use `vp run dev` instead of `npx @comonad/cocode` to keep state isolated.
 
 ```bash
 export COCODE_OTLP_TRACES_URL=http://localhost:4318/v1/traces
@@ -207,7 +207,7 @@ export COCODE_TRACE_TIMING_ENABLED=true
 CLI:
 
 ```bash
-npx cocode
+npx @comonad/cocode
 ```
 
 Monorepo web/server dev:
@@ -696,7 +696,7 @@ Current high-value span and metric boundaries include:
 ## Heap Snapshots
 
 To see what a long-running server holds in memory, send it `SIGUSR2`. The server writes a V8 heap
-snapshot to its logs dir and logs the path. This works for desktop, `npx cocode`, and service installs
+snapshot to its logs dir and logs the path. This works for desktop, `npx @comonad/cocode`, and service installs
 on macOS and Linux.
 
 Send the signal to the server pid in `server-runtime.json`, which sits in the server's state dir

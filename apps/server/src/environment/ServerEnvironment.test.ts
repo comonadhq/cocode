@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { DEFAULT_SIGNAL_EXPORT } from "@cocode/shared/observability";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as OtelEnvironment from "@cocode/shared/otelEnvironment";
@@ -79,13 +80,14 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped();
       const prefix = `${baseDir}/node`;
-      const entry = `${prefix}/lib/node_modules/cocode/dist/bin.mjs`;
-      yield* fs.makeDirectory(`${prefix}/lib/node_modules/cocode/dist`, { recursive: true });
+      const packageRoot = `${prefix}/lib/node_modules/${BRAND_NPM_PACKAGE}`;
+      const entry = `${packageRoot}/dist/bin.mjs`;
+      yield* fs.makeDirectory(`${packageRoot}/dist`, { recursive: true });
       yield* fs.makeDirectory(`${prefix}/bin`, { recursive: true });
       yield* fs.writeFileString(entry, "");
       yield* fs.writeFileString(
-        `${prefix}/lib/node_modules/cocode/package.json`,
-        '{"name":"cocode","version":"0.0.45","bin":{"cocode":"./dist/bin.mjs"}}',
+        `${packageRoot}/package.json`,
+        `{"name":"${BRAND_NPM_PACKAGE}","version":"0.0.45","bin":{"cocode":"./dist/bin.mjs"}}`,
       );
       yield* fs.symlink(entry, `${prefix}/bin/cocode`);
       const config = yield* makeServerConfig(baseDir);
