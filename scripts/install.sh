@@ -34,6 +34,11 @@ fail() {
   exit 1
 }
 
+case "$releases_url" in
+  https://* | http://localhost | http://localhost[:/]* | http://127.0.0.1 | http://127.0.0.1[:/]* | "http://[::1]" | "http://[::1]"[:/]*) ;;
+  *) fail "COCODE_RELEASES_URL must be an https URL, or http on localhost, not \"$releases_url\"" ;;
+esac
+
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
 if [ -t 2 ] && [ "${TERM:-}" != dumb ]; then interactive=true; fi
