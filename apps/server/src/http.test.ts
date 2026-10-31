@@ -412,6 +412,24 @@ it.layer(
     }),
   );
 
+  it.effect("forbids framing of the app shell on every SPA route spelling", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-static-frame-" });
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
+      const request = yield* makeStaticRequest(staticDir);
+
+      for (const resource of ["/connect-agent", "/Connect-Agent", "/connect-agent/"]) {
+        const response = yield* request(resource);
+        expect(response.status).toBe(200);
+        expect(yield* response.text).toBe("<html>app</html>");
+        expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+        expect(response.headers["x-frame-options"]).toBe("DENY");
+      }
+    }),
+  );
+
   it.effect("closes static descriptors after GET, HEAD, 304, and request cancellation", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

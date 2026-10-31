@@ -562,6 +562,14 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
     }),
   );
 
+const denyFramingOfHtml = (response: HttpServerResponse.HttpServerResponse) =>
+  response.body._tag !== "Empty" && response.body.contentType?.startsWith("text/html") === true
+    ? HttpServerResponse.setHeaders(response, {
+        "Content-Security-Policy": "frame-ancestors 'none'",
+        "X-Frame-Options": "DENY",
+      })
+    : response;
+
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (immutableBuildAssets: ReadonlySet<string>) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -718,6 +726,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     PlatformError: () =>
       Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
   }),
+  Effect.map(denyFramingOfHtml),
 );
 
 export const layerStaticAndDevRoute = Layer.unwrap(
