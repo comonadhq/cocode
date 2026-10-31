@@ -19,7 +19,7 @@ import type {
   DesktopPreviewTabDefaults,
   PreviewForwardedShortcut,
 } from "@cocode/contracts";
-import { BRAND_ACCENT, BRAND_FONTS } from "@cocode/shared/brand";
+import { BRAND_ACCENT } from "@cocode/shared/brand";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { matchesKeybindingShortcut } from "@cocode/shared/keybindings";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
@@ -146,8 +146,8 @@ const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
   border: "rgb(0 0 0 / 8%)",
   input: "rgb(0 0 0 / 10%)",
   ring: BRAND_ACCENT.light,
-  fontSans: BRAND_FONTS.sans,
-  fontMono: BRAND_FONTS.mono,
+  fontSans: "system-ui, sans-serif",
+  fontMono: "ui-monospace, monospace",
 };
 
 const buildPreviewPictureInPictureDataUrl = (): string => {

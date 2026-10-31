@@ -44,11 +44,6 @@ export const BRAND_LINUX_DESKTOP_ENTRY_DEV = `${BRAND_BUNDLE_ID}.Development.des
 export const BRAND_BOOT_SERVICE_NAME = "cocode";
 export const BRAND_LAUNCHD_LABEL = `${BRAND_BUNDLE_ID}.service`;
 
-export const BRAND_FONTS = {
-  sans: '"Geist", ui-sans-serif, system-ui, sans-serif',
-  mono: '"Geist Mono", ui-monospace, monospace',
-} as const;
-
 /** Bundled mobile faces. Family names must match the files Expo loads. */
 export const BRAND_MOBILE_FONTS = {
   regular: {
