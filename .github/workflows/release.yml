@@ -711,6 +711,65 @@ jobs:
           fail_on_unmatched_files: true
           token: ${{ github.token }}
 
+  # The launcher downloads this version's archives from the release feed, so it
+  # publishes after `release` and before deploy_web. Private repos get no npm provenance.
+  publish_cli:
+    name: Publish CLI to npm
+    needs: [preflight, relay_public_config, release]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      MAKE_LATEST: ${{ needs.preflight.outputs.make_latest }}
+      RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=cocode... --filter=@cocode/scripts...
+
+      - name: Build the npm launcher
+        run: node scripts/build-npm-launcher.ts --version "$VERSION" --relay-url "$RELAY_URL" --output-dir npm-packages
+
+      # Trusted publishing (OIDC) needs a package that already exists, so the
+      # first publish uses NPM_TOKEN. See docs/operations/release.md.
+      - name: Publish the npm launcher
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "false"
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$(node -p 'require("./npm-packages/cocode/package.json").name')"
+          if [[ "$(npm view "$package@$VERSION" version 2>/dev/null || true)" == "$VERSION" ]]; then
+            echo "$package@$VERSION is already on npm."
+            exit 0
+          fi
+          # Like make_latest: an older tag re-run must not move npm's latest back.
+          tag=latest
+          [[ "$MAKE_LATEST" == "true" ]] || tag=previous
+          if [[ -n "${NPM_TOKEN:-}" ]]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"
+            echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          fi
+          if ! node apps/server/scripts/cli.ts publish --packages-dir npm-packages --tag "$tag" --verbose; then
+            echo "::error::npm publish failed. Make sure $package has a trusted publisher for release.yml, or set NPM_TOKEN (see docs/operations/release.md)." >&2
+            exit 1
+          fi
+
   # Tags created with the workflow token do not start another workflow, so
   # the TestFlight build is a workflow_call on this run's commit.
   mobile_testflight:
@@ -927,8 +986,8 @@ jobs:
 
   deploy_web:
     name: Deploy hosted web app
-    needs: [preflight, build_web, release, smoke]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && needs.smoke.result == 'success' }}
+    needs: [preflight, build_web, release, smoke, publish_cli]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && needs.smoke.result == 'success' && needs.publish_cli.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

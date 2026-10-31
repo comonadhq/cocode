@@ -49,6 +49,48 @@ If `cocode` or `cocode start` reports an already running server, connect to that
 instead. Stop it before starting a replacement, or use a different `--base-dir`
 for an independent server.
 
+### npm
+
+With Node.js 20.11 or newer, you can run CoCode from npm instead:
+
+```bash
+npx @comonad/cocode
+```
+
+To keep the `cocode` command, install the package globally:
+
+```bash
+npm install -g @comonad/cocode
+```
+
+The first run of each version signs you in, then downloads that version. It
+prints a link and a code:
+
+```text
+Sign in to CoCode to download version 1.2.3. Open on any device:
+  https://code.comonad.co.uk/device?code=ABCD-EFGH
+Code: ABCD-EFGH
+Waiting for approval. Expires in 10 min. Ctrl+C cancels.
+```
+
+Open the link on any device, sign in if CoCode asks, and make sure the code
+matches. Then choose **Approve**. Your account must be on the allow list. Later
+runs of the same version start at once and do not sign in.
+
+To download a version without the sign-in, run it once with the token from the
+install command:
+
+```bash
+COCODE_ACCESS_TOKEN=<token> npx @comonad/cocode@<version> --version
+```
+
+Do not set `COCODE_ACCESS_TOKEN` for a server that keeps running. The token is
+short-lived, and the server uses it instead of your `cocode connect` sign-in.
+When the token expires, the downloads that the server starts fail.
+
+The npm package supports the same platforms as `install.sh`. On Windows, run it
+inside WSL.
+
 ## Desktop app
 
 The desktop app is macOS on Apple silicon. There is no Linux desktop app, so

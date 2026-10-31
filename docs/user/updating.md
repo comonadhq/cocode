@@ -95,9 +95,24 @@ asks before restarting the background service; if you decline, run
 stop it and start it again afterwards with your usual options such as `--host`
 or `--tailscale-serve`.
 
-If you run the server with `npx` rather than an installed `cocode`, there is
-nothing to update on the host: stop the server and relaunch it as
+### npm installs
+
+If you installed CoCode with `npm install -g @comonad/cocode`, update it with
+npm. **Copy update command** gives you the exact command for that host:
+
+```sh
+npm install -g @comonad/cocode@<client-version>
+```
+
+Then restart the server with your usual options. If you run the server with
+`npx`, there is nothing to install. Stop the server, then relaunch it as
 `npx @comonad/cocode@<client-version>` with the same subcommand and options.
+
+The first run of a new version signs you in and downloads that version, as
+the first install did. A server that a script starts prints the sign-in code
+only to its log, and waits. So run the new version once in a terminal first,
+such as `npx @comonad/cocode@<client-version> --version`. Do not set
+`COCODE_ACCESS_TOKEN` for the server itself ([why](./install.md#npm)).
 
 ## If an update fails
 

@@ -11,7 +11,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
+import { injectLinuxArm64Sea } from "../../../scripts/lib/linux-arm64-sea.ts";
 import rootPackageJson from "../../../package.json" with { type: "json" };
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import {
   ServerCliCommandExitError,
@@ -141,19 +143,68 @@ const buildExeCmd = Command.make(
       if (specifiers.length > 0) {
         return yield* new ServerCliExecutableImportError({ bundlePath, specifiers });
       }
+      // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
+      if (
+        Option.isNone(config.target) &&
+        (yield* HostProcess.Platform) === "linux" &&
+        (yield* HostProcess.Architecture) === "arm64"
+      ) {
+        yield* injectLinuxArm64Sea({
+          bundlePath,
+          outputPath: path.join(serverDir, "dist-exe/cocode"),
+          nodeVersion: rootPackageJson.engines.node,
+          verbose: config.verbose,
+        });
+      }
       yield* Effect.log(
         "[cli] Built dist-exe/cocode (expects client/, resource-monitor/, and the runtime-external node_modules beside it; scripts/build-cli-archive.ts assembles that tree)",
       );
     }),
 ).pipe(
   Command.withDescription(
-    `Build the server as a Node single-executable. Native builds require Node ${rootPackageJson.engines.node}; explicit cross-target builds need a Node 25.7+ host for --build-sea. The binary still resolves native packages from a node_modules tree beside it.`,
+    `Build the server as a Node single-executable. Native builds require Node ${rootPackageJson.engines.node}; explicit cross-target builds need a Node 25.7+ host for --build-sea. Linux ARM64 needs a Linux ARM64 host. The binary still resolves native packages from a node_modules tree beside it.`,
   ),
 );
 
+/** Publish after the GitHub release exists; the launcher downloads from it. */
+const publishCmd = Command.make(
+  "publish",
+  {
+    packagesDir: Flag.String("packages-dir").pipe(
+      Flag.withDescription("Output dir of scripts/build-npm-launcher.ts."),
+    ),
+    tag: Flag.String("tag").pipe(Flag.withDefault("latest")),
+    access: Flag.String("access").pipe(Flag.withDefault("public")),
+    dryRun: Flag.Boolean("dry-run").pipe(Flag.withDefault(false)),
+    verbose: Flag.Boolean("verbose").pipe(Flag.withDefault(false)),
+  },
+  (config) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const packagesDir = path.resolve(config.packagesDir);
+      const args = ["publish", "--access", config.access, "--tag", config.tag];
+      if (config.dryRun) args.push("--dry-run");
+      const spawnCommand = yield* resolveSpawnCommand("npm", [
+        ...args,
+        path.join(packagesDir, "cocode.tgz"),
+      ]);
+      yield* Effect.log(`[cli] npm ${args.join(" ")} cocode.tgz`);
+      yield* runCommand(
+        ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+          cwd: packagesDir,
+          stdout: config.verbose ? "inherit" : "ignore",
+          stderr: "inherit",
+          shell: spawnCommand.shell,
+        }),
+      );
+    }),
+).pipe(
+  Command.withDescription("Publish the npm launcher that scripts/build-npm-launcher.ts built."),
+);
+
 const cli = Command.make("cli").pipe(
-  Command.withDescription("CoCode server build CLI."),
-  Command.withSubcommands([buildCmd, buildExeCmd]),
+  Command.withDescription("CoCode server build & publish CLI."),
+  Command.withSubcommands([buildCmd, buildExeCmd, publishCmd]),
 );
 
 Command.run(cli, { version: "0.0.0" }).pipe(

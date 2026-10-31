@@ -337,6 +337,13 @@ export default defineConfig({
         rules: { "cocode/no-global-process-runtime": "off" },
       },
       {
+        files: ["scripts/npm-launcher/**"],
+        rules: {
+          "cocode/no-global-process-runtime": "off",
+          "cocode/namespace-node-imports": "off",
+        },
+      },
+      {
         files: ["apps/server/src/mcp/McpHttpServer.ts"],
         rules: { "cocode/no-raw-mcp-registration": "off" },
       },
