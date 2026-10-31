@@ -334,6 +334,74 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
   ),
 );
 
+it.live("refreshes a grant only for the client and resource it was issued to", () =>
+  withRoutes((handler, auth, clients) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const otherClientId = yield* register(handler, "http://localhost/other").pipe(
+        Effect.flatMap((response) => json<{ client_id: string }>(response)),
+        Effect.map((body) => body.client_id),
+      );
+      const params = authorizeParams(clientId);
+      const pairing = yield* auth.issuePairingCredential();
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: pairing.credential,
+      });
+      const code = new URL(approved.redirectTo ?? "").searchParams.get("code") ?? "";
+      const issued = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: params.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ refresh_token: string; expires_in: number }>));
+      expect(issued.expires_in).toBe(3600);
+      const refresh = (body: Record<string, string>) =>
+        handler(
+          at(
+            "/oauth/mcp/token",
+            form({ grant_type: "refresh_token", refresh_token: issued.refresh_token, ...body }),
+          ),
+        );
+
+      for (const refused of [
+        { client_id: otherClientId },
+        { client_id: clientId, resource: "https://elsewhere.example/mcp" },
+      ]) {
+        const response = yield* refresh(refused);
+        expect(response.status).toBe(400);
+        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_grant" });
+      }
+
+      const refreshed = yield* refresh({ client_id: clientId, resource: `${ORIGIN}/mcp` });
+      expect(refreshed.status).toBe(200);
+      const body = yield* json<{ access_token: string; refresh_token: string }>(refreshed);
+      expect(body).toEqual({
+        access_token: expect.any(String),
+        refresh_token: expect.any(String),
+        token_type: "Bearer",
+        expires_in: 3600,
+        scope: "orchestration:read orchestration:operate",
+      });
+      expect(body.refresh_token).toMatch(/^cocode_rt_/);
+      expect(body.refresh_token).not.toBe(issued.refresh_token);
+      const client = yield* clients.authenticate(
+        HttpServerRequest.fromWeb(
+          at("/mcp", { headers: { authorization: `Bearer ${body.access_token}` } }),
+        ),
+      );
+      expect(client).toMatchObject({ label: "Claude Code", access: "auto" });
+    }),
+  ),
+);
+
 it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>
   withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {

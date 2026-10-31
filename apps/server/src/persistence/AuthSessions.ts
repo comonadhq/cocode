@@ -13,6 +13,7 @@ import {
   AuthMcpClientAccess,
   AuthMcpClientCredential,
   AuthSessionId,
+  NonNegativeInt,
   ServerAuthSessionMethod,
 } from "@cocode/contracts";
 
@@ -50,6 +51,7 @@ export const AuthSessionMcpGrant = Schema.Struct({
   credential: AuthMcpClientCredential,
   access: AuthMcpClientAccess,
   redirectHost: Schema.NullOr(Schema.String),
+  refreshable: Schema.Boolean,
 });
 export type AuthSessionMcpGrant = typeof AuthSessionMcpGrant.Type;
 
@@ -102,6 +104,22 @@ export const AuthMcpGrantRecord = Schema.Struct({
 });
 export type AuthMcpGrantRecord = typeof AuthMcpGrantRecord.Type;
 
+export const RotateMcpRefreshGenerationInput = Schema.Struct({
+  sessionId: AuthSessionId,
+  generation: NonNegativeInt,
+  rotatedAt: Schema.DateTimeUtcFromString,
+});
+export type RotateMcpRefreshGenerationInput = typeof RotateMcpRefreshGenerationInput.Type;
+
+export const AuthMcpRefreshState = Schema.Struct({
+  generation: NonNegativeInt,
+  rotatedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  access: AuthMcpClientAccess,
+  expiresAt: Schema.DateTimeUtcFromString,
+  revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+});
+export type AuthMcpRefreshState = typeof AuthMcpRefreshState.Type;
+
 export const RevokeAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
   revokedAt: Schema.DateTimeUtcFromString,
@@ -141,6 +159,12 @@ export class AuthSessionRepository extends Context.Service<
     readonly listActiveMcpGrants: (
       input: ListActiveMcpGrantsInput,
     ) => Effect.Effect<ReadonlyArray<AuthMcpGrantRecord>, AuthSessionRepositoryError>;
+    readonly rotateMcpRefreshGeneration: (
+      input: RotateMcpRefreshGenerationInput,
+    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
+    readonly getMcpRefreshState: (
+      input: GetAuthSessionByIdInput,
+    ) => Effect.Effect<Option.Option<AuthMcpRefreshState>, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
@@ -248,6 +272,7 @@ export const make = Effect.gen(function* () {
           mcp_credential,
           mcp_access,
           mcp_redirect_host,
+          mcp_refresh_generation,
           issued_at,
           expires_at,
           revoked_at
@@ -266,6 +291,7 @@ export const make = Effect.gen(function* () {
           ${input.mcpGrant?.credential ?? null},
           ${input.mcpGrant?.access ?? null},
           ${input.mcpGrant?.redirectHost ?? null},
+          ${input.mcpGrant?.refreshable === true ? 0 : null},
           ${input.issuedAt},
           ${input.expiresAt},
           NULL
@@ -366,6 +392,40 @@ export const make = Effect.gen(function* () {
           AND revoked_at IS NULL
           AND expires_at > ${now}
         ORDER BY issued_at DESC, session_id DESC
+      `,
+  });
+
+  const rotateMcpRefreshGenerationRows = SqlSchema.findAll({
+    Request: RotateMcpRefreshGenerationInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ sessionId, generation, rotatedAt }) =>
+      sql`
+        UPDATE auth_sessions
+        SET mcp_refresh_generation = mcp_refresh_generation + 1,
+          mcp_refresh_rotated_at = ${rotatedAt}
+        WHERE session_id = ${sessionId}
+          AND mcp_refresh_generation = ${generation}
+          AND revoked_at IS NULL
+          AND expires_at > ${rotatedAt}
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
+  const getMcpRefreshStateRow = SqlSchema.findOneOption({
+    Request: GetAuthSessionByIdInput,
+    Result: AuthMcpRefreshState,
+    execute: ({ sessionId }) =>
+      sql`
+        SELECT
+          mcp_refresh_generation AS "generation",
+          mcp_refresh_rotated_at AS "rotatedAt",
+          mcp_access AS "access",
+          expires_at AS "expiresAt",
+          revoked_at AS "revokedAt"
+        FROM auth_sessions
+        WHERE session_id = ${sessionId}
+          AND mcp_refresh_generation IS NOT NULL
+          AND mcp_access IS NOT NULL
       `,
   });
 
@@ -515,6 +575,31 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const rotateMcpRefreshGeneration: AuthSessionRepository["Service"]["rotateMcpRefreshGeneration"] =
+    (input) =>
+      rotateMcpRefreshGenerationRows(input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthSessionRepository.rotateMcpRefreshGeneration:query",
+            "AuthSessionRepository.rotateMcpRefreshGeneration:decodeRows",
+            { sessionId: input.sessionId },
+          ),
+        ),
+        Effect.map((rows) => rows.length > 0),
+      );
+
+  const getMcpRefreshState: AuthSessionRepository["Service"]["getMcpRefreshState"] = (input) =>
+    getMcpRefreshStateRow(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.getMcpRefreshState:query",
+          "AuthSessionRepository.getMcpRefreshState:decodeRow",
+          { sessionId: input.sessionId },
+        ),
+      ),
+    );
+
   const revoke: AuthSessionRepository["Service"]["revoke"] = (input) =>
     revokeSessionRows(input).pipe(
       Effect.mapError(
@@ -557,6 +642,8 @@ export const make = Effect.gen(function* () {
     getById,
     listActive,
     listActiveMcpGrants,
+    rotateMcpRefreshGeneration,
+    getMcpRefreshState,
     revoke,
     revokeAllExcept,
     setLastConnectedAt,

@@ -89,7 +89,7 @@ export const authorizationServerMetadata = (
   token_endpoint: `${urls.issuer}/oauth/mcp/token`,
   registration_endpoint: `${urls.issuer}/oauth/mcp/register`,
   response_types_supported: ["code"],
-  grant_types_supported: ["authorization_code"],
+  grant_types_supported: ["authorization_code", "refresh_token"],
   code_challenge_methods_supported: ["S256"],
   token_endpoint_auth_methods_supported: ["none"],
   scopes_supported: MCP_OAUTH_SCOPES,
@@ -234,6 +234,21 @@ const redirectWith = (
   }
   return url.toString();
 };
+
+const tokenResult = (
+  issued: McpClients.McpAccessToken,
+  refreshToken: Option.Option<Redacted.Redacted<string>>,
+  nowMs: number,
+): AuthMcpTokenResult => ({
+  access_token: issued.token,
+  token_type: "Bearer",
+  expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - nowMs) / 1000)),
+  scope: encodeOAuthScope(mcpClientScopes(issued.access)),
+  ...Option.match(refreshToken, {
+    onNone: () => ({}),
+    onSome: (refresh_token) => ({ refresh_token }),
+  }),
+});
 
 export const redirectForError = (error: McpOAuthRedirectError, issuer: string) =>
   redirectWith(error.redirectUri, {
@@ -485,24 +500,70 @@ const make = Effect.gen(function* () {
       iss: authorization.issuer,
     });
 
+  const failToken = (error: AuthMcpTokenError["error"], description: string) =>
+    new AuthMcpTokenError({ error, error_description: description });
+
+  const refreshGrant = Effect.fn("McpOAuth.refreshGrant")(function* (
+    urls: McpOAuthUrls,
+    token: AuthMcpTokenRequest,
+  ) {
+    const { refresh_token: refreshToken, client_id: clientId } = token;
+    if (refreshToken === undefined || !clientId) {
+      return yield* failToken("invalid_request", "refresh_token and client_id are required.");
+    }
+    if (parseClientId(clientId) === undefined) {
+      return yield* failToken("invalid_client", "The client is unknown.");
+    }
+    if (!sameResource(urls, token.resource)) {
+      return yield* failToken(
+        "invalid_grant",
+        `This server only issues tokens for ${urls.resource}.`,
+      );
+    }
+    const refreshed = yield* mcpClients.refreshGrant({ refreshToken, clientId }).pipe(
+      Effect.catchTags({
+        McpRefreshTokenInvalidError: (error) =>
+          Effect.logInfo("Refused an MCP refresh token.", { reason: error.reason }).pipe(
+            Effect.andThen(
+              Effect.fail(failToken("invalid_grant", "The refresh token is invalid or expired.")),
+            ),
+          ),
+      }),
+      Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (cause) =>
+        Effect.logError("Could not refresh an MCP client session.", { cause }).pipe(
+          Effect.andThen(
+            Effect.fail(failToken("invalid_grant", "The session could not be refreshed.")),
+          ),
+        ),
+      ),
+    );
+    return tokenResult(
+      refreshed,
+      Option.some(refreshed.refreshToken),
+      yield* Clock.currentTimeMillis,
+    );
+  });
+
   const exchangeCode: McpOAuth["Service"]["exchangeCode"] = Effect.fn("McpOAuth.exchangeCode")(
     function* ({ request, urls, token }) {
-      const fail = (error: AuthMcpTokenError["error"], description: string) =>
-        new AuthMcpTokenError({ error, error_description: description });
+      if (token.grant_type === "refresh_token") return yield* refreshGrant(urls, token);
       if (token.grant_type !== "authorization_code") {
-        return yield* fail("unsupported_grant_type", "Only authorization_code is supported.");
+        return yield* failToken(
+          "unsupported_grant_type",
+          "Only authorization_code and refresh_token are supported.",
+        );
       }
       const { redirect_uri: redirectUri, client_id: clientId } = token;
       const code = token.code && Redacted.value(token.code);
       const verifier = token.code_verifier && Redacted.value(token.code_verifier);
       if (!code || !redirectUri || !clientId || !verifier) {
-        return yield* fail(
+        return yield* failToken(
           "invalid_request",
           "code, redirect_uri, client_id and code_verifier are required.",
         );
       }
       if (parseClientId(clientId) === undefined) {
-        return yield* fail("invalid_client", "The client is unknown.");
+        return yield* failToken("invalid_client", "The client is unknown.");
       }
       // A presented code is spent even when a later check fails (RFC 6749 §4.1.2).
       const pending = yield* Ref.modify(codes, (current) => {
@@ -522,7 +583,7 @@ const make = Effect.gen(function* () {
         !sameResource(urls, token.resource) ||
         !(yield* pkceVerifies(verifier, pending.codeChallenge))
       ) {
-        return yield* fail("invalid_grant", "The authorization code is invalid or expired.");
+        return yield* failToken("invalid_grant", "The authorization code is invalid or expired.");
       }
       const issued = yield* mcpClients
         .issueGrant({
@@ -531,22 +592,18 @@ const make = Effect.gen(function* () {
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
           redirectHost: new URL(pending.redirectUri).host,
+          clientId,
         })
         .pipe(
           Effect.catch((cause) =>
             Effect.logError("Could not issue an MCP client session.", { cause }).pipe(
               Effect.andThen(
-                Effect.fail(fail("invalid_grant", "The session could not be issued.")),
+                Effect.fail(failToken("invalid_grant", "The session could not be issued.")),
               ),
             ),
           ),
         );
-      return {
-        access_token: issued.token,
-        token_type: "Bearer",
-        expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000)),
-        scope: encodeOAuthScope(mcpClientScopes(pending.access)),
-      };
+      return tokenResult(issued, issued.refreshToken, now);
     },
   );
 

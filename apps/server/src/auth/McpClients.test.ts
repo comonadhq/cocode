@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -35,13 +36,25 @@ const bearer = (token: string, path = "/mcp") =>
 
 const decodePatInput = Schema.decodeEffect(AuthCreateMcpPatInput);
 
+const CLIENT_ID = "claude-code-client";
+
 const grantInput = {
   label: "Claude Code",
   access: "approval-required",
   peerLink: false,
   client: { deviceType: "bot" },
   redirectHost: "localhost:51234",
+  clientId: CLIENT_ID,
 } as const;
+
+const refreshTokenOf = (grant: {
+  readonly refreshToken: Option.Option<Redacted.Redacted<string>>;
+}) => Option.getOrThrow(grant.refreshToken);
+
+const refresh = (refreshToken: Redacted.Redacted<string>) =>
+  McpClients.McpClients.pipe(
+    Effect.flatMap((clients) => clients.refreshGrant({ refreshToken, clientId: CLIENT_ID })),
+  );
 
 it.layer(NodeServices.layer)("McpClients.layer", (it) => {
   it.effect("signs the cocode thread session in to /mcp at full access", () =>
@@ -65,7 +78,7 @@ it.layer(NodeServices.layer)("McpClients.layer", (it) => {
       const clients = yield* McpClients.McpClients;
       const start = yield* DateTime.now;
       const at = (seconds: number) => DateTime.add(start, { seconds });
-      const expiresAt = (seconds: number) => DateTime.add(at(seconds), { days: 30 });
+      const expiresAt = (seconds: number, days = 30) => DateTime.add(at(seconds), { days });
 
       const oauth = yield* clients.issueGrant(grantInput);
       yield* TestClock.adjust("1 second");
@@ -75,10 +88,15 @@ it.layer(NodeServices.layer)("McpClients.layer", (it) => {
         peerLink: true,
         client: { deviceType: "bot" },
         redirectHost: "studio.example.ts.net",
+        clientId: "studio-mac-client",
       });
       yield* TestClock.adjust("1 second");
       const cli = yield* clients.issueCliSession({ label: "cocode thread cli" });
 
+      expect(oauth.expiresAt).toEqual(DateTime.add(at(0), { hours: 1 }));
+      expect(Option.isSome(oauth.refreshToken)).toBe(true);
+      expect(peer.expiresAt).toEqual(expiresAt(1));
+      expect(peer.refreshToken).toEqual(Option.none());
       expect(yield* clients.list).toEqual([
         {
           sessionId: cli.sessionId,
@@ -107,27 +125,92 @@ it.layer(NodeServices.layer)("McpClients.layer", (it) => {
           access: "approval-required",
           redirectHost: "localhost:51234",
           issuedAt: at(0),
-          expiresAt: expiresAt(0),
+          expiresAt: expiresAt(0, 90),
           lastUsedAt: null,
         },
       ]);
     }).pipe(Effect.provide(layerMcpClients)),
   );
 
-  it.effect("lists only unexpired, unrevoked outside agent grants", () =>
+  it.effect("keeps an idle OAuth grant listed after its access token expires, until day 90", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
       const clients = yield* McpClients.McpClients;
       yield* sessions.issue({ client: { label: "Owner browser", deviceType: "desktop" } });
-      const expiring = yield* clients.issueGrant(grantInput);
+      const idle = yield* clients.issueGrant(grantInput);
       const revoked = yield* clients.issueGrant(grantInput);
       yield* sessions.revoke(revoked.sessionId);
-      yield* TestClock.adjust(Duration.subtract(Duration.days(30), Duration.seconds(1)));
-      const live = yield* clients.issueGrant(grantInput);
-      yield* TestClock.adjust("1 second");
+      const listedIds = clients.list.pipe(
+        Effect.map((listed) => listed.map((client) => client.sessionId)),
+      );
 
-      expect((yield* clients.list).map((client) => client.sessionId)).toEqual([live.sessionId]);
-      expect(expiring.expiresAt).toEqual(yield* DateTime.now);
+      yield* TestClock.adjust(Duration.subtract(Duration.days(90), Duration.seconds(1)));
+      const stale = yield* Effect.flip(clients.authenticate(bearer(idle.token)));
+      expect(stale._tag).toBe("ServerAuthInvalidCredentialError");
+      expect(yield* listedIds).toEqual([idle.sessionId]);
+
+      yield* TestClock.adjust("1 second");
+      expect(yield* listedIds).toEqual([]);
+      expect(yield* Effect.flip(refresh(refreshTokenOf(idle)))).toEqual(
+        new McpClients.McpRefreshTokenInvalidError({ reason: "expired" }),
+      );
+    }).pipe(Effect.provide(layerMcpClients)),
+  );
+
+  it.effect("rotates the refresh token and honours the previous one for 59 s", () =>
+    Effect.gen(function* () {
+      const clients = yield* McpClients.McpClients;
+      const granted = yield* clients.issueGrant(grantInput);
+      const first = refreshTokenOf(granted);
+
+      const parallel = yield* Effect.all([refresh(first), refresh(first)], {
+        concurrency: "unbounded",
+      });
+      const rotated = Redacted.value(parallel[0].refreshToken);
+      expect(parallel.map((refreshed) => Redacted.value(refreshed.refreshToken))).toEqual([
+        rotated,
+        rotated,
+      ]);
+      expect(rotated).not.toBe(Redacted.value(first));
+      for (const refreshed of parallel) {
+        expect(yield* clients.authenticate(bearer(refreshed.token))).toEqual({
+          sessionId: granted.sessionId,
+          label: "Claude Code",
+          access: "approval-required",
+          peerLink: false,
+        });
+      }
+
+      yield* TestClock.adjust(Duration.seconds(59));
+      const late = yield* refresh(first);
+      expect(Redacted.value(late.refreshToken)).toBe(rotated);
+      expect(late.expiresAt).toEqual(DateTime.add(yield* DateTime.now, { hours: 1 }));
+    }).pipe(Effect.provide(layerMcpClients)),
+  );
+
+  it.effect.each([
+    { name: "the previous refresh token 60 s after its rotation", rotations: 1, wait: 60 },
+    { name: "a refresh token two rotations old", rotations: 2, wait: 0 },
+  ])("revokes the grant on $name", ({ rotations, wait }) =>
+    Effect.gen(function* () {
+      const clients = yield* McpClients.McpClients;
+      const granted = yield* clients.issueGrant(grantInput);
+      const first = refreshTokenOf(granted);
+      let current = { token: granted.token, refreshToken: first };
+      for (let rotation = 0; rotation < rotations; rotation++) {
+        current = yield* refresh(current.refreshToken);
+      }
+      yield* TestClock.adjust(Duration.seconds(wait));
+
+      expect(yield* Effect.flip(refresh(first))).toEqual(
+        new McpClients.McpRefreshTokenInvalidError({ reason: "reused" }),
+      );
+      expect(yield* clients.list).toEqual([]);
+      expect(yield* Effect.flip(refresh(current.refreshToken))).toEqual(
+        new McpClients.McpRefreshTokenInvalidError({ reason: "revoked" }),
+      );
+      const signedOut = yield* Effect.flip(clients.authenticate(bearer(current.token)));
+      expect(signedOut._tag).toBe("ServerAuthInvalidCredentialError");
     }).pipe(Effect.provide(layerMcpClients)),
   );
 

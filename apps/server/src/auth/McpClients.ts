@@ -5,17 +5,19 @@ import {
   type AuthCreateMcpPatResult,
   type AuthMcpClient,
   type AuthMcpClientAccess,
-  type AuthSessionId,
+  AuthSessionId,
   MCP_CLIENT_LABEL_MAX_LENGTH,
   MCP_PAT_ACTIVE_LIMIT,
   MCP_PAT_PREFIX,
   mcpClientScopes,
+  NonNegativeInt,
 } from "@cocode/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -35,11 +37,31 @@ import {
   ServerAuthSessionsListError,
   ServerAuthSessionTokenIssueError,
 } from "./EnvironmentAuth.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
+import { signPayload, timingSafeEqualBase64Url } from "./utils.ts";
 
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
+const MCP_OAUTH_GRANT_TTL = Duration.days(90);
+const MCP_OAUTH_ACCESS_TOKEN_TTL = Duration.hours(1);
+const MCP_REFRESH_GRACE_PERIOD = Duration.seconds(60);
 const MCP_CLIENT_LAST_USED_WRITE_INTERVAL = Duration.minutes(5);
 const DEFAULT_MCP_CLIENT_LABEL = "MCP client";
+const MCP_REFRESH_TOKEN_PREFIX = "cocode_rt_";
+const REFRESH_SIGNING_SECRET_NAME = "mcp-refresh-signing-key";
+
+const RefreshTokenClaims = Schema.Struct({
+  sid: AuthSessionId,
+  gen: NonNegativeInt,
+  cid: Schema.String,
+  exp: Schema.Number,
+});
+type RefreshTokenClaims = typeof RefreshTokenClaims.Type;
+const RefreshTokenPayload = Schema.StringFromBase64Url.pipe(
+  Schema.decodeTo(Schema.fromJsonString(RefreshTokenClaims)),
+);
+const encodeRefreshTokenPayload = Schema.encodeSync(RefreshTokenPayload);
+const decodeRefreshTokenPayload = Schema.decodeUnknownOption(RefreshTokenPayload);
 
 export interface McpClientSession {
   readonly sessionId: AuthSessionId;
@@ -53,6 +75,30 @@ export interface IssuedMcpClientSession {
   readonly token: string;
   readonly issuedAt: DateTime.Utc;
   readonly expiresAt: DateTime.Utc;
+}
+
+export interface McpAccessToken {
+  readonly sessionId: AuthSessionId;
+  readonly access: AuthMcpClientAccess;
+  readonly token: string;
+  readonly expiresAt: DateTime.Utc;
+}
+
+interface IssuedMcpGrant extends McpAccessToken {
+  readonly refreshToken: Option.Option<Redacted.Redacted<string>>;
+}
+
+interface RefreshedMcpGrant extends McpAccessToken {
+  readonly refreshToken: Redacted.Redacted<string>;
+}
+
+export class McpRefreshTokenInvalidError extends Schema.TaggedError<McpRefreshTokenInvalidError>()(
+  "McpRefreshTokenInvalidError",
+  { reason: Schema.Literals(["malformed", "another-client", "expired", "revoked", "reused"]) },
+) {
+  override get message(): string {
+    return `The MCP refresh token was refused: ${this.reason}.`;
+  }
 }
 
 class McpPatLimitReachedError extends Schema.TaggedError<McpPatLimitReachedError>()(
@@ -76,7 +122,12 @@ export class McpClients extends Context.Service<
       readonly peerLink: boolean;
       readonly client: AuthClientMetadata;
       readonly redirectHost: string;
-    }) => Effect.Effect<IssuedMcpClientSession, ServerAuthInternalError>;
+      readonly clientId: string;
+    }) => Effect.Effect<IssuedMcpGrant, ServerAuthInternalError>;
+    readonly refreshGrant: (input: {
+      readonly refreshToken: Redacted.Redacted<string>;
+      readonly clientId: string;
+    }) => Effect.Effect<RefreshedMcpGrant, McpRefreshTokenInvalidError | ServerAuthInternalError>;
     readonly issueCliSession: (input: {
       readonly label: string;
     }) => Effect.Effect<IssuedMcpClientSession, ServerAuthInternalError>;
@@ -102,11 +153,36 @@ const toAuthMcpClient = (grant: AuthSessions.AuthMcpGrantRecord): AuthMcpClient 
   lastUsedAt: grant.lastConnectedAt,
 });
 
+const runtimeModeCeiling = (access: AuthMcpClientAccess) =>
+  access === "read-only" ? {} : { runtimeModeCeiling: access };
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const sessions = yield* SessionStore.SessionStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const refreshSigningKey = yield* ServerSecretStore.ServerSecretStore.pipe(
+    Effect.flatMap((secrets) => secrets.getOrCreateRandom(REFRESH_SIGNING_SECRET_NAME, 32)),
+    Effect.orDie,
+  );
   const lastUseWrites = yield* Ref.make(new Map<AuthSessionId, number>());
+
+  const signRefresh = (domain: string, payload: string) =>
+    signPayload(`${domain}.${payload}`, refreshSigningKey);
+  const refreshClientId = (clientId: string) => signRefresh("mcp-refresh-client", clientId);
+  const signRefreshToken = (claims: RefreshTokenClaims) => {
+    const body = encodeRefreshTokenPayload(claims);
+    return Redacted.make(
+      `${MCP_REFRESH_TOKEN_PREFIX}${body}.${signRefresh("mcp-refresh-token", body)}`,
+    );
+  };
+  const parseRefreshToken = (token: string): Option.Option<RefreshTokenClaims> => {
+    if (!token.startsWith(MCP_REFRESH_TOKEN_PREFIX)) return Option.none();
+    const [body, signature, extra] = token.slice(MCP_REFRESH_TOKEN_PREFIX.length).split(".");
+    if (!body || !signature || extra !== undefined) return Option.none();
+    return timingSafeEqualBase64Url(signature, signRefresh("mcp-refresh-token", body))
+      ? decodeRefreshTokenPayload(body)
+      : Option.none();
+  };
 
   const issue = (input: {
     readonly label: string;
@@ -115,6 +191,7 @@ const make = Effect.gen(function* () {
     readonly client: AuthClientMetadata;
     readonly mcpGrant: AuthSessions.AuthSessionMcpGrant;
     readonly ttl?: Duration.Duration;
+    readonly tokenTtl?: Duration.Duration;
   }) => {
     const ttl = input.ttl ?? MCP_CLIENT_SESSION_TTL;
     return sessions
@@ -123,19 +200,21 @@ const make = Effect.gen(function* () {
         method: "bearer-access-token",
         scopes: mcpClientScopes(input.access),
         ttl,
-        ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+        ...(input.tokenTtl === undefined ? {} : { tokenTtl: input.tokenTtl }),
+        ...runtimeModeCeiling(input.access),
         peerLink: input.peerLink,
         client: { ...input.client, label: input.label, deviceType: "bot" },
         mcpGrant: input.mcpGrant,
       })
       .pipe(
-        Effect.map((issued): IssuedMcpClientSession => {
+        Effect.map((issued) => {
           const expiresAt = DateTime.toUtc(issued.expiresAt);
           return {
             sessionId: issued.sessionId,
             token: issued.token,
             issuedAt: DateTime.subtract(expiresAt, { milliseconds: Duration.toMillis(ttl) }),
             expiresAt,
+            tokenExpiresAt: issued.tokenExpiresAt,
           };
         }),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
@@ -192,15 +271,105 @@ const make = Effect.gen(function* () {
   );
 
   const issueGrant: McpClients["Service"]["issueGrant"] = Effect.fn("McpClients.issueGrant")(
-    ({ redirectHost, ...input }) =>
-      issue({
+    function* ({ redirectHost, clientId, ...input }) {
+      const refreshable = !input.peerLink;
+      const issued = yield* issue({
         ...input,
+        ...(refreshable ? { ttl: MCP_OAUTH_GRANT_TTL, tokenTtl: MCP_OAUTH_ACCESS_TOKEN_TTL } : {}),
         mcpGrant: {
           credential: input.peerLink ? "peer-link" : "oauth",
           access: input.access,
           redirectHost,
+          refreshable,
         },
-      }),
+      });
+      return {
+        sessionId: issued.sessionId,
+        access: input.access,
+        token: issued.token,
+        expiresAt: issued.tokenExpiresAt,
+        refreshToken: refreshable
+          ? Option.some(
+              signRefreshToken({
+                sid: issued.sessionId,
+                gen: 0,
+                cid: refreshClientId(clientId),
+                exp: issued.expiresAt.epochMilliseconds,
+              }),
+            )
+          : Option.none(),
+      } satisfies IssuedMcpGrant;
+    },
+  );
+
+  const refreshGrant: McpClients["Service"]["refreshGrant"] = Effect.fn("McpClients.refreshGrant")(
+    function* ({ refreshToken, clientId }) {
+      const invalid = (reason: McpRefreshTokenInvalidError["reason"]) =>
+        new McpRefreshTokenInvalidError({ reason });
+      const parsed = parseRefreshToken(Redacted.value(refreshToken));
+      if (Option.isNone(parsed)) return yield* invalid("malformed");
+      const claims = parsed.value;
+      if (claims.cid !== refreshClientId(clientId)) return yield* invalid("another-client");
+      const now = yield* DateTime.now;
+      if (claims.exp <= now.epochMilliseconds) return yield* invalid("expired");
+      const failIssue = Effect.mapError(
+        (cause: unknown) => new ServerAuthSessionTokenIssueError({ cause }),
+      );
+      const rotated = yield* authSessions
+        .rotateMcpRefreshGeneration({
+          sessionId: claims.sid,
+          generation: claims.gen,
+          rotatedAt: now,
+        })
+        .pipe(failIssue);
+      const state = yield* authSessions
+        .getMcpRefreshState({ sessionId: claims.sid })
+        .pipe(failIssue);
+      if (
+        Option.isNone(state) ||
+        state.value.revokedAt !== null ||
+        state.value.expiresAt.epochMilliseconds <= now.epochMilliseconds
+      ) {
+        return yield* invalid("revoked");
+      }
+      const { generation, rotatedAt, access } = state.value;
+      const withinGrace =
+        claims.gen === generation - 1 &&
+        rotatedAt !== null &&
+        now.epochMilliseconds - rotatedAt.epochMilliseconds <
+          Duration.toMillis(MCP_REFRESH_GRACE_PERIOD);
+      if (!rotated && !withinGrace) {
+        yield* sessions
+          .revoke(claims.sid)
+          .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+        yield* Effect.logWarning("Revoked an outside agent that presented a stale refresh token.", {
+          sessionId: claims.sid,
+          presentedGeneration: claims.gen,
+          currentGeneration: generation,
+        });
+        return yield* invalid("reused");
+      }
+      const reissued = yield* sessions
+        .reissueToken({
+          sessionId: claims.sid,
+          ttl: MCP_OAUTH_ACCESS_TOKEN_TTL,
+          ...runtimeModeCeiling(access),
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            SessionStore.isSessionCredentialInvalidError(cause)
+              ? invalid("revoked")
+              : new ServerAuthSessionTokenIssueError({ cause }),
+          ),
+        );
+      return {
+        sessionId: claims.sid,
+        access,
+        token: reissued.token,
+        expiresAt: reissued.expiresAt,
+        refreshToken: signRefreshToken({ ...claims, gen: generation }),
+      } satisfies RefreshedMcpGrant;
+    },
   );
 
   const issueCliSession: McpClients["Service"]["issueCliSession"] = Effect.fn(
@@ -211,7 +380,12 @@ const make = Effect.gen(function* () {
       access: "full-access",
       peerLink: false,
       client: { deviceType: "bot" },
-      mcpGrant: { credential: "cli", access: "full-access", redirectHost: null },
+      mcpGrant: {
+        credential: "cli",
+        access: "full-access",
+        redirectHost: null,
+        refreshable: false,
+      },
     }),
   );
 
@@ -237,6 +411,7 @@ const make = Effect.gen(function* () {
                 credential: "personal-access-token",
                 access: input.access,
                 redirectHost: null,
+                refreshable: false,
               },
             });
           }),
@@ -289,7 +464,15 @@ const make = Effect.gen(function* () {
     Effect.withSpan("McpClients.list"),
   );
 
-  return McpClients.of({ authenticate, issueGrant, issueCliSession, createPat, revokePat, list });
+  return McpClients.of({
+    authenticate,
+    issueGrant,
+    refreshGrant,
+    issueCliSession,
+    createPat,
+    revokePat,
+    list,
+  });
 });
 
 export const layer = Layer.effect(McpClients, make);
