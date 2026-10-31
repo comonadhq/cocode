@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import * as NetService from "@cocode/shared/Net";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -128,7 +129,7 @@ export const layer = Layer.effect(
                 Ref.set(
                   preflightErrorRef,
                   Option.some(
-                    "Another CoCode server is using this distro's CoCode home, or an older background service is set up for it. Stop that server or pair with it, or try `cocode update` in the distro. If the older launcher cannot update, run `cocode service uninstall` and optionally reinstall with `cocode service install` from a current CLI in the distro. Use `npx cocode@latest` if `cocode` is missing or outdated, and pass `--base-dir` with the service's CoCode home to each command.",
+                    `Another CoCode server is using this distro's CoCode home, or an older background service is set up for it. Stop that server or pair with it, or try \`cocode update\` in the distro. If the older launcher cannot update, run \`cocode service uninstall\` and optionally reinstall with \`cocode service install\` from a current CLI in the distro. Use \`npx ${BRAND_NPM_PACKAGE}@latest\` if \`cocode\` is missing or outdated, and pass \`--base-dir\` with the service's CoCode home to each command.`,
                   ),
                 ),
               ),

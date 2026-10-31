@@ -97,7 +97,7 @@ or `--tailscale-serve`.
 
 If you run the server with `npx` rather than an installed `cocode`, there is
 nothing to update on the host: stop the server and relaunch it as
-`npx cocode@<client-version>` with the same subcommand and options.
+`npx @comonad/cocode@<client-version>` with the same subcommand and options.
 
 ## If an update fails
 
