@@ -329,7 +329,8 @@ const toolResult = (id: string, content: unknown): Block => ({
 });
 const texts = (content: typeof Content.Type) =>
   typeof content === "string" ? [content] : content.flatMap((block) => block.text ?? []);
-const isCoCodeName = (name: string) => name.startsWith(COCODE_PREFIX) || name.startsWith("mcp__cocode__");
+const isCoCodeName = (name: string) =>
+  name.startsWith(COCODE_PREFIX) || name.startsWith("mcp__cocode__");
 const hasTool = (tools: ReadonlyArray<ApiTool>, name: string) =>
   tools.some((tool) => tool.name === name);
 
@@ -408,7 +409,7 @@ const claudeQueryOptions = (model: Model, device = true) => {
     nativeThreadId: "mcp-tool-use-eval",
     resume: false,
     cwd: null,
-    mcpServers: { "cocode": { type: "http", url: "http://127.0.0.1/mcp" } },
+    mcpServers: { cocode: { type: "http", url: "http://127.0.0.1/mcp" } },
     deviceToolsAvailable: device,
   };
   return makeClaudeQueryOptions(input);
@@ -459,7 +460,10 @@ export const cocodeSubagentContext = async (model: Model, device = true) => {
  */
 const cocodeContextReport = (model: Model) => {
   const size = (chars: number) => `${chars} chars (~${Math.round(chars / 4)} tokens)`;
-  const descriptions = cocodeTools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
+  const descriptions = cocodeTools.reduce(
+    (sum, tool) => sum + valueText(tool.description).length,
+    0,
+  );
   const schemas = JSON.stringify(cocodeTools).length;
   return [
     `- CoCode context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : cocodeSystemAppend(model)).length)}`,
@@ -575,7 +579,7 @@ type Base = ReturnType<typeof buildBase> & {
 };
 
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
-const buildCodexBase = (
+export const buildCodexBase = (
   template: typeof ResponsesRequest.Type,
   options: {
     readonly model: Model;
@@ -850,7 +854,9 @@ export const buildMessages = (sample: Sample) => {
       const tool = findTool(base, call.tool);
       if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
       if (call.result === "default" && isDeviceTool(call.tool) && !sample.priorResults.has(call)) {
-        throw new Error(`${testCase.id}: prior ${call.tool} needs CoCode's result; run withDevices.`);
+        throw new Error(
+          `${testCase.id}: prior ${call.tool} needs CoCode's result; run withDevices.`,
+        );
       }
       return { ...call, id: `toolu_prior_${nextId++}`, name: tool.name, tool, prior: call };
     });

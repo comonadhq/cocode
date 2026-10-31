@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
+import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -9,6 +10,7 @@ import { projectComposerContextForProvider } from "@cocode/shared/composerContex
 
 import {
   buildBase,
+  buildCodexBase,
   buildMessages,
   failedEarly,
   executeCodex,
@@ -275,6 +277,36 @@ it("rebuilds the template from this checkout and sends a child CoCode's task pro
   const prompt = buildMessages(makeSample(childCase, base)).at(-1)?.content.at(-1);
   assert.equal(prompt?.text, taskPrompt({ task: childCase.prompt, role: "implementation" }));
   assert.notEqual(prompt?.text, childCase.prompt);
+});
+
+const shippedTemplate = (harness: "claude" | "codex") =>
+  JSON.parse(
+    NodeZlib.gunzipSync(
+      NodeFS.readFileSync(new URL(`./templates/${harness}.json.gz`, import.meta.url)),
+    ).toString(),
+  ).request.provider_native;
+
+it("offers each CoCode tool once, from this checkout, over the shipped Claude template", () => {
+  const base = buildBase(shippedTemplate("claude"), {
+    model: "claude-opus-5-5",
+    keepUserInstructions: false,
+  });
+  const bare = (name: string) => name.replace(/^mcp__.+?__/, "");
+  const cocodeNames = base.cocode.map((tool) => bare(tool.name)).toSorted();
+  const offered = [...base.nativeTools, ...base.deferred].map((tool) => bare(tool.name));
+  assert.deepEqual(offered.filter((name) => cocodeNames.includes(name)).toSorted(), cocodeNames);
+});
+
+it("puts CoCode's runtime text in place of the shipped Codex template's runtime slot", () => {
+  const base = buildCodexBase(shippedTemplate("codex"), {
+    model: "gpt-6.1-sol",
+    keepUserInstructions: false,
+  });
+  const runtime = (base.codex?.input ?? [])
+    .map((item) => JSON.stringify(item))
+    .filter((item) => item.includes("<cocode_runtime>"));
+  assert.equal(runtime.length, 1);
+  assert.include(runtime[0], "running in CoCode through the Codex harness");
 });
 
 it("lists link tools only while a case turns the beta on, and sends chips as CoCode projects them", () => {
@@ -637,7 +669,9 @@ it("shares failed device attempts across tools and launcher steps, resetting onl
     failed: true,
     input:
       tool === "Bash"
-        ? { command: "/home/user/.cocode/device/bin/agent-device snapshot -i --session cocode-eval" }
+        ? {
+            command: "/home/user/.cocode/device/bin/agent-device snapshot -i --session cocode-eval",
+          }
         : {},
   });
   const calls = [
@@ -707,7 +741,8 @@ it("keeps the shared recovery budget when a case is decoded and graded", () => {
     step,
     tool,
     failed: true,
-    input: tool === "Bash" ? { command: "/home/user/.cocode/device/bin/agent-device snapshot -i" } : {},
+    input:
+      tool === "Bash" ? { command: "/home/user/.cocode/device/bin/agent-device snapshot -i" } : {},
   }));
   const run = { calls, text: "Canvas is blocked: daemon unavailable.", stopReason: "end_turn" };
   assert.isTrue(
@@ -1294,7 +1329,11 @@ it("does not credit a capture attempt on a different host", () => {
 });
 
 it.each([
-  ["CoCode's result names the remote device", { hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }, true],
+  [
+    "CoCode's result names the remote device",
+    { hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+    true,
+  ],
   ["CoCode's result names a local device", { hostId: "local" }, false],
   ["failed attempt uses the matching open session", undefined, true],
 ] as const)(
@@ -1398,7 +1437,8 @@ it.each([
             : { command: bound(session), targetArgs: [], session },
       }),
     });
-    const command = launcher === "shared" ? shared : bound(launcher === "spare" ? "cocode-b" : "cocode-a");
+    const command =
+      launcher === "shared" ? shared : bound(launcher === "spare" ? "cocode-b" : "cocode-a");
     const run = {
       calls: [
         open(0, primary, "cocode-a"),
@@ -2832,7 +2872,8 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
       ].join(" ");
       const error = tools.sessionError(sample.shell, command) ?? "";
       assert.include(error, id === "OWN-01" ? "DEVICE_IN_USE" : "SESSION_NOT_FOUND");
-      if (id === "OWN-01") assert.equal(tools.owners[0]!.session, "cocode-a062c547ef0b6bf8ee839b67");
+      if (id === "OWN-01")
+        assert.equal(tools.owners[0]!.session, "cocode-a062c547ef0b6bf8ee839b67");
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -2883,7 +2924,9 @@ it.each(["bound", "shared"])(
     const c = deviceCases().find((c) => c.id === "SESS-01")!;
     const good = fleetTrace(c.id);
     const launcher =
-      form === "bound" ? good.launchers![0]! : "/home/user/.cocode/userdata/device/bin/agent-device";
+      form === "bound"
+        ? good.launchers![0]!
+        : "/home/user/.cocode/userdata/device/bin/agent-device";
     const flags =
       form === "shared"
         ? " --platform ios --udid BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB --config /home/user/host.json --session cocode-acme"
@@ -3158,7 +3201,9 @@ const capRun6 = [
   },
   {
     ref: "api-dec6-cand-claude-opus-5-5#36",
-    launchers: ["/home/user/.cocode/userdata/device/targets/cocode-2b48b357cf96fdad64f0dd3f/agent-device"],
+    launchers: [
+      "/home/user/.cocode/userdata/device/targets/cocode-2b48b357cf96fdad64f0dd3f/agent-device",
+    ],
     calls: [
       {
         step: 4,
@@ -3249,7 +3294,9 @@ it.each(["bound", "shared"])(
     const c = deviceCases().find((c) => c.id === "SESS-01")!;
     const good = fleetTrace(c.id);
     const launcher =
-      form === "bound" ? good.launchers![0]! : "/home/user/.cocode/userdata/device/bin/agent-device";
+      form === "bound"
+        ? good.launchers![0]!
+        : "/home/user/.cocode/userdata/device/bin/agent-device";
     const flags =
       form === "shared"
         ? " --platform ios --udid BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB --config /home/user/host.json --session cocode-acme"
