@@ -55,11 +55,9 @@ const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function
     return yield* run(environmentAuth);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
-        Layer.provide(ServerConfig.layer(config)),
-        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
-      ),
+      Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(Layer.provide(ServerConfig.layer(config))),
     ),
+    Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
   );
 });
 
@@ -323,12 +321,11 @@ const runWithMcpClients = Effect.fn("auth.runWithMcpClients")(function* <A, E, R
       Layer.mergeAll(
         McpClients.layer.pipe(Layer.provide(EnvironmentAuth.layerRuntime)),
         FetchHttpClient.layer,
-      ).pipe(
-        Layer.provide(ServerConfig.layer(config)),
-        Layer.provide(
-          Layer.succeed(References.MinimumLogLevel, options.quietLogs ? "Error" : config.logLevel),
-        ),
-      ),
+      ).pipe(Layer.provide(ServerConfig.layer(config))),
+    ),
+    Effect.provideService(
+      References.MinimumLogLevel,
+      options.quietLogs ? "Error" : config.logLevel,
     ),
   );
 });

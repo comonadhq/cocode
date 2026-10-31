@@ -87,6 +87,15 @@ const captureStdout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
+const captureStdoutLines = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  provideCliTestLayers(
+    Effect.gen(function* () {
+      const before = (yield* TestConsole.logLines).length;
+      yield* effect;
+      return (yield* TestConsole.logLines).slice(before);
+    }),
+  );
+
 const testDescriptor = {
   environmentId: "pair-test-environment",
   label: "pair-test",
@@ -581,10 +590,11 @@ describe("auth token create", () => {
       );
       expect(yield* listTokens).toEqual([]);
 
-      const token = yield* servedWith({ repositoryIdentity: true, mcpClients: true })(() =>
-        captureStdout(create),
+      const printed = yield* servedWith({ repositoryIdentity: true, mcpClients: true })(() =>
+        captureStdoutLines(create),
       );
-      expect(token).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
+      expect(printed).toHaveLength(1);
+      expect(printed[0]).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
       expect(yield* listTokens).toEqual([
         { label: "ci", credential: "personal-access-token", access: "read-only" },
       ]);
