@@ -76,7 +76,8 @@ export const BRAND_PALETTE = {
 } as const;
 
 export const BRAND_ACCENT = {
-  light: BRAND_PALETTE.ring,
+  light: "#3B82F6",
+  dark: BRAND_PALETTE.ring,
 } as const;
 
 /** White mark on black for every channel. */
@@ -97,6 +98,9 @@ export function renderBrandThemeCss(): string {
   return `/* Generated from packages/shared/src/brand.ts by scripts/generate-cocode-brand-assets.mjs. */
 :root {
   --brand-accent: ${BRAND_ACCENT.light};
+}
+.dark {
+  --brand-accent: ${BRAND_ACCENT.dark};
 }
 `;
 }
