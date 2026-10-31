@@ -159,3 +159,21 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     </div>
   );
 });
+
+export function ProviderDownEmptyState({
+  onOpenProviderSetup,
+  status,
+}: {
+  onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
+  status: ServerProvider;
+}) {
+  return (
+    <div className="flex max-w-sm flex-col items-center gap-3 px-6 text-center">
+      <p className="text-sm font-medium text-foreground">{providerStatusLabel(status)}</p>
+      <p className="line-clamp-3 text-sm text-muted-foreground">
+        {getProviderStatusMessage(status)}
+      </p>
+      <Button onClick={() => onOpenProviderSetup(status.instanceId)}>Open provider settings</Button>
+    </div>
+  );
+}

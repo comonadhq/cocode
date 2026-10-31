@@ -232,7 +232,7 @@ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidErro
 import { toastManager } from "../ui/toast";
 import { PlayIcon } from "lucide-react";
 import { proposedPlanTitle } from "@cocode/shared/proposedPlanText";
-import { hasProviderSetup } from "./ProviderStatusBanner";
+import { hasProviderSetup, providerBlocksComposer } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@cocode/contracts/settings";
 import {
@@ -918,7 +918,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry?.snapshot,
     selectedModel,
   );
+  const providerDown = providerBlocksComposer(selectedProviderEntry?.snapshot);
   const sendDisabledReason =
+    (providerDown ? "The provider isn't running." : null) ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? "Select at least one model." : null) ??
     (activePendingProgress
