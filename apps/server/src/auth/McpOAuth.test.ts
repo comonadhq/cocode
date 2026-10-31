@@ -11,6 +11,7 @@ import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -24,6 +25,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -34,16 +36,26 @@ class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.mcpOAuth) {}
 
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-test-" });
-const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+const layerAuth = McpClients.layer.pipe(
+  Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provide(Sqlite.layerMemory),
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
   Layer.provide(layerConfig),
 );
-const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void) =>
+interface RouteServices {
+  readonly auth: EnvironmentAuth.EnvironmentAuth["Service"];
+  readonly clients: McpClients.McpClients["Service"];
+}
+
+const makeLayerRoutes = (capture: (services: RouteServices) => void) =>
   Layer.mergeAll(
     Layer.effectDiscard(
-      EnvironmentAuth.EnvironmentAuth.pipe(Effect.tap((auth) => Effect.sync(() => capture(auth)))),
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const clients = yield* McpClients.McpClients;
+        capture({ auth, clients });
+      }),
     ),
     HttpApiBuilder.layer(AuthTestApi).pipe(
       Layer.provide(AuthHttp.layer),
@@ -56,7 +68,7 @@ const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Servic
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
   ).pipe(
-    Layer.provideMerge(layerEnvironmentAuth),
+    Layer.provideMerge(layerAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
       HttpPlatform.layer.pipe(
@@ -87,14 +99,18 @@ const form = (body: Record<string, string>) => ({
 type Handler = (request: Request) => Effect.Effect<Response>;
 
 const withRoutes = <A, E>(
-  use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
+  use: (
+    handler: Handler,
+    auth: EnvironmentAuth.EnvironmentAuth["Service"],
+    clients: McpClients.McpClients["Service"],
+  ) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const crypto = yield* Crypto.Crypto;
     const context = Context.make(Crypto.Crypto, crypto);
-    let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
-    const layerRoutes = makeLayerRoutes((auth) => {
-      routerAuth = auth;
+    let routeServices = Option.none<RouteServices>();
+    const layerRoutes = makeLayerRoutes((services) => {
+      routeServices = Option.some(services);
     });
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
@@ -102,7 +118,10 @@ const withRoutes = <A, E>(
         Effect.gen(function* () {
           const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
           yield* handler(at("/.well-known/oauth-authorization-server"));
-          return yield* use(handler, routerAuth!);
+          return yield* Option.match(routeServices, {
+            onNone: () => Effect.die("The routes started without their auth services."),
+            onSome: (services) => use(handler, services.auth, services.clients),
+          });
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
@@ -243,7 +262,7 @@ it.live("registers loopback and https clients and never redirects for an unverif
 );
 
 it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
-  withRoutes((handler, auth) =>
+  withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
       const pairing = yield* auth.issuePairingCredential();
@@ -293,7 +312,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
 
       expect((yield* exchange(verifier)).status).toBe(400);
 
-      const client = yield* auth.authenticateMcpClient(
+      const client = yield* clients.authenticate(
         HttpServerRequest.fromWeb(
           at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
         ),
@@ -316,7 +335,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
 );
 
 it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>
-  withRoutes((handler, auth) =>
+  withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
       const callbackUrl = "https://bot.example/oauth/callback";
       const registered = yield* handler(
@@ -367,7 +386,7 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
       );
       expect(tokenResponse.status).toBe(200);
       const token = (yield* json<unknown>(tokenResponse)) as { access_token: string };
-      const signedIn = yield* auth.authenticateMcpClient(
+      const signedIn = yield* clients.authenticate(
         HttpServerRequest.fromWeb(
           at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
         ),
@@ -413,7 +432,7 @@ it.live("rejects a wrong PKCE verifier and spends the code", () =>
 it.live(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
-    withRoutes((handler, auth) =>
+    withRoutes((handler, auth, clients) =>
       Effect.gen(function* () {
         const clientId = yield* registeredClientId(handler);
         const params = authorizeParams(clientId);
@@ -477,7 +496,7 @@ it.live(
           ),
         ).pipe(Effect.flatMap(json<{ access_token: string; scope: string }>));
         expect(readOnlyToken.scope).toBe("orchestration:read");
-        const readOnlyClient = yield* auth.authenticateMcpClient(
+        const readOnlyClient = yield* clients.authenticate(
           HttpServerRequest.fromWeb(
             at("/mcp", { headers: { authorization: `Bearer ${readOnlyToken.access_token}` } }),
           ),

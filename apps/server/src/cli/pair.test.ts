@@ -494,6 +494,34 @@ describe("auth scope options", () => {
   );
 });
 
+describe("auth session issue --subject", () => {
+  it.effect("refuses mcp-client, which only MCP sign-in issues, and writes no session", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(
+        NodePath.join(NodeOS.tmpdir(), "cocode-cli-mcp-subject-test-"),
+      );
+      const error = yield* runCli([
+        "auth",
+        "session",
+        "issue",
+        "--base-dir",
+        baseDir,
+        "--subject",
+        "mcp-client",
+      ]).pipe(Effect.provide(layerCliRuntime), Effect.flip);
+
+      assert.equal(
+        error.message,
+        "The mcp-client subject belongs to outside agents. They sign in at /mcp.",
+      );
+      const listOutput = yield* captureStdout(
+        runCli(["auth", "session", "list", "--base-dir", baseDir, "--json"]),
+      );
+      assert.deepEqual(JSON.parse(listOutput), []);
+    }),
+  );
+});
+
 describe("auth pairing create --base-url", () => {
   it.effect.each(["192.168.1.5:3773", "localhost:3773", "ftp://localhost:3773"])(
     "rejects %s before issuing a token",

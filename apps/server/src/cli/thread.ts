@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as McpClients from "../auth/McpClients.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
@@ -215,15 +216,9 @@ const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E,
     }
     const origin = runtimeState.value.origin;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const mcpClients = yield* McpClients.McpClients;
     const issued = yield* Effect.acquireRelease(
-      environmentAuth.issueMcpClientSession({
-        label: "cocode thread cli",
-        // The CLI runs as the machine's owner. New threads still start at
-        // the project's default mode, never at this ceiling by default.
-        access: "full-access",
-        peerLink: false,
-        client: { deviceType: "bot" },
-      }),
+      mcpClients.issueCliSession({ label: "cocode thread cli" }),
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
     );
@@ -236,7 +231,8 @@ const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E,
   }).pipe(
     Effect.scoped,
     Effect.provide(
-      EnvironmentAuth.layerRuntime.pipe(
+      McpClients.layer.pipe(
+        Layer.provideMerge(EnvironmentAuth.layerRuntime),
         Layer.provide(ServerConfig.layer(config)),
         Layer.provide(Layer.succeed(References.MinimumLogLevel, config.logLevel)),
       ),

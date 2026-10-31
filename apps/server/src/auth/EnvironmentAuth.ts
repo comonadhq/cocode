@@ -1,7 +1,6 @@
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
-  AuthOrchestrationOperateScope,
   AuthStandardClientScopes,
   type AuthAccessTokenResult,
   type AuthBrowserSessionResult,
@@ -70,16 +69,7 @@ export interface IssuedBearerSession {
 }
 
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
-const MCP_CLIENT_SUBJECT = "mcp-client";
-const MCP_CLIENT_SESSION_TTL = Duration.days(30);
-
-export interface McpClientSession {
-  readonly sessionId: AuthSessionId;
-  readonly label: string;
-  readonly access: AuthMcpClientAccess;
-  /** Another CoCode environment's link, whose work here stays within it. */
-  readonly peerLink: boolean;
-}
+export const MCP_CLIENT_SUBJECT = "mcp-client";
 
 export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
@@ -179,6 +169,15 @@ export class ServerAuthSessionTokenIssueError extends Schema.TaggedError<ServerA
 ) {
   override get message(): string {
     return "Failed to issue session token.";
+  }
+}
+
+export class ServerAuthReservedSubjectError extends Schema.TaggedError<ServerAuthReservedSubjectError>()(
+  "ServerAuthReservedSubjectError",
+  {},
+) {
+  override get message(): string {
+    return `The ${MCP_CLIENT_SUBJECT} subject belongs to outside agents. They sign in at /mcp.`;
   }
 }
 
@@ -501,7 +500,10 @@ export class EnvironmentAuth extends Context.Service<
       readonly subject?: string;
       readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly label?: string;
-    }) => Effect.Effect<IssuedBearerSession, ServerAuthInternalError>;
+    }) => Effect.Effect<
+      IssuedBearerSession,
+      ServerAuthReservedSubjectError | ServerAuthInternalError
+    >;
     readonly listSessions: () => Effect.Effect<
       ReadonlyArray<AuthClientSession>,
       ServerAuthInternalError
@@ -533,22 +535,6 @@ export class EnvironmentAuth extends Context.Service<
     readonly issueStartupPairingUrl: (
       baseUrl: string,
     ) => Effect.Effect<string, ServerAuthInternalError>;
-    readonly authenticateMcpClient: (
-      request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpClientSession, ServerAuthCredentialError | ServerAuthInternalError>;
-    readonly issueMcpClientSession: (input: {
-      readonly label: string;
-      readonly access: AuthMcpClientAccess;
-      readonly peerLink: boolean;
-      readonly client: AuthClientMetadata;
-    }) => Effect.Effect<
-      {
-        readonly sessionId: AuthSessionId;
-        readonly token: string;
-        readonly expiresAt: DateTime.DateTime;
-      },
-      ServerAuthInternalError
-    >;
     /** Spends a code covering all granted scopes. Rejects desktop grants and leaves refused proof-bound codes unspent. */
     readonly consumeMcpApprovalCode: (
       code: string,
@@ -608,7 +594,7 @@ const rejectMcpClientAudience = <S extends { readonly subject: string }>(session
       ).pipe(Effect.tap(() => Effect.logWarning("Rejected an MCP client session outside /mcp.")))
     : Effect.succeed(session);
 
-const mapSessionVerificationErrors = <A, R>(
+export const mapSessionVerificationErrors = <A, R>(
   effect: Effect.Effect<A, SessionStore.SessionCredentialError, R>,
 ): Effect.Effect<A, ServerAuthInvalidCredentialError | ServerAuthInternalError, R> =>
   effect.pipe(
@@ -619,7 +605,7 @@ const mapSessionVerificationErrors = <A, R>(
     ),
   );
 
-function parseBearerToken(request: HttpServerRequest.HttpServerRequest): string | null {
+export function parseBearerToken(request: HttpServerRequest.HttpServerRequest): string | null {
   const header = request.headers["authorization"];
   if (typeof header !== "string" || !header.startsWith(AUTHORIZATION_PREFIX)) {
     return null;
@@ -1076,10 +1062,16 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
 
-  const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
-    sessions
+  const issueSession: EnvironmentAuth["Service"]["issueSession"] = Effect.fn(
+    "EnvironmentAuth.issueSession",
+  )(function* (input) {
+    const subject = input?.subject ?? DEFAULT_SESSION_SUBJECT;
+    if (subject === MCP_CLIENT_SUBJECT) {
+      return yield* new ServerAuthReservedSubjectError({});
+    }
+    const issued = yield* sessions
       .issue({
-        subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
+        subject,
         method: "bearer-access-token",
         scopes: input?.scopes ?? AuthStandardClientScopes,
         client: {
@@ -1088,22 +1080,17 @@ export const make = Effect.gen(function* () {
         },
         ...(input?.ttl ? { ttl: input.ttl } : {}),
       })
-      .pipe(
-        Effect.map(
-          (issued) =>
-            ({
-              sessionId: issued.sessionId,
-              token: issued.token,
-              method: "bearer-access-token",
-              scopes: issued.scopes,
-              subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
-              client: issued.client,
-              expiresAt: DateTime.toUtc(issued.expiresAt),
-            }) satisfies IssuedBearerSession,
-        ),
-        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-        Effect.withSpan("EnvironmentAuth.issueSession"),
-      );
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })));
+    return {
+      sessionId: issued.sessionId,
+      token: issued.token,
+      method: "bearer-access-token",
+      scopes: issued.scopes,
+      subject,
+      client: issued.client,
+      expiresAt: DateTime.toUtc(issued.expiresAt),
+    } satisfies IssuedBearerSession;
+  });
 
   const listSessions: EnvironmentAuth["Service"]["listSessions"] = () =>
     sessions.listActive().pipe(
@@ -1285,52 +1272,6 @@ export const make = Effect.gen(function* () {
       return yield* authenticateRequest(request);
     });
 
-  const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
-    const token = parseBearerToken(request);
-    if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
-    return sessions.verify(token).pipe(
-      mapSessionVerificationErrors,
-      Effect.flatMap((session) =>
-        session.subject === MCP_CLIENT_SUBJECT && session.method === "bearer-access-token"
-          ? Effect.succeed({
-              sessionId: session.sessionId,
-              label: session.client.label ?? "MCP client",
-              access: session.scopes.includes(AuthOrchestrationOperateScope)
-                ? (session.runtimeModeCeiling ?? "approval-required")
-                : "read-only",
-              peerLink: session.peerLink === true,
-            } satisfies McpClientSession)
-          : Effect.fail(
-              new ServerAuthInvalidCredentialError({
-                diagnostic: "Only MCP client sessions are accepted here.",
-              }),
-            ),
-      ),
-      Effect.withSpan("EnvironmentAuth.authenticateMcpClient"),
-    );
-  };
-
-  const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) =>
-    sessions
-      .issue({
-        subject: MCP_CLIENT_SUBJECT,
-        method: "bearer-access-token",
-        scopes: mcpClientScopes(input.access),
-        ttl: MCP_CLIENT_SESSION_TTL,
-        ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
-        peerLink: input.peerLink,
-        client: { ...input.client, label: input.label, deviceType: "bot" },
-      })
-      .pipe(
-        Effect.map((issued) => ({
-          sessionId: issued.sessionId,
-          token: issued.token,
-          expiresAt: issued.expiresAt,
-        })),
-        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-        Effect.withSpan("EnvironmentAuth.issueMcpClientSession"),
-      );
-
   const authenticateBrowserSession: EnvironmentAuth["Service"]["authenticateBrowserSession"] = (
     request,
   ) => {
@@ -1388,8 +1329,6 @@ export const make = Effect.gen(function* () {
     authenticateWebSocketUpgrade,
     issueWebSocketTicket,
     issueStartupPairingUrl,
-    authenticateMcpClient,
-    issueMcpClientSession,
     consumeMcpApprovalCode,
     authenticateBrowserSession,
   });
