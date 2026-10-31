@@ -453,10 +453,130 @@ jobs:
       cli_archive: true
       launch_check: false
 
+  cli_linux:
+    name: CLI Linux ${{ matrix.arch }}
+    needs: [preflight, relay_public_config, build_bundle]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+    env:
+      COCODE_SUPABASE_URL: ${{ needs.relay_public_config.outputs.supabase_url }}
+      COCODE_SUPABASE_PUBLISHABLE_KEY: ${{ needs.relay_public_config.outputs.supabase_publishable_key }}
+      COCODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Download dependency verification
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-dependency-verification
+          path: ${{ runner.temp }}/pnpm-metadata
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=cocode... --filter=@cocode/scripts...
+        env:
+          pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
+
+      - name: Cache resource monitor
+        id: resource_monitor_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: native/resource-monitor/target/${{ matrix.rust_target }}/release/cocode-resource-monitor
+          key: resource-monitor-${{ matrix.rust_target }}-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**') }}
+
+      - name: Setup Rust
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.rust_target }}
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
+
+      - name: Download JS bundle
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: js-bundle
+          path: apps
+
+      - name: Build resource monitor
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "${{ matrix.rust_target }}"
+
+      - name: Apply web client branding
+        run: node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+
+      - name: Build CLI single-executable
+        env:
+          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'vahaah/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+
+      - name: Stage resource monitor for the CLI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          target_dir="$RUNNER_TEMP/cli-resource-monitor/linux-${{ matrix.arch }}"
+          mkdir -p "$target_dir"
+          cp "native/resource-monitor/target/${{ matrix.rust_target }}/release/cocode-resource-monitor" "$target_dir/cocode-resource-monitor"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install patchelf and libatomic
+        run: sudo apt-get update && sudo apt-get install -y patchelf libatomic1
+
+      - name: Build CLI archive
+        run: |
+          node scripts/build-cli-archive.ts \
+            --platform linux \
+            --arch "${{ matrix.arch }}" \
+            --version "${{ needs.preflight.outputs.version }}" \
+            --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            --output-dir release-cli
+
+      - name: Smoke-test CLI archive
+        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ needs.preflight.outputs.version }}"
+
+      - name: Upload CLI archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: release-cli/*
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [preflight, relay_public_config, quality, test, test_web, test_server, desktop_mac_arm64]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' }}
+    needs:
+      [
+        preflight,
+        relay_public_config,
+        quality,
+        test,
+        test_web,
+        test_server,
+        desktop_mac_arm64,
+        cli_linux,
+      ]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.cli_linux.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -536,6 +656,8 @@ jobs:
             "CoCode-${VERSION}-arm64.zip.blockmap"
             "latest-mac.yml"
             "cocode-${VERSION}-darwin-arm64.tar.gz"
+            "cocode-${VERSION}-linux-x64.tar.gz"
+            "cocode-${VERSION}-linux-arm64.tar.gz"
             "SHA256SUMS"
           )
           missing=()
@@ -629,12 +751,16 @@ jobs:
           import base64, hashlib, os, pathlib, re, subprocess, sys
           version = os.environ["VERSION"]
           tag = os.environ["TAG"]
+          archives = [
+              f"cocode-{version}-{key}.tar.gz"
+              for key in ("darwin-arm64", "linux-x64", "linux-arm64")
+          ]
           expected = {
               f"CoCode-{version}-arm64.dmg",
               f"CoCode-{version}-arm64.zip",
               f"CoCode-{version}-arm64.zip.blockmap",
               "latest-mac.yml",
-              f"cocode-{version}-darwin-arm64.tar.gz",
+              *archives,
               "SHA256SUMS",
           }
           names = subprocess.check_output(
@@ -649,9 +775,8 @@ jobs:
           dest = pathlib.Path("assets")
           dest.mkdir()
           subprocess.check_call(["gh", "release", "download", tag, "--dir", str(dest), "--clobber"])
-          archive = f"cocode-{version}-darwin-arm64.tar.gz"
           sums = subprocess.check_output(["sha256sum", "-c", "SHA256SUMS"], cwd=dest, text=True)
-          if "OK" not in sums or archive not in sums:
+          if any(f"{archive}: OK" not in sums for archive in archives):
               sys.exit(sums)
           zip_name = f"CoCode-{version}-arm64.zip"
           digest = base64.b64encode(hashlib.sha512((dest / zip_name).read_bytes()).digest()).decode()

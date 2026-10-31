@@ -25,20 +25,21 @@ curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_ACCESS_TOKEN=<token> s
 ```
 
 `install.sh` itself is a public bootstrap; it downloads nothing without the
-token. It installs `cocode` to `~/.local/bin` and only supports macOS on Apple
-silicon. Set `COCODE_VERSION` to pin an exact version. `cocode update` and the
+token. It installs `cocode` to `~/.local/bin`. It supports macOS on Apple silicon
+and Linux on x64 and arm64 with glibc. It does not support musl systems such as
+Alpine. Set `COCODE_VERSION` to pin an exact version. `cocode update` and the
 background service authenticate with the token from `cocode connect`, or with
 `COCODE_ACCESS_TOKEN`.
 
-| Task                                      | Command                                                                     |
-| ----------------------------------------- | --------------------------------------------------------------------------- |
-| Start the server and open the web app     | `cocode`                                                                    |
-| Start the server without a browser        | `cocode serve`                                                              |
-| Use it from your other devices            | `cocode up` ([details](./remote-access.md))                                 |
-| Keep it running in the background (macOS) | `cocode service install` ([details](./background-service.md))               |
-| Move to the newest release                | `cocode update`                                                             |
-| Reclaim database space                    | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
-| Remove it again                           | `cocode uninstall`                                                          |
+| Task                                  | Command                                                                     |
+| ------------------------------------- | --------------------------------------------------------------------------- |
+| Start the server and open the web app | `cocode`                                                                    |
+| Start the server without a browser    | `cocode serve`                                                              |
+| Use it from your other devices        | `cocode up` ([details](./remote-access.md))                                 |
+| Keep it running in the background     | `cocode service install` ([details](./background-service.md))               |
+| Move to the newest release            | `cocode update`                                                             |
+| Reclaim database space                | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
+| Remove it again                       | `cocode uninstall`                                                          |
 
 Run `cocode help` or `cocode --help` for the full reference. To start in a new working
 directory, use an explicit path such as `cocode ./my-project`. A bare directory name
@@ -50,8 +51,9 @@ for an independent server.
 
 ## Desktop app
 
-The desktop app is macOS on Apple silicon. It updates itself from the release
-feed while you are signed in. There is one stable release. To downgrade, install
+The desktop app is macOS on Apple silicon. There is no Linux desktop app, so
+use the command line on Linux. The app updates itself from the release feed
+while you are signed in. There is one stable release. To downgrade, install
 an older release by hand from a signed-in session. GitHub Releases are private;
 the app does not download them directly.
 
@@ -140,5 +142,5 @@ For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Running in the background](./background-service.md): keep a macOS host available.
+- [Running in the background](./background-service.md): keep a host available.
 - [Updating CoCode](./updating.md): update the app and connected servers.
