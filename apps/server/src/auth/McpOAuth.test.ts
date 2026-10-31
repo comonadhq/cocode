@@ -295,6 +295,33 @@ it.live("the approval details give a peer link its 30-day lifetime", () =>
   ),
 );
 
+it.live(
+  "registers the refresh grant for agents and only the code grant older environments read for peer links",
+  () =>
+    withRoutes((handler) =>
+      Effect.gen(function* () {
+        const grantTypes = (softwareId: Option.Option<string>) =>
+          handler(
+            postJson("/oauth/mcp/register", {
+              client_name: "Studio Mac",
+              redirect_uris: [REDIRECT],
+              ...Option.match(softwareId, {
+                onNone: () => ({}),
+                onSome: (software_id) => ({ software_id }),
+              }),
+            }),
+          ).pipe(
+            Effect.flatMap(json<{ grant_types: unknown }>),
+            Effect.map((body) => body.grant_types),
+          );
+        expect(yield* grantTypes(Option.none())).toEqual(["authorization_code", "refresh_token"]);
+        expect(yield* grantTypes(Option.some(MCP_PEER_LINK_SOFTWARE_ID))).toEqual([
+          "authorization_code",
+        ]);
+      }),
+    ),
+);
+
 it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth, clients) =>
     Effect.gen(function* () {
