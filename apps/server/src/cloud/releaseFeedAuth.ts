@@ -8,18 +8,20 @@ import { CloudCliTokenManager } from "./CliTokenManager.ts";
 
 const RELEASE_ACCESS_TOKEN_ENV = "COCODE_ACCESS_TOKEN";
 
-/** COCODE_ACCESS_TOKEN, else this machine's CoCode sign-in (`cocode connect`). */
+/** This machine's refreshable CoCode sign-in (`cocode connect`), else COCODE_ACCESS_TOKEN. */
 export const resolveReleaseFeedToken = Effect.gen(function* () {
+  const manager = yield* Effect.serviceOption(CloudCliTokenManager);
+  const fromConnect = Option.isSome(manager)
+    ? yield* manager.value.getExisting.pipe(
+        Effect.map(Option.map((token) => token.accessToken)),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      )
+    : Option.none<string>();
+  if (Option.isSome(fromConnect)) return fromConnect;
   const fromEnv = Option.getOrUndefined(
     yield* Config.String(RELEASE_ACCESS_TOKEN_ENV).pipe(Config.option),
   )?.trim();
-  if (fromEnv) return Option.some(fromEnv);
-  const manager = yield* Effect.serviceOption(CloudCliTokenManager);
-  if (Option.isNone(manager)) return Option.none<string>();
-  return yield* manager.value.getExisting.pipe(
-    Effect.map(Option.map((token) => token.accessToken)),
-    Effect.orElseSucceed(() => Option.none<string>()),
-  );
+  return fromEnv ? Option.some(fromEnv) : Option.none<string>();
 }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
 export function authorizeReleaseFeedRequests(

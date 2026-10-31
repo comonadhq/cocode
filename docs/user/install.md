@@ -85,8 +85,8 @@ COCODE_ACCESS_TOKEN=<token> npx @comonad/cocode@<version> --version
 ```
 
 Do not set `COCODE_ACCESS_TOKEN` for a server that keeps running. The token is
-short-lived, and the server uses it instead of your `cocode connect` sign-in.
-When the token expires, the downloads that the server starts fail.
+short-lived. A server with no `cocode connect` sign-in uses it for downloads,
+and they fail when it expires.
 
 The npm package supports the same platforms as `install.sh`. On Windows, run it
 inside WSL.
