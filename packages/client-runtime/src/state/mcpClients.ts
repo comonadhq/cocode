@@ -1,4 +1,10 @@
-import { type AuthMcpClient, type AuthSessionId, WS_METHODS } from "@cocode/contracts";
+import {
+  type AuthCreateMcpPatInput,
+  type AuthMcpClient,
+  type AuthSessionId,
+  type EnvironmentId,
+  WS_METHODS,
+} from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
@@ -13,7 +19,30 @@ import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { createEnvironmentCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
-const REVOKE_TIMEOUT_MS = 8_000;
+const REQUEST_TIMEOUT_MS = 8_000;
+
+const connectedAuthPost = Effect.fn("clientRuntime.state.mcpClientsConnectedAuthPost")(function* (
+  environmentId: EnvironmentId,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+  if (Option.isNone(prepared)) {
+    return yield* new EnvironmentRpcUnavailableError({
+      environmentId,
+      message: "The environment is not connected.",
+    });
+  }
+  return {
+    prepared: prepared.value,
+    signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
+    remoteAuthorization: yield* Effect.serviceOption(
+      RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+    ),
+    group: "auth" as const,
+    method: "POST" as const,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  };
+});
 
 export function createMcpClientEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -32,29 +61,30 @@ export function createMcpClientEnvironmentAtoms<R, E>(
         registry,
         environmentId,
       ) {
-        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
-        if (Option.isNone(prepared)) {
-          return yield* new EnvironmentRpcUnavailableError({
-            environmentId,
-            message: "The environment is not connected.",
-          });
-        }
         const { revoked } = yield* executeAuthenticatedEnvironmentHttpRequest({
-          prepared: prepared.value,
-          signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
-          remoteAuthorization: yield* Effect.serviceOption(
-            RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
-          ),
-          group: "auth",
-          method: "POST",
+          ...(yield* connectedAuthPost(environmentId)),
           url: (urls) => urls.revokeClient(),
-          timeoutMs: REVOKE_TIMEOUT_MS,
           request: ({ client, headers }) =>
             client.revokeClient({ headers, payload: { sessionId } }),
         });
         registry.refresh(list({ environmentId, input: {} }));
         return revoked;
+      }),
+    }),
+    createToken: createEnvironmentCommand(runtime, {
+      label: "environment-data:mcp-clients:create-token",
+      execute: Effect.fn("clientRuntime.state.createMcpPat")(function* (
+        input: AuthCreateMcpPatInput,
+        registry,
+        environmentId,
+      ) {
+        const created = yield* executeAuthenticatedEnvironmentHttpRequest({
+          ...(yield* connectedAuthPost(environmentId)),
+          url: (urls) => urls.createMcpPat(),
+          request: ({ client, headers }) => client.createMcpPat({ headers, payload: input }),
+        });
+        registry.refresh(list({ environmentId, input: {} }));
+        return created;
       }),
     }),
   };

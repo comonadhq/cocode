@@ -452,10 +452,13 @@ export const AuthMcpClientList = Schema.Struct({
 export type AuthMcpClientList = typeof AuthMcpClientList.Type;
 
 export const MCP_PAT_PREFIX = "cocode_pat_";
-const MCP_PAT_DEFAULT_TTL_DAYS = 30;
+export const MCP_PAT_DEFAULT_TTL_DAYS = 30;
+export const MCP_PAT_MAX_TTL_DAYS = 365;
 export const MCP_PAT_ACTIVE_LIMIT = 25;
 
-export const AuthMcpPatTtlDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }));
+export const AuthMcpPatTtlDays = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MCP_PAT_MAX_TTL_DAYS }),
+);
 
 export const AuthCreateMcpPatInput = Schema.Struct({
   label: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_CLIENT_LABEL_MAX_LENGTH)),

@@ -114,3 +114,62 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
     docsUrl: "https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization",
   },
 ];
+
+export const MCP_TOKEN_ENV_VAR = "COCODE_TOKEN";
+const MCP_TOKEN_HEADERS = { Authorization: `Bearer \${env:${MCP_TOKEN_ENV_VAR}}` };
+
+interface McpTokenSetup {
+  readonly id: string;
+  readonly name: string;
+  readonly setup: McpClientSetup;
+}
+
+export const MCP_TOKEN_SETUPS: ReadonlyArray<McpTokenSetup> = [
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    setup: {
+      _tag: "Commands",
+      commands: (mcpUrl) =>
+        `claude mcp add --transport http cocode ${mcpUrl} --header "Authorization: Bearer $${MCP_TOKEN_ENV_VAR}"`,
+    },
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    setup: {
+      _tag: "ConfigFile",
+      file: "~/.codex/config.toml",
+      config: (mcpUrl) =>
+        `[mcp_servers.cocode]\nurl = ${JSON.stringify(mcpUrl)}\nbearer_token_env_var = "${MCP_TOKEN_ENV_VAR}"`,
+    },
+  },
+  {
+    id: "cursor",
+    name: "Cursor",
+    setup: {
+      _tag: "ConfigFile",
+      file: "mcp.json",
+      config: (mcpUrl) =>
+        JSON.stringify(
+          { mcpServers: { cocode: { url: mcpUrl, headers: MCP_TOKEN_HEADERS } } },
+          null,
+          2,
+        ),
+    },
+  },
+  {
+    id: "vscode",
+    name: "VS Code",
+    setup: {
+      _tag: "ConfigFile",
+      file: ".vscode/mcp.json",
+      config: (mcpUrl) =>
+        JSON.stringify(
+          { servers: { cocode: { type: "http", url: mcpUrl, headers: MCP_TOKEN_HEADERS } } },
+          null,
+          2,
+        ),
+    },
+  },
+];

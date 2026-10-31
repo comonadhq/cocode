@@ -11,30 +11,38 @@ import {
   AuthAccessWriteScope,
   AuthSessionId,
   EnvironmentId,
+  type AuthCreateMcpPatInput,
+  type AuthCreateMcpPatResult,
   type AuthEnvironmentScope,
   type AuthMcpClient,
   type AuthMcpClientList,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const fake = vi.hoisted(() => ({
   listsAgents: true,
+  connectedOverLan: false,
   scopes: new Set<string>(),
   revoked: new Array<readonly [string, string]>(),
+  created: new Array<readonly [string, unknown]>(),
 }));
 
 function setup(input: {
   readonly listsAgents: boolean;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly connectedOverLan?: boolean;
 }) {
   fake.listsAgents = input.listsAgents;
+  fake.connectedOverLan = input.connectedOverLan ?? false;
   fake.scopes = new Set(input.scopes);
   fake.revoked = [];
+  fake.created = [];
   const registry = AtomRegistry.make();
   return {
     registry,
@@ -53,7 +61,8 @@ vi.mock("../../../state/environments", async (importOriginal) => ({
 }));
 vi.mock("../../../state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../state/session")>()),
-  usePreparedConnection: () => Option.none(),
+  usePreparedConnection: () =>
+    fake.connectedOverLan ? Option.some({ target: DESK_LAN.target }) : Option.none(),
   useEnvironmentScope: (_environmentId: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     fake.scopes.has(scope),
 }));
@@ -66,6 +75,13 @@ vi.mock("../../../state/mcpClients", () => ({
         registry: AtomRegistry.AtomRegistry,
         target: { readonly environmentId: EnvironmentId; readonly input: AuthSessionId },
       ) => revokeOnEnvironment(registry, target),
+    },
+    createToken: {
+      label: "create access token",
+      run: (
+        _registry: AtomRegistry.AtomRegistry,
+        target: { readonly environmentId: EnvironmentId; readonly input: AuthCreateMcpPatInput },
+      ) => createTokenOnEnvironment(target),
     },
   },
 }));
@@ -167,6 +183,26 @@ function revokeOnEnvironment(
   return Promise.resolve(AsyncResult.success(true));
 }
 
+const TOKEN = "cocode_pat_eyJzaWQiOiJjaS10b2tlbiJ9.c2lnbmF0dXJl";
+
+function createTokenOnEnvironment({
+  environmentId,
+  input,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly input: AuthCreateMcpPatInput;
+}): Promise<AtomCommandResult<AuthCreateMcpPatResult, never>> {
+  fake.created.push([environmentId, input]);
+  return Promise.resolve(
+    AsyncResult.success({
+      token: Redacted.make(TOKEN),
+      client: agent("ci-token", input.label, "personal-access-token", input.access),
+    }),
+  );
+}
+
+const tokenCount = (text: string | null) => (text ?? "").split(TOKEN).length - 1;
+
 function outsideAgentsPage(registry: AtomRegistry.AtomRegistry): ReactNode {
   return (
     <RegistryContext.Provider value={registry}>
@@ -206,6 +242,7 @@ it("keeps the guide and asks for an update on an environment that cannot list it
   await expect.element(screen.getByRole("group", { name: "MCP URL" })).toBeVisible();
   await expect.element(screen.getByText("Update CoCode on this environment")).toBeVisible();
   expect(screen.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(0);
+  await expect.element(screen.getByRole("button", { name: "Create access token" })).toBeDisabled();
 });
 
 it("revokes one sign-in and keeps the other sign-ins of that agent", async () => {
@@ -239,7 +276,7 @@ it("revokes one sign-in and keeps the other sign-ins of that agent", async () =>
   expect(fake.revoked).toEqual([["desk", "claude-read"]]);
 });
 
-it("lists agents but turns off Revoke and pairing codes without access:write", async () => {
+it("lists agents but turns off Revoke, pairing codes and tokens without access:write", async () => {
   using environment = setup({ listsAgents: true, scopes: [AuthAccessReadScope] });
   await using screen = await render(outsideAgentsPage(environment.registry));
 
@@ -251,6 +288,7 @@ it("lists agents but turns off Revoke and pairing codes without access:write", a
     true,
   ]);
   await expect.element(screen.getByRole("button", { name: "Create pairing code" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Create access token" })).toBeDisabled();
 });
 
 it("shows a notice instead of the agents without access:read", async () => {
@@ -261,4 +299,84 @@ it("shows a notice instead of the agents without access:read", async () => {
     .element(screen.getByText("This session cannot see the agents on this environment."))
     .toBeVisible();
   expect(screen.getByRole("list", { name: "Claude Code sign-ins" }).elements()).toHaveLength(0);
+});
+
+it("shows a new token once, with setups that read it from COCODE_TOKEN, and forgets it on close", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  await screen.getByRole("button", { name: "Create access token" }).click();
+  const dialog = page.getByRole("dialog");
+  await userEvent.type(dialog.getByRole("textbox", { name: "Label" }), "CI");
+  await expect
+    .element(dialog.getByRole("spinbutton", { name: "Lifetime in days" }))
+    .toHaveValue(30);
+  expect(dialog.getByRole("alert").elements()).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Create token" }).click();
+
+  const token = dialog.getByRole("group", { name: "Access token" });
+  await expect.element(token).toBeVisible();
+  expect(token.element().textContent).toBe(TOKEN);
+  expect(fake.created).toEqual([["desk", { label: "CI", access: "read-only", ttlDays: 30 }]]);
+  expect(dialog.getByRole("group", { name: "Claude Code commands" }).element().textContent).toBe(
+    'claude mcp add --transport http cocode https://desk.example.com/mcp --header "Authorization: Bearer $COCODE_TOKEN"',
+  );
+  expect(tokenCount(dialog.element().textContent)).toBe(1);
+
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Create access token" }).click();
+  await expect.element(dialog.getByRole("textbox", { name: "Label" })).toHaveValue("");
+  expect(tokenCount(document.body.textContent)).toBe(0);
+});
+
+it.each([
+  ["auto", "Auto"],
+  ["full-access", "Full access"],
+] as const)("asks to type %s before it creates a token with that access", async (access, name) => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  await screen.getByRole("button", { name: "Create access token" }).click();
+  const dialog = page.getByRole("dialog");
+  await userEvent.type(dialog.getByRole("textbox", { name: "Label" }), "Deploy bot");
+  await userEvent.click(dialog.getByRole("combobox", { name: "Access" }));
+  await userEvent.click(page.getByRole("option", { name }));
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent(
+      "Anyone with this token can start threads that run commands without your approval.",
+    );
+  const create = dialog.getByRole("button", { name: "Create token" });
+  const confirmation = dialog.getByRole("textbox", { name: `Type ${access} to confirm` });
+  await userEvent.type(confirmation, "yes");
+  await expect.element(create).toBeDisabled();
+  await userEvent.clear(confirmation);
+  await userEvent.type(confirmation, access);
+  await create.click();
+
+  await expect.element(dialog.getByRole("group", { name: "Access token" })).toBeVisible();
+  expect(fake.created).toEqual([["desk", { label: "Deploy bot", access, ttlDays: 30 }]]);
+});
+
+it("warns that a token crosses a plain http MCP URL in clear text", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+    connectedOverLan: true,
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  await screen.getByRole("button", { name: "Create access token" }).click();
+  await expect
+    .element(page.getByRole("dialog").getByRole("alert"))
+    .toHaveTextContent(
+      "http://192.168.1.10:3773/mcp uses plain http. Anyone on that network can read the token. Use an https route or CoCode Connect if you can.",
+    );
 });

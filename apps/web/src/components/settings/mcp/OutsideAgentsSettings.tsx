@@ -13,12 +13,20 @@ import {
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthCreateMcpPatInput,
   type AuthMcpClient,
   AuthMcpClientAccess,
+  EnvironmentOperationForbiddenError,
+  EnvironmentScopeRequiredError,
   type EnvironmentId,
+  MCP_CLIENT_LABEL_MAX_LENGTH,
+  MCP_PAT_ACTIVE_LIMIT,
+  MCP_PAT_DEFAULT_TTL_DAYS,
+  MCP_PAT_MAX_TTL_DAYS,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { Check, Copy } from "lucide";
@@ -53,6 +61,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../ui/dialog";
+import { Input } from "../../ui/input";
+import { Label } from "../../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { formatAccessTimestamp } from "../ConnectionsSettings.logic";
@@ -63,6 +73,8 @@ import { searchableSetting } from "../settingsSearch";
 import {
   MCP_CLIENT_GUIDES,
   MCP_CLIENT_GUIDES_CHECKED_ON,
+  MCP_TOKEN_ENV_VAR,
+  MCP_TOKEN_SETUPS,
   type McpClientGuide,
   type McpClientSetup,
 } from "./mcpClientGuides";
@@ -72,17 +84,27 @@ const OUTSIDE_AGENT_PAIRING_CODE_LABEL = "Outside agent";
 const REVOKE_CONSEQUENCE =
   "Stops this agent from making new requests now. Threads it already started keep running.";
 const isAuthMcpClientAccess = Schema.is(AuthMcpClientAccess);
+const decodeAccessTokenInput = Schema.decodeUnknownOption(AuthCreateMcpPatInput);
+const isScopeRequiredError = Schema.is(EnvironmentScopeRequiredError);
+const isOperationForbiddenError = Schema.is(EnvironmentOperationForbiddenError);
 
 export function OutsideAgentsSettings() {
   const { scope, environment } = useSettingsScope();
+  const supportsMcpClients =
+    environment?.serverConfig?.environment.capabilities.mcpClients === true;
   return (
     <SettingsPageContainer>
       {environment ? (
         <>
-          <ConnectAgentGuide key={`guide:${environment.environmentId}`} environment={environment} />
+          <ConnectAgentGuide
+            key={`guide:${environment.environmentId}`}
+            environment={environment}
+            supportsMcpClients={supportsMcpClients}
+          />
           <OutsideAgentsList
             key={`agents:${environment.environmentId}`}
             environment={environment}
+            supportsMcpClients={supportsMcpClients}
           />
         </>
       ) : (
@@ -105,7 +127,13 @@ function useLastSeenRelayHttpBaseUrl(environmentId: EnvironmentId): string | und
   return discovered ?? lastSeen;
 }
 
-function ConnectAgentGuide({ environment }: { readonly environment: EnvironmentPresentation }) {
+function ConnectAgentGuide({
+  environment,
+  supportsMcpClients,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly supportsMcpClients: boolean;
+}) {
   const relayHttpBaseUrl = useLastSeenRelayHttpBaseUrl(environment.environmentId);
   const prepared = usePreparedConnection(environment.environmentId);
   const mcpUrl = environmentMcpUrl({
@@ -120,6 +148,9 @@ function ConnectAgentGuide({ environment }: { readonly environment: EnvironmentP
   }));
   const internetMcpUrl =
     routes.flatMap(({ access }) => (access._tag === "Internet" ? [access.mcpUrl] : []))[0] ?? null;
+  const mcpUrlIsCleartext = routes.some(
+    ({ access }) => access._tag === "Cleartext" && access.mcpUrl === mcpUrl,
+  );
 
   return (
     <>
@@ -174,6 +205,18 @@ function ConnectAgentGuide({ environment }: { readonly environment: EnvironmentP
             </>
           }
           control={<CreatePairingCodeAction environmentId={environment.environmentId} />}
+        />
+        <SettingsRow
+          title="Access tokens"
+          description="For agents that send a fixed header instead of signing in, such as scripts and CI jobs. A token works only on /mcp."
+          control={
+            <CreateAccessTokenAction
+              environmentId={environment.environmentId}
+              supportsMcpClients={supportsMcpClients}
+              mcpUrl={mcpUrl}
+              mcpUrlIsCleartext={mcpUrlIsCleartext}
+            />
+          }
         />
       </SettingsSection>
       {mcpUrl === null ? null : (
@@ -252,7 +295,7 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
         <DialogPanel>
           <div className="space-y-3">
             {code === null ? (
-              <PairingAccessSelect value={access} disabled={busy} onChange={setAccess} />
+              <AccessSelect value={access} disabled={busy} onChange={setAccess} />
             ) : (
               <GuideCodeBlock label="Pairing code" code={code} />
             )}
@@ -283,7 +326,7 @@ function pairingCodeFailureMessage(failure: unknown): string {
     : "Could not create a pairing code. Try again.";
 }
 
-function PairingAccessSelect({
+function AccessSelect({
   value,
   disabled,
   onChange,
@@ -321,9 +364,221 @@ function PairingAccessSelect({
   );
 }
 
-function OutsideAgentsList({ environment }: { readonly environment: EnvironmentPresentation }) {
+function CreateAccessTokenAction({
+  environmentId,
+  supportsMcpClients,
+  mcpUrl,
+  mcpUrlIsCleartext,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly supportsMcpClients: boolean;
+  readonly mcpUrl: string | null;
+  readonly mcpUrlIsCleartext: boolean;
+}) {
+  const canCreate = useEnvironmentScope(environmentId, AuthAccessWriteScope) && supportsMcpClients;
+  const createToken = useAtomCommand(mcpClientEnvironment.createToken, {
+    label: "create access token",
+  });
+  const labelId = useId();
+  const lifetimeId = useId();
+  const confirmationId = useId();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const [access, setAccess] = useState<AuthMcpClientAccess>("read-only");
+  const [lifetimeDays, setLifetimeDays] = useState(String(MCP_PAT_DEFAULT_TTL_DAYS));
+  const [confirmation, setConfirmation] = useState("");
+  const [token, setToken] = useState<Redacted.Redacted<string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = decodeAccessTokenInput({ label, access, ttlDays: Number(lifetimeDays) });
+  const confirmed = !runsCommandsUnasked(access) || confirmation === access;
+  const handleOpenChange = (next: boolean) => {
+    if (!next && busy) return;
+    setOpen(next);
+    if (!next) {
+      setLabel("");
+      setAccess("read-only");
+      setLifetimeDays(String(MCP_PAT_DEFAULT_TTL_DAYS));
+      setConfirmation("");
+      setToken(null);
+      setError(null);
+    }
+  };
+  const create = async () => {
+    if (Option.isNone(input) || !confirmed) return;
+    setBusy(true);
+    setError(null);
+    const result = await createToken({ environmentId, input: input.value });
+    setBusy(false);
+    if (result._tag === "Success") setToken(result.value.token);
+    else if (!isAtomCommandInterrupted(result)) {
+      setError(accessTokenFailureMessage(squashAtomCommandFailure(result)));
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline" disabled={!canCreate}>
+            Create access token
+          </Button>
+        }
+      />
+      <DialogPopup className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {token === null ? "Create an access token" : "Copy the access token"}
+          </DialogTitle>
+          <DialogDescription>
+            {token === null
+              ? "The agent sends the token in a header. Revoke it from this page when the agent no longer needs it."
+              : `CoCode shows this token only once. Set it as ${MCP_TOKEN_ENV_VAR} where the agent runs. The setups below read it from there.`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-3">
+            {token === null ? (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor={labelId}>Label</Label>
+                  <Input
+                    id={labelId}
+                    value={label}
+                    placeholder="ci"
+                    maxLength={MCP_CLIENT_LABEL_MAX_LENGTH}
+                    disabled={busy}
+                    onChange={(event) => setLabel(event.target.value)}
+                  />
+                </div>
+                <AccessSelect
+                  value={access}
+                  disabled={busy}
+                  onChange={(next) => {
+                    setAccess(next);
+                    setConfirmation("");
+                  }}
+                />
+                {runsCommandsUnasked(access) ? (
+                  <>
+                    <Alert variant="warning">
+                      <TriangleAlertIcon />
+                      <AlertDescription>
+                        Anyone with this token can start threads that run commands without your
+                        approval.
+                      </AlertDescription>
+                    </Alert>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={confirmationId}>
+                        Type <code>{access}</code> to confirm
+                      </Label>
+                      <Input
+                        id={confirmationId}
+                        value={confirmation}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={busy}
+                        onChange={(event) => setConfirmation(event.target.value)}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                <div className="space-y-1.5">
+                  <Label htmlFor={lifetimeId}>Lifetime in days</Label>
+                  <Input
+                    id={lifetimeId}
+                    type="number"
+                    min={1}
+                    max={MCP_PAT_MAX_TTL_DAYS}
+                    value={lifetimeDays}
+                    disabled={busy}
+                    onChange={(event) => setLifetimeDays(event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    From 1 to {MCP_PAT_MAX_TTL_DAYS} days. A token cannot last forever.
+                  </p>
+                </div>
+                {mcpUrlIsCleartext ? (
+                  <Alert variant="warning">
+                    <TriangleAlertIcon />
+                    <AlertDescription>
+                      {mcpUrl} uses plain http. Anyone on that network can read the token. Use an
+                      https route or CoCode Connect if you can.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </>
+            ) : (
+              <AccessTokenReveal token={token} mcpUrl={mcpUrl} />
+            )}
+            {error === null ? null : (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          {token === null ? (
+            <Button
+              size="sm"
+              disabled={busy || Option.isNone(input) || !confirmed}
+              onClick={() => void create()}
+            >
+              {busy ? "Creating…" : "Create token"}
+            </Button>
+          ) : (
+            <DialogClose render={<Button size="sm" variant="outline" />}>Done</DialogClose>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function runsCommandsUnasked(access: AuthMcpClientAccess): boolean {
+  return access === "auto" || access === "full-access";
+}
+
+function accessTokenFailureMessage(failure: unknown): string {
+  if (isScopeRequiredError(failure)) {
+    return "This session cannot create a token with that access.";
+  }
+  if (isOperationForbiddenError(failure) && failure.reason === "mcp_pat_limit_reached") {
+    return `This environment already has ${MCP_PAT_ACTIVE_LIMIT} active tokens. Revoke one first.`;
+  }
+  return "Could not create the token. Try again.";
+}
+
+function AccessTokenReveal({
+  token,
+  mcpUrl,
+}: {
+  readonly token: Redacted.Redacted<string>;
+  readonly mcpUrl: string | null;
+}) {
+  return (
+    <>
+      <GuideCodeBlock label="Access token" code={Redacted.value(token)} />
+      {mcpUrl === null
+        ? null
+        : MCP_TOKEN_SETUPS.map((guide) => (
+            <div key={guide.id} className="space-y-1.5">
+              <h3 className="text-xs font-medium">{guide.name}</h3>
+              <ClientSetup name={guide.name} setup={guide.setup} mcpUrl={mcpUrl} />
+            </div>
+          ))}
+    </>
+  );
+}
+
+function OutsideAgentsList({
+  environment,
+  supportsMcpClients: listsAgents,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly supportsMcpClients: boolean;
+}) {
   const { environmentId } = environment;
-  const listsAgents = environment.serverConfig?.environment.capabilities.mcpClients === true;
   const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canRevoke = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const agents = useEnvironmentQuery(
