@@ -486,6 +486,7 @@ class CoCodeReviewDiffView(
       )
       postInvalidateOnAnimation()
     } else {
+      verticalScroller.forceFinished(true)
       canvasView.setVerticalOffset(target)
     }
   }

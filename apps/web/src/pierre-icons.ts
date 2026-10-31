@@ -176,6 +176,7 @@ export const COCODE_PIERRE_ICONS = {
     kt: "cocode-file-icon-kotlin",
     kts: "cocode-file-icon-kotlin",
     lua: "cocode-file-icon-lua",
+    luau: "cocode-file-icon-lua",
     php: "cocode-file-icon-php",
     ps1: "cocode-file-icon-powershell",
     psm1: "cocode-file-icon-powershell",
@@ -184,6 +185,9 @@ export const COCODE_PIERRE_ICONS = {
     scala: "cocode-file-icon-scala",
     toml: "cocode-file-icon-toml",
     xml: "cocode-file-icon-xml",
+    xsd: "cocode-file-icon-xml",
+    xsl: "cocode-file-icon-xml",
+    xslt: "cocode-file-icon-xml",
   },
 } satisfies FileTreeIcons;
 
