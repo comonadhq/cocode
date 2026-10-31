@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
 import {
-  getStandardThemeColors,
+  getStandardPaintedThemeColors,
   getThemeColorsForMode,
   getThemeDefinition,
   resolveThemeHalf,
@@ -23,18 +23,20 @@ function resolveActiveThemeColors(
 ) {
   const definition = getThemeDefinition(resolveThemeHalf(theme, halves, appearance));
   return definition === null
-    ? getStandardThemeColors(appearance)
+    ? null
     : (getThemeColorsForMode(definition, appearance) ?? definition.colors);
 }
 
 export function useHtmlRenderTheme() {
   const { theme, resolvedTheme, themeHalves } = useTheme();
   // Custom and published palettes can be edited in place, under an unchanged preference.
-  const colors = useSyncExternalStore(
+  const customColors = useSyncExternalStore(
     subscribeToCustomThemes,
     () => resolveActiveThemeColors(theme, themeHalves, resolvedTheme),
-    () => getStandardThemeColors(resolvedTheme),
+    () => null,
   );
+  const redesign = useClientSettings((settings) => settings.redesignEnabled);
+  const colors = customColors ?? getStandardPaintedThemeColors(resolvedTheme, redesign);
   const sans = useClientSettings((settings) => settings.fontFamilySans);
   const mono = useClientSettings((settings) => settings.fontFamilyCode);
   return htmlRenderTheme(

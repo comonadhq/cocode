@@ -38,7 +38,8 @@ const contextChipVariants = cva(
       },
       shape: {
         inline: "",
-        bubble: "w-64 gap-2 rounded-2xl bg-message px-3 py-2 text-sm text-message-foreground",
+        bubble:
+          "h-auto w-64 gap-2 rounded-xl border-border bg-message px-3 py-2 text-sm leading-normal text-message-foreground redesign:rounded-2xl redesign:border-0 redesign:bg-message redesign:px-3 redesign:py-2 redesign:text-sm redesign:text-message-foreground",
       },
       state: {
         unresolved:

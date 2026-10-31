@@ -379,7 +379,7 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
     onPromptEdit?.(
       (prompt) => getTraitSelectChange(selected, descriptor, prompt, value)?.prompt ?? prompt,
     );
-    if ("modelOptions" in change) updateModelOptions(change.modelOptions);
+    updateModelOptions(change.modelOptions);
   };
 
   if (!hasAnyControls) {
