@@ -68,9 +68,6 @@ export interface IssuedBearerSession {
   readonly expiresAt: DateTime.Utc;
 }
 
-// MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
-export const MCP_CLIENT_SUBJECT = "mcp-client";
-
 export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
   readonly subject: string;
@@ -177,7 +174,7 @@ export class ServerAuthReservedSubjectError extends Schema.TaggedError<ServerAut
   {},
 ) {
   override get message(): string {
-    return `The ${MCP_CLIENT_SUBJECT} subject belongs to outside agents. They sign in at /mcp.`;
+    return `The ${SessionStore.MCP_CLIENT_SUBJECT} subject belongs to outside agents. They sign in at /mcp.`;
   }
 }
 
@@ -586,7 +583,7 @@ function toBootstrapExchangeError(
 }
 
 const rejectMcpClientAudience = <S extends { readonly subject: string }>(session: S) =>
-  session.subject === MCP_CLIENT_SUBJECT
+  session.subject === SessionStore.MCP_CLIENT_SUBJECT
     ? Effect.fail(
         new ServerAuthInvalidCredentialError({
           diagnostic: "MCP client sessions are only accepted by the MCP endpoint.",
@@ -1066,7 +1063,7 @@ export const make = Effect.gen(function* () {
     "EnvironmentAuth.issueSession",
   )(function* (input) {
     const subject = input?.subject ?? DEFAULT_SESSION_SUBJECT;
-    if (subject === MCP_CLIENT_SUBJECT) {
+    if (subject === SessionStore.MCP_CLIENT_SUBJECT) {
       return yield* new ServerAuthReservedSubjectError({});
     }
     const issued = yield* sessions

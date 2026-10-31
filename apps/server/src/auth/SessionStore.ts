@@ -39,6 +39,8 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 
+export const MCP_CLIENT_SUBJECT = "mcp-client";
+
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
   readonly token: string;
@@ -1039,6 +1041,19 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
 
+  const announceRevoked = (revoked: AuthSessions.RevokedAuthSession) =>
+    emitRemoved(revoked.sessionId).pipe(
+      Effect.andThen(
+        revoked.subject === MCP_CLIENT_SUBJECT
+          ? Effect.logInfo("Revoked an outside agent.", {
+              sessionId: revoked.sessionId,
+              credential: revoked.credential,
+              label: revoked.label,
+            })
+          : Effect.void,
+      ),
+    );
+
   const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
     function* (sessionId) {
       const revokedAt = yield* DateTime.now;
@@ -1048,15 +1063,14 @@ const make = Effect.gen(function* () {
           revokedAt,
         })
         .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
-      if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
-      }
-      return revoked;
+      if (Option.isNone(revoked)) return false;
+      yield* Ref.update(connectedSessionsRef, (current) => {
+        const next = new Map(current);
+        next.delete(sessionId);
+        return next;
+      });
+      yield* announceRevoked(revoked.value);
+      return true;
     },
   );
 
@@ -1064,7 +1078,7 @@ const make = Effect.gen(function* () {
     "SessionStore.revokeAllExcept",
   )(function* (sessionId) {
     const revokedAt = yield* DateTime.now;
-    const revokedSessionIds = yield* authSessions
+    const revokedSessions = yield* authSessions
       .revokeAllExcept({
         currentSessionId: sessionId,
         revokedAt,
@@ -1074,24 +1088,20 @@ const make = Effect.gen(function* () {
           (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
         ),
       );
-    if (revokedSessionIds.length > 0) {
+    if (revokedSessions.length > 0) {
       yield* Ref.update(connectedSessionsRef, (current) => {
         const next = new Map(current);
-        for (const revokedSessionId of revokedSessionIds) {
-          next.delete(revokedSessionId);
+        for (const revoked of revokedSessions) {
+          next.delete(revoked.sessionId);
         }
         return next;
       });
-      yield* Effect.forEach(
-        revokedSessionIds,
-        (revokedSessionId) => emitRemoved(revokedSessionId),
-        {
-          concurrency: "unbounded",
-          discard: true,
-        },
-      );
+      yield* Effect.forEach(revokedSessions, announceRevoked, {
+        concurrency: "unbounded",
+        discard: true,
+      });
     }
-    return revokedSessionIds.length;
+    return revokedSessions.length;
   });
 
   const awaitInvalidation = Effect.fn(function* (

@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
@@ -308,6 +309,43 @@ it.layer(NodeServices.layer)("McpClients.layer", (it) => {
         MCP_PAT_ACTIVE_LIMIT,
       );
       expect(listed.map((client) => client.sessionId)).toContain(oauth.sessionId);
+    }).pipe(Effect.provide(layerMcpClients)),
+  );
+
+  it.effect("logs one line without the token for each outside agent that any revoke cuts off", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const clients = yield* McpClients.McpClients;
+      const owner = yield* sessions.issue({ client: { label: "Owner", deviceType: "desktop" } });
+      yield* sessions.issue({ client: { label: "Phone", deviceType: "mobile" } });
+      const oauth = yield* clients.issueGrant(grantInput);
+      const pat = yield* clients.createPat(yield* decodePatInput({ label: "ci" }));
+      const cli = yield* clients.issueCliSession({ label: "cocode thread cli" });
+      const linesOf = <A, E, R>(revoke: Effect.Effect<A, E, R>) => {
+        const lines: unknown[] = [];
+        const logger = Logger.make(({ logLevel, message }) => {
+          lines.push([logLevel, message]);
+        });
+        return revoke.pipe(
+          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+          Effect.as(lines),
+        );
+      };
+      const revokedLine = (sessionId: string, credential: string, label: string) => [
+        "Info",
+        ["Revoked an outside agent.", { sessionId, credential, label }],
+      ];
+
+      expect(
+        yield* linesOf(environmentAuth.revokeClientSession(owner.sessionId, oauth.sessionId)),
+      ).toEqual([revokedLine(oauth.sessionId, "oauth", "Claude Code")]);
+      expect(yield* linesOf(clients.revokePat(pat.client.sessionId))).toEqual([
+        revokedLine(pat.client.sessionId, "personal-access-token", "ci"),
+      ]);
+      expect(yield* linesOf(environmentAuth.revokeOtherClientSessions(owner.sessionId))).toEqual([
+        revokedLine(cli.sessionId, "cli", "cocode thread cli"),
+      ]);
     }).pipe(Effect.provide(layerMcpClients)),
   );
 });

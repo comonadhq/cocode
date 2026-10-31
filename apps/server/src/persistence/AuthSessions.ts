@@ -126,6 +126,14 @@ export const RevokeAuthSessionInput = Schema.Struct({
 });
 export type RevokeAuthSessionInput = typeof RevokeAuthSessionInput.Type;
 
+export const RevokedAuthSession = Schema.Struct({
+  sessionId: AuthSessionId,
+  subject: Schema.String,
+  label: Schema.NullOr(Schema.String),
+  credential: Schema.NullOr(AuthMcpClientCredential),
+});
+export type RevokedAuthSession = typeof RevokedAuthSession.Type;
+
 export const RevokeOtherAuthSessionsInput = Schema.Struct({
   currentSessionId: AuthSessionId,
   revokedAt: Schema.DateTimeUtcFromString,
@@ -167,10 +175,10 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<Option.Option<AuthMcpRefreshState>, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
-    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
+    ) => Effect.Effect<Option.Option<RevokedAuthSession>, AuthSessionRepositoryError>;
     readonly revokeAllExcept: (
       input: RevokeOtherAuthSessionsInput,
-    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<ReadonlyArray<RevokedAuthSession>, AuthSessionRepositoryError>;
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
@@ -440,29 +448,37 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const revokeSessionRows = SqlSchema.findAll({
+  const revokeSessionRow = SqlSchema.findOneOption({
     Request: RevokeAuthSessionInput,
-    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    Result: RevokedAuthSession,
     execute: ({ sessionId, revokedAt }) =>
       sql`
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
         WHERE session_id = ${sessionId}
           AND revoked_at IS NULL
-        RETURNING session_id AS "sessionId"
+        RETURNING
+          session_id AS "sessionId",
+          subject,
+          client_label AS "label",
+          mcp_credential AS "credential"
       `,
   });
 
   const revokeOtherSessionRows = SqlSchema.findAll({
     Request: RevokeOtherAuthSessionsInput,
-    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    Result: RevokedAuthSession,
     execute: ({ currentSessionId, revokedAt }) =>
       sql`
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
         WHERE session_id <> ${currentSessionId}
           AND revoked_at IS NULL
-        RETURNING session_id AS "sessionId"
+        RETURNING
+          session_id AS "sessionId",
+          subject,
+          client_label AS "label",
+          mcp_credential AS "credential"
       `,
   });
 
@@ -601,15 +617,14 @@ export const make = Effect.gen(function* () {
     );
 
   const revoke: AuthSessionRepository["Service"]["revoke"] = (input) =>
-    revokeSessionRows(input).pipe(
+    revokeSessionRow(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
           "AuthSessionRepository.revoke:query",
-          "AuthSessionRepository.revoke:decodeRows",
+          "AuthSessionRepository.revoke:decodeRow",
           { sessionId: input.sessionId },
         ),
       ),
-      Effect.map((rows) => rows.length > 0),
     );
 
   const revokeAllExcept: AuthSessionRepository["Service"]["revokeAllExcept"] = (input) =>
@@ -621,7 +636,6 @@ export const make = Effect.gen(function* () {
           { currentSessionId: input.currentSessionId },
         ),
       ),
-      Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
   const setLastConnectedAt: AuthSessionRepository["Service"]["setLastConnectedAt"] = (input) =>

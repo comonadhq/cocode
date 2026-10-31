@@ -21,7 +21,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import { MCP_CLIENT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -46,7 +45,8 @@ export class McpClientMirror extends Context.Service<
 const encodeSnapshot = Schema.encodeEffect(Schema.toCodecJson(RelayMcpClientSnapshot));
 
 const isMcpClientChange = (change: SessionStore.SessionCredentialChange) =>
-  change.type === "clientRemoved" || change.clientSession.subject === MCP_CLIENT_SUBJECT;
+  change.type === "clientRemoved" ||
+  change.clientSession.subject === SessionStore.MCP_CLIENT_SUBJECT;
 
 const epochSeconds = (dateTime: DateTime.Utc) => Math.floor(dateTime.epochMilliseconds / 1_000);
 

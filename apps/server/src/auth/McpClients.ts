@@ -26,7 +26,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import {
-  MCP_CLIENT_SUBJECT,
   mapSessionVerificationErrors,
   parseBearerToken,
   type ServerAuthCredentialError,
@@ -200,7 +199,7 @@ const make = Effect.gen(function* () {
     const ttl = input.ttl ?? MCP_CLIENT_SESSION_TTL;
     return sessions
       .issue({
-        subject: MCP_CLIENT_SUBJECT,
+        subject: SessionStore.MCP_CLIENT_SUBJECT,
         method: "bearer-access-token",
         scopes: mcpClientScopes(input.access),
         ttl,
@@ -226,7 +225,9 @@ const make = Effect.gen(function* () {
   };
 
   const activeGrants = DateTime.now.pipe(
-    Effect.flatMap((now) => authSessions.listActiveMcpGrants({ subject: MCP_CLIENT_SUBJECT, now })),
+    Effect.flatMap((now) =>
+      authSessions.listActiveMcpGrants({ subject: SessionStore.MCP_CLIENT_SUBJECT, now }),
+    ),
     Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
   );
 
@@ -257,7 +258,10 @@ const make = Effect.gen(function* () {
       const session = yield* sessions
         .verify(token.startsWith(MCP_PAT_PREFIX) ? token.slice(MCP_PAT_PREFIX.length) : token)
         .pipe(mapSessionVerificationErrors);
-      if (session.subject !== MCP_CLIENT_SUBJECT || session.method !== "bearer-access-token") {
+      if (
+        session.subject !== SessionStore.MCP_CLIENT_SUBJECT ||
+        session.method !== "bearer-access-token"
+      ) {
         return yield* new ServerAuthInvalidCredentialError({
           diagnostic: "Only MCP client sessions are accepted here.",
         });
@@ -348,7 +352,7 @@ const make = Effect.gen(function* () {
         yield* sessions
           .revoke(claims.sid)
           .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-        yield* Effect.logWarning("Revoked an outside agent that presented a stale refresh token.", {
+        yield* Effect.logWarning("Refused a stale refresh token.", {
           sessionId: claims.sid,
           presentedGeneration: claims.gen,
           currentGeneration: generation,
@@ -452,17 +456,13 @@ const make = Effect.gen(function* () {
 
   const revokePat: McpClients["Service"]["revokePat"] = Effect.fn("McpClients.revokePat")(
     function* (sessionId) {
-      const pat = (yield* activeGrants).find(
+      const isActivePat = (yield* activeGrants).some(
         (grant) => grant.sessionId === sessionId && isPat(grant),
       );
-      if (pat === undefined) return false;
-      const revoked = yield* sessions
+      if (!isActivePat) return false;
+      return yield* sessions
         .revoke(sessionId)
         .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-      if (revoked) {
-        yield* Effect.logInfo("Revoked a personal access token.", { sessionId, label: pat.label });
-      }
-      return revoked;
     },
   );
 
