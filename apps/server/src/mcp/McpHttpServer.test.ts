@@ -217,7 +217,9 @@ it.effect.each([
             }),
           ),
           Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-device-mcp-test-" })),
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-device-mcp-test-" }),
+          ),
           Layer.provide(NodeServices.layer),
         ),
       ),

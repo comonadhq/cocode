@@ -110,7 +110,9 @@ const authorizeCli = Effect.fn("cloud.cli.authorize")(function* (options: {
   const existing = yield* tokens.getExisting.pipe(
     Effect.catchTags({
       CloudCliCredentialRefreshError: () =>
-        Console.log("CoCode Connect sign-in expired. Sign in again.").pipe(Effect.as(Option.none())),
+        Console.log("CoCode Connect sign-in expired. Sign in again.").pipe(
+          Effect.as(Option.none()),
+        ),
     }),
   );
   if (Option.isSome(existing)) {

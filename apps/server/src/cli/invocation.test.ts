@@ -68,7 +68,12 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         }),
       ).toBe(`sudo env "PATH=$PATH" cocode browser setup --base-dir '/srv/cocode home'`);
       expect(
-        yield* rootCommand({ node: "/opt/cocode/cocode", entry: "/opt/cocode/cocode", executable: true, args }),
+        yield* rootCommand({
+          node: "/opt/cocode/cocode",
+          entry: "/opt/cocode/cocode",
+          executable: true,
+          args,
+        }),
       ).toBe("sudo /opt/cocode/cocode browser setup --base-dir '/srv/cocode home'");
     }).pipe(Effect.scoped),
   );

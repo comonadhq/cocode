@@ -50,7 +50,7 @@ loads for the current workspace; selecting one uses Pi's native skill expansion.
 Pi loads its normal user extensions, and project extensions once the folder is trusted in Pi.
 Blocking `select`, `confirm`, `input`, and `editor` dialogs work in CoCode. Notifications appear in
 the work log. Pi terminal decoration such as titles, status lines, and widgets does not have a CoCode
-Code equivalent.
+equivalent.
 
 ## Permission Modes
 
