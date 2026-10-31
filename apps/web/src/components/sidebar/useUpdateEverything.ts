@@ -31,6 +31,7 @@ import {
   waitForServerUpdateHandoff,
   waitForUpdateRestart,
 } from "./updateEverythingRun";
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 
 const UPDATE_RESTART_DELAY_MS = 5_000;
 
@@ -70,7 +71,7 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
       .map((server) => ({
         environmentId: server.environmentId,
         label: server.serverLabel,
-        reason: `cocode@${targetVersion} is not on npm yet`,
+        reason: `${BRAND_NPM_PACKAGE}@${targetVersion} is not on npm yet`,
       })),
   ];
   const restarts = collectRestartingMachines(machines, servers, localUpdateVersion !== null);
