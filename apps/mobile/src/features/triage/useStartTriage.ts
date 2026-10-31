@@ -4,6 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts";
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { useNavigation } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
@@ -20,7 +21,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { useSelectWorkspaceDetail } from "../workspace/useSelectWorkspaceDetail";
 
-const CLI_COMMAND = "npx cocode triage";
+const CLI_COMMAND = `npx ${BRAND_NPM_PACKAGE} triage`;
 
 /**
  * In-app `cocode triage`, as on web: the server writes the session files and

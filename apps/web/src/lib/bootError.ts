@@ -1,6 +1,7 @@
 import type { DesktopBridge, DesktopUpdateState } from "@cocode/contracts";
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 
-const FALLBACK_TRIAGE_COMMAND = "npx cocode triage";
+const FALLBACK_TRIAGE_COMMAND = `npx ${BRAND_NPM_PACKAGE} triage`;
 const DOWNLOAD_URL = "https://code.comonad.co.uk/download";
 const WEB_REPORT_URL = "https://de.sentry.io/organizations/comonad/projects/cocode-web/";
 const DESKTOP_REPORT_URL = "https://de.sentry.io/organizations/comonad/projects/cocode-desktop/";

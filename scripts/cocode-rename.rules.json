@@ -200,6 +200,18 @@
       "id": "discord",
       "pattern": "discord",
       "flags": "i"
+    },
+    {
+      "id": "unscoped-npm-run",
+      "pattern": "(?<![\\w-])(?:npx|pnpx|bunx|bun\\s+x|(?:pnpm|yarn)\\s+dlx|npm\\s+(?:exec|x))(?:\\s+(?!-p\\b|--package\\b)-\\S*)*\\s+(?:(?:-p|--package)(?:\\s+|=))?[\"']?cocode(?![\\w/-]|\\.\\w)"
+    },
+    {
+      "id": "unscoped-npm-install",
+      "pattern": "(?<![\\w-])(?:npm\\s+(?:install|i|add|update|up|upgrade|view|info|show|v)|pnpm\\s+(?:add|install|i|update|up|upgrade)|yarn\\s+(?:global\\s+)?(?:add|up|upgrade)|bun\\s+(?:add|install|i|update))(?![\\w-])(?:[ \\t]+[^\\s,;|&()`]+)*?[ \\t]+[\"']?cocode(?![\\w/-]|\\.\\w)"
+    },
+    {
+      "id": "unscoped-npm-spec",
+      "pattern": "([\"'`])cocode@(?:latest|next|nightly|preview|\\d[\\w.+-]*|\\$\\{[^}\\n]*\\})\\1(?=\\s*[,\\]])|\\$\\{[^}\\n]*\\}\\s+[\"']?cocode@|(?<![\\w-])npm:cocode(?![\\w/-])"
     }
   ]
 }

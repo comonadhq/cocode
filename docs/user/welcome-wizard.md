@@ -4,9 +4,9 @@ CoCode shows a setup flow when you open a new installation. Existing
 workspaces skip this flow.
 
 The hosted app at code.comonad.co.uk does not open setup. With no computer connected,
-it asks you to sign in to CoCode Connect, then to run `npx cocode connect` on your
-computer. From home, it adds compatible computers linked to your account and
-opens the app.
+it asks you to sign in to CoCode Connect. Then it shows an install command to run on
+your computer. The command installs the CLI and runs `cocode connect`. From home, it
+adds compatible computers linked to your account and opens the app.
 
 Close setup while no import is running to go straight to the app. You can connect
 computers and agents later from Settings, or open `/welcome` to run setup again.

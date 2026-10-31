@@ -97,7 +97,7 @@ or `--tailscale-serve`.
 
 If you run the server with `npx` rather than an installed `cocode`, there is
 nothing to update on the host: stop the server and relaunch it as
-`npx cocode@<client-version>` with the same subcommand and options.
+`npx @comonad/cocode@<client-version>` with the same subcommand and options.
 
 ## If an update fails
 
@@ -161,7 +161,7 @@ there before refreshing to find newer versions. The same setting controls whethe
 CoCode downloads model catalog updates, so with it off new models may not appear
 until you enable it and refresh provider status.
 
-Install App Store or Google Play releases as usual. The mobile app can also
+Install App Store releases as usual. The mobile app can also
 download updates in the background and apply them when you next leave the app.
 It saves drafts and queued messages before restarting. If you keep the app open
 for a long time, it may ask to install immediately; choosing **Later** leaves the

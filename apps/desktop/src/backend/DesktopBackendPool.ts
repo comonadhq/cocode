@@ -13,6 +13,8 @@ import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
+import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
+
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -177,7 +179,7 @@ export const layer = Layer.effect(
         electronDialog
           .showErrorBox(
             "This CoCode home is unavailable",
-            "Another CoCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `cocode update`. If the older launcher cannot update, run `cocode service uninstall` and optionally reinstall with `cocode service install` from a current CLI. Use `npx cocode@latest` if `cocode` is missing or outdated, and pass `--base-dir` with the service's CoCode home to each command. Then reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.",
+            `Another CoCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`cocode update\`. If the older launcher cannot update, run \`cocode service uninstall\` and optionally reinstall with \`cocode service install\` from a current CLI. Use \`npx ${BRAND_NPM_PACKAGE}@latest\` if \`cocode\` is missing or outdated, and pass \`--base-dir\` with the service's CoCode home to each command. Then reopen CoCode. You can also set a separate COCODE_HOME and pair with the running server.`,
           )
           .pipe(Effect.andThen(electronApp.quit)),
     });
