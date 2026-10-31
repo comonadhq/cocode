@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import {
+  BRAND_BUNDLE_ID,
+  BRAND_BUNDLE_ID_DEV,
+  BRAND_BUNDLE_ID_PREVIEW,
+} from "../../packages/shared/src/brand.ts";
+
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
@@ -22,10 +28,10 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 });
 
 it.each([
-  [undefined, "com.cocode.cocode"],
-  ["development", "com.cocode.cocode.dev"],
-  ["preview", "com.cocode.cocode.preview"],
-  ["production", "com.cocode.cocode"],
+  [undefined, BRAND_BUNDLE_ID],
+  ["development", BRAND_BUNDLE_ID_DEV],
+  ["preview", BRAND_BUNDLE_ID_PREVIEW],
+  ["production", BRAND_BUNDLE_ID],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
