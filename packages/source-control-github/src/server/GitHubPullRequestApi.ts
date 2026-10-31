@@ -1877,13 +1877,12 @@ export const make = Effect.gen(function* () {
             ),
         ),
       );
-      // GitHub answers a private repository the token cannot see as missing, and its error names
-      // the credential that request carried. A personal credential is pinned for the whole
-      // read, so a token changed mid-read does not split it; the app keeps the policy's fallback.
+      // GitHub answers a private repository the token cannot see as missing, naming the credential.
+      // The credential is pinned for the whole read, so a token changed mid-read does not split it.
       const host = normalizeHost(input.host);
       return api.credential(host).pipe(
         Effect.flatMap(({ token, fingerprint, source }) =>
-          source === undefined || source === "app"
+          source === undefined
             ? listed
             : listed.pipe(
                 Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
