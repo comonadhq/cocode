@@ -372,7 +372,15 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           }
         >
           <Minimize2Icon aria-hidden="true" />
-          {redesign ? (keepFullHistory ? "Keep" : "Compact") : keepFullHistory ? "Full" : "Compact"}
+          <span className="@max-[480px]/composer-surface:hidden">
+            {redesign
+              ? keepFullHistory
+                ? "Keep"
+                : "Compact"
+              : keepFullHistory
+                ? "Full"
+                : "Compact"}
+          </span>
           <span className={redesign ? "text-muted-foreground" : undefined}>{compactTokens}</span>
         </TooltipTrigger>
         <TooltipPopup>

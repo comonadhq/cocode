@@ -72,15 +72,12 @@ export function ChatCanvas({
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
-  // CoCode centers the thread beside the details card with the redesign flag off.
-  const centerBesideDetails = true;
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,
     threadRef,
     preview,
     detailsCardInlineOpen,
-    centerBesideDetails,
   });
   const context = {
     container: model.container,

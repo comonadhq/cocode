@@ -1,3 +1,4 @@
+import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -525,6 +526,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ReviewService.ReviewService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
+  Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
@@ -654,6 +656,7 @@ it.effect(
               scopes: [],
             },
             yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
           ).pipe(Layer.provide(configRpcServices)),
         ),
       );
@@ -820,6 +823,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
             scopes: [],
           },
           yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
         ).pipe(Layer.provide(configRpcServices)),
       ),
     );
