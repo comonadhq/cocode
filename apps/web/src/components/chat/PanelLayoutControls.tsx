@@ -1,4 +1,4 @@
-import { EllipsisIcon, PanelBottomIcon, PanelRightIcon, SquareMenuIcon } from "lucide-react";
+import { PanelBottomIcon, PanelRightIcon, SquareMenuIcon } from "lucide-react";
 import { Maximize2, Minimize2 } from "lucide";
 import { MorphIcon } from "~/components/MorphIcon";
 import { memo, type ReactNode } from "react";
@@ -6,8 +6,6 @@ import { memo, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
-import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { Toggle } from "../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -84,122 +82,55 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      <div className="hidden h-full items-center gap-1 md:flex">
-        {showThreadPanelControl ? threadPanelControl : null}
-        {showTerminalControl ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="flex shrink-0" />}>
-              <Toggle
-                className="shrink-0 [-webkit-app-region:no-drag]"
-                pressed={terminalOpen}
-                onPressedChange={onToggleTerminal}
-                aria-label="Toggle terminal drawer"
-                variant="ghost"
-                size="sm"
-                disabled={!terminalAvailable}
-              >
-                <PanelBottomIcon className="size-4" />
-              </Toggle>
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">
-              {terminalAvailable
-                ? `Toggle terminal drawer${terminalShortcutLabel ? ` (${terminalShortcutLabel})` : ""}`
-                : "Terminal drawer is unavailable"}
-            </TooltipPopup>
-          </Tooltip>
-        ) : null}
-        {showRightPanelControl ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="flex shrink-0" />}>
-              <Toggle
-                className="shrink-0 [-webkit-app-region:no-drag]"
-                pressed={rightPanelOpen}
-                onPressedChange={onToggleRightPanel}
-                aria-label="Toggle right panel"
-                data-right-panel-toggle
-                variant="ghost"
-                size="sm"
-                disabled={!rightPanelAvailable}
-              >
-                <PanelRightIcon className="size-4" />
-              </Toggle>
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">
-              {rightPanelAvailable
-                ? `Toggle right panel${rightPanelShortcutLabel ? ` (${rightPanelShortcutLabel})` : ""}`
-                : rightPanelUnavailableLabel}
-            </TooltipPopup>
-          </Tooltip>
-        ) : null}
-      </div>
-      <PanelLayoutOverflowMenu
-        showThreadPanelControl={showThreadPanelControl}
-        showTerminalControl={showTerminalControl}
-        showRightPanelControl={showRightPanelControl}
-        terminalAvailable={terminalAvailable}
-        rightPanelAvailable={rightPanelAvailable}
-        onToggleTerminal={onToggleTerminal}
-        onToggleThreadPanel={onToggleThreadPanel}
-        onToggleRightPanel={onToggleRightPanel}
-      />
+      {showThreadPanelControl ? threadPanelControl : null}
+      {showTerminalControl ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex shrink-0" />}>
+            <Toggle
+              className="shrink-0 [-webkit-app-region:no-drag]"
+              pressed={terminalOpen}
+              onPressedChange={onToggleTerminal}
+              aria-label="Toggle terminal drawer"
+              variant="ghost"
+              size="sm"
+              disabled={!terminalAvailable}
+            >
+              <PanelBottomIcon className="size-4" />
+            </Toggle>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">
+            {terminalAvailable
+              ? `Toggle terminal drawer${terminalShortcutLabel ? ` (${terminalShortcutLabel})` : ""}`
+              : "Terminal drawer is unavailable"}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {showRightPanelControl ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex shrink-0" />}>
+            <Toggle
+              className="shrink-0 [-webkit-app-region:no-drag]"
+              pressed={rightPanelOpen}
+              onPressedChange={onToggleRightPanel}
+              aria-label="Toggle right panel"
+              data-right-panel-toggle
+              variant="ghost"
+              size="sm"
+              disabled={!rightPanelAvailable}
+            >
+              <PanelRightIcon className="size-4" />
+            </Toggle>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">
+            {rightPanelAvailable
+              ? `Toggle right panel${rightPanelShortcutLabel ? ` (${rightPanelShortcutLabel})` : ""}`
+              : rightPanelUnavailableLabel}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
     </div>
   );
 });
-
-function PanelLayoutOverflowMenu({
-  showThreadPanelControl,
-  showTerminalControl,
-  showRightPanelControl,
-  terminalAvailable,
-  rightPanelAvailable,
-  onToggleTerminal,
-  onToggleThreadPanel,
-  onToggleRightPanel,
-}: Pick<
-  PanelLayoutControlsProps,
-  | "showThreadPanelControl"
-  | "showTerminalControl"
-  | "showRightPanelControl"
-  | "terminalAvailable"
-  | "rightPanelAvailable"
-  | "onToggleTerminal"
-  | "onToggleThreadPanel"
-  | "onToggleRightPanel"
->) {
-  if (!showThreadPanelControl && !showTerminalControl && !showRightPanelControl) return null;
-  return (
-    <Menu>
-      <MenuTrigger
-        className="md:hidden"
-        render={
-          <Button
-            aria-label="Panel controls"
-            className="[-webkit-app-region:no-drag] md:hidden"
-            size="icon-sm"
-            variant="ghost"
-          />
-        }
-      >
-        <EllipsisIcon className="size-4" />
-      </MenuTrigger>
-      <MenuPopup align="end" side="bottom">
-        {showThreadPanelControl ? (
-          <MenuItem onClick={onToggleThreadPanel}>Thread details</MenuItem>
-        ) : null}
-        {showTerminalControl ? (
-          <MenuItem disabled={!terminalAvailable} onClick={onToggleTerminal}>
-            Terminal
-          </MenuItem>
-        ) : null}
-        {showRightPanelControl ? (
-          <MenuItem disabled={!rightPanelAvailable} onClick={onToggleRightPanel}>
-            Right panel
-          </MenuItem>
-        ) : null}
-      </MenuPopup>
-    </Menu>
-  );
-}
 
 export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl({
   maximized,

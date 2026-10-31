@@ -3,7 +3,7 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDr
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@cocode/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@cocode/client-runtime/environment";
 import { isScratchProject } from "@cocode/client-runtime/state/projects";
-import { ChevronDownIcon, FolderPlusIcon } from "lucide-react";
+import { FolderPlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -295,13 +295,9 @@ export function DraftHeroHeadline({
         <TooltipTrigger
           render={
             <ComboboxTrigger
-              render={
-                <button
-                  type="button"
-                  className="pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                />
-              }
+              render={<InlineButton tone="picker" />}
               data-draft-project-trigger=""
+              className="pointer-events-auto min-w-0 max-w-full align-baseline"
             />
           }
         >
@@ -309,7 +305,6 @@ export function DraftHeroHeadline({
             value={isScratchDraft ? "No project" : (activeProjectDisplayName ?? "Choose a project")}
             singleLine
           />
-          <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </TooltipTrigger>
         {activeProjectDisplayName && !isScratchDraft ? (
           <TooltipPopup side="top">{activeProjectDisplayName}</TooltipPopup>
@@ -426,7 +421,7 @@ export function DraftHeroHeadline({
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
           {isScratchDraft ? (
-            <>What are we working on?</>
+            <>What should we work on?</>
           ) : canChooseProject ? (
             <>{projectSelector} to start</>
           ) : (

@@ -9,11 +9,13 @@ import {
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
 } from "@cocode/contracts";
-import { BRAND_FONTS } from "@cocode/shared/brand";
 
-export const DEFAULT_SANS_FONT_STACK = BRAND_FONTS.sans;
+export const DEFAULT_SANS_FONT_STACK =
+  '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
 
-export const DEFAULT_CODE_FONT_STACK = BRAND_FONTS.code;
+// Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
+export const DEFAULT_CODE_FONT_STACK =
+  '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
 
 export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "cocode:typography-advanced";
 

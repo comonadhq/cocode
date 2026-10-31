@@ -10,7 +10,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, InfoIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -21,6 +21,7 @@ import {
 } from "react";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -55,8 +56,8 @@ interface ChatHeaderProps {
   rightPanelOpen: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
-  providerStatusPill?: { readonly label: string; readonly onShow: () => void } | null;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  providerStatusPill?: { readonly label: string; readonly onShow: () => void } | null | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -83,8 +84,8 @@ export const ChatHeader = memo(function ChatHeader({
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
-  providerStatusPill = null,
   onFindInThread,
+  providerStatusPill,
 }: ChatHeaderProps) {
   const activeProjectName = activeProject?.isScratch ? "No project" : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
@@ -431,14 +432,15 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {providerStatusPill ? (
-        <button
-          type="button"
-          className="ml-auto inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border px-2 text-xs text-muted-foreground hover:text-foreground"
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="shrink-0"
           onClick={providerStatusPill.onShow}
         >
-          <span aria-hidden className="size-1.5 rounded-full bg-foreground" />
+          <InfoIcon aria-hidden />
           {providerStatusPill.label}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

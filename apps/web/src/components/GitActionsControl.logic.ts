@@ -240,7 +240,7 @@ export function resolveQuickAction(
           label: "Commit",
           disabled: true,
           kind: "show_hint",
-          hint: "Nothing staged",
+          hint: "Branch is up to date. No action needed.",
         };
       }
       return {
@@ -305,7 +305,7 @@ export function resolveQuickAction(
       label: "Commit",
       disabled: true,
       kind: "show_hint",
-      hint: "Nothing staged",
+      hint: "Branch is up to date. No action needed.",
     };
   }
 
@@ -322,7 +322,7 @@ export function resolveQuickAction(
     label: "Commit",
     disabled: true,
     kind: "show_hint",
-    hint: "Nothing staged",
+    hint: "Branch is up to date. No action needed.",
   };
 }
 

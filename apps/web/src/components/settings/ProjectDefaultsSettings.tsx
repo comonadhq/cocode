@@ -22,7 +22,6 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
@@ -172,23 +171,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-col items-end gap-1 text-right">
-            <span className="text-sm text-muted-foreground">No provider is connected.</span>
-            <Button
-              size="sm"
-              variant="link"
-              onClick={() => {
-                void navigate({
-                  to: "/settings/providers",
-                  ...(representative
-                    ? { search: { environmentId: representative.environmentId } }
-                    : {}),
-                });
-              }}
-            >
-              Connect a provider
-            </Button>
-          </div>
+          <span className="text-sm text-muted-foreground">No providers available</span>
         )
       }
     />

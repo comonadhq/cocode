@@ -4,8 +4,7 @@ import {
   getProviderStatusBannerKey,
   getProviderStatusMessage,
   providerBlocksComposer,
-  providerStatusBannerCopy,
-  providerStatusPillLabel,
+  providerStatusLabel,
   shouldShowProviderStatusBanner,
 } from "./ProviderStatusBanner";
 
@@ -112,25 +111,51 @@ describe("compatibility banners", () => {
       broken.message,
     );
   });
+});
 
-  it("keeps a missing Codex install short, with the path note behind details", () => {
-    const missing: ServerProvider = {
-      ...provider,
-      installed: false,
-      version: null,
-      status: "error",
-      auth: { status: "unknown" },
-      message:
-        "Could not start Codex CLI (`codex`). Check Settings → Providers → Codex → Binary path on the server.\nInstalling ChatGPT or Codex desktop may not add codex to PATH.",
-    };
-    expect(providerBlocksComposer(missing)).toBe(true);
-    expect(providerStatusBannerCopy(missing)).toEqual({
-      title: "Codex isn't running",
-      body: "The Codex CLI isn't available on this machine.",
-      details: missing.message,
-    });
-    expect(providerStatusPillLabel(missing)).toBe("Codex offline");
-    expect(providerBlocksComposer({ ...provider, status: "ready" })).toBe(false);
+describe("provider down", () => {
+  const missing: ServerProvider = {
+    ...provider,
+    installed: false,
+    version: null,
+    status: "error",
+    auth: { status: "unknown" },
+    message: "Could not start Codex CLI (`codex`).",
+  };
+  const signedOut: ServerProvider = {
+    ...provider,
+    status: "warning",
+    auth: { status: "unauthenticated" },
+  };
+  const limited: ServerProvider = { ...provider, status: "warning" };
+
+  it.each([
+    {
+      name: "a missing install blocks the composer",
+      status: missing,
+      blocks: true,
+      label: "Codex offline",
+    },
+    {
+      name: "a signed-out provider blocks the composer",
+      status: signedOut,
+      blocks: true,
+      label: "Codex signed out",
+    },
+    {
+      name: "a limited provider can still send",
+      status: limited,
+      blocks: false,
+      label: "Codex limited",
+    },
+  ])("$name", ({ status, blocks, label }) => {
+    expect(providerBlocksComposer(status)).toBe(blocks);
+    expect(providerStatusLabel(status)).toBe(label);
+  });
+
+  it("lets a ready, disabled or unselected provider send", () => {
     expect(providerBlocksComposer(provider)).toBe(false);
+    expect(providerBlocksComposer({ ...missing, status: "disabled" })).toBe(false);
+    expect(providerBlocksComposer(undefined)).toBe(false);
   });
 });

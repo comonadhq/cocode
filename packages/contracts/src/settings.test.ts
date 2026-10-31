@@ -11,6 +11,7 @@ import {
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClaudeSettings,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
@@ -288,6 +289,18 @@ describe("ClientSettings notifications", () => {
     expect(decodeClientSettings({}).inAppNotificationsEnabled).toBe(false);
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("inAppNotificationsEnabled");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("notificationMode");
+  });
+});
+
+describe("ClientSettings from older builds", () => {
+  it("drops removed settings and keeps the rest", () => {
+    expect(
+      decodeClientSettings({
+        redesignEnabled: true,
+        composerCollapseOnScroll: false,
+        chatWidth: "wide",
+      }),
+    ).toEqual({ ...DEFAULT_CLIENT_SETTINGS, chatWidth: "wide" });
   });
 });
 

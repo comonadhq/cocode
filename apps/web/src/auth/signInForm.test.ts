@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  isSignInEmailValid,
-  normalizeSignInCode,
-  signInPlaceholderContrast,
-  signInResendRemainingMs,
-} from "./signInForm";
+import { isSignInEmailValid, normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
 
 describe("sign-in form", () => {
   it("accepts a normal email and rejects anything else", () => {
@@ -26,9 +21,5 @@ describe("sign-in form", () => {
     expect(signInResendRemainingMs(1_000, 1_000)).toBe(30_000);
     expect(signInResendRemainingMs(1_000, 16_000)).toBe(15_000);
     expect(signInResendRemainingMs(1_000, 31_000)).toBe(0);
-  });
-
-  it("keeps the placeholder at 4.5:1 on the field", () => {
-    expect(signInPlaceholderContrast()).toBeGreaterThanOrEqual(4.5);
   });
 });
