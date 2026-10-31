@@ -615,7 +615,7 @@ export const AuthMcpTokenRequest = Schema.Struct({
 export type AuthMcpTokenRequest = typeof AuthMcpTokenRequest.Type;
 
 export const AuthMcpTokenResult = Schema.Struct({
-  access_token: Schema.String,
+  access_token: Schema.RedactedFromValue(Schema.String),
   token_type: Schema.Literal("Bearer"),
   expires_in: Schema.Number,
   scope: Schema.String,

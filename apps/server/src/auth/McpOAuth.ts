@@ -239,7 +239,7 @@ const tokenResult = (
   issued: McpClients.McpAccessToken,
   refreshToken: Option.Option<Redacted.Redacted<string>>,
 ): AuthMcpTokenResult => ({
-  access_token: issued.token,
+  access_token: Redacted.make(issued.token),
   token_type: "Bearer",
   expires_in: Math.floor(
     (issued.expiresAt.epochMilliseconds - issued.issuedAt.epochMilliseconds) / 1000,

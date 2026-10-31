@@ -443,7 +443,7 @@ const make = Effect.gen(function* () {
     // so the row and its token are replaced together.
     const secretName = yield* newSecretName;
     yield* secrets
-      .set(secretName, new TextEncoder().encode(issued.access_token))
+      .set(secretName, new TextEncoder().encode(Redacted.value(issued.access_token)))
       .pipe(Effect.catch(failStorage));
     // A token no row names could never be removed.
     const previous = yield* Effect.gen(function* () {

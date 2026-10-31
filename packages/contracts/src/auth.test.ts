@@ -6,6 +6,7 @@ import {
   AuthEnvironmentScope,
   authScopeRequiredResponse,
   AuthGrantScopes,
+  AuthMcpTokenResult,
   AuthStandardClientScopes,
   authScopeResponse,
   AuthSessionState,
@@ -128,5 +129,25 @@ describe("authorization grants", () => {
     },
   ] as const)("sessionGrantsScope accepts $label", ({ session, scope, expected }) => {
     expect(sessionGrantsScope(session, scope)).toBe(expected);
+  });
+});
+
+describe("MCP token result", () => {
+  const decodeTokenResult = Schema.decodeUnknownSync(AuthMcpTokenResult);
+  const encodeTokenResult = Schema.encodeSync(AuthMcpTokenResult);
+
+  it("hides tokens in memory and keeps them plain on the wire", () => {
+    const wire = {
+      access_token: "access-secret",
+      token_type: "Bearer",
+      expires_in: 3600,
+      scope: "threads:read",
+      refresh_token: "refresh-secret",
+    };
+    const result = decodeTokenResult(wire);
+
+    expect(String(result.access_token)).not.toContain("access-secret");
+    expect(JSON.stringify(result)).not.toMatch(/access-secret|refresh-secret/);
+    expect(encodeTokenResult(result)).toEqual(wire);
   });
 });
