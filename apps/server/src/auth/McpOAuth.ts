@@ -238,11 +238,12 @@ const redirectWith = (
 const tokenResult = (
   issued: McpClients.McpAccessToken,
   refreshToken: Option.Option<Redacted.Redacted<string>>,
-  nowMs: number,
 ): AuthMcpTokenResult => ({
   access_token: issued.token,
   token_type: "Bearer",
-  expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - nowMs) / 1000)),
+  expires_in: Math.floor(
+    (issued.expiresAt.epochMilliseconds - issued.issuedAt.epochMilliseconds) / 1000,
+  ),
   scope: encodeOAuthScope(mcpClientScopes(issued.access)),
   ...Option.match(refreshToken, {
     onNone: () => ({}),
@@ -537,11 +538,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    return tokenResult(
-      refreshed,
-      Option.some(refreshed.refreshToken),
-      yield* Clock.currentTimeMillis,
-    );
+    return tokenResult(refreshed, Option.some(refreshed.refreshToken));
   });
 
   const exchangeCode: McpOAuth["Service"]["exchangeCode"] = Effect.fn("McpOAuth.exchangeCode")(
@@ -603,7 +600,7 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-      return tokenResult(issued, issued.refreshToken, now);
+      return tokenResult(issued, issued.refreshToken);
     },
   );
 

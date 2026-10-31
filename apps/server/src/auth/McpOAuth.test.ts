@@ -13,6 +13,7 @@ import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -20,6 +21,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -30,6 +32,7 @@ import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as SessionStore from "./SessionStore.ts";
 import * as AuthHttp from "./http.ts";
 
 class AuthTestApi extends HttpApi.make("environment")
@@ -461,6 +464,84 @@ it.live("refreshes a grant only for the client and resource it was issued to", (
       expect(client).toMatchObject({ label: "Claude Code", access: "auto" });
     }),
   ),
+);
+
+const layerSlowSigning = Layer.effect(
+  SessionStore.SessionStore,
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const slow = <A, E>(sign: Effect.Effect<A, E>) =>
+      TestClock.adjust("1 second").pipe(
+        Effect.andThen(sign),
+        Effect.tap(() => TestClock.adjust("1 second")),
+      );
+    return SessionStore.SessionStore.of({
+      ...sessions,
+      issue: (input) => slow(sessions.issue(input)),
+      reissueToken: (input) => slow(sessions.reissueToken(input)),
+    });
+  }),
+);
+
+const layerOAuthWithSlowSigning = McpOAuth.layer.pipe(
+  Layer.provideMerge(McpClients.layer.pipe(Layer.provide(layerSlowSigning))),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(Sqlite.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(layerConfig),
+  Layer.provide(NodeServices.layer),
+);
+
+it.effect("counts expires_in from the instant the access token was signed", () =>
+  Effect.gen(function* () {
+    const oauth = yield* McpOAuth.McpOAuth;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const request = HttpServerRequest.fromWeb(at("/oauth/mcp/token"));
+    const urls = { issuer: ORIGIN, resource: `${ORIGIN}/mcp` };
+    const client = yield* oauth.register({ client_name: "Claude Code", redirect_uris: [REDIRECT] });
+    const authorization = yield* oauth.validateAuthorization({
+      urls,
+      request: {
+        response_type: "code",
+        client_id: client.clientId,
+        redirect_uri: REDIRECT,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      },
+    });
+    const pairing = yield* auth.issuePairingCredential();
+    const approved = yield* oauth.approve({
+      request,
+      authorization,
+      decision: { _tag: "pairing-code", access: "auto", code: pairing.credential },
+    });
+    const code = new URL(approved).searchParams.get("code") ?? "";
+
+    const issued = yield* oauth.exchangeCode({
+      request,
+      urls,
+      token: {
+        grant_type: "authorization_code",
+        code: Redacted.make(code),
+        redirect_uri: REDIRECT,
+        client_id: client.clientId,
+        code_verifier: Redacted.make(verifier),
+      },
+    });
+    const refreshed = yield* oauth.exchangeCode({
+      request,
+      urls,
+      token: {
+        grant_type: "refresh_token",
+        refresh_token: Option.getOrThrow(Option.fromUndefinedOr(issued.refresh_token)),
+        client_id: client.clientId,
+      },
+    });
+
+    expect([issued.expires_in, refreshed.expires_in]).toEqual([3600, 3600]);
+  }).pipe(Effect.provide(layerOAuthWithSlowSigning)),
 );
 
 it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>

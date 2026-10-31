@@ -394,7 +394,7 @@ export class SessionStore extends Context.Service<
       readonly ttl: Duration.Duration;
       readonly runtimeModeCeiling?: RuntimeMode;
     }) => Effect.Effect<
-      { readonly token: string; readonly expiresAt: DateTime.Utc },
+      { readonly token: string; readonly issuedAt: DateTime.Utc; readonly expiresAt: DateTime.Utc },
       SessionCredentialError
     >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
@@ -799,7 +799,7 @@ const make = Effect.gen(function* () {
       iat: issuedAt.epochMilliseconds,
       exp: expiresAt.epochMilliseconds,
     });
-    return { token, expiresAt };
+    return { token, issuedAt, expiresAt };
   });
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(

@@ -84,6 +84,7 @@ export interface McpAccessToken {
   readonly sessionId: AuthSessionId;
   readonly access: AuthMcpClientAccess;
   readonly token: string;
+  readonly issuedAt: DateTime.Utc;
   readonly expiresAt: DateTime.Utc;
 }
 
@@ -291,6 +292,7 @@ const make = Effect.gen(function* () {
         sessionId: issued.sessionId,
         access: input.access,
         token: issued.token,
+        issuedAt: issued.issuedAt,
         expiresAt: issued.tokenExpiresAt,
         refreshToken: refreshable
           ? Option.some(
@@ -370,6 +372,7 @@ const make = Effect.gen(function* () {
         sessionId: claims.sid,
         access,
         token: reissued.token,
+        issuedAt: reissued.issuedAt,
         expiresAt: reissued.expiresAt,
         refreshToken: signRefreshToken({ ...claims, gen: generation }),
       } satisfies RefreshedMcpGrant;
