@@ -29,6 +29,7 @@ line to add. Set `COCODE_CHANNEL=nightly` to install the nightly train, or
 | ------------------------------------------------ | ----------------------------------------------------------------------- |
 | Start the server and open the web app            | `cocode`                                                                    |
 | Start the server without a browser               | `cocode serve`                                                              |
+| Use it from your other devices                   | `cocode up` ([details](./remote-access.md))                                 |
 | Keep it running in the background (macOS, Linux) | `cocode service install` ([details](./background-service.md))               |
 | Move to the newest release                       | `cocode update`                                                             |
 | Reclaim database space                           | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
@@ -65,17 +66,40 @@ update it with `git pull` and a rebuild.
 Download a release from [GitHub Releases](https://github.com/pingdotgg/cocode/releases),
 or use a package manager:
 
-| Platform           | Install                            |
-| ------------------ | ---------------------------------- |
-| Windows            | `winget install CoCodeTools.CoCode`    |
-| macOS              | `brew install --cask cocode`      |
-| Debian, Ubuntu     | `sudo apt install ./CoCode-*.deb` |
-| Arch Linux         | `yay -S cocode-bin`                |
-| Arch Linux nightly | `yay -S cocode-nightly-bin`        |
+| Platform           | Install                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| Windows            | `winget install CoCodeTools.CoCode`                              |
+| macOS              | `brew install --cask cocode`                                |
+| Debian, Ubuntu     | `sudo apt install ./CoCode-*.deb`                           |
+| Arch Linux         | `yay -S cocode-bin`                                          |
+| Arch Linux nightly | `yay -S cocode-nightly-bin`                                  |
+| Nix                | `nix profile add github:NixOS/nixpkgs/nixos-unstable#cocode` |
 
 The `.deb` updates itself like the other desktop builds. It asks for your
 password to install each update. If your desktop has no password prompt, the
 update fails. Download the new `.deb` and install it the same way.
+
+### Nix (nixpkgs)
+
+CoCode is maintained in [nixpkgs](https://github.com/NixOS/nixpkgs/tree/nixos-unstable/pkgs/by-name/cocode/cocode).
+The command above installs from `nixos-unstable` and requires Nix 2.30 or later with
+`nix-command` and `flakes` enabled. Launch the desktop app with `cocode-desktop`;
+the package also includes the `cocode` command.
+
+On NixOS, you can instead add the package to your system configuration, using
+a nixpkgs revision that includes `cocode`:
+
+```nix
+environment.systemPackages = [ pkgs.cocode ];
+```
+
+Apply the change with `sudo nixos-rebuild switch`. For Home Manager, add
+`pkgs.cocode` to `home.packages` and run `home-manager switch`.
+
+Update a profile installation with `nix profile upgrade cocode`. For NixOS or
+Home Manager, update your configuration's nixpkgs input or channel and rebuild.
+Nix manages both the desktop app and the bundled
+`cocode` command; use Nix to update them instead of the in-app updater or `cocode update`.
 
 ### The `cocode` command
 

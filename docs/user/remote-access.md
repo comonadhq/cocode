@@ -7,12 +7,12 @@ machine. That machine must stay running and reachable while you work.
 
 CoCode Connect makes an environment available to your other devices without setting
 up router forwarding. In the desktop app on the host, open **Settings →
-Connections**, sign in, and enable **CoCode Connect** for that environment.
+Sharing & access**, sign in, and enable **CoCode Connect** for that environment.
 
 For a command-line host, run:
 
 ```bash
-cocode connect
+cocode up
 ```
 
 Follow the sign-in instructions. Setup offers a
@@ -32,6 +32,31 @@ connection. Pull request diffs and provider settings keep working after the
 previous credential expires. A failed renewal affects that request; it does not
 disconnect an otherwise healthy conversation.
 
+### Scripts and agents
+
+`cocode up` asks nothing when you name a choice: `--connect`, `--lan`, or their
+`--no-` forms. Choices you do not name keep their settings, and `--yes` takes
+the defaults. Without a terminal:
+
+- CoCode Connect sign-in prints a URL and a code. Approve it on any device.
+- A needed restart runs without asking, and stops running agent turns.
+- With nothing set up and no choice named, `cocode up` stops and names the flags.
+
+`cocode status --json` prints the settings. `cocode up --help` lists every flag with
+examples.
+
+### More machines with CoCode Chat
+
+Each CoCode Connect account can link up to 3 machines. Phones and browsers do not
+count. A paid CoCode Chat plan raises the limit to 10 machines with Pro, or 100 with
+Premier.
+
+To link CoCode Chat, open your account menu on the web or desktop app, go to
+**CoCode Chat**, and select **Link CoCode Chat**. Sign in to CoCode Chat in the window that
+opens and approve. The new limit applies the next time you add a machine. If you
+cancel or downgrade CoCode Chat, machines you already linked stay linked, but you
+cannot add more until you are under the limit again.
+
 ## Pair over a LAN or private network
 
 Use direct pairing when the other device can reach the host's network address.
@@ -40,12 +65,15 @@ On a desktop host, open **Settings → Sharing & access**, enable **Network acce
 then create a pairing link using an address the other device can reach. Changing
 network access restarts the desktop app. You can turn it off in the same place.
 
-For a command-line host, replace `<private-ip>` with the host's LAN or tailnet
-address:
+For a command-line host, choose the local network in `cocode up`, or run:
 
 ```bash
-cocode serve --host <private-ip>
+cocode up --lan
 ```
+
+For a server in a terminal, run `cocode serve --lan`. Either way, CoCode then
+accepts connections from your local network and tailnet, so a pairing code is
+all that keeps other devices on them out.
 
 If a server is already running, generate a fresh link without restarting it:
 
@@ -61,6 +89,10 @@ such as `127.0.0.1` reaches only the device opening the link.
 On a computer with the desktop app, you can open the printed `cocode://pair`
 app link instead. The desktop app asks you to confirm the server address, then
 adds it.
+
+If your HTTPS endpoint uses a certificate from your own certificate authority,
+install that CA on Android as a **CA certificate** in its security settings; the
+Android app then trusts it.
 
 Pairing authorizes that device for future connections. Use a fresh one-time link
 for each new device; you do not need the original token to reconnect. Links
@@ -85,8 +117,9 @@ machine's current LAN and Tailscale addresses and adds them as routes, so
 pairing once through CoCode Connect is enough to use the LAN at home. When the
 machine's LAN address changes, for example after it joins another Wi-Fi network,
 the learned route follows it. The machine must allow network access for its LAN
-address to be learned. The [background service](./background-service.md#local-network-access)
-allows it on private networks by default. You can reorder a learned route, but not remove it; it
+address to be learned: **Network access** in the desktop app, or the
+[local network](./background-service.md#local-network-access) choice in `cocode up`.
+You can reorder a learned route, but not remove it; it
 goes away with the route it was learned through, or when the machine stops
 reporting that address.
 
@@ -223,6 +256,19 @@ On a phone, tap the floating preview's corner dot to show its controls, then
 **Pop into separate window** to keep watching in picture-in-picture over other
 apps.
 
+### Local servers
+
+The browser lists ports held by processes your terminals and agents started.
+CoCode reads which process holds each port and never connects to it, so a
+listed port opens as `http://localhost:<port>` and might not be a web page. For
+an HTTPS server or a specific path, set the **Preview URL** on the project
+script that starts it; CoCode checks that address and opens it as written.
+
+To stop listing ports, set `COCODE_PORT_DISCOVERY=0` in the environment that
+starts the CoCode server, such as
+[`service.env`](./background-service.md#configure-the-service-environment) for
+the background service, and restart it. Script preview URLs still appear.
+
 ### Browser host setup
 
 macOS, Windows, and Linux desktops run the browser as is. Some Linux hosts need
@@ -243,8 +289,22 @@ any missing libraries and system fonts with apt; pages that load without text
 can mean the host has no fonts. It is safe to run again. Without `sudo`, it only
 reports what it would change.
 
-The browser always runs in Chrome's sandbox. Where you cannot change the host,
-set `COCODE_SERVER_BROWSER_SANDBOX=0` for the environment to run without it.
+The browser runs in Chrome's sandbox by default. Chrome cannot start that sandbox
+as root. If your CoCode server runs as root, run it as a nonroot user to keep
+sandboxing enabled. `cocode browser setup` does not fix this root restriction.
+
+If you need to run as root, or cannot enable the sandbox on your host, set
+`COCODE_SERVER_BROWSER_SANDBOX=0` in the **CoCode server's environment** and restart
+the server. This disables Chrome's sandbox. For a manual launch:
+
+```sh
+COCODE_SERVER_BROWSER_SANDBOX=0 cocode serve
+```
+
+For a systemd service, add `Environment=COCODE_SERVER_BROWSER_SANDBOX=0` under
+`[Service]` in its configuration, run `sudo systemctl daemon-reload`, then restart
+your CoCode service. Setting the variable in an agent's terminal does not change the
+environment of an already running CoCode server.
 
 ## Connect an outside agent
 
@@ -264,12 +324,12 @@ off on either machine, agents start nothing over a link between them. A task
 already running on the other machine still finishes, and if that machine has it
 off, its result arrives once it is back on.
 
-On the machine you will work from, open **Settings → Connections → Linked environments**,
+On the machine you will work from, open **Settings → Environments → Linked environments**,
 choose **Link**, and pick the other machine or enter its address. The list
 holds the machines this app knows and those on your CoCode Connect account. If this
 app is connected to that machine with a session that manages access there, it
 makes the pairing code itself; otherwise paste one from that machine's
-**Settings → Connections**. From a terminal, use
+**Settings → Sharing & access**. From a terminal, use
 `cocode environment link <address> --pairing-code <code> --access <mode>`.
 
 You can also ask an agent to link a machine by name, such as "delegate this to
@@ -283,7 +343,7 @@ and the access, then approve.
   access, the link's agents can change only threads it started, not that
   machine's own threads, projects or settings, and they skip its project setup
   scripts.
-- The link shows up in that machine's **Settings → Connections** like any
+- The link shows up in that machine's **Settings → Sharing & access** like any
   outside agent. Revoke it there to end it. **Forget** on this machine only
   removes it here.
 - Links last 30 days. Link again with a new pairing code to renew one.
@@ -358,7 +418,8 @@ shows that it was removed from CoCode Connect. To link it again, turn on
 command-line host that released its tunnel when it last stopped may link itself
 again on its next start; run `cocode connect unlink` on that host to keep it off.
 Removing an environment from a device's connection settings only forgets it on
-that device; it stays registered to your account.
+that device and doesn't change your CoCode Connect account. A device keeps a saved
+environment after it's deregistered until you remove it from that device.
 
 When idle tunnel cleanup is enabled, CoCode Connect removes a linked environment's
 tunnel after it stays offline for several minutes. The environment stays linked
