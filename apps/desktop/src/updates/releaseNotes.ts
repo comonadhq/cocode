@@ -1,6 +1,6 @@
 import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@cocode/contracts";
 
-import { resolveDefaultDesktopUpdateChannel } from "./updateChannels.ts";
+import { desktopUpdateChannelOf } from "@cocode/shared/cliRelease";
 
 interface ElectronReleaseNoteInfo {
   readonly version: string;
@@ -86,7 +86,9 @@ function isIgnoredReleaseNoteLine(line: string): boolean {
     normalized === "what's changed" ||
     normalized === "whats changed" ||
     normalized.startsWith("compare: ") ||
-    normalized.includes("/compare/")
+    normalized.includes("/compare/") ||
+    // The feed's HTML footer loses its compare URL to stripMarkup, leaving only the range.
+    /^full changelog: \S+\.\.\.\S+$/.test(normalized)
   );
 }
 
@@ -179,7 +181,7 @@ export function normalizeDesktopUpdateReleaseNotes(
       : Array.isArray(releaseNotes)
         ? releaseNotes.filter(isElectronReleaseNoteInfo)
         : []
-  ).filter((entry) => resolveDefaultDesktopUpdateChannel(entry.version) === channel);
+  ).filter((entry) => desktopUpdateChannelOf(entry.version) === channel);
 
   const normalizedNotes = rawNotes.flatMap((entry) => {
     const { items, totalItems, intro, stats } = extractReleaseNoteItems(entry.note);
