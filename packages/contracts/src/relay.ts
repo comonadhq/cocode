@@ -278,7 +278,7 @@ export const RelayAgentActivityPublishRequest = Schema.Struct({
 }).annotate({ description: "Publishes a signed agent-awareness update from an environment." });
 export type RelayAgentActivityPublishRequest = typeof RelayAgentActivityPublishRequest.Type;
 
-const RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS = 500;
+export const RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS = 500;
 
 export const RelayMcpClientSnapshot = Schema.Struct({
   generatedAt: Schema.DateTimeUtc,
