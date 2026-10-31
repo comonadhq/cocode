@@ -295,8 +295,9 @@ environment of an already running CoCode server.
 ## Connect an outside agent
 
 Claude Code, Codex, ChatGPT and other agents CoCode did not start can drive
-threads on an environment through its MCP server. See
-[outside agents](./outside-agents.md) for setup.
+threads on an environment through its MCP server. Connect them, see them and
+revoke them in **Settings → Outside agents**. See
+[outside agents](./outside-agents.md) for setup and access tokens.
 
 ## Link another environment
 
@@ -329,8 +330,8 @@ and the access, then approve.
   access, the link's agents can change only threads it started, not that
   machine's own threads, projects or settings, and they skip its project setup
   scripts.
-- The link shows up in that machine's **Settings → Connections** like any
-  outside agent. Revoke it there to end it. **Forget** on this machine only
+- The link shows up in that machine's **Settings → Outside agents** as a
+  linked environment. Revoke it there to end it. **Forget** on this machine only
   removes it here.
 - Links last 30 days. Link again with a new pairing code to renew one.
 
@@ -346,7 +347,9 @@ fails with that reason.
 On the host, **Settings → Sharing & access** lets authorized administrators create
 pairing links and revoke client sessions. Revoking an unused link prevents new
 pairings; revoke a device's session to remove its existing access. Command-line
-management is available through `cocode auth --help`.
+management is available through `cocode auth --help`. Outside agents and their
+access tokens also have their own page, **Settings → Outside agents**. See
+[outside agents](./outside-agents.md#see-and-revoke-agents).
 
 A session with an open connection stays listed after its access credential
 expires.
