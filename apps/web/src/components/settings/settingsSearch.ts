@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/mcp"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -103,6 +104,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": "Worktrees",
   "/settings/connections": "Environments",
   "/settings/access": "Sharing & access",
+  "/settings/mcp": "Outside agents",
   "/settings/secrets": "Secrets",
   "/settings/maintenance": "Maintenance",
   "/settings/labs": "Labs",
@@ -145,6 +147,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
     paths: [
       "/settings/connections",
       "/settings/access",
+      "/settings/mcp",
       ...(isSecretsFeatureEnabled ? (["/settings/secrets"] as const) : []),
     ],
   },
@@ -1144,6 +1147,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "outside-agents-connect",
+    title: "Connect an agent",
+    to: "/settings/mcp",
+    searchTerms: [
+      "mcp url outside agents agent claude code codex chatgpt token oauth sign in approve pairing route https",
+    ],
+  },
+  {
+    id: "outside-agents-clients",
+    title: "Agent setup",
+    to: "/settings/mcp",
+    searchTerms: [
+      "mcp outside agents agent claude code codex chatgpt claude connector cursor vs code mcp.json command token",
+    ],
+  },
+  {
     id: "secret-providers",
     title: "Secret providers",
     to: "/settings/secrets",
@@ -1187,6 +1206,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/mcp": null,
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/maintenance": null,
