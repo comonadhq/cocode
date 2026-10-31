@@ -14,6 +14,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
@@ -519,6 +520,75 @@ describe("auth session issue --subject", () => {
       );
       assert.deepEqual(JSON.parse(listOutput), []);
     }),
+  );
+});
+
+const decodeListedTokens = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({ label: Schema.String, credential: Schema.String, access: Schema.String }),
+    ),
+  ),
+);
+
+describe("auth token create", () => {
+  it.effect("creates a token only while the running server has the mcpClients capability", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-cli-token-test-"));
+      const servedWith =
+        (capabilities: Readonly<Record<string, boolean>>) =>
+        <A, E, R>(run: (origin: string) => Effect.Effect<A, E, R>) =>
+          withDescriptorServer(
+            (origin) =>
+              makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: Number(new URL(origin).port),
+              }).pipe(
+                Effect.flatMap((state) =>
+                  persistServerRuntimeState({
+                    path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+                    state,
+                  }),
+                ),
+                Effect.andThen(run(origin)),
+              ),
+            "127.0.0.1",
+            { ...testDescriptor, capabilities },
+          );
+      const create = runCli([
+        "auth",
+        "token",
+        "create",
+        "--base-dir",
+        baseDir,
+        "--label",
+        "ci",
+        "--token-only",
+      ]);
+      const listTokens = captureStdout(
+        runCli(["auth", "token", "list", "--base-dir", baseDir, "--json"]),
+      ).pipe(Effect.flatMap(decodeListedTokens));
+
+      const refusal = yield* servedWith({ repositoryIdentity: true })((origin) =>
+        create.pipe(
+          Effect.provide(layerCliRuntime),
+          Effect.flip,
+          Effect.map((error) => ({ origin, message: error.message })),
+        ),
+      );
+      expect(refusal.message).toBe(
+        `The CoCode server at ${refusal.origin} (0.0.1) does not accept personal access tokens. Update the server, then retry.`,
+      );
+      expect(yield* listTokens).toEqual([]);
+
+      const token = yield* servedWith({ repositoryIdentity: true, mcpClients: true })(() =>
+        captureStdout(create),
+      );
+      expect(token).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
+      expect(yield* listTokens).toEqual([
+        { label: "ci", credential: "personal-access-token", access: "read-only" },
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

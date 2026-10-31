@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
@@ -449,6 +450,27 @@ export const AuthMcpClientList = Schema.Struct({
   clients: Schema.Array(AuthMcpClient),
 });
 export type AuthMcpClientList = typeof AuthMcpClientList.Type;
+
+export const MCP_PAT_PREFIX = "cocode_pat_";
+const MCP_PAT_DEFAULT_TTL_DAYS = 30;
+export const MCP_PAT_ACTIVE_LIMIT = 25;
+
+export const AuthMcpPatTtlDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }));
+
+export const AuthCreateMcpPatInput = Schema.Struct({
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_CLIENT_LABEL_MAX_LENGTH)),
+  access: AuthMcpClientAccess.pipe(Schema.withDecodingDefaultKey(Effect.succeed("read-only"))),
+  ttlDays: AuthMcpPatTtlDays.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(MCP_PAT_DEFAULT_TTL_DAYS)),
+  ),
+});
+export type AuthCreateMcpPatInput = typeof AuthCreateMcpPatInput.Type;
+
+export const AuthCreateMcpPatResult = Schema.Struct({
+  token: Schema.RedactedFromValue(TrimmedNonEmptyString),
+  client: AuthMcpClient,
+});
+export type AuthCreateMcpPatResult = typeof AuthCreateMcpPatResult.Type;
 
 export class AuthMcpClientsError extends Schema.TaggedError<AuthMcpClientsError>()(
   "AuthMcpClientsError",

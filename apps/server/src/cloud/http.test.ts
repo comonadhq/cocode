@@ -25,6 +25,7 @@ import { decodeJwt, importSPKI, jwtVerify } from "jose";
 import { RELAY_LINK_PROOF_TYP } from "@cocode/shared/relayJwt";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as McpClients from "../auth/McpClients.ts";
 import * as AuthHttp from "../auth/http.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -79,7 +80,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide(
     Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
   ),
-  Layer.provide(EnvironmentAuth.layer),
+  Layer.provide(McpClients.layer.pipe(Layer.provideMerge(EnvironmentAuth.layer))),
   Layer.provide([
     SqlitePersistence.layerMemory,
     ServerEnvironment.layerIdentity,

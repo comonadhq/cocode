@@ -16,6 +16,8 @@ import {
   EnvironmentScopeRequiredError,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
+  type EnvironmentOperationForbiddenReason,
+  mcpClientScopes,
 } from "@cocode/contracts";
 import type { AuthEnvironmentScope, DpopFailureReason } from "@cocode/contracts";
 import { parseOAuthScope } from "@cocode/shared/oauthScope";
@@ -30,6 +32,7 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as McpClients from "./McpClients.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
@@ -130,7 +133,7 @@ export function failEnvironmentScopeRequired(requiredScope: AuthEnvironmentScope
   );
 }
 
-function failEnvironmentOperationForbidden(reason: "current_session_revoke_not_allowed") {
+function failEnvironmentOperationForbidden(reason: EnvironmentOperationForbiddenReason) {
   return currentEnvironmentTraceId.pipe(
     Effect.flatMap((traceId) =>
       Effect.fail(
@@ -256,6 +259,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
+    const mcpClients = yield* McpClients.McpClients;
 
     return handlers
       .handle(
@@ -452,6 +456,29 @@ export const layer = HttpApiBuilder.group(
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("pairing_credential_issuance_failed", error),
+          ),
+        ),
+      )
+      .handle(
+        "createMcpPat",
+        Effect.fn("environment.auth.createMcpPat")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.name);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            for (const scope of mcpClientScopes(args.payload.access)) {
+              if (!session.scopes.has(scope)) {
+                return yield* failEnvironmentScopeRequired(scope);
+              }
+            }
+            yield* appendCredentialResponseHeaders;
+            return yield* mcpClients.createPat(args.payload);
+          },
+          Effect.catchTags({
+            McpPatLimitReachedError: () =>
+              failEnvironmentOperationForbidden("mcp_pat_limit_reached"),
+          }),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("mcp_pat_issuance_failed", error),
           ),
         ),
       )

@@ -15,6 +15,7 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   DeviceToolError,
+  MCP_PAT_PREFIX,
   mcpClientScopes,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -214,7 +215,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return unauthorized({
         request,
         presentedToken: token.length > 0,
-        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
+        offerOAuth:
+          Option.isSome(clients) &&
+          !looksLikeProviderToken(token) &&
+          !token.startsWith(MCP_PAT_PREFIX),
       });
     }
     const limited = withModeLimit(invocation, request);

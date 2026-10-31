@@ -951,6 +951,10 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const deadProvider = yield* call("deadProviderToken");
       expect(deadProvider.status).toBe(401);
       expect(deadProvider.headers["www-authenticate"]).toBe('Bearer error="invalid_token"');
+
+      const deadToken = yield* call("cocode_pat_stale-payload.stale-signature");
+      expect(deadToken.status).toBe(401);
+      expect(deadToken.headers["www-authenticate"]).toBe('Bearer error="invalid_token"');
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

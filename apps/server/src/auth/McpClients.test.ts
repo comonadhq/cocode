@@ -1,10 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthCreateMcpPatInput, MCP_PAT_ACTIVE_LIMIT, MCP_PAT_PREFIX } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as TestClock from "effect/testing/TestClock";
@@ -12,22 +15,25 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpClients from "./McpClients.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 
-const layerSessions = SessionStore.layer.pipe(
+const layerMcpClients = McpClients.layer.pipe(
+  Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provide(SqlitePersistence.layerMemory),
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(ServerEnvironment.layerIdentity),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-clients-test-" })),
 );
-const layerMcpClients = McpClients.layer.pipe(Layer.provideMerge(layerSessions));
 
-const bearer = (token: string) =>
+const bearer = (token: string, path = "/mcp") =>
   HttpServerRequest.fromWeb(
-    new Request("http://127.0.0.1/mcp", { headers: { authorization: `Bearer ${token}` } }),
+    new Request(`http://127.0.0.1${path}`, { headers: { authorization: `Bearer ${token}` } }),
   );
+
+const decodePatInput = Schema.decodeEffect(AuthCreateMcpPatInput);
 
 const grantInput = {
   label: "Claude Code",
@@ -153,5 +159,72 @@ it.layer(NodeServices.layer)("McpClients.layer", (it) => {
         sessionId: issued.sessionId,
       });
     }).pipe(Effect.scoped, Effect.provide(layerMcpClients)),
+  );
+
+  it.effect(
+    "signs a personal access token in to /mcp with or without its prefix, and nowhere else",
+    () =>
+      Effect.gen(function* () {
+        const clients = yield* McpClients.McpClients;
+        const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const issuedAt = yield* DateTime.now;
+
+        const created = yield* clients.createPat(yield* decodePatInput({ label: "ci" }));
+        const token = Redacted.value(created.token);
+        const bareToken = token.slice(MCP_PAT_PREFIX.length);
+
+        expect(token).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
+        expect(created.client).toEqual({
+          sessionId: created.client.sessionId,
+          label: "ci",
+          credential: "personal-access-token",
+          access: "read-only",
+          redirectHost: null,
+          issuedAt,
+          expiresAt: DateTime.add(issuedAt, { days: 30 }),
+          lastUsedAt: null,
+        });
+        expect(yield* clients.list).toEqual([created.client]);
+        for (const presented of [token, bareToken]) {
+          expect(yield* clients.authenticate(bearer(presented))).toEqual({
+            sessionId: created.client.sessionId,
+            label: "ci",
+            access: "read-only",
+            peerLink: false,
+          });
+          const socket = yield* Effect.flip(
+            environmentAuth.authenticateWebSocketUpgrade(bearer(presented, "/ws"), "rpc"),
+          );
+          expect(socket._tag).toBe("ServerAuthInvalidCredentialError");
+          const session = yield* environmentAuth.getSessionState(
+            bearer(presented, "/api/auth/session"),
+          );
+          expect(session.authenticated).toBe(false);
+        }
+      }).pipe(Effect.provide(layerMcpClients)),
+  );
+
+  it.effect("refuses the 26th active token, counting neither revoked tokens nor OAuth grants", () =>
+    Effect.gen(function* () {
+      const clients = yield* McpClients.McpClients;
+      const input = yield* decodePatInput({ label: "ci" });
+      const oauth = yield* clients.issueGrant(grantInput);
+      const first = yield* clients.createPat(input);
+      yield* Effect.replicateEffect(clients.createPat(input), MCP_PAT_ACTIVE_LIMIT - 1);
+
+      const refused = yield* Effect.flip(clients.createPat(input));
+      expect(refused.message).toBe(
+        "This environment already has 25 active personal access tokens. Revoke one, then retry.",
+      );
+
+      expect(yield* clients.revokePat(oauth.sessionId)).toBe(false);
+      expect(yield* clients.revokePat(first.client.sessionId)).toBe(true);
+      yield* clients.createPat(input);
+      const listed = yield* clients.list;
+      expect(listed.filter((client) => client.credential === "personal-access-token")).toHaveLength(
+        MCP_PAT_ACTIVE_LIMIT,
+      );
+      expect(listed.map((client) => client.sessionId)).toContain(oauth.sessionId);
+    }).pipe(Effect.provide(layerMcpClients)),
   );
 });
