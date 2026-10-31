@@ -544,7 +544,6 @@ export const make = Effect.gen(function* () {
         }).pipe(
           Effect.map(({ token }) => token.expiresAtEpochMs),
           Effect.withSpan("environment.authorization.renewSocket"),
-          withRelayClientTracing,
           // A relay blip retries until expiry; a blocked credential ends the loop.
           Effect.catchTags({ ConnectionTransientError: () => Effect.succeed(expiresAtEpochMs) }),
         );
