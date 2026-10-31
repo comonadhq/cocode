@@ -13,6 +13,7 @@ import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  MCP_CLIENT_LABEL_MAX_LENGTH,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
 } from "@cocode/contracts";
@@ -48,7 +49,6 @@ import {
 
 const SIGNING_SECRET_NAME = "mcp-oauth-signing-key";
 const AUTHORIZATION_CODE_TTL_MS = 60_000;
-const MAX_CLIENT_NAME_LENGTH = 100;
 const MAX_REDIRECT_URIS = 5;
 const MAX_REDIRECT_URI_LENGTH = 512;
 const DEFAULT_CLIENT_NAME = "MCP client";
@@ -313,7 +313,7 @@ const make = Effect.gen(function* () {
       const rawName = metadata.client_name?.trim() ?? "";
       const name = (rawName.length > 0 ? rawName : DEFAULT_CLIENT_NAME).slice(
         0,
-        MAX_CLIENT_NAME_LENGTH,
+        MCP_CLIENT_LABEL_MAX_LENGTH,
       );
       const redirectUris = metadata.redirect_uris ?? [];
       if (redirectUris.length === 0 || redirectUris.length > MAX_REDIRECT_URIS) {
@@ -530,6 +530,7 @@ const make = Effect.gen(function* () {
           access: pending.access,
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
+          redirectHost: new URL(pending.redirectUri).host,
         })
         .pipe(
           Effect.catch((cause) =>

@@ -419,6 +419,44 @@ export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<Auth
         ]
       : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
+export const MCP_CLIENT_LABEL_MAX_LENGTH = 100;
+
+export const AuthMcpClientCredential = Schema.Literals([
+  "oauth",
+  "personal-access-token",
+  "peer-link",
+  "cli",
+]);
+export type AuthMcpClientCredential = typeof AuthMcpClientCredential.Type;
+
+/**
+ * One outside agent's grant on an environment. It holds no secret and no client address.
+ * `credential` and `access` are null on grants from before the server recorded them.
+ */
+export const AuthMcpClient = Schema.Struct({
+  sessionId: AuthSessionId,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_CLIENT_LABEL_MAX_LENGTH)),
+  credential: Schema.NullOr(AuthMcpClientCredential),
+  access: Schema.NullOr(AuthMcpClientAccess),
+  redirectHost: Schema.NullOr(TrimmedNonEmptyString),
+  issuedAt: Schema.DateTimeUtc,
+  expiresAt: Schema.DateTimeUtc,
+  lastUsedAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type AuthMcpClient = typeof AuthMcpClient.Type;
+
+export const AuthMcpClientList = Schema.Struct({
+  clients: Schema.Array(AuthMcpClient),
+});
+export type AuthMcpClientList = typeof AuthMcpClientList.Type;
+
+export class AuthMcpClientsError extends Schema.TaggedError<AuthMcpClientsError>()(
+  "AuthMcpClientsError",
+  {
+    message: Schema.String,
+  },
+) {}
+
 export const AuthMcpProtectedResourceMetadata = Schema.Struct({
   resource: Schema.String,
   authorization_servers: Schema.Array(Schema.String),

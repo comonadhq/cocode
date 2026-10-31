@@ -10,6 +10,8 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
+  AuthMcpClientAccess,
+  AuthMcpClientCredential,
   AuthSessionId,
   ServerAuthSessionMethod,
 } from "@cocode/contracts";
@@ -44,12 +46,20 @@ export const AuthSessionRecord = Schema.Struct({
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
+export const AuthSessionMcpGrant = Schema.Struct({
+  credential: AuthMcpClientCredential,
+  access: AuthMcpClientAccess,
+  redirectHost: Schema.NullOr(Schema.String),
+});
+export type AuthSessionMcpGrant = typeof AuthSessionMcpGrant.Type;
+
 export const CreateAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
   subject: Schema.String,
   scopes: AuthEnvironmentScopes,
   method: ServerAuthSessionMethod,
   client: AuthSessionClientMetadataRecord,
+  mcpGrant: Schema.optionalKey(AuthSessionMcpGrant),
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -73,6 +83,24 @@ export const ListActiveAuthSessionsInput = Schema.Struct({
   connectedSessionIds: Schema.optionalKey(Schema.Array(AuthSessionId)),
 });
 export type ListActiveAuthSessionsInput = typeof ListActiveAuthSessionsInput.Type;
+
+export const ListActiveMcpGrantsInput = Schema.Struct({
+  subject: Schema.String,
+  now: Schema.DateTimeUtcFromString,
+});
+export type ListActiveMcpGrantsInput = typeof ListActiveMcpGrantsInput.Type;
+
+export const AuthMcpGrantRecord = Schema.Struct({
+  sessionId: AuthSessionId,
+  label: Schema.NullOr(Schema.String),
+  credential: Schema.NullOr(AuthMcpClientCredential),
+  access: Schema.NullOr(AuthMcpClientAccess),
+  redirectHost: Schema.NullOr(Schema.String),
+  issuedAt: Schema.DateTimeUtcFromString,
+  expiresAt: Schema.DateTimeUtcFromString,
+  lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+});
+export type AuthMcpGrantRecord = typeof AuthMcpGrantRecord.Type;
 
 export const RevokeAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
@@ -110,6 +138,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly listActive: (
       input: ListActiveAuthSessionsInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
+    readonly listActiveMcpGrants: (
+      input: ListActiveMcpGrantsInput,
+    ) => Effect.Effect<ReadonlyArray<AuthMcpGrantRecord>, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
@@ -214,6 +245,9 @@ export const make = Effect.gen(function* () {
           client_device_type,
           client_os,
           client_browser,
+          mcp_credential,
+          mcp_access,
+          mcp_redirect_host,
           issued_at,
           expires_at,
           revoked_at
@@ -229,6 +263,9 @@ export const make = Effect.gen(function* () {
           ${input.client.deviceType},
           ${input.client.os},
           ${input.client.browser},
+          ${input.mcpGrant?.credential ?? null},
+          ${input.mcpGrant?.access ?? null},
+          ${input.mcpGrant?.redirectHost ?? null},
           ${input.issuedAt},
           ${input.expiresAt},
           NULL
@@ -306,6 +343,28 @@ export const make = Effect.gen(function* () {
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+        ORDER BY issued_at DESC, session_id DESC
+      `,
+  });
+
+  const listActiveMcpGrantRows = SqlSchema.findAll({
+    Request: ListActiveMcpGrantsInput,
+    Result: AuthMcpGrantRecord,
+    execute: ({ subject, now }) =>
+      sql`
+        SELECT
+          session_id AS "sessionId",
+          client_label AS "label",
+          mcp_credential AS "credential",
+          mcp_access AS "access",
+          mcp_redirect_host AS "redirectHost",
+          issued_at AS "issuedAt",
+          expires_at AS "expiresAt",
+          last_connected_at AS "lastConnectedAt"
+        FROM auth_sessions
+        WHERE subject = ${subject}
+          AND revoked_at IS NULL
+          AND expires_at > ${now}
         ORDER BY issued_at DESC, session_id DESC
       `,
   });
@@ -445,6 +504,17 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const listActiveMcpGrants: AuthSessionRepository["Service"]["listActiveMcpGrants"] = (input) =>
+    listActiveMcpGrantRows(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.listActiveMcpGrants:query",
+          "AuthSessionRepository.listActiveMcpGrants:decodeRows",
+        ),
+      ),
+    );
+
   const revoke: AuthSessionRepository["Service"]["revoke"] = (input) =>
     revokeSessionRows(input).pipe(
       Effect.mapError(
@@ -486,6 +556,7 @@ export const make = Effect.gen(function* () {
     createIfAbsent,
     getById,
     listActive,
+    listActiveMcpGrants,
     revoke,
     revokeAllExcept,
     setLastConnectedAt,

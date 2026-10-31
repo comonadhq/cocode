@@ -392,6 +392,14 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
         ),
       );
       expect(signedIn).toMatchObject({ label: "Hosted bot", access: "approval-required" });
+      expect(yield* clients.list).toMatchObject([
+        {
+          label: "Hosted bot",
+          credential: "oauth",
+          access: "approval-required",
+          redirectHost: "bot.example",
+        },
+      ]);
     }),
   ),
 );
