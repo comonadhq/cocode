@@ -4,6 +4,7 @@ import {
   connectionRoutes,
   environmentMcpUrl,
 } from "@cocode/client-runtime/connection";
+import { managedRelaySessionAtom, selectOutsideAgentsSource } from "@cocode/client-runtime/relay";
 import { groupMcpClientsByLabel } from "@cocode/client-runtime/state/mcpClients";
 import { PeerPairingCodeError } from "@cocode/client-runtime/state/peerPairingCode";
 import {
@@ -24,6 +25,8 @@ import {
   MCP_PAT_DEFAULT_TTL_DAYS,
   MCP_PAT_MAX_TTL_DAYS,
 } from "@cocode/contracts";
+import type { RelayMcpClientEnvironmentSnapshot } from "@cocode/contracts/relay";
+import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -31,16 +34,17 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { Check, Copy } from "lucide";
 import { TriangleAlertIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../../confirmDialog";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../../hooks/useNowMinute";
 import {
   type EnvironmentPresentation,
+  useEnvironments,
   useRelayEnvironmentDiscovery,
 } from "../../../state/environments";
-import { mcpClientEnvironment } from "../../../state/mcpClients";
+import { mcpClientEnvironment, mcpClientsMirror } from "../../../state/mcpClients";
 import { mintPairingCodeOn } from "../../../state/peerPairingCode";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useEnvironmentScope, usePreparedConnection } from "../../../state/session";
@@ -66,7 +70,7 @@ import { Label } from "../../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { formatAccessTimestamp } from "../ConnectionsSettings.logic";
-import { ITEM_ROW_CLASSNAME } from "../itemRows";
+import { isConnectedWithConfig } from "../scopedSettings";
 import { useSettingsScope } from "../SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { searchableSetting } from "../settingsSearch";
@@ -90,23 +94,14 @@ const isOperationForbiddenError = Schema.is(EnvironmentOperationForbiddenError);
 
 export function OutsideAgentsSettings() {
   const { scope, environment } = useSettingsScope();
-  const supportsMcpClients =
-    environment?.serverConfig?.environment.capabilities.mcpClients === true;
   return (
     <SettingsPageContainer>
       {environment ? (
-        <>
-          <ConnectAgentGuide
-            key={`guide:${environment.environmentId}`}
-            environment={environment}
-            supportsMcpClients={supportsMcpClients}
-          />
-          <OutsideAgentsList
-            key={`agents:${environment.environmentId}`}
-            environment={environment}
-            supportsMcpClients={supportsMcpClients}
-          />
-        </>
+        <ConnectAgentGuide
+          key={`guide:${environment.environmentId}`}
+          environment={environment}
+          supportsMcpClients={listsMcpClients(environment)}
+        />
       ) : (
         <p className="px-3 text-sm text-muted-foreground sm:px-4">
           {scope.kind === "environment"
@@ -114,8 +109,13 @@ export function OutsideAgentsSettings() {
             : "Connect an environment to connect outside agents to it."}
         </p>
       )}
+      <OutsideAgentsList />
     </SettingsPageContainer>
   );
+}
+
+function listsMcpClients(environment: EnvironmentPresentation): boolean {
+  return environment.serverConfig?.environment.capabilities.mcpClients === true;
 }
 
 function useLastSeenRelayHttpBaseUrl(environmentId: EnvironmentId): string | undefined {
@@ -571,73 +571,251 @@ function AccessTokenReveal({
   );
 }
 
-function OutsideAgentsList({
-  environment,
-  supportsMcpClients: listsAgents,
-}: {
-  readonly environment: EnvironmentPresentation;
-  readonly supportsMcpClients: boolean;
-}) {
-  const { environmentId } = environment;
-  const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
-  const canRevoke = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const agents = useEnvironmentQuery(
-    listsAgents && canRead ? mcpClientEnvironment.list({ environmentId, input: {} }) : null,
-  );
+function OutsideAgentsList() {
+  const { environments } = useEnvironments();
+  const discovery = useRelayEnvironmentDiscovery();
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  const mirror = useEnvironmentQuery(accountId === null ? null : mcpClientsMirror(accountId));
+  const snapshots = mirror.data ?? [];
+  const savedIds = new Set(environments.map(({ environmentId }) => environmentId));
+  const unsaved = snapshots.filter(({ environmentId }) => !savedIds.has(environmentId));
+  if (environments.length === 0 && unsaved.length === 0 && mirror.error === null) return null;
   return (
     <SettingsSection title="Agents">
-      {!listsAgents ? (
-        <SettingsRow
-          title="Update CoCode on this environment"
-          description="This version cannot list its outside agents. Agents can still connect with the guide above."
-        />
-      ) : !canRead ? (
-        <SettingsRow
-          title="This session cannot see the agents on this environment."
-          description={
-            <>
-              Run <code>cocode auth session list</code> on the host to see them.
-            </>
-          }
-        />
-      ) : agents.error !== null ? (
-        <SettingsRow title="Could not load the agents" description={agents.error} />
-      ) : agents.data === null ? (
-        <SettingsRow title="Loading agents…" role="status" />
-      ) : agents.data.clients.length === 0 ? (
-        <SettingsRow
-          title="No outside agents yet"
-          description="Connect one with the guide above."
-        />
-      ) : (
-        groupMcpClientsByLabel(agents.data.clients).map((group) => (
-          <div key={group.label} className={ITEM_ROW_CLASSNAME}>
-            <div className="flex min-h-5 items-baseline gap-2">
-              <h3 className="text-sm font-medium text-foreground">{group.label}</h3>
-              {group.clients.length > 1 ? (
-                <span className="text-xs text-muted-foreground">
-                  {group.clients.length} sign-ins
-                </span>
-              ) : null}
-            </div>
-            <ul aria-label={`${group.label} sign-ins`} className="divide-y divide-border/60">
-              {group.clients.map((client) => (
-                <McpClientRow
-                  key={client.sessionId}
-                  environmentId={environmentId}
-                  client={client}
-                  canRevoke={canRevoke}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
+      {mirror.error === null ? null : (
+        <SettingsRow title="Could not load agents from CoCode Connect" description={mirror.error} />
       )}
+      {environments.map((environment) => (
+        <EnvironmentAgents
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          label={environment.label}
+          environment={environment}
+          mirror={snapshots.find(
+            ({ environmentId }) => environmentId === environment.environmentId,
+          )}
+        />
+      ))}
+      {unsaved.map((snapshot) => (
+        <EnvironmentAgents
+          key={snapshot.environmentId}
+          environmentId={snapshot.environmentId}
+          label={
+            discovery.environments.get(snapshot.environmentId)?.environment.label ??
+            snapshot.environmentId
+          }
+          environment={null}
+          mirror={snapshot}
+        />
+      ))}
     </SettingsSection>
   );
 }
 
+function EnvironmentAgents({
+  environmentId,
+  label,
+  environment,
+  mirror,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly environment: EnvironmentPresentation | null;
+  readonly mirror: RelayMcpClientEnvironmentSnapshot | undefined;
+}) {
+  const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const source = selectOutsideAgentsSource({
+    connected: environment !== null && isConnectedWithConfig(environment),
+    listsAgents: environment !== null && listsMcpClients(environment),
+    canRead,
+    mirror,
+  });
+  switch (source._tag) {
+    case "Live":
+      return <LiveEnvironmentAgents environmentId={environmentId} label={label} />;
+    case "Mirror":
+      return <MirroredEnvironmentAgents label={label} snapshot={source.snapshot} />;
+    case "NotConnected":
+      return (
+        <EnvironmentAgentsRow
+          label={label}
+          description={`Connect to ${label} to see its agents.`}
+        />
+      );
+    case "UpdateRequired":
+      return (
+        <EnvironmentAgentsRow
+          label={label}
+          description="Update CoCode on this environment. This version cannot list its outside agents."
+        />
+      );
+    case "NoAccess":
+      return (
+        <EnvironmentAgentsRow
+          label={label}
+          description={
+            <>
+              This session cannot see the agents on this environment. Run{" "}
+              <code>cocode auth session list</code> on the host to see them.
+            </>
+          }
+        />
+      );
+    default:
+      return source satisfies never;
+  }
+}
+
+function EnvironmentAgentsRow({
+  label,
+  status,
+  description,
+  children,
+}: {
+  readonly label: string;
+  readonly status?: string;
+  readonly description: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <SettingsRow
+      role="group"
+      aria-label={label}
+      title={label}
+      status={status}
+      description={description}
+    >
+      {children}
+    </SettingsRow>
+  );
+}
+
+function LiveEnvironmentAgents({
+  environmentId,
+  label,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}) {
+  const canRevoke = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const agents = useEnvironmentQuery(mcpClientEnvironment.list({ environmentId, input: {} }));
+  const clients = agents.data?.clients ?? [];
+  return (
+    <EnvironmentAgentsRow
+      label={label}
+      description={
+        agents.error !== null ? (
+          `Could not load the agents. ${agents.error}`
+        ) : agents.data === null ? (
+          <span role="status">Loading agents…</span>
+        ) : clients.length === 0 ? (
+          "No outside agents yet. Connect one with the guide above."
+        ) : undefined
+      }
+    >
+      {clients.length === 0 ? null : (
+        <McpClientGroups clients={clients} revoke={{ environmentId, canRevoke }} />
+      )}
+    </EnvironmentAgentsRow>
+  );
+}
+
+function MirroredEnvironmentAgents({
+  label,
+  snapshot,
+}: {
+  readonly label: string;
+  readonly snapshot: RelayMcpClientEnvironmentSnapshot;
+}) {
+  const nowMinute = useNowMinute();
+  return (
+    <EnvironmentAgentsRow
+      label={label}
+      status={`As of ${formatRelativeTimeLabel(DateTime.formatIso(snapshot.receivedAt), Date.parse(`${nowMinute}Z`))}`}
+      description={
+        snapshot.clients.length === 0 ? (
+          "No outside agents yet."
+        ) : (
+          <>
+            This page cannot revoke these agents. They can still act on {label} if they reach it
+            another way. To revoke one, open this page on a device that reaches {label}, or run{" "}
+            <code>cocode auth session revoke</code> on the host.
+          </>
+        )
+      }
+    >
+      {snapshot.clients.length === 0 ? null : (
+        <McpClientGroups clients={snapshot.clients} revoke={null} />
+      )}
+    </EnvironmentAgentsRow>
+  );
+}
+
+function McpClientGroups({
+  clients,
+  revoke,
+}: {
+  readonly clients: ReadonlyArray<AuthMcpClient>;
+  readonly revoke: { readonly environmentId: EnvironmentId; readonly canRevoke: boolean } | null;
+}) {
+  return (
+    <div className="space-y-3 pt-1 pb-2">
+      {groupMcpClientsByLabel(clients).map((group) => (
+        <div key={group.label}>
+          <div className="flex min-h-5 items-baseline gap-2">
+            <h4 className="text-sm font-medium text-foreground">{group.label}</h4>
+            {group.clients.length > 1 ? (
+              <span className="text-xs text-muted-foreground">{group.clients.length} sign-ins</span>
+            ) : null}
+          </div>
+          <ul aria-label={`${group.label} sign-ins`} className="divide-y divide-border/60">
+            {group.clients.map((client) => (
+              <McpClientRow key={client.sessionId} client={client}>
+                {revoke === null ? null : (
+                  <RevokeMcpClientButton
+                    environmentId={revoke.environmentId}
+                    client={client}
+                    canRevoke={revoke.canRevoke}
+                  />
+                )}
+              </McpClientRow>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function McpClientRow({
+  client,
+  children,
+}: {
+  readonly client: AuthMcpClient;
+  readonly children: ReactNode;
+}) {
+  const nowMinute = useNowMinute();
+  const lastUsed =
+    client.lastUsedAt === null
+      ? "No use recorded"
+      : `Last used ${formatRelativeTimeLabel(DateTime.formatIso(client.lastUsedAt), Date.parse(`${nowMinute}Z`))}`;
+  return (
+    <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 space-y-0.5 text-xs">
+        <p className="text-foreground">
+          {credentialLabel(client.credential)} ·{" "}
+          {client.access === null ? "Access not recorded" : accessConfig[client.access].label}
+        </p>
+        <p className="text-muted-foreground">
+          {lastUsed} · Expires {formatAccessTimestamp(DateTime.formatIso(client.expiresAt))}
+        </p>
+      </div>
+      {children}
+    </li>
+  );
+}
+
+function RevokeMcpClientButton({
   environmentId,
   client,
   canRevoke,
@@ -646,7 +824,6 @@ function McpClientRow({
   readonly client: AuthMcpClient;
   readonly canRevoke: boolean;
 }) {
-  const nowMinute = useNowMinute();
   const revoke = useAtomCommand(mcpClientEnvironment.revoke, { label: "revoke outside agent" });
   const [busy, setBusy] = useState(false);
   const confirmRevoke = async () => {
@@ -668,30 +845,15 @@ function McpClientRow({
       );
     }
   };
-  const lastUsed =
-    client.lastUsedAt === null
-      ? "No use recorded"
-      : `Last used ${formatRelativeTimeLabel(DateTime.formatIso(client.lastUsedAt), Date.parse(`${nowMinute}Z`))}`;
   return (
-    <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 space-y-0.5 text-xs">
-        <p className="text-foreground">
-          {credentialLabel(client.credential)} ·{" "}
-          {client.access === null ? "Access not recorded" : accessConfig[client.access].label}
-        </p>
-        <p className="text-muted-foreground">
-          {lastUsed} · Expires {formatAccessTimestamp(DateTime.formatIso(client.expiresAt))}
-        </p>
-      </div>
-      <Button
-        size="xs"
-        variant="destructive-outline"
-        disabled={!canRevoke || busy}
-        onClick={() => void confirmRevoke()}
-      >
-        {busy ? "Revoking…" : "Revoke"}
-      </Button>
-    </li>
+    <Button
+      size="xs"
+      variant="destructive-outline"
+      disabled={!canRevoke || busy}
+      onClick={() => void confirmRevoke()}
+    >
+      {busy ? "Revoking…" : "Revoke"}
+    </Button>
   );
 }
 

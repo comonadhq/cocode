@@ -4,7 +4,7 @@ import {
   BearerConnectionTarget,
   type ConnectionRoute,
 } from "@cocode/client-runtime/connection";
-import { Discovery } from "@cocode/client-runtime/relay";
+import { Discovery, setManagedRelaySession } from "@cocode/client-runtime/relay";
 import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import {
   AuthAccessReadScope,
@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { RelayMcpClientEnvironmentSnapshot } from "@cocode/contracts/relay";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -31,19 +32,30 @@ const fake = vi.hoisted(() => ({
   scopes: new Set<string>(),
   revoked: new Array<readonly [string, string]>(),
   created: new Array<readonly [string, unknown]>(),
+  relayLabels: new Map<string, string>(),
 }));
 
 function setup(input: {
   readonly listsAgents: boolean;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly connectedOverLan?: boolean;
+  readonly mirror?: ReadonlyArray<RelayMcpClientEnvironmentSnapshot>;
+  readonly relayLabels?: ReadonlyMap<string, string>;
 }) {
   fake.listsAgents = input.listsAgents;
   fake.connectedOverLan = input.connectedOverLan ?? false;
   fake.scopes = new Set(input.scopes);
   fake.revoked = [];
   fake.created = [];
+  fake.relayLabels = new Map(input.relayLabels);
   const registry = AtomRegistry.make();
+  if (input.mirror !== undefined) {
+    setManagedRelaySession(registry, {
+      accountId: "account-1",
+      readClerkToken: () => Promise.resolve("supabase-token"),
+    });
+    registry.set(mirrorAtom, AsyncResult.success(input.mirror));
+  }
   return {
     registry,
     [Symbol.dispose]: () => registry.dispose(),
@@ -57,7 +69,7 @@ vi.mock("../../../state/environments", async (importOriginal) => ({
     environments: fake.listsAgents ? CURRENT_ENVIRONMENTS : OLD_ENVIRONMENTS,
   }),
   usePrimaryEnvironmentId: () => null,
-  useRelayEnvironmentDiscovery: () => Discovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+  useRelayEnvironmentDiscovery: () => relayDiscovery(fake.relayLabels),
 }));
 vi.mock("../../../state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../state/session")>()),
@@ -66,7 +78,9 @@ vi.mock("../../../state/session", async (importOriginal) => ({
   useEnvironmentScope: (_environmentId: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     fake.scopes.has(scope),
 }));
+vi.mock("../../../hooks/useNowMinute", () => ({ useNowMinute: () => "2026-10-31T12:00" }));
 vi.mock("../../../state/mcpClients", () => ({
+  mcpClientsMirror: () => mirrorAtom,
   mcpClientEnvironment: {
     list: () => agentsAtom,
     revoke: {
@@ -157,6 +171,48 @@ function agent(
   };
 }
 
+function relayDiscovery(labels: ReadonlyMap<string, string>) {
+  return {
+    ...Discovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+    listed: true,
+    environments: new Map(
+      Array.from(labels, ([environmentId, label]) => [
+        environmentId,
+        {
+          environment: {
+            environmentId: EnvironmentId.make(environmentId),
+            label,
+            endpoint: {
+              httpBaseUrl: `https://${environmentId}.relay.example.com/`,
+              wsBaseUrl: `wss://${environmentId}.relay.example.com/`,
+              providerKind: "cloudflare_tunnel" as const,
+            },
+            linkedAt: "2026-10-01T00:00:00.000Z",
+          },
+          availability: "offline" as const,
+          status: Option.none(),
+          error: Option.none(),
+        },
+      ]),
+    ),
+  };
+}
+
+const mirrorAtom = Atom.make(
+  AsyncResult.success<ReadonlyArray<RelayMcpClientEnvironmentSnapshot>>([]),
+);
+
+function sent(
+  environmentId: string,
+  clients: ReadonlyArray<AuthMcpClient>,
+): RelayMcpClientEnvironmentSnapshot {
+  return {
+    environmentId: EnvironmentId.make(environmentId),
+    receivedAt: DateTime.makeUnsafe("2026-10-31T09:00:00.000Z"),
+    clients,
+  };
+}
+
 const agentsAtom = Atom.make(
   AsyncResult.success<AuthMcpClientList>({
     clients: [
@@ -240,7 +296,15 @@ it("keeps the guide and asks for an update on an environment that cannot list it
   await using screen = await render(outsideAgentsPage(environment.registry));
 
   await expect.element(screen.getByRole("group", { name: "MCP URL" })).toBeVisible();
-  await expect.element(screen.getByText("Update CoCode on this environment")).toBeVisible();
+  await expect
+    .element(
+      screen
+        .getByRole("group", { name: "Desk" })
+        .getByText(
+          "Update CoCode on this environment. This version cannot list its outside agents.",
+        ),
+    )
+    .toBeVisible();
   expect(screen.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(0);
   await expect.element(screen.getByRole("button", { name: "Create access token" })).toBeDisabled();
 });
@@ -296,9 +360,76 @@ it("shows a notice instead of the agents without access:read", async () => {
   await using screen = await render(outsideAgentsPage(environment.registry));
 
   await expect
-    .element(screen.getByText("This session cannot see the agents on this environment."))
+    .element(
+      screen
+        .getByRole("group", { name: "Desk" })
+        .getByText(
+          "This session cannot see the agents on this environment. Run cocode auth session list on the host to see them.",
+        ),
+    )
     .toBeVisible();
   expect(screen.getByRole("list", { name: "Claude Code sign-ins" }).elements()).toHaveLength(0);
+});
+
+it("shows the agents that an unreachable linked environment sent, with As of and the revoke advice", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+    mirror: [sent("laptop", [agent("laptop-codex", "Codex", "oauth", "auto")])],
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  const laptop = screen.getByRole("group", { name: "Laptop" });
+  await expect.element(laptop.getByText("As of 3h ago")).toBeVisible();
+  await expect
+    .element(laptop.getByText(/^This page cannot revoke/))
+    .toHaveTextContent(
+      "This page cannot revoke these agents. They can still act on Laptop if they reach it another way. To revoke one, open this page on a device that reaches Laptop, or run cocode auth session revoke on the host.",
+    );
+  const rows = laptop.getByRole("list", { name: "Codex sign-ins" }).getByRole("listitem");
+  expect(rows.elements().map((row) => row.textContent)).toEqual([
+    expect.stringContaining("OAuth · Auto"),
+  ]);
+  expect(laptop.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(0);
+  expect(
+    screen.getByRole("group", { name: "Desk" }).getByRole("button", { name: "Revoke" }).elements(),
+  ).toHaveLength(3);
+});
+
+it("shows the live agents of a reachable environment instead of the copy it sent", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+    mirror: [sent("desk", [agent("desk-old", "Old agent", "oauth", "read-only")])],
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  const desk = screen.getByRole("group", { name: "Desk" });
+  await expect.element(desk.getByRole("list", { name: "Claude Code sign-ins" })).toBeVisible();
+  expect(desk.getByText("Old agent").elements()).toHaveLength(0);
+  expect(desk.getByText(/^As of/).elements()).toHaveLength(0);
+});
+
+it("lists the agents of a linked environment that this browser has not saved, under its relay label", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+    mirror: [
+      sent("studio", [agent("studio-token", "Nightly", "personal-access-token", "read-only")]),
+    ],
+    relayLabels: new Map([["studio", "Studio"]]),
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  const studio = screen.getByRole("group", { name: "Studio" });
+  await expect.element(studio.getByText("As of 3h ago")).toBeVisible();
+  expect(
+    studio
+      .getByRole("list", { name: "Nightly sign-ins" })
+      .getByRole("listitem")
+      .elements()
+      .map((row) => row.textContent),
+  ).toEqual([expect.stringContaining("Access token · Read only")]);
 });
 
 it("shows a new token once, with setups that read it from COCODE_TOKEN, and forgets it on close", async () => {

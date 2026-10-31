@@ -85,6 +85,7 @@ export type ManagedRelayDpopSignerError = typeof ManagedRelayDpopSignerError.Typ
 export const ManagedRelayRequestAction = Schema.Literals([
   "exchange relay DPoP access token",
   "list relay-managed environments",
+  "list relay MCP client snapshots",
   "list relay client devices",
   "create relay environment link challenge",
   "link relay environment",
@@ -101,6 +102,7 @@ export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay DPoP access token exchange",
   "Relay environment listing",
+  "Relay MCP client listing",
   "Relay client device listing",
   "Relay environment link challenge",
   "Relay environment linking",
@@ -312,7 +314,7 @@ function untypedResponseFields(cause: RelayHttpRequestError) {
   return { status: response.status, ...(traceId ? { traceId } : {}) };
 }
 
-function relayRequestError(action: ManagedRelayRequestAction) {
+export function relayRequestError(action: ManagedRelayRequestAction) {
   return (cause: RelayHttpRequestError): ManagedRelayClientError =>
     new ManagedRelayRequestFailedError({
       action,
@@ -341,7 +343,7 @@ function isRejectedDpopAccessToken(error: ManagedRelayClientError): boolean {
   );
 }
 
-function timeoutRelayRequest(activity: ManagedRelayRequestActivity) {
+export function timeoutRelayRequest(activity: ManagedRelayRequestActivity) {
   return <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | ManagedRelayClientError, R> =>
@@ -400,7 +402,7 @@ function relayAccountId(clerkToken: string): Option.Option<string> {
   }
 }
 
-function bearerHeaders(clerkToken: string) {
+export function bearerHeaders(clerkToken: string) {
   return { authorization: `Bearer ${clerkToken}` };
 }
 
