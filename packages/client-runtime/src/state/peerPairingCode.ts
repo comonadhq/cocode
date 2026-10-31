@@ -1,8 +1,3 @@
-/**
- * A one-use pairing code for linking, minted on the environment being linked to with the
- * user's own session there, so a link card can be answered without fetching a code by hand.
- * It carries exactly what an agent sign-in with the chosen access needs.
- */
 import { type AuthMcpClientAccess, mcpClientScopes } from "@cocode/contracts";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -20,7 +15,12 @@ import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAut
 import { createEnvironmentCommand } from "./runtime.ts";
 
 const MINT_TIMEOUT_MS = 8_000;
-const PEER_PAIRING_CODE_LABEL = "CoCode link";
+export const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
+
+interface PairingCodeRequest {
+  readonly access: AuthMcpClientAccess;
+  readonly label: string;
+}
 
 /** Minting failed; the user can still paste a code from the other environment. */
 export class PeerPairingCodeError extends Data.TaggedError("PeerPairingCodeError")<{
@@ -36,7 +36,7 @@ export class PeerPairingCodeError extends Data.TaggedError("PeerPairingCodeError
 
 const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")(function* (
   prepared: PreparedConnection,
-  access: AuthMcpClientAccess,
+  { access, label }: PairingCodeRequest,
 ): Effect.fn.Return<string, PeerPairingCodeError, HttpClient.HttpClient> {
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const remoteAuthorization = yield* Effect.serviceOption(
@@ -53,7 +53,7 @@ const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")
     request: ({ client, headers }) =>
       client.pairingCredential({
         headers,
-        payload: { label: PEER_PAIRING_CODE_LABEL, scopes: mcpClientScopes(access) },
+        payload: { label, scopes: mcpClientScopes(access) },
       }),
   }).pipe(
     Effect.mapError(
@@ -80,7 +80,7 @@ export function createPeerPairingCodeCommand<R, E>(
 ) {
   return createEnvironmentCommand(runtime, {
     label: "environment-data:peer-pairing-code:mint",
-    execute: Effect.fn(function* (access: AuthMcpClientAccess) {
+    execute: Effect.fn(function* (request: PairingCodeRequest) {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const prepared = yield* SubscriptionRef.get(supervisor.prepared);
       if (Option.isNone(prepared)) {
@@ -89,7 +89,7 @@ export function createPeerPairingCodeCommand<R, E>(
           cause: "The environment is not connected.",
         });
       }
-      return yield* mintPeerPairingCode(prepared.value, access);
+      return yield* mintPeerPairingCode(prepared.value, request);
     }),
   });
 }
