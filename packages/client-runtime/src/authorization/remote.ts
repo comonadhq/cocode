@@ -9,6 +9,7 @@ import {
 } from "@cocode/contracts";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import {
   executeEnvironmentHttpRequest,
@@ -213,7 +214,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   });
 
   const url = rpcSocketUrl(input.wsBaseUrl);
-  url.searchParams.set("wsTicket", issued.ticket);
+  url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   return url.toString();
 });
 
@@ -258,9 +259,9 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   const upgradeProof = yield* input.createProof({
     method: "GET",
     url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
-    accessToken: issued.ticket,
+    accessToken: Redacted.value(issued.ticket),
   });
-  url.searchParams.set("wsTicket", issued.ticket);
+  url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   url.searchParams.set("dpop", upgradeProof);
   return url.toString();
 });
