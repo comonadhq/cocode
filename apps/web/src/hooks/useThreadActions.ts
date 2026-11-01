@@ -459,23 +459,23 @@ export function useThreadActions() {
             }),
           )
         : undefined;
-    const survivingThreads =
-      deletedIds && deletedIds.size > 0
-        ? threads.filter((entry) => entry.id === threadRef.threadId || !deletedIds.has(entry.id))
-        : threads;
     const environmentConfig = appAtomRegistry
       .get(environmentServerConfigsAtom)
       .get(threadRef.environmentId);
     let orphanedWorktreePath = getOrphanedWorktreePathForThread(
-      survivingThreads,
+      threads,
       threadRef.threadId,
+      deletedIds,
     );
     // A shell that leaves idle subagent children out cannot prove nobody else uses the worktree,
     // so the server's list decides. A failed read keeps the worktree.
     if (orphanedWorktreePath !== null && environmentConfig?.shellThreadFamilies === true) {
       const occupants = await loadWorktreeThreadIds({
         environmentId: threadRef.environmentId,
-        input: { worktreePath: orphanedWorktreePath },
+        input: {
+          worktreePath: orphanedWorktreePath,
+          deletedThreadIds: [threadRef.threadId, ...(deletedIds ?? [])],
+        },
       });
       if (
         occupants._tag !== "Success" ||
