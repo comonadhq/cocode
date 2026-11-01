@@ -4,7 +4,7 @@ Releases for `vahaah/cocode` use the secrets below. A missing required secret fa
 
 ## macOS
 
-`.github/workflows/release.yml` builds one desktop target: a macOS arm64 DMG and zip, signed with the Comonad Limited Developer ID and notarised with the App Store Connect API key. The desktop job fails when any of the six secrets is empty. After packaging it runs `stapler validate` and `spctl --assess` on the app inside the zip. The CLI archive is signed and notarised with the same secrets, and fails closed the same way.
+`.github/workflows/release.yml` builds one desktop target: a macOS arm64 DMG and zip, signed with the Comonad Limited Developer ID and notarised with the App Store Connect API key. The desktop job fails when any of the six secrets is empty. After packaging it runs `stapler validate` and `spctl --assess` on the app inside the zip. The macOS CLI archive is signed and notarised with the same secrets, and fails closed the same way. The Linux CLI archives are not signed.
 
 | Secret             | Role                                                                      |
 | ------------------ | ------------------------------------------------------------------------- |

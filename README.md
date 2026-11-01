@@ -27,4 +27,4 @@ The server binary is `cocode`.
 - [Install](docs/user/install.md)
 - [Development](docs/operations/development.md)
 
-Desktop releases are macOS on Apple silicon (arm64) only, signed with a Developer ID and notarised. Intel macOS and Linux builds are switched off in `.github/workflows/release.yml` and can be re-enabled there. Mobile releases are EAS builds for the Comonad Expo organization. The Apple Developer team is Comonad Limited.
+Desktop releases are macOS on Apple silicon (arm64) only, signed with a Developer ID and notarised. The `cocode` CLI ships for macOS arm64, Linux x64 and Linux arm64. Intel macOS and the Linux desktop app are switched off in `.github/workflows/release.yml`. Mobile releases are EAS builds for the Comonad Expo organization. The Apple Developer team is Comonad Limited.

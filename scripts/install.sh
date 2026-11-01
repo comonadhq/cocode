@@ -15,8 +15,8 @@
 #
 # This script is a public bootstrap only. Releases come from the private
 # vahaah/cocode repository through the hosted release feed, which serves
-# signed-in allowed users only and redirects each download to GitHub. Only macOS on Apple
-# silicon has a release archive.
+# signed-in allowed users only and redirects each download to GitHub. Release
+# archives exist for macOS on Apple silicon and for Linux x64 and arm64 with glibc.
 #
 # The archive is unpacked into $COCODE_HOME/runtime/versions/<version>, the
 # same layout `cocode service install` uses, so the service reuses this download
@@ -33,6 +33,11 @@ fail() {
   printf '\ncocode install: %s\n' "$1" >&2
   exit 1
 }
+
+case "$releases_url" in
+  https://* | http://localhost | http://localhost[:/]* | http://127.0.0.1 | http://127.0.0.1[:/]* | "http://[::1]" | "http://[::1]"[:/]*) ;;
+  *) fail "COCODE_RELEASES_URL must be an https URL, or http on localhost, not \"$releases_url\"" ;;
+esac
 
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
@@ -140,12 +145,20 @@ download() {
 
 case "$(uname -s)" in
   Darwin) platform="darwin" ;;
-  *) fail "CoCode only ships a CLI for macOS on Apple silicon; $(uname -s) is not supported" ;;
+  Linux) platform="linux" ;;
+  *) fail "CoCode ships a CLI only for macOS on Apple silicon and Linux; $(uname -s) is not supported" ;;
 esac
 case "$(uname -m)" in
   arm64 | aarch64) arch="arm64" ;;
-  *) fail "CoCode only ships a CLI for macOS on Apple silicon; $(uname -m) is not supported" ;;
+  x86_64 | amd64) arch="x64" ;;
+  *) fail "CoCode ships a CLI only for arm64 and x64; $(uname -m) is not supported" ;;
 esac
+if [ "$platform" = darwin ] && [ "$arch" = x64 ]; then
+  fail "CoCode only ships a CLI for macOS on Apple silicon; $(uname -m) is not supported"
+fi
+if [ "$platform" = linux ] && ldd --version 2>&1 | grep -qi musl; then
+  fail "the Linux CLI needs glibc; musl systems such as Alpine are not supported"
+fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then
   checksum() { sha256sum < "$1" | cut -d' ' -f1; }

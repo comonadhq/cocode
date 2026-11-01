@@ -1,8 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchiveFileName,
+  cliArchivePlatformKey,
+  cliArchiveTarCommand,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
+
+const archiveCases: ReadonlyArray<{
+  readonly platform: NodeJS.Platform;
+  readonly arch: string;
+  readonly fileName: string | undefined;
+}> = [
+  { platform: "linux", arch: "arm64", fileName: "cocode-1.2.3-linux-arm64.tar.gz" },
+  { platform: "darwin", arch: "x64", fileName: undefined },
+];
 
 describe("cliRelease", () => {
+  it.each(archiveCases)(
+    "picks the release archive for a $platform-$arch host",
+    ({ platform, arch, fileName }) => {
+      const key = cliArchivePlatformKey(platform, arch);
+      expect(key === undefined ? undefined : cliArchiveFileName("1.2.3", key)).toBe(fileName);
+    },
+  );
+
   it("parses sha256sum output including binary-mode markers", () => {
     const checksums = parseChecksums(
       [

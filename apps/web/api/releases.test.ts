@@ -117,6 +117,24 @@ describe("release feed", () => {
     expect(github.mock.calls[0]![0]).toMatch(/\/releases\/tags\/v1\.0\.0$/);
   });
 
+  it("redirects a Linux CLI archive download to the asset of its tagged release", async () => {
+    const archive = "cocode-1.2.3-linux-arm64.tar.gz";
+    github
+      .mockResolvedValueOnce(
+        Response.json(release("v1.2.3", ["cocode-1.2.3-linux-x64.tar.gz", archive])),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://signed.example/arm64" } }),
+      );
+    const response = await call(`download/v1.2.3/${archive}`);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://signed.example/arm64");
+    expect(github.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.github.com/repos/vahaah/cocode/releases/tags/v1.2.3",
+      "https://api.github.com/repos/vahaah/cocode/releases/assets/2",
+    ]);
+  });
+
   it("serves desktop manifests from the newest release and passes streamed assets through", async () => {
     github
       .mockResolvedValueOnce(Response.json(release("v1.0.1", ["latest-mac.yml"])))
