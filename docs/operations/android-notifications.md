@@ -28,7 +28,7 @@ The lint command uses the K1 frontend because AGP's K2 frontend crashes while an
 2. Download `google-services.json`. Set `COCODE_ANDROID_GOOGLE_SERVICES_FILE` to its path when running Expo prebuild and building the app. The JSON must contain the selected variant's package identifier.
 3. Create a service-account key with permission to send FCM messages for that Firebase project. Keep this private JSON outside the repository and the app bundle.
 4. Enable the Firebase Cloud Messaging API in the Google project if it is not already enabled. For hosted delivery, set the relay's `FCM_SERVICE_ACCOUNT` secret to the service-account JSON.
-5. Build a new Android binary. A JavaScript-only update cannot install the native notification handler or Firebase configuration. Hosted delivery also needs the relay database migration and updated relay deployment; local verification can use the watcher below.
+5. Build a new Android binary. A JavaScript-only update cannot install the native notification handler or Firebase configuration. Hosted delivery also needs `FCM_SERVICE_ACCOUNT` in the prod relay deploy. See [Hosted delivery](#hosted-delivery). Local verification can use the watcher below.
 
 For a local development build, from `apps/mobile`:
 
@@ -84,32 +84,16 @@ Create a private `connection.json` containing `wsUrl` (the environment's `/ws` U
 vp run push:android:watch /path/service-account.json /path/device.json /path/connection.json
 ```
 
-The Android native handler must already be configured with that device and account, and notifications must be allowed. A native instrumentation harness can configure a disposable emulator before testing; a signed-in development app configures the handler during device registration. This watcher is a development transport: it observes all unarchived threads in its paired environment, enables all alert types, keeps no durable queue, and must stay running. It does not register Android devices with the existing hosted relay. The hosted relay needs the changes below before its notification settings and delivery work end to end.
+The Android native handler must already be configured with that device and account, and notifications must be allowed. A native instrumentation harness can configure a disposable emulator before testing; a signed-in development app configures the handler during device registration. This watcher is a development transport: it observes all unarchived threads in its paired environment, enables all alert types, keeps no durable queue, and must stay running. It does not register Android devices with the hosted relay. The hosted relay stores Android devices and their notification settings, but it sends no Android push until its deploy sets `FCM_SERVICE_ACCOUNT`. See [Hosted delivery](#hosted-delivery).
 
 ### Hosted delivery
 
-The Alchemy deployment provisions Cloudflare Workers, delivery queues, Hyperdrive, and tunnel/DNS resources. Postgres is the Supabase database in [Supabase auth](../cocode/supabase-setup.md). The repository's public app settings do not grant deployment access. Set `APNS_ENABLED=false` in an Android-only development relay to skip Apple delivery and its credential requirements. APNs remains enabled by default.
+The Alchemy deployment provisions Cloudflare Workers, delivery queues, Hyperdrive, and tunnel/DNS resources. Postgres is the Supabase database in [Supabase auth](../cocode/supabase-setup.md). The repository's public app settings do not grant deployment access.
 
-#### Personal stage in the existing deployment accounts
+Only the `prod` stage deploys. The [relay README](../../infra/relay/README.md#deployment) gives the rule. No personal relay stage exists for Android tests, so use the local watcher above to develop Android push.
 
-A maintainer with access to the Alchemy state and deployment credentials can deploy the Android changes to a personal stage. Non-production stages reference the retained database and DNS zones owned by the `prod` stage. A personal stage is not a standalone deployment into an unrelated account.
+The production relay workflow does not pass `FCM_SERVICE_ACCOUNT`, so the hosted relay skips each Android push and logs `Android notifications are not configured for this relay`. To turn on hosted Android delivery, add `FCM_SERVICE_ACCOUNT` as a secret of the `production` GitHub environment. Then pass it to the deploy step in [`deploy-relay.yml`](../../.github/workflows/deploy-relay.yml), next to `APNS_PRIVATE_KEY`. Do not set it only in a local `infra/relay/.env`: the next CI deploy redeploys the Worker without it.
 
-1. Apply the Android changes to a checkout with the existing deployment credentials. Create a private `infra/relay/.env.android-dev` from [Supabase setup](../cocode/supabase-setup.md) and the [relay README](../../infra/relay/README.md#deployment-ci): Cloudflare, `DATABASE_URL`, `SUPABASE_URL`, and `RELAY_ALLOWED_USER_IDS`. Use the same Supabase project as the test clients.
-2. Add the Firebase service-account JSON as `FCM_SERVICE_ACCOUNT` and set `APNS_ENABLED=false` for this Android-only stage. Leave `RELAY_DOMAIN` unset so the deployment derives a hostname for the personal stage instead of using the production hostname.
-3. From the repository root, inspect the deployment plan, then deploy the same stage:
-
-   ```sh
-   vp run --filter cocode-relay deploy --stage dev_ryan_android --env-file .env.android-dev --dry-run
-   vp run --filter cocode-relay deploy --stage dev_ryan_android --env-file .env.android-dev
-   ```
-
-4. Give the tester the deployed relay URL and the Supabase publishable key. The deploy wrapper also writes the relay URL into that checkout's root `.env`. Rebuild the private APK with this `COCODE_RELAY_URL`, the existing Firebase Android file, and OTA updates disabled.
-5. Configure one isolated CoCode server with the same relay URL and link that test environment through the new relay. Existing production relay links do not automatically move to a personal stage. Enable activity publishing for the test environment, enable notifications on the phone, and verify a real agent turn produces a running update and completion alert while the phone is locked.
-
-The maintainer can perform deployment themselves and return only the public client configuration. A fully independent deployment needs its own Cloudflare stack, the Supabase database, and a Firebase project.
-
-Build the host client and mobile app with the same relay URL and Supabase publishable key. A source server or desktop development build can host the test environment; keep its CoCode home separate from an existing installation. Signing into the phone alone does not link a host environment. Use the host client's CoCode Connect settings to link it and enable activity publishing.
-
-The production relay workflow does not pass `FCM_SERVICE_ACCOUNT`. Android push is not part of the hosted relay. A personal stage can still set that secret in its own env file. The maintainer must also supply `google-services.json` for an Android package in the native build environment; changing a relay secret alone cannot move an installed app to another Firebase project.
+The native build also needs a `google-services.json` for the Android package. A relay secret change alone cannot move an installed app to another Firebase project.
 
 Android delivery uses `RelayFcmDeliveryQueue` and a separate dead-letter queue. Failed requests are retried; messages expire after five minutes. Before sending, the consumer rechecks the device token, current preferences, environment links, and current thread state. `UNREGISTERED` responses invalidate only the matching device token. OAuth tokens are cached within the FCM service and refreshed after an authorization failure.
