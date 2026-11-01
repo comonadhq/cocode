@@ -289,7 +289,8 @@ jobs:
     name: Test Web
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
-    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
+    # Playwright 1.60 has no Chromium build for Ubuntu 26.04, which ubuntu-latest now uses.
+    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ github.repository == 'pingdotgg/t3code' && 10 || 30 }}
     steps:
       - name: Checkout
@@ -348,7 +349,8 @@ jobs:
   # ~15s for `changes`: a shard the change cannot affect stops after checkout.
   test_server:
     name: Test Server ${{ matrix.shard }}
-    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
+    # Playwright 1.60 has no Chromium build for Ubuntu 26.04, which ubuntu-latest now uses.
+    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ github.repository == 'pingdotgg/t3code' && 10 || 30 }}
     strategy:
       fail-fast: false
