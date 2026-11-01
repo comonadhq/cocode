@@ -3,7 +3,7 @@ import { desktopAuthRedirect } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { SignInScreen } from "./SignInScreen";
+import { SignInScreen, type SignInScreenProps } from "./SignInScreen";
 import { requiresSignInGate } from "./signInGate";
 import { normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
 import { Dialog, DialogPopup } from "../components/ui/dialog";
@@ -90,7 +90,7 @@ export function useAuth(_options?: { readonly treatPendingAsSignedOut?: boolean 
   return useContext(AuthContext);
 }
 
-function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
+function useSignInForm(client: SupabaseClient) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -133,11 +133,7 @@ function useSignInForm(client: SupabaseClient, onSignedIn: () => void) {
       type: "email",
     });
     setPending(false);
-    if (result.error) {
-      setError(result.error.message);
-      return;
-    }
-    onSignedIn();
+    if (result.error) setError(result.error.message);
   };
 
   const resendSeconds =
@@ -169,14 +165,24 @@ function SignInDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const form = useSignInForm(client, () => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
-        <SignInScreen variant="card" {...form} />
+        <SignInForm client={client} variant="card" />
       </DialogPopup>
     </Dialog>
   );
+}
+
+function SignInForm({
+  client,
+  variant,
+}: {
+  readonly client: SupabaseClient;
+  readonly variant: NonNullable<SignInScreenProps["variant"]>;
+}) {
+  const form = useSignInForm(client);
+  return <SignInScreen variant={variant} {...form} />;
 }
 
 /**
@@ -194,14 +200,8 @@ export function HostedSignInGate({ children }: { readonly children: ReactNode })
     return children;
   }
   if (!client || !auth.isLoaded) return null;
-  if (!auth.isSignedIn) return <SignInGate client={client} />;
+  if (!auth.isSignedIn) return <SignInForm client={client} variant="page" />;
   return children;
-}
-
-/** The only view the hosted web app renders before sign-in: no app UI, navigation or links. */
-export function SignInGate({ client }: { readonly client: SupabaseClient }) {
-  const form = useSignInForm(client, () => {});
-  return <SignInScreen {...form} />;
 }
 
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
@@ -241,9 +241,15 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [client]);
 
+  const accessToken = session?.access_token ?? null;
+  const [seenAccessToken, setSeenAccessToken] = useState(accessToken);
+  if (accessToken !== seenAccessToken) {
+    setSeenAccessToken(accessToken);
+    if (accessToken !== null) setSignInOpen(false);
+  }
+
   // Desktop update checks download from the signed-in-only release feed.
   // Supabase refreshes the session before expiry, which re-runs this.
-  const accessToken = session?.access_token ?? null;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Pushes the access token to the desktop update feed in the main process.
   useEffect(() => {
     if (!loaded) return;
