@@ -111,18 +111,14 @@ export function useProjectPin() {
   const canPinProjectGroup = (group: PinnableGroup) =>
     canOrganizeProjectGroup(group.memberProjects) &&
     group.memberProjects.every((member) => operableEnvironmentIds.has(member.environmentId));
-  const setProjectGroupPinned = (group: PinnableGroup, pinned: boolean) => {
+  const toggleProjectGroupPin = (group: PinnableGroup) => {
     void updateProjectGroup(
       group.memberProjects,
-      { pinned },
-      pinned ? "Failed to pin project" : "Failed to unpin project",
+      { pinned: !group.pinned },
+      group.pinned ? "Failed to unpin project" : "Failed to pin project",
     );
   };
-  return {
-    canPinProjectGroup,
-    setProjectGroupPinned,
-    toggleProjectGroupPin: (group: PinnableGroup) => setProjectGroupPinned(group, !group.pinned),
-  };
+  return { canPinProjectGroup, toggleProjectGroupPin };
 }
 
 /** Reports the first member this connection cannot change, and returns that failure. */

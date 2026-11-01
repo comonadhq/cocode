@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type RefObject,
 } from "react";
 import { TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
@@ -12,7 +13,7 @@ import { Input } from "~/components/ui/input";
 import { observeResize } from "~/lib/observeResize";
 import { FileSurfaceAction, FileSurfaceFailure, FileSurfaceLoading } from "./fileSurfaceChrome";
 import { readBoundedDocument } from "./readBoundedDocument";
-import { openPdf } from "./pdfDocument";
+import { openPdf, type SharedPdfWorker } from "./pdfDocument";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -128,6 +129,7 @@ export default function PdfViewer(props: {
   title: string;
   initialView?: PdfViewState;
   onViewChange?: (view: PdfViewState) => void;
+  sharedWorker?: RefObject<SharedPdfWorker | null>;
 }) {
   const [initialView] = useState<PdfViewState>(
     () => props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 },
@@ -158,6 +160,7 @@ export default function PdfViewer(props: {
       setError("This PDF took too long to load. Try again.");
       controller.abort();
       void task?.destroy();
+      props.sharedWorker?.current?.worker.destroy();
     }, 30_000);
     void readBoundedDocument(
       props.src,
@@ -167,7 +170,7 @@ export default function PdfViewer(props: {
     )
       .then(async (bytes) => {
         controller.signal.throwIfAborted();
-        task = openPdf(bytes);
+        task = openPdf(bytes, props.sharedWorker);
         const document = await task.promise;
         if (document.numPages > MAX_PAGES)
           throw new Error("Preview limited to 2,000 pages. Save this PDF to read it in full.");
@@ -199,7 +202,7 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [props.src, revision, initialPage]);
+  }, [props.src, props.sharedWorker, revision, initialPage]);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
   useLayoutEffect(() => {
     const node = scroll.current;

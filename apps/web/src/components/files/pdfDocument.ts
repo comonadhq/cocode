@@ -1,6 +1,12 @@
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  PDFWorker,
+  type PDFDocumentLoadingTask,
+} from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import fallbackUrl from "pdfjs-dist/wasm/openjpeg_nowasm_fallback.js?url";
+import type { RefObject } from "react";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -31,9 +37,18 @@ export class BinaryDataFactory {
   }
 }
 
-export function openPdf(bytes: ArrayBuffer) {
-  return getDocument({
+export type SharedPdfWorker = {
+  readonly worker: PDFWorker;
+  readonly openTasks: Set<PDFDocumentLoadingTask>;
+};
+
+export function openPdf(bytes: ArrayBuffer, sharedWorker?: RefObject<SharedPdfWorker | null>) {
+  if (sharedWorker && (sharedWorker.current === null || sharedWorker.current.worker.destroyed))
+    sharedWorker.current = { worker: new PDFWorker(), openTasks: new Set() };
+  const shared = sharedWorker?.current ?? undefined;
+  const task = getDocument({
     data: new Uint8Array(bytes),
+    worker: shared?.worker,
     useSystemFonts: true,
     useWorkerFetch: false,
     BinaryDataFactory,
@@ -42,4 +57,9 @@ export function openPdf(bytes: ArrayBuffer) {
     canvasMaxAreaInBytes: 32 * 1024 * 1024,
     useWasm: true,
   });
+  shared?.openTasks.add(task);
+  return {
+    promise: task.promise,
+    destroy: () => task.destroy().finally(() => shared?.openTasks.delete(task)),
+  };
 }

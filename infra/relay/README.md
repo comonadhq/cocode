@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > CoCode auth and Postgres: [Supabase setup](../../docs/cocode/supabase-setup.md).
-> Sign in from the app under Settings > Connections. Preview Alchemy stages are not provisioned.
+> Sign in from the app under Settings > Connections. Only the `prod` Alchemy stage deploys.
 
 The relay is the hosted control plane for CoCode Connect. It helps clients discover and connect to
 remote environments, manages the cloud-side records needed for those connections, and delivers
@@ -50,26 +50,24 @@ calls live in
 
 ## Working Locally
 
-Install dependencies from the repository root, then run relay-focused checks from this directory:
+Run these commands from the repository root:
 
 ```sh
 vp install
-cd infra/relay
-vp test run
-vp run typecheck
+vp run -F cocode-relay test
+vp run -F cocode-relay typecheck
 ```
 
-To run a smaller test set while iterating:
+To run one test file while you iterate:
 
 ```sh
-vp test run src/environments/EnvironmentLinker.test.ts
+vp test run infra/relay/src/environments/EnvironmentLinker.test.ts
 ```
 
-Before considering a change complete, run the repository-wide checks from the root:
+Before you push, run the checks for your changed files:
 
 ```sh
-vp check
-vp run typecheck
+vp run check:changed
 ```
 
 Backend changes should include tests. Prefer testing the real business logic with external
@@ -77,38 +75,33 @@ dependencies represented at their boundary rather than mocking internal behavior
 
 ## Deployment
 
-The relay deploys with the Alchemy CLI (`vp run --filter cocode-relay deploy` is `alchemy deploy`
-in this directory):
+`prod` is the only Alchemy stage that deploys. It is the shared hosted relay. Its Postgres database
+is the Supabase project in [Supabase setup](../../docs/cocode/supabase-setup.md). Every other stage
+stops at database setup in [`src/db.ts`](./src/db.ts), with an error that names this rule.
+
+[`.github/workflows/deploy-relay.yml`](../../.github/workflows/deploy-relay.yml) deploys `prod` on
+each push to `main`. Each `prod` deploy applies the relay Postgres migrations in
+[`scripts/migrate-postgres.ts`](./scripts/migrate-postgres.ts). [Deployment CI](#deployment-ci)
+lists the workflow's rules, variables, and secrets.
+
+Deploy from your machine only if you are a maintainer with the `prod` secrets. A local deploy
+changes the shared relay and migrates its database. Always pass `--stage prod`. Without it,
+`alchemy deploy` uses `$ALCHEMY_STAGE`, or `live_$USER` when that is unset:
 
 ```sh
-vp run --filter cocode-relay deploy
+vp run --filter cocode-relay deploy --stage prod
 ```
 
 The stack provisions the Cloudflare Worker and queues, managed endpoint resources, and database
-connectivity. Copy [`infra/relay/.env.example`](./.env.example) to
-`infra/relay/.env` and fill in the deployment-specific values before deploying. Alchemy loads that
-file from the relay directory. Runtime secrets include the Supabase JWT settings and APNs credentials. Set
-`APNS_ENABLED=false` for an Android-only development deployment without Apple credentials. Production adopts
-the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
-the production-owned zones.
+connectivity. For a local deploy, copy [`infra/relay/.env.example`](./.env.example) to
+`infra/relay/.env` and fill in the `prod` values. Alchemy loads that file from the relay directory.
+Runtime secrets include the Supabase JWT settings and APNs credentials. `prod` delivers iOS push,
+so it must keep APNs on. Leave `APNS_ENABLED` unset. Production adopts
+the configured API and tunnel DNS zones as retained Cloudflare resources.
 
-The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay.
-Every other stage references that database and provisions an isolated PlanetScale branch and
-runtime role for local development, so deploy `prod` before creating developer stages:
-
-```sh
-vp run --filter cocode-relay deploy -- --stage prod
-vp run --filter cocode-relay deploy -- --env-file .env.local
-```
-
-Alchemy defaults personal deployments to the `dev_$USER` stage. Relay custom domains apply the same
-DNS-safe sanitization as Alchemy physical resource names, so `prod` uses
-`relay.<RELAY_API_ZONE_NAME>` and `dev_julius` uses
-`relay-dev-julius.<RELAY_API_ZONE_NAME>`. Managed environment endpoints are provisioned below
-`RELAY_TUNNEL_ZONE_NAME`, which may be a different Cloudflare zone. Production tunnel hostnames use
-`prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>`; personal stages use
-`<stage>-<digest>.<RELAY_TUNNEL_ZONE_NAME>`. `RELAY_DOMAIN` remains available as an explicit API
-domain override.
+The relay API domain is `relay.<RELAY_API_ZONE_NAME>`. `RELAY_DOMAIN` overrides it. Managed
+environment endpoints are provisioned below `RELAY_TUNNEL_ZONE_NAME`, which may be a different
+Cloudflare zone. Their hostnames are `prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>`.
 
 The stack's `PublishClientConfig` action ([`src/clientConfig.ts`](./src/clientConfig.ts)) writes the
 deployed relay URL into the repository-root `.env`, so subsequent source builds point at the relay
@@ -116,13 +109,11 @@ that was just deployed without copying values manually. It runs only when that U
 
 ### Deployment CI
 
-The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
-the Alchemy `prod` stage on every push to `main`. A missing `CLOUDFLARE_API_TOKEN` or `DATABASE_URL`
-fails that job. `workflow_dispatch` can redeploy an ancestor of `main` by passing its sha; the job
-refuses any other commit. It does not run `alchemy destroy` on `prod`. After a deploy it requests
+The relay is versioned separately from client releases. A missing `CLOUDFLARE_API_TOKEN` or
+`DATABASE_URL` fails the deploy job. `workflow_dispatch` can redeploy an ancestor of `main` by
+passing its sha; the job refuses any other commit. It does not run `alchemy destroy` on `prod`. After a deploy it requests
 `https://<relay-domain>/health`. Release builds read the same `production` environment for the public
-relay URL and Supabase key. Developers can deploy personal non-production stages locally with any
-stage name other than `prod`.
+relay URL and Supabase key.
 
 The repository must define these Actions variables shared by relay deployments:
 
@@ -151,10 +142,10 @@ The `production` GitHub environment must define these Actions secrets:
 - `DATABASE_URL`, the Supabase direct connection on port 5432
 - `APNS_PRIVATE_KEY`
 
-The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
-are not bound into the relay Worker. The release workflow reads the production relay's
+Alchemy uses the account-scoped repository credentials while it provisions the relay. The relay
+Worker does not bind them. The release workflow reads the production relay's
 derived public URL and the Supabase publishable key from the same environment for downstream desktop, CLI,
-and hosted web builds. Postgres is the prod stage only.
+and hosted web builds.
 
 See:
 

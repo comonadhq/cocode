@@ -2517,9 +2517,25 @@ function pdfScroll(screen: Screen) {
   return { region, canvas, offset, scrollTo };
 }
 
-it("keeps workspace PDF scroll and zoom after reloads", async () => {
+it("keeps workspace PDF scroll and zoom after reloads on one pdf.js worker, and clears its fonts on close", async () => {
   using fixture = await workspacePdfPreview();
   const { preview, urls } = fixture;
+  const workers: Worker[] = [];
+  const terminated: number[] = [];
+  using _worker = stubGlobal(
+    "Worker",
+    class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        workers.push(this);
+      }
+      override terminate() {
+        terminated.push(workers.indexOf(this));
+        super.terminate();
+      }
+    },
+  );
+  const appFonts = new Set(document.fonts);
   await using screen = await render(preview(urls.original, "one"));
   await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Next page", exact: true }).click();
@@ -2569,12 +2585,21 @@ it("keeps workspace PDF scroll and zoom after reloads", async () => {
   await vi.waitFor(() => expect(screen.container.textContent).toContain(firstPageZoom));
   await screen.getByRole("button", { name: "Next page", exact: true }).click();
   await vi.waitFor(() => expect(screen.container.textContent).toContain("2 / 3 pages"));
+  expect(workers).toHaveLength(1);
+  expect(terminated).toEqual([]);
+  const firstDocumentFonts = Array.from(document.fonts).filter((font) => !appFonts.has(font));
+  expect(firstDocumentFonts).toHaveLength(2);
   await screen.rerender(preview(urls.original, "one", "/repo/another.pdf"));
   await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
   await vi.waitFor(() => {
     expect(screen.container.textContent).toContain("Fit width");
     expect(region().scrollTop).toBe(0);
     expect(region().scrollLeft).toBe(0);
+  });
+  expect(workers).toHaveLength(2);
+  await vi.waitFor(() => {
+    expect(firstDocumentFonts.filter((font) => document.fonts.has(font))).toEqual([]);
+    expect(terminated).toEqual([0]);
   });
 });
 

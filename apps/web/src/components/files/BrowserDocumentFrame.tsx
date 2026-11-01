@@ -24,6 +24,7 @@ import {
 } from "@cocode/shared/keybindings";
 import {
   lazy,
+  type RefObject,
   Suspense,
   useEffect,
   useEffectEvent,
@@ -34,6 +35,7 @@ import {
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import type { PdfViewState } from "./PdfViewer";
+import type { SharedPdfWorker } from "./pdfDocument";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
@@ -77,6 +79,21 @@ const PdfViewer = lazy(() => import("./PdfViewer"));
 // The document stays mounted while each revision gets a fresh PDF.js document.
 function PdfDocument(props: { src: string; title: string; documentKey: string }) {
   const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
+  const sharedWorker = useRef<SharedPdfWorker | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Ends the pdf.js worker that the revisions of this document share when the document unmounts.
+  useEffect(
+    () => () => {
+      const shared = sharedWorker.current;
+      sharedWorker.current = null;
+      if (shared === null) return;
+      // pdf.js clears a document's fonts only after the worker answers destroy(). React runs
+      // this cleanup before the viewer's, so close the open documents first.
+      void Promise.allSettled(Array.from(shared.openTasks, (task) => task.destroy())).then(() =>
+        shared.worker.destroy(),
+      );
+    },
+    [],
+  );
   return (
     <PdfDocumentRevision
       key={props.documentKey}
@@ -84,6 +101,7 @@ function PdfDocument(props: { src: string; title: string; documentKey: string })
       title={props.title}
       initialView={view}
       onViewChange={setView}
+      sharedWorker={sharedWorker}
     />
   );
 }
@@ -94,6 +112,7 @@ function PdfDocumentRevision(props: {
   title: string;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
+  sharedWorker: RefObject<SharedPdfWorker | null>;
 }) {
   const [src] = useState(props.src);
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
@@ -117,6 +136,7 @@ function PdfDocumentRevision(props: {
         title={props.title}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
+        sharedWorker={props.sharedWorker}
       />
     </Suspense>
   );
