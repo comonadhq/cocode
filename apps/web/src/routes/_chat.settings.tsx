@@ -2,15 +2,6 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { RotateCcwIcon } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
@@ -38,40 +29,16 @@ import {
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   return (
-    <>
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={changedSettingLabels.length === 0}
-        onClick={() => setConfirmOpen(true)}
-      >
-        <RotateCcwIcon className="mx-1 size-3.5" />
-        <span className="max-sm:sr-only">Restore device defaults</span>
-      </Button>
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Restore device defaults?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This resets the theme and device settings on this computer.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-            <Button
-              onClick={() => {
-                setConfirmOpen(false);
-                void restoreDefaults();
-              }}
-            >
-              Restore defaults
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-    </>
+    <Button
+      size="xs"
+      variant="ghost"
+      disabled={changedSettingLabels.length === 0}
+      onClick={() => void restoreDefaults()}
+    >
+      <RotateCcwIcon className="mx-1 size-3.5" />
+      <span className="max-sm:sr-only">Restore device defaults</span>
+    </Button>
   );
 }
 
@@ -183,7 +150,11 @@ function SettingsRouteLayout() {
   return (
     <SettingsScopeProvider
       search={rawSearch}
-      singleEnvironment={pathname === "/settings/providers" || pathname === "/settings/secrets"}
+      singleEnvironment={
+        pathname === "/settings/providers" ||
+        pathname === "/settings/secrets" ||
+        pathname === "/settings/mcp"
+      }
       onChange={(next) => {
         // Send every axis so retain middleware recognizes "all" as an explicit target.
         void navigate({

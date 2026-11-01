@@ -65,10 +65,57 @@ above its ceiling. Inside MCP the credential sets the limits and tool
 parameters only pick targets; see
 [threadAccess](../../apps/server/src/mcp/threadAccess.ts).
 
+[McpClients](../../apps/server/src/auth/McpClients.ts) is the only issuer of
+that subject. OAuth approval, peer links, personal access tokens and the
+`cocode thread` CLI all go through it, and
+`cocode auth session issue --subject mcp-client` fails. So every grant records
+its credential kind and access level on its `auth_sessions` row, with the
+matching scopes and ceiling. A session from the generic issuer holds scopes
+with no ceiling and no recorded access, and `/mcp` reads it as
+`approval-required`.
+
+A personal access token is an `mcp-client` session whose signed token carries
+a `cocode_pat_` prefix. The `auth_sessions` row is its only state. The server
+stores no token or hash, and revoking the row ends the token. `/mcp` answers a
+rejected prefixed token with `invalid_token` and no `resource_metadata`,
+because the fix is a new token, not an OAuth sign-in. Creating one over HTTP
+needs `access:write` and every scope of the chosen level, the same rule as a
+pairing credential. The cap of 25 active tokens counts and inserts in one
+SQLite transaction.
+
+Tokens and refresh tokens cross the wire as `Redacted` schema fields, so logs
+and traces print no secret. Only the one-time reveal on the page and the CLI
+unwrap them.
+
+An OAuth grant lasts 90 days, and each access token lasts one hour. The token
+response adds a refresh token: `cocode_rt_` and an HMAC over
+`{sid, gen, cid, exp}`, signed with its own server secret. `cid` is an HMAC of
+the OAuth client id, so another client cannot spend the token.
+
+A refresh is one compare-and-increment of
+`auth_sessions.mcp_refresh_generation`, so refresh tokens need no store either.
+Clients can refresh twice in parallel with one token, so the previous
+generation still refreshes for 60 seconds after a rotation. After that, or
+with an older generation, a refresh revokes the grant as a replay. An access
+token never outlives its grant. Peer links and `cocode thread` sessions keep a 30-day token with no
+refresh.
+
 Issuer and resource URLs come from the request's Host and
 `X-Forwarded-Proto`, so one server answers over loopback, Tailscale Serve and a
 CoCode Connect tunnel. A proxy that rewrites Host or drops the protocol header
 breaks sign-in.
+
+The static handler sends `Content-Security-Policy: frame-ancestors 'none'` and
+`X-Frame-Options: DENY` on every HTML response
+([http.ts](../../apps/server/src/http.ts)). The consent page `/connect-agent`
+is an SPA route. The server also serves it as `/Connect-Agent` and
+`/connect-agent/`, so a header on one path misses those spellings.
+
+`/mcp` answers 403 to every request with an `Origin` header, because the server
+gives Effect's MCP transport no `allowedOrigins`. The Streamable HTTP spec
+requires that check against DNS rebinding. Agents that run outside a browser
+send no `Origin`. To admit a browser-based MCP client, give the transport an
+explicit allow list.
 
 Bearer and DPoP clients obtain short-lived WebSocket tickets through authenticated
 HTTP so long-lived tokens stay out of socket URLs. A ticket names the route it

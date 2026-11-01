@@ -64,6 +64,45 @@ requests must not follow redirects. These restrictions keep endpoint discovery
 from turning into arbitrary relay egress or exposing another service on the
 environment host.
 
+## The relay copies each linked environment's agent list
+
+The hosted Outside agents page also lists the agents of linked environments
+that the browser cannot reach. For that, each linked environment copies its
+list to the relay. The environment stays the authority, and `/mcp` never reads
+the copy. The relay has no command channel to an environment, so a revoke
+always runs on the environment.
+
+[McpClientMirror](../../apps/server/src/relay/McpClientMirror.ts) sends the
+whole list to `POST /v1/environments/:id/mcp-clients`. The list is the
+`snapshot` claim of an Ed25519 JWT that the environment key signs, with `typ`
+`cocode-env-mcp-clients+jwt`. It sends at startup, after a link, after an
+`mcp-client` session change, and every hour. The hourly send covers what the
+running server sees no event for: tokens that the CLI creates in another
+process, expiry and last use.
+
+[McpClientSnapshots](../../infra/relay/src/mcpClients/McpClientSnapshots.ts)
+checks the signature and the `jti` replay guard. It decodes the claim with
+the contract schema and stores the re-encoded result, never the raw claim.
+`relay_mcp_client_snapshots` keeps one row for each environment key and
+replaces it only with a newer `generatedAt`. The page's "As of" is the time the
+relay received the row.
+
+A row holds `AuthMcpClient` records only: session id, label, credential kind,
+access level, redirect host, and issue, expiry and last-use times. It never
+holds a token, refresh token, hash, client address, user agent, scope list or
+OAuth client id. A field added to `AuthMcpClient` also reaches Supabase, so
+keep secrets and addresses out of that type.
+
+`GET /v1/client/mcp-clients` returns rows through a join on the user's
+unrevoked links and drops expired clients. Unlink deletes the row in the
+link-revoke transaction when no other unrevoked link holds the key. The
+five-minute job prunes rows whose clients all expired and rows that no
+unrevoked link holds.
+
+The table enables row-level security with no policy. The relay connects as the
+table owner, which RLS does not restrict, so RLS only closes Supabase's Data
+API.
+
 ## A link outlives a connector process
 
 CLI authorization, desired exposure, and a running connector have different

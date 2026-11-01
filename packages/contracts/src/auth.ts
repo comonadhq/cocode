@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
@@ -6,6 +7,7 @@ import {
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
+  PositiveInt,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 
@@ -419,6 +421,68 @@ export const mcpClientScopes = (access: AuthMcpClientAccess): ReadonlyArray<Auth
         ]
       : [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 
+export const MCP_CLIENT_LABEL_MAX_LENGTH = 100;
+
+export const AuthMcpClientCredential = Schema.Literals([
+  "oauth",
+  "personal-access-token",
+  "peer-link",
+  "cli",
+]);
+export type AuthMcpClientCredential = typeof AuthMcpClientCredential.Type;
+
+/**
+ * One outside agent's grant on an environment. It holds no secret and no client address.
+ * `credential` and `access` are null on grants from before the server recorded them.
+ */
+export const AuthMcpClient = Schema.Struct({
+  sessionId: AuthSessionId,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_CLIENT_LABEL_MAX_LENGTH)),
+  credential: Schema.NullOr(AuthMcpClientCredential),
+  access: Schema.NullOr(AuthMcpClientAccess),
+  redirectHost: Schema.NullOr(TrimmedNonEmptyString),
+  issuedAt: Schema.DateTimeUtc,
+  expiresAt: Schema.DateTimeUtc,
+  lastUsedAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type AuthMcpClient = typeof AuthMcpClient.Type;
+
+export const AuthMcpClientList = Schema.Struct({
+  clients: Schema.Array(AuthMcpClient),
+});
+export type AuthMcpClientList = typeof AuthMcpClientList.Type;
+
+export const MCP_PAT_PREFIX = "cocode_pat_";
+export const MCP_PAT_DEFAULT_TTL_DAYS = 30;
+export const MCP_PAT_MAX_TTL_DAYS = 365;
+export const MCP_PAT_ACTIVE_LIMIT = 25;
+
+export const AuthMcpPatTtlDays = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MCP_PAT_MAX_TTL_DAYS }),
+);
+
+export const AuthCreateMcpPatInput = Schema.Struct({
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_CLIENT_LABEL_MAX_LENGTH)),
+  access: AuthMcpClientAccess.pipe(Schema.withDecodingDefaultKey(Effect.succeed("read-only"))),
+  ttlDays: AuthMcpPatTtlDays.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(MCP_PAT_DEFAULT_TTL_DAYS)),
+  ),
+});
+export type AuthCreateMcpPatInput = typeof AuthCreateMcpPatInput.Type;
+
+export const AuthCreateMcpPatResult = Schema.Struct({
+  token: Schema.RedactedFromValue(TrimmedNonEmptyString),
+  client: AuthMcpClient,
+});
+export type AuthCreateMcpPatResult = typeof AuthCreateMcpPatResult.Type;
+
+export class AuthMcpClientsError extends Schema.TaggedError<AuthMcpClientsError>()(
+  "AuthMcpClientsError",
+  {
+    message: Schema.String,
+  },
+) {}
+
 export const AuthMcpProtectedResourceMetadata = Schema.Struct({
   resource: Schema.String,
   authorization_servers: Schema.Array(Schema.String),
@@ -428,13 +492,15 @@ export const AuthMcpProtectedResourceMetadata = Schema.Struct({
 });
 export type AuthMcpProtectedResourceMetadata = typeof AuthMcpProtectedResourceMetadata.Type;
 
+const AuthMcpGrantType = Schema.Literals(["authorization_code", "refresh_token"]);
+
 export const AuthMcpAuthorizationServerMetadata = Schema.Struct({
   issuer: Schema.String,
   authorization_endpoint: Schema.String,
   token_endpoint: Schema.String,
   registration_endpoint: Schema.String,
   response_types_supported: Schema.Array(Schema.Literal("code")),
-  grant_types_supported: Schema.Array(Schema.Literal("authorization_code")),
+  grant_types_supported: Schema.Array(AuthMcpGrantType),
   code_challenge_methods_supported: Schema.Array(Schema.Literal("S256")),
   token_endpoint_auth_methods_supported: Schema.Array(Schema.Literal("none")),
   scopes_supported: Schema.Array(AuthEnvironmentScope),
@@ -461,7 +527,7 @@ export const AuthMcpRegisteredClient = Schema.Struct({
   client_id: Schema.String,
   client_name: Schema.String,
   redirect_uris: Schema.Array(Schema.String),
-  grant_types: Schema.Array(Schema.Literal("authorization_code")),
+  grant_types: Schema.Array(AuthMcpGrantType),
   response_types: Schema.Array(Schema.Literal("code")),
   token_endpoint_auth_method: Schema.Literal("none"),
 }).pipe(HttpApiSchema.status(201));
@@ -497,8 +563,10 @@ export type AuthMcpAuthorizationRequest = typeof AuthMcpAuthorizationRequest.Typ
 export const AuthMcpApprovalDetails = Schema.Struct({
   /** Self-declared by the client, so shown as such. */
   clientName: Schema.String,
+  clientId: Schema.String,
   redirectHost: Schema.String,
   environmentHost: Schema.String,
+  grantDays: PositiveInt,
   csrfToken: Schema.optionalKey(Schema.String),
   /** Only scopes held by this session qualify; others need a pairing code. Absent with `csrfToken`. */
   oneClickAccess: Schema.optionalKey(Schema.Array(AuthMcpClientAccess)),
@@ -541,15 +609,17 @@ export const AuthMcpTokenRequest = Schema.Struct({
   redirect_uri: Schema.optionalKey(Schema.String),
   client_id: Schema.optionalKey(Schema.String),
   code_verifier: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
+  refresh_token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   resource: Schema.optionalKey(Schema.String),
 }).pipe(HttpApiSchema.asFormUrlEncoded());
 export type AuthMcpTokenRequest = typeof AuthMcpTokenRequest.Type;
 
 export const AuthMcpTokenResult = Schema.Struct({
-  access_token: Schema.String,
+  access_token: Schema.RedactedFromValue(Schema.String),
   token_type: Schema.Literal("Bearer"),
   expires_in: Schema.Number,
   scope: Schema.String,
+  refresh_token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
 });
 export type AuthMcpTokenResult = typeof AuthMcpTokenResult.Type;
 

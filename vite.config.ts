@@ -600,7 +600,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/web/src/**", "packages/*/src/**"],
+        files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "cocode/no-unreasoned-state-sync": "error" },
       },
     ],

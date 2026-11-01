@@ -10,7 +10,6 @@ import {
 import type { Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
-import { applyMiddleTruncatedPaths } from "~/lib/middlePath";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 
 export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
@@ -174,8 +173,7 @@ export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 [data-title] {
   cursor: pointer;
   transition: color 120ms ease;
-  font-family: var(--font-mono) !important;
-  font-size: 12px !important;
+  font-family: var(--font-sans) !important;
 }
 
 [data-title]:hover {
@@ -238,19 +236,6 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
         }
         options={{
           ...options,
-          onPostRender(node, instance, phase, context) {
-            if (node instanceof HTMLElement) applyMiddleTruncatedPaths(node);
-            // CodeView types this callback as two overloads, so a union instance matches neither.
-            const forward = options?.onPostRender as
-              | ((
-                  node: HTMLElement,
-                  instance: unknown,
-                  phase: unknown,
-                  context: unknown,
-                ) => unknown)
-              | undefined;
-            return forward?.(node, instance, phase, context);
-          },
           unsafeCSS: unsafeCSSExtra
             ? `${DIFF_VIEW_UNSAFE_CSS}\n${unsafeCSSExtra}`
             : DIFF_VIEW_UNSAFE_CSS,

@@ -14,12 +14,15 @@ function CloudAuthBridge(props: { readonly children: ReactNode }) {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
   const source = useRef(createSupabaseAccountSource());
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- gives the cloud account source the current Supabase token reader
   useEffect(() => {
     source.current.setTokenReader(() => getToken());
   }, [getToken]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- attaches the account source to the cloud account service until unmount
   useEffect(() => cloudAccountService.attach(source.current), []);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pushes the loaded Supabase user to the cloud account service listeners
   useEffect(() => {
     if (!isLoaded) return;
     source.current.emit(isSignedIn && userId ? { id: userId } : null);
@@ -28,18 +31,16 @@ function CloudAuthBridge(props: { readonly children: ReactNode }) {
   return props.children;
 }
 
+const cloudConfig = resolveCloudPublicConfig();
+const supabaseUrl = cloudConfig.supabase.url;
+const publishableKey = cloudConfig.supabase.publishableKey;
+const relayUrl = cloudConfig.relay.url;
+
+if (!supabaseUrl || !publishableKey || !relayUrl) {
+  deactivateCloudRelayAccount();
+}
+
 export function CloudAuthProvider(props: { readonly children: ReactNode }) {
-  const config = resolveCloudPublicConfig();
-  const supabaseUrl = config.supabase.url;
-  const publishableKey = config.supabase.publishableKey;
-  const relayUrl = config.relay.url;
-
-  useEffect(() => {
-    if (!supabaseUrl || !publishableKey || !relayUrl) {
-      deactivateCloudRelayAccount();
-    }
-  }, [publishableKey, relayUrl, supabaseUrl]);
-
   if (!supabaseUrl || !publishableKey || !relayUrl) {
     return props.children;
   }

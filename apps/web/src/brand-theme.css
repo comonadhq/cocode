@@ -1,22 +1,7 @@
 /* Generated from packages/shared/src/brand.ts by scripts/generate-cocode-brand-assets.mjs. */
 :root {
-  --brand-font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --brand-font-mono: "Geist Mono", ui-monospace, monospace;
+  --brand-accent: #3b82f6;
+}
+.dark {
   --brand-accent: #60a5fa;
-  --brand-accent-dark: #60a5fa;
-  --brand-background: #000000;
-  --brand-surface: #0a0a0a;
-  --brand-foreground: #ffffff;
-  --brand-body: #d4d4d4;
-  --brand-muted: #a3a3a3;
-  --brand-card: #171717;
-  --brand-border: #262626;
-  --brand-input: #737373;
-  --brand-primary: #ffffff;
-  --brand-primary-foreground: #000000;
-  --brand-primary-hover: #e6e6e6;
-  --brand-ring: #60a5fa;
-  --brand-destructive: hsl(0 84% 68%);
-  --brand-radius: 0.5rem;
-  color-scheme: dark;
 }

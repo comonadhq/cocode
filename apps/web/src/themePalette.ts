@@ -396,27 +396,23 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
 
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
   if (appearance === "dark") {
-    return (standardDarkThemeColors ??= decodeThemeColors(COCODE_DARK_THEME_COLORS));
+    return (standardDarkThemeColors ??= decodeThemeColors({
+      ...COCODE_DARK_THEME_COLORS,
+      canvas: "#000000",
+    }));
   }
   return (standardLightThemeColors ??= decodeThemeColors(COCODE_LIGHT_THEME_COLORS));
 }
 
+// index.css paints the light bubble a step darker than the shared palette mobile uses.
+const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
+  light: { messageSurface: "#ebebed" },
+  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
+};
+
 /** The standard theme as index.css paints it, for solves that measure the page. */
-export function getStandardPaintedThemeColors(
-  appearance: ThemeAppearance,
-  redesign = false,
-): ThemeColors {
-  return {
-    ...getStandardThemeColors(appearance),
-    ...(redesign && appearance === "dark"
-      ? {
-          canvas: "#000000",
-          surface: "#111111",
-          surfaceRaised: "#111111",
-          messageSurface: "#1e1e1e",
-        }
-      : {}),
-  };
+export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
+  return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
 }
 
 type ThemeRgbColor = {
@@ -1636,8 +1632,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }
-  // The redesign's lighter dark bubble is the stricter surface, so this ink also covers legacy UI.
-  applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light", true));
+  applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
 }
 
 export function resolveThemeAppearance(
@@ -1652,20 +1647,18 @@ export function resolveThemeAppearance(
   if (mode === "system") {
     if (halves?.[systemAppearance]) return systemAppearance;
     const definition = getThemeDefinition(theme);
-    // The default Comonad palette is dark-only. Named themes still follow the OS.
-    if (!definition) return "dark";
-    return getThemeColorsForMode(definition, systemAppearance) === null
+    return definition && getThemeColorsForMode(definition, systemAppearance) === null
       ? definition.appearance
       : systemAppearance;
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
     const definition = getThemeDefinition(theme);
-    if (!definition) return "dark";
-    return getThemeColorsForMode(definition, mode) === null ? definition.appearance : mode;
+    return definition && getThemeColorsForMode(definition, mode) === null
+      ? definition.appearance
+      : mode;
   }
-  if (isUnthemedBuiltinPreference(theme)) return "dark";
-  return getThemePreferenceMode(theme) ?? "dark";
+  return getThemePreferenceMode(theme) ?? "light";
 }
 
 export function resolveDesktopTheme(
@@ -1677,34 +1670,22 @@ export function resolveDesktopTheme(
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
   if (mode === "system") {
     const definition = getThemeDefinition(theme);
-    if (!definition) {
-      // A lone dark half never paints a light surface. A light half still tracks the OS,
-      // because a dark OS falls through to the dark default palette.
-      if (halves?.dark !== undefined && halves.light === undefined) return "dark";
-      if (halves?.light !== undefined) return "system";
-      return "dark";
-    }
     const hasLightMode =
-      halves?.light !== undefined || getThemeColorsForMode(definition, "light") !== null;
+      halves?.light !== undefined ||
+      (definition !== null && getThemeColorsForMode(definition, "light") !== null);
     const hasDarkMode =
-      halves?.dark !== undefined || getThemeColorsForMode(definition, "dark") !== null;
-    return !hasLightMode || !hasDarkMode ? definition.appearance : "system";
+      halves?.dark !== undefined ||
+      (definition !== null && getThemeColorsForMode(definition, "dark") !== null);
+    return definition && (!hasLightMode || !hasDarkMode) ? definition.appearance : "system";
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
     const definition = getThemeDefinition(theme);
-    if (!definition) return "dark";
-    return getThemeColorsForMode(definition, mode) === null ? definition.appearance : mode;
+    return definition && getThemeColorsForMode(definition, mode) === null
+      ? definition.appearance
+      : mode;
   }
-  if (isUnthemedBuiltinPreference(theme)) return "dark";
   return getThemePreferenceMode(theme) ?? "system";
-}
-
-function isUnthemedBuiltinPreference(theme: ThemePreference): boolean {
-  return (
-    getThemeDefinition(theme) === null &&
-    (theme === "light" || theme === "dark" || theme === "system")
-  );
 }
 
 export function isKnownThemePreference(theme: string): boolean {

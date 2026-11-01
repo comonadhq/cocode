@@ -56,6 +56,7 @@ import {
   RelayManagedEndpointRecoveryProofPayload,
   type RelayDpopAccessTokenScope,
   RelayInternalError,
+  RelayMcpClientsPublishProofInvalidError,
 } from "@cocode/contracts/relay";
 import {
   normalizeRelayIssuer,
@@ -81,6 +82,7 @@ import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvide
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
 import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
+import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
 import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
 import * as RelayDb from "../db.ts";
 
@@ -489,6 +491,7 @@ const revokeEnvironmentLinkRecord = Effect.fn("relay.api.client.revokeEnvironmen
     const transactions = yield* RelayDb.RelayTransactions;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+    const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
     return yield* transactions.withTransaction(
       Effect.gen(function* () {
         const revoked = yield* links.revokeForUser({
@@ -496,10 +499,12 @@ const revokeEnvironmentLinkRecord = Effect.fn("relay.api.client.revokeEnvironmen
           environmentId: input.environmentId,
         });
         if (revoked) {
-          yield* credentials.revokeForEnvironmentPublicKey({
+          const environmentKey = {
             environmentId: input.environmentId,
             environmentPublicKey: input.environmentPublicKey,
-          });
+          };
+          yield* credentials.revokeForEnvironmentPublicKey(environmentKey);
+          yield* mcpClientSnapshots.removeUnlinked(environmentKey);
         }
         return revoked;
       }),
@@ -821,6 +826,7 @@ export const layerClientApi = HttpApiBuilder.group(
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const managedEndpointProvider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
     const devices = yield* Devices.Devices;
+    const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
     return handlers
       .handle(
         "listEnvironments",
@@ -828,6 +834,13 @@ export const layerClientApi = HttpApiBuilder.group(
           const { userId } = yield* RelayClientPrincipal;
           const environments = yield* links.listForUser({ userId });
           return { environments };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "listMcpClients",
+        Effect.fn("relay.api.client.listMcpClients")(function* () {
+          const { userId } = yield* RelayClientPrincipal;
+          return { environments: yield* mcpClientSnapshots.listForUser({ userId }) };
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(
@@ -1165,6 +1178,7 @@ export const layerServerApi = HttpApiBuilder.group(
     const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
     const publishSignatures = yield* EnvironmentPublishSignatures.EnvironmentPublishSignatures;
     const heldHooks = yield* HeldHooks.HeldHooks;
+    const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
     const requireOwnEnvironment =
       /* Request instrumentation already owns the span; keep this helper in that context. */
       Effect.fnUntraced(function* (environmentId: string) {
@@ -1403,6 +1417,30 @@ export const layerServerApi = HttpApiBuilder.group(
           });
           return { pending };
         }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "publishMcpClients",
+        Effect.fn("relay.api.server.publishMcpClients")(
+          function* ({ params, payload }) {
+            yield* requireOwnEnvironment(params.environmentId);
+            const principal = yield* RelayEnvironmentPrincipal;
+            yield* mcpClientSnapshots.publish({
+              environmentId: params.environmentId,
+              environmentPublicKey: principal.environmentPublicKey,
+              proof: payload.proof,
+            });
+            return { ok: true };
+          },
+          mapErrorTags({
+            McpClientSnapshotProofInvalid: (error, traceId) =>
+              new RelayMcpClientsPublishProofInvalidError({
+                code: "mcp_clients_publish_proof_invalid",
+                reason: error.reason,
+                traceId,
+              }),
+          }),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
       );
   }),
 );
@@ -1436,6 +1474,7 @@ const RelayCommonPersistenceError = Schema.Union([
   DeliveryAttempts.DeliveryAttemptRecordPersistenceError,
   EnvironmentLinks.EnvironmentLinkEnvironmentLookupPersistenceError,
   HookInbox.HookInboxError,
+  McpClientSnapshots.McpClientSnapshotPersistenceError,
 ]);
 type RelayCommonPersistenceError = typeof RelayCommonPersistenceError.Type;
 const isRelayCommonPersistenceError = Schema.is(RelayCommonPersistenceError);

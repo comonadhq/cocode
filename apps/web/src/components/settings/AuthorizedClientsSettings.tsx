@@ -1,4 +1,5 @@
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@cocode/shared/authScopeOptions";
+import { Link } from "@tanstack/react-router";
 import { PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useState } from "react";
 import {
@@ -830,6 +831,16 @@ export const PairingClientsList = memo(function PairingClientsList({
           <p className="text-xs text-muted-foreground/60">No pairing links or client sessions.</p>
         </div>
       ) : null}
+
+      <div className={ITEM_ROW_CLASSNAME}>
+        <p className="text-xs text-muted-foreground">
+          Agents such as Claude Code and Codex also show on{" "}
+          <Link to="/settings/mcp" className="underline underline-offset-2">
+            Outside agents
+          </Link>
+          , with their access and last use.
+        </p>
+      </div>
     </>
   );
 });

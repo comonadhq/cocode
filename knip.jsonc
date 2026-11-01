@@ -42,7 +42,6 @@
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
         "scripts/cli.ts",
-        "scripts/evaluate-thread-titles.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
@@ -119,22 +118,6 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
-    },
-    "packages/client-runtime": {
-      "includeEntryExports": true,
-      // Upstream sync: the iOS batch brings the callers of these exports.
-      "ignoreIssues": { "src/state/threadState.ts": ["exports"] },
-    },
-    "packages/contracts": {
-      "includeEntryExports": true,
-    },
-    "packages/shared": {
-      "includeEntryExports": true,
-      // Upstream sync: the iOS batch brings the callers of these exports.
-      "ignoreIssues": {
-        "src/fileLinks.ts": ["exports"],
-        "src/markdownWindowsPaths.ts": ["exports"],
-      },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

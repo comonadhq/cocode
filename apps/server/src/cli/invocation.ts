@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import type { ServerInstallation } from "@cocode/contracts";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { isCommandAvailable } from "@cocode/shared/shell";
+import { resolveCommandPath } from "@cocode/shared/shell";
 
 import packageJson from "../../package.json" with { type: "json" };
 
@@ -149,7 +149,7 @@ const resolveInstallLauncher = Effect.gen(function* () {
 });
 
 /**
- * Uses `cocode` on PATH, the originating package runner, or this install's absolute launcher path.
+ * Uses this install's `cocode` on PATH, the originating runner, or its absolute launcher path.
  * Arguments are quoted for POSIX shells or PowerShell on Windows.
  */
 export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand")(function* (
@@ -161,7 +161,16 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
     [prefix, ...args.map((arg) => hostShellWord(platform, arg))].join(" ");
   const command = yield* resolveCliCommand(subcommand);
   if (command !== `cocode ${subcommand}`) return { command: withArgs(command), launcher: false };
-  if (yield* isCommandAvailable("cocode")) return { command: withArgs(command), launcher: false };
+  const onPath = yield* resolveCommandPath("cocode");
+  if (onPath !== null) {
+    const shim = (yield* HostProcess.Environment).COCODE_CLI_PATH?.trim();
+    const fs = yield* FileSystem.FileSystem;
+    const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => null));
+    const shimReal = shim ? yield* real(shim) : null;
+    if (shimReal === null || shimReal === (yield* real(onPath))) {
+      return { command: withArgs(command), launcher: false };
+    }
+  }
   const launcher = yield* resolveInstallLauncher;
   if (Option.isNone(launcher)) return { command: withArgs(command), launcher: false };
   // PowerShell runs a quoted path only through the call operator.
@@ -178,8 +187,9 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
  */
 export const resolveRootCliCommand = Effect.fn("invocation.resolveRootCliCommand")(function* (
   subcommand: string,
+  args: ReadonlyArray<string> = [],
 ) {
-  const { command, launcher } = yield* resolveHostCliCommand(subcommand);
+  const { command, launcher } = yield* resolveHostCliCommand(subcommand, args);
   if (launcher) return `sudo ${command}`;
   const executablePath = yield* HostProcess.ExecutablePath;
   const systemNode = ROOT_PATH_DIRECTORIES.some((directory) =>

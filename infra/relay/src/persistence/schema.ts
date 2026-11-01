@@ -162,6 +162,22 @@ export const relayAgentActivityRows = pgTable(
   ],
 );
 
+// Supabase's Data API can expose `public`. RLS with no policy shuts it out,
+// and the relay role owns the table, so RLS does not apply to the relay.
+export const relayMcpClientSnapshots = pgTable.withRLS(
+  "relay_mcp_client_snapshots",
+  {
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    environmentPublicKey: text("environment_public_key").notNull(),
+    clients: jsonb("clients").notNull(),
+    generatedAt: varchar("generated_at", { length: 64 }).notNull(),
+    expiresAt: varchar("expires_at", { length: 64 }),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+    updatedAt: varchar("updated_at", { length: 64 }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.environmentId, table.environmentPublicKey] })],
+);
+
 export const relayDeliveryAttempts = pgTable(
   "relay_delivery_attempts",
   {

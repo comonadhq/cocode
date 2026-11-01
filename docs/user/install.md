@@ -34,6 +34,7 @@ background service authenticate with the token from `cocode connect`, or with
 | ----------------------------------------- | --------------------------------------------------------------------------- |
 | Start the server and open the web app     | `cocode`                                                                    |
 | Start the server without a browser        | `cocode serve`                                                              |
+| Use it from your other devices            | `cocode up` ([details](./remote-access.md))                                 |
 | Keep it running in the background (macOS) | `cocode service install` ([details](./background-service.md))               |
 | Move to the newest release                | `cocode update`                                                             |
 | Reclaim database space                    | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |

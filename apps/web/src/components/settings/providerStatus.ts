@@ -91,12 +91,6 @@ export function getProviderSummary(provider: ServerProvider | undefined) {
     };
   }
   if (provider.auth.status === "authenticated") {
-    if (provider.status === "ready") {
-      return {
-        headline: "Connected",
-        detail: provider.message ?? null,
-      };
-    }
     const authLabel = provider.auth.label ?? provider.auth.type;
     return {
       headline: authLabel ? `Authenticated · ${authLabel}` : "Authenticated",

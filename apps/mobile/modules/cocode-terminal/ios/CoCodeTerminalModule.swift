@@ -63,7 +63,15 @@ public class CoCodeTerminalModule: Module {
       Prop("captureRequest") { (view: CoCodeTerminalView, request: Double) in
         view.captureRequest = request
       }
+
+      Prop("sharedGrid") { (view: CoCodeTerminalView, sharedGrid: [Int]) in
+        view.sharedGrid = sharedGrid
+      }
       Events("onInput", "onResize", "onCapture")
+
+      OnViewDidUpdateProps { (view: CoCodeTerminalView) in
+        view.applyPendingBuffer()
+      }
     }
   }
 }

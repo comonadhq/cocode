@@ -2,15 +2,15 @@
 
 CoCode is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity) and serves web, desktop, and mobile clients.
 
-You can think of CoCode as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
+You can think of CoCode as a "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
 
 ## What makes CoCode special?
 
-We have over 500,000 users who love CoCode. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
+It's important we maintain the things users love about CoCode as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
 
-### 1. Open at the core
+### 1. Built on open source
 
-CoCode is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks. We work in the open, and should strive to stay that way.
+CoCode is Comonad's fork of [upstream](https://github.com/pingdotgg/t3code), which is open source under the MIT license. The CoCode repository is private. `LICENSE` keeps the MIT license and its copyright notices. The compiled CLI runs as `cocode`, and its npm package name is `@comonad/cocode`. Upstream changes come in through the [upstream sync](docs/cocode/upstream-sync.md).
 
 ### 2. Performance without compromise
 
@@ -18,21 +18,21 @@ Lots of apps have gotten bogged down with bad tech decisions and "slop". We have
 
 ### 3. Remote ready
 
-The architecture of CoCode's websocket layer (npx @comonad/cocode) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with CoCode Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
+The architecture of CoCode's websocket layer (the `cocode` CLI) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with CoCode Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
 
 ### 4. Multi-surface
 
 CoCode has 3 key app surfaces: **web**, **desktop**, and **mobile**.
 
-**Web** is kind of two surfaces, as we have the public facing "code.comonad.co.uk" as well as locally hosting the web app through the `npx @comonad/cocode` command. Both need to be supported by all new features where reasonable.
+**Web** is kind of two surfaces, as we have the public facing "code.comonad.co.uk" as well as locally hosting the web app through the `cocode` CLI. Both need to be supported by all new features where reasonable.
 
 **Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from code.comonad.co.uk or the mobile app.
 
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any CoCode server to control work remotely.
+**Mobile** is a React Native app. iOS is the shipped platform, available on the App Store. The repo still has upstream's Android code, but we do not ship Android. The mobile app allows for connecting to any CoCode server to control work remotely.
 
-## A note from Theo
+## A note from the maintainers
 
-I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
+We like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
 Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
 
@@ -45,7 +45,7 @@ Of note: Most CoCode contributions will come from CoCode itself, often controlle
 We need to be on the same page with terminology. When communicating, use this language:
 
 - **you** means the agent reading this file and changing CoCode.
-- **we, us, and maintainers** mean Theo, Julius and the people building CoCode. These are who you are talking to now.
+- **we, us, and maintainers** mean the Comonad maintainers. These are who you are talking to now.
 - **user** means the person using CoCode to direct coding agents.
 - **agent** means the coding agent a user runs inside CoCode. Depending on context, that may also include you.
 - **provider** means the agent runtime or harness CoCode talks to, such as Codex, Claude, Cursor, or OpenCode.
@@ -58,7 +58,7 @@ We need to be on the same page with terminology. When communicating, use this la
 
 ## The three ways to hurt yourself
 
-1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
+1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port after confirming its working directory is your worktree. On Linux use `ss -H -ltnp` and `/proc/<pid>/cwd`. On macOS use `lsof -nP -iTCP:<port> -sTCP:LISTEN` and `lsof -a -p <pid> -d cwd`.
 2. **Writing to the live install.** `~/.cocode/userdata` is the developer's real CoCode database, in use while you work. Reading it and copying from it are fine, and a good way to get real test data (see Test data). Never start a server against it, never open it read-write, never clean it up.
 3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
 
@@ -140,10 +140,13 @@ An empty database is a bad test. Seed your worktree's `.cocode` with a copy of r
 
 For mobile verification, a missing or outdated native client is a build step, not a blocker. Run `node scripts/mobile-native-client.ts ensure <ios|android> <device-id>` on the simulator host before starting Metro. It checks the local Expo fingerprint and builds/installs when needed. See `test-cocode-mobile` for the full workflow.
 
+## Evals
+
+`evals/` checks how real models behave with CoCode's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before you change that text, read [evals/README.md](evals/README.md). When you fix a model behavior bug, add a case that fails before the fix. A run calls paid model APIs, so start one only when a maintainer asks for it.
+
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
-- If `origin` is git.cafe, follow [GitCafe mirror](docs/operations/development.md#gitcafe-mirror-optional): use `cafe` for existing PRs, issues, comments and labels, but push and open PRs on GitHub, where CI runs.
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
 - UI changes need before/after images. Motion or timing needs a short video.
@@ -166,7 +169,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 ## Plans and work artifacts
 
 - Do not commit implementation plans, research notes, or agent scratch files. Keep temporary working material outside the worktree. `.plans/` is gitignored only as a safety net for legacy tooling.
-- Track active maintainer work in the GitHub issue or project item that owns it. External proposals follow `CONTRIBUTING.md` and belong in Ideas discussions.
+- Track active maintainer work in the GitHub issue or project item that owns it. External proposals follow `CONTRIBUTING.md`.
 - A merged PR is the implementation record. Close or update its tracking item when the work lands; do not preserve a second checklist in the repository.
 
 ## How it works

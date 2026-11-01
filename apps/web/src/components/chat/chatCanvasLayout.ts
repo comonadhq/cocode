@@ -20,19 +20,6 @@ export interface ChatCanvasPreview {
 
 const GAP = 12;
 export const DETAILS_CARD_CLEARANCE = 32;
-export const CHAT_BANNER_CLEARANCE = 16;
-
-/** Right inset that keeps the banner 16px clear of the details card. */
-export function resolveChatBannerInsetEnd(input: {
-  containerWidth: number;
-  laneInsetEnd: number;
-  detailsCardLeft: number | null;
-  clearance?: number;
-}): number {
-  if (input.detailsCardLeft === null) return input.laneInsetEnd;
-  const clearance = input.clearance ?? CHAT_BANNER_CLEARANCE;
-  return Math.max(0, input.laneInsetEnd, input.containerWidth - input.detailsCardLeft + clearance);
-}
 
 export function resolveChatCanvasLayout({
   container,
@@ -43,7 +30,6 @@ export function resolveChatCanvasLayout({
   composerHeight = 0,
   detailsCard = null,
   findBar = null,
-  centerBesideDetails = false,
 }: {
   container: PreviewMiniPlayerSize;
   preview: ChatCanvasPreview | null;
@@ -53,8 +39,6 @@ export function resolveChatCanvasLayout({
   composerHeight?: number;
   detailsCard?: PreviewMiniPlayerObstacles["detailsCard"];
   findBar?: PreviewMiniPlayerObstacles["detailsCard"];
-  /** Center the chat in the space left of the details card when it would otherwise crowd it. */
-  centerBesideDetails?: boolean;
 }) {
   const centeredWidth = Math.max(0, Math.min(maxChatWidth, container.width - padding * 2));
   const laneRight = detailsCard
@@ -62,23 +46,7 @@ export function resolveChatCanvasLayout({
     : container.width - padding;
   const normalWidth = Math.max(0, Math.min(centeredWidth, laneRight - padding));
   const canvasCenterLeft = (container.width - normalWidth) / 2;
-  // Beside a card it would crowd, the chat centers between the card and the canvas edge. The shift
-  // eases to zero as clearance grows, so very wide windows keep the chat still and a resize
-  // never jumps it.
-  const besideShift =
-    detailsCard && centerBesideDetails
-      ? Math.min(
-          (container.width - detailsCard.left) / 2,
-          Math.max(
-            0,
-            (container.width - detailsCard.left) / 2 - (laneRight - canvasCenterLeft - normalWidth),
-          ),
-        )
-      : 0;
-  const normalLeft = Math.max(
-    padding,
-    Math.min(canvasCenterLeft - besideShift, laneRight - normalWidth),
-  );
+  const normalLeft = Math.max(padding, Math.min(canvasCenterLeft, laneRight - normalWidth));
   let chat = {
     left: normalLeft,
     width: normalWidth,

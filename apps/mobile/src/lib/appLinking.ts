@@ -117,14 +117,3 @@ export function updateLinkedRoute(
   }
   return state;
 }
-
-const PAIRING_FORM_ROUTES = ["ConnectionsNew", "SettingsEnvironmentNew"];
-
-export function withoutPairingTarget(state: LinkState | undefined): LinkState | undefined {
-  return updateLinkedRoute(state, PAIRING_FORM_ROUTES, (route) => {
-    const params = route.params;
-    if (params === undefined || !("routeFor" in params)) return route;
-    const { routeFor: _routeFor, ...rest } = params;
-    return { ...route, params: rest };
-  });
-}

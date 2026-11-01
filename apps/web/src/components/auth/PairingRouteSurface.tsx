@@ -3,7 +3,6 @@ import type { AuthSessionState } from "@cocode/contracts";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { APP_DISPLAY_NAME } from "../../branding";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
@@ -18,9 +17,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 export function PairingPendingSurface() {
   return (
-    <StandalonePage tone="pairing">
+    <StandalonePage>
       <StandalonePageHeader
-        eyebrow={APP_DISPLAY_NAME}
         title="Pairing with this environment"
         description="Validating the pairing link and preparing your session."
       />
@@ -85,9 +83,8 @@ export function PairingRouteSurface({
   }, [autoPairToken]);
 
   return (
-    <StandalonePage tone="pairing">
+    <StandalonePage>
       <StandalonePageHeader
-        eyebrow={APP_DISPLAY_NAME}
         title="Pair with this environment"
         description={describeAuthGate(auth.bootstrapMethods)}
       />
@@ -106,7 +103,6 @@ export function PairingRouteSurface({
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
             placeholder="Paste a one-time token or pairing secret"
-            size="field"
             spellCheck={false}
             value={credential}
           />
@@ -119,21 +115,21 @@ export function PairingRouteSurface({
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={isSubmitting} size="xl" type="submit">
+          <Button disabled={isSubmitting} size="sm" type="submit">
             {isSubmitting ? "Pairing..." : "Continue"}
           </Button>
           <Button
             disabled={isSubmitting}
             onClick={() => window.location.reload()}
-            size="xl"
-            variant="ghost"
+            size="sm"
+            variant="outline"
           >
             Reload app
           </Button>
         </div>
       </form>
 
-      <div className="mt-6 rounded-lg border border-border bg-background px-3 py-3 text-sm leading-relaxed text-muted-foreground">
+      <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
         {describeSupportedMethods(auth.bootstrapMethods)}
       </div>
     </StandalonePage>
@@ -211,9 +207,8 @@ export function HostedPairingRouteSurface() {
   }, []);
 
   return (
-    <StandalonePage tone="pairing">
+    <StandalonePage>
       <StandalonePageHeader
-        eyebrow={APP_DISPLAY_NAME}
         title={
           status === "paired"
             ? "Backend paired"
@@ -225,7 +220,7 @@ export function HostedPairingRouteSurface() {
       />
 
       {request ? (
-        <div className="mt-5 rounded-lg border border-border bg-background px-3 py-3 text-sm leading-relaxed text-muted-foreground">
+        <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
           Host: <span className="font-mono text-foreground/80">{request.host}</span>
         </div>
       ) : null}

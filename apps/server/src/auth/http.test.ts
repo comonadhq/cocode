@@ -3,11 +3,14 @@ import {
   AuthTokenExchangeGrantType,
   AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
+  AuthCreateMcpPatResult,
+  AuthPairingCredentialResult,
   EnvironmentHttpApi,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -22,6 +25,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as McpClients from "./McpClients.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as AuthHttp from "./http.ts";
 
@@ -41,7 +45,8 @@ const layerConfig = Layer.effect(
   }),
 ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-auth-http-test-" })));
 
-const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+const layerEnvironmentAuth = McpClients.layer.pipe(
+  Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),
@@ -69,19 +74,26 @@ const postJson = (path: string, body: unknown, headers?: Readonly<Record<string,
     body: encodeJson(body),
   });
 
+const makeRequestContext = Crypto.Crypto.pipe(
+  Effect.map((crypto) =>
+    Context.make(Crypto.Crypto, crypto).pipe(
+      Context.add(
+        ServerSecretStore.ServerSecretStore,
+        ServerSecretStore.ServerSecretStore.of({
+          get: () => Effect.succeedNone,
+          set: () => Effect.void,
+          create: () => Effect.void,
+          getOrCreateRandom: () => Effect.die("Not used by these routes."),
+          remove: () => Effect.void,
+        }),
+      ),
+    ),
+  ),
+);
+
 it.effect("sets the selected browser session cookies through the HTTP route", () =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
-      get: () => Effect.succeedNone,
-      set: () => Effect.void,
-      create: () => Effect.void,
-      getOrCreateRandom: () => Effect.die("Not used by these routes."),
-      remove: () => Effect.void,
-    });
-    const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
-      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
-    );
+    const requestContext = yield* makeRequestContext;
     return yield* Effect.acquireUseRelease(
       Effect.sync(
         () =>
@@ -154,4 +166,84 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
         Effect.promise(() => Promise.all([environmentA.dispose(), environmentB.dispose()])),
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const ScopeRequiredBody = Schema.Struct({
+  code: Schema.Literal("insufficient_scope"),
+  requiredScope: Schema.String,
+});
+const bodyOf = (response: Response) => Effect.promise((): Promise<unknown> => response.json());
+const decodeCreatedToken = Schema.decodeUnknownEffect(Schema.toCodecJson(AuthCreateMcpPatResult));
+const decodePairing = Schema.decodeUnknownEffect(Schema.toCodecJson(AuthPairingCredentialResult));
+const decodeScopeRequired = Schema.decodeUnknownEffect(ScopeRequiredBody);
+
+it.effect(
+  "creates a token only for a caller holding access:write and every scope of its level",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* makeRequestContext;
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+        (web) =>
+          Effect.gen(function* () {
+            const handle = (request: Request) =>
+              Effect.promise(() => web.handler(request, context));
+            const signIn = (credential: string) =>
+              handle(postJson("/api/auth/browser-session", { credential })).pipe(
+                Effect.map(
+                  (response) => response.headers.getSetCookie()[0]?.split(";", 1)[0] ?? "",
+                ),
+              );
+            const ownerCookie = yield* signIn(DEV_TOKEN);
+            const cookieWith = (scopes: ReadonlyArray<string>) =>
+              handle(postJson("/api/auth/pairing-token", { scopes }, { cookie: ownerCookie })).pipe(
+                Effect.flatMap(bodyOf),
+                Effect.flatMap(decodePairing),
+                Effect.flatMap((pairing) => signIn(pairing.credential)),
+              );
+            const createToken = (cookie: string, payload: Record<string, unknown>) =>
+              handle(postJson("/api/auth/mcp-tokens", payload, { cookie }));
+            const requiredScope = (response: Response) =>
+              bodyOf(response).pipe(
+                Effect.flatMap(decodeScopeRequired),
+                Effect.map((error) => [response.status, error.requiredScope]),
+              );
+
+            const created = yield* createToken(ownerCookie, {
+              label: "CI",
+              access: "auto",
+              ttlDays: 7,
+            });
+            expect(created.status).toBe(200);
+            expect(created.headers.get("cache-control")).toBe("no-store");
+            const { token, client } = yield* bodyOf(created).pipe(
+              Effect.flatMap(decodeCreatedToken),
+            );
+            expect(Redacted.value(token)).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
+            expect(client).toEqual({
+              sessionId: client.sessionId,
+              label: "CI",
+              credential: "personal-access-token",
+              access: "auto",
+              redirectHost: null,
+              issuedAt: client.issuedAt,
+              expiresAt: DateTime.add(client.issuedAt, { days: 7 }),
+              lastUsedAt: null,
+            });
+
+            const manager = yield* cookieWith(["access:write", "orchestration:read"]);
+            expect(
+              yield* requiredScope(yield* createToken(manager, { label: "CI", access: "auto" })),
+            ).toEqual([403, "orchestration:operate"]);
+            expect((yield* createToken(manager, { label: "CI" })).status).toBe(200);
+
+            const reader = yield* cookieWith(["orchestration:read"]);
+            expect(yield* requiredScope(yield* createToken(reader, { label: "CI" }))).toEqual([
+              403,
+              "access:write",
+            ]);
+          }),
+        (web) => Effect.promise(() => web.dispose()),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

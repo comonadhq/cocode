@@ -32,6 +32,7 @@ import {
 } from "@cocode/client-runtime/state/shared-settings";
 import { ensureLocalApi } from "~/localApi";
 import {
+  getThemeDefinition,
   getThemePreviewSidebarArtwork,
   resolveThemeHalf,
   subscribeToThemePreview,
@@ -385,12 +386,14 @@ export function useMergedSettings<T = UnifiedSettings>(
 function resolveEnvironmentIdentificationMode(input: {
   mode: EnvironmentIdentificationMode;
   settingsHydrated: boolean;
+  paletteThemeActive?: boolean;
   paletteThemeAllowsArtwork?: boolean;
 }): EnvironmentIdentificationMode {
   if (!input.settingsHydrated) return "none";
-  // Artwork is opt-in per theme. The default palette has no theme definition.
-  if (input.mode === "artwork" && !input.paletteThemeAllowsArtwork) return "pill";
-  return input.mode;
+  const isArtwork = input.mode !== "pill" && input.mode !== "none";
+  return input.paletteThemeActive && !input.paletteThemeAllowsArtwork && isArtwork
+    ? "pill"
+    : input.mode;
 }
 
 export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMode {
@@ -403,9 +406,11 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
     () => null,
   );
   const activeTheme = resolveThemeHalf(theme, themeHalves, resolvedTheme);
+  const activeThemeDefinition = getThemeDefinition(activeTheme);
   return resolveEnvironmentIdentificationMode({
     mode,
     settingsHydrated,
+    paletteThemeActive: previewSidebarArtwork !== null || activeThemeDefinition !== null,
     paletteThemeAllowsArtwork: previewSidebarArtwork ?? themeAllowsSidebarArtwork(activeTheme),
   });
 }

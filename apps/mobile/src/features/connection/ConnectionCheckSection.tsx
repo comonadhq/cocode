@@ -67,6 +67,7 @@ export function ConnectionCheckSection(props: {
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   // Reconnects land through props while the check runs; read the latest state, not a snapshot.
   const environmentsRef = useRef(props.environments);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- keeps the latest environments for the running check, which reads them after each await
   useEffect(() => {
     environmentsRef.current = props.environments;
   }, [props.environments]);

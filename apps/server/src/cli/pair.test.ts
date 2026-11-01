@@ -14,10 +14,12 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command, CliError } from "effect/cli";
 
@@ -82,6 +84,15 @@ const captureStdout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           (line): line is string => typeof line === "string",
         ) ?? ""
       );
+    }),
+  );
+
+const captureStdoutLines = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  provideCliTestLayers(
+    Effect.gen(function* () {
+      const before = (yield* TestConsole.logLines).length;
+      yield* effect;
+      return (yield* TestConsole.logLines).slice(before);
     }),
   );
 
@@ -493,6 +504,104 @@ describe("auth scope options", () => {
   );
 });
 
+describe("auth session issue --subject", () => {
+  it.effect("refuses mcp-client, which only MCP sign-in issues, and writes no session", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(
+        NodePath.join(NodeOS.tmpdir(), "cocode-cli-mcp-subject-test-"),
+      );
+      const error = yield* runCli([
+        "auth",
+        "session",
+        "issue",
+        "--base-dir",
+        baseDir,
+        "--subject",
+        "mcp-client",
+      ]).pipe(Effect.provide(layerCliRuntime), Effect.flip);
+
+      assert.equal(
+        error.message,
+        "The mcp-client subject belongs to outside agents. They sign in at /mcp.",
+      );
+      const listOutput = yield* captureStdout(
+        runCli(["auth", "session", "list", "--base-dir", baseDir, "--json"]),
+      );
+      assert.deepEqual(JSON.parse(listOutput), []);
+    }),
+  );
+});
+
+const decodeListedTokens = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({ label: Schema.String, credential: Schema.String, access: Schema.String }),
+    ),
+  ),
+);
+
+describe("auth token create", () => {
+  it.effect("creates a token only while the running server has the mcpClients capability", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-cli-token-test-"));
+      const servedWith =
+        (capabilities: Readonly<Record<string, boolean>>) =>
+        <A, E, R>(run: (origin: string) => Effect.Effect<A, E, R>) =>
+          withDescriptorServer(
+            (origin) =>
+              makePersistedServerRuntimeState({
+                config: { host: "127.0.0.1", devUrl: undefined },
+                port: Number(new URL(origin).port),
+              }).pipe(
+                Effect.flatMap((state) =>
+                  persistServerRuntimeState({
+                    path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+                    state,
+                  }),
+                ),
+                Effect.andThen(run(origin)),
+              ),
+            "127.0.0.1",
+            { ...testDescriptor, capabilities },
+          );
+      const create = runCli([
+        "auth",
+        "token",
+        "create",
+        "--base-dir",
+        baseDir,
+        "--label",
+        "ci",
+        "--token-only",
+      ]);
+      const listTokens = captureStdout(
+        runCli(["auth", "token", "list", "--base-dir", baseDir, "--json"]),
+      ).pipe(Effect.flatMap(decodeListedTokens));
+
+      const refusal = yield* servedWith({ repositoryIdentity: true })((origin) =>
+        create.pipe(
+          Effect.provide(layerCliRuntime),
+          Effect.flip,
+          Effect.map((error) => ({ origin, message: error.message })),
+        ),
+      );
+      expect(refusal.message).toBe(
+        `The CoCode server at ${refusal.origin} (0.0.1) does not accept personal access tokens. Update the server, then retry.`,
+      );
+      expect(yield* listTokens).toEqual([]);
+
+      const printed = yield* servedWith({ repositoryIdentity: true, mcpClients: true })(() =>
+        captureStdoutLines(create),
+      );
+      expect(printed).toHaveLength(1);
+      expect(printed[0]).toMatch(/^cocode_pat_[\w-]+\.[\w-]+$/);
+      expect(yield* listTokens).toEqual([
+        { label: "ci", credential: "personal-access-token", access: "read-only" },
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
 describe("auth pairing create --base-url", () => {
   it.effect.each(["192.168.1.5:3773", "localhost:3773", "ftp://localhost:3773"])(
     "rejects %s before issuing a token",
@@ -554,5 +663,44 @@ describe("auth pairing create --base-url", () => {
 
         assert.equal(issued.pairUrl, `${new URL(baseUrl).origin}/pair#token=${issued.credential}`);
       }),
+  );
+});
+
+describe("scripted auth output", () => {
+  it.effect.each(
+    [
+      ["auth", "session", "issue", "--token-only"],
+      ["auth", "session", "list", "--json"],
+      ["auth", "pairing", "list", "--json"],
+    ].map((command) => ({ command, label: command.join(" ") })),
+  )("prints only the result for $label after removing an abandoned upload", ({ command }) =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-cli-quiet-test-"));
+      const attachmentsDir = NodePath.join(baseDir, "userdata", "attachments");
+      NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+      // An abandoned upload makes config resolution log that it removed it.
+      const abandoned = NodePath.join(attachmentsDir, "abandoned.part");
+      NodeFS.writeFileSync(abandoned, "");
+      const jan2020Seconds = 1_577_836_800;
+      NodeFS.utimesSync(abandoned, jan2020Seconds, jan2020Seconds);
+      // The sweep reads Clock, so a week past the upload's mtime makes it expired.
+      yield* TestClock.setTime((jan2020Seconds + 7 * 24 * 60 * 60) * 1000);
+
+      const lines = yield* provideCliTestLayers(
+        Effect.gen(function* () {
+          yield* runCli([...command, "--base-dir", baseDir]);
+          return yield* TestConsole.logLines;
+        }),
+      );
+
+      assert.isFalse(NodeFS.existsSync(abandoned));
+      assert.lengthOf(lines, 1);
+      const output = String(lines[0]);
+      if (command.includes("--json")) {
+        assert.deepEqual(JSON.parse(output), []);
+      } else {
+        assert.match(output.trim(), /^[\w-]+\.[\w-]+/);
+      }
+    }),
   );
 });

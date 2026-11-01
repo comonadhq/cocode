@@ -2,7 +2,6 @@ import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { NAVIGATION_TAB_ORDER } from "./navigation-tab-order";
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
-import { useMemo } from "react";
 import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -27,13 +26,10 @@ export function WorkspaceRootScreen() {
   const enabled = useEnabledNavigationTabs();
   const insets = useSafeAreaInsets();
   const { fabClearance } = useAndroidControlSizing();
-  const context = useMemo(
-    () => ({
-      ...workspace,
-      bottomClearance: workspace.state.selectedTab === "threads" ? fabClearance + 16 : 16,
-    }),
-    [workspace, fabClearance],
-  );
+  const context = {
+    ...workspace,
+    bottomClearance: workspace.state.selectedTab === "threads" ? fabClearance + 16 : 16,
+  };
   const tab = workspace.state.selectedTab;
 
   if (layout.usesSplitView) {

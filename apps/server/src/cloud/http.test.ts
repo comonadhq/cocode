@@ -25,12 +25,14 @@ import { decodeJwt, importSPKI, jwtVerify } from "jose";
 import { RELAY_LINK_PROOF_TYP } from "@cocode/shared/relayJwt";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as McpClients from "../auth/McpClients.ts";
 import * as AuthHttp from "../auth/http.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import * as McpClientMirror from "../relay/McpClientMirror.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 import * as CloudLink from "./CloudLink.ts";
 import * as ConnectHttp from "./http.ts";
@@ -79,7 +81,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide(
     Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
   ),
-  Layer.provide(EnvironmentAuth.layer),
+  Layer.provide(McpClients.layer.pipe(Layer.provideMerge(EnvironmentAuth.layer))),
   Layer.provide([
     SqlitePersistence.layerMemory,
     ServerEnvironment.layerIdentity,
@@ -95,6 +97,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
     Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({}),
     Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
     Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+    Layer.mock(McpClientMirror.McpClientMirror)({}),
     Layer.mock(HttpServer.HttpServer)({
       address: NetAddress.inetAddressFromIpStringUnsafe("0.0.0.0", 3773),
     }),

@@ -22,10 +22,6 @@ const provider: ServerProvider = {
 };
 
 describe("getProviderSummary", () => {
-  it("calls a ready authenticated provider Connected", () => {
-    expect(getProviderSummary(provider).headline).toBe("Connected");
-  });
-
   it("does not hide a provider error behind a previous authenticated state", () => {
     expect(
       getProviderSummary({

@@ -42,6 +42,7 @@ import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.t
 import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAllocations.ts";
 import * as LiveActivities from "./agentActivity/LiveActivities.ts";
+import * as McpClientSnapshots from "./mcpClients/McpClientSnapshots.ts";
 import * as RelayDb from "./db.ts";
 import {
   RelayApnsDeliveryDeadLetterQueue,
@@ -280,6 +281,7 @@ export const layer = Api.make(
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
+          McpClientSnapshots.layer,
           ManagedEndpointReaper.layer,
           HeldHooks.layer,
         ),
@@ -431,6 +433,11 @@ export const layer = Api.make(
             Effect.andThen(
               DeliveryAttempts.DeliveryAttempts.pipe(
                 Effect.flatMap((attempts) => attempts.pruneExpired),
+              ),
+            ),
+            Effect.andThen(
+              McpClientSnapshots.McpClientSnapshots.pipe(
+                Effect.flatMap((snapshots) => snapshots.prune),
               ),
             ),
             Effect.catchCause((cause) =>
