@@ -24,6 +24,7 @@ import {
   AcpRegistryOperationError,
   CommandId,
   authScopeResponse,
+  isDeletedWithThreads,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthMcpClientsError,
@@ -1891,7 +1892,16 @@ export const layerWsRpc = (
           readOmittableShellRows(
             { worktreePath: input.worktreePath },
             "Failed to load the worktree's threads",
-          ).pipe(Effect.map(({ threads }) => ({ threadIds: threads.map((thread) => thread.id) }))),
+          ).pipe(
+            Effect.map(({ threads }) => {
+              const deletedThreadIds = new Set(input.deletedThreadIds);
+              return {
+                threadIds: threads.flatMap((thread) =>
+                  isDeletedWithThreads(thread, deletedThreadIds) ? [] : [thread.id],
+                ),
+              };
+            }),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(

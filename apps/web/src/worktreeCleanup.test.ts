@@ -74,6 +74,34 @@ describe("getOrphanedWorktreePathForThread", () => {
     );
   });
 
+  it.each([
+    ["the thread being deleted", "thread-1", [], "/tmp/repo/worktrees/feature-a"],
+    ["another thread deleted with it", "thread-3", ["thread-3"], "/tmp/repo/worktrees/feature-a"],
+    ["a thread that stays", "thread-3", [], null],
+  ])(
+    "counts a side chat of %s as an occupant only while its parent stays",
+    (_case, parentId, alsoDeletedIds, expected) => {
+      const worktreePath = "/tmp/repo/worktrees/feature-a";
+      const threads = [
+        makeThread({ id: ThreadId.make("thread-1"), worktreePath }),
+        makeThread({
+          id: ThreadId.make("side-chat"),
+          worktreePath,
+          lineage: {
+            parentThreadId: ThreadId.make(parentId),
+            relationshipToParent: "fork",
+            rootThreadId: ThreadId.make(parentId),
+            sideChat: true,
+          },
+        }),
+      ];
+      const alsoDeleted = new Set(alsoDeletedIds.map((id) => ThreadId.make(id)));
+      expect(
+        getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"), alsoDeleted),
+      ).toBe(expected);
+    },
+  );
+
   it("ignores threads linked to different worktrees", () => {
     const threads = [
       makeThread({

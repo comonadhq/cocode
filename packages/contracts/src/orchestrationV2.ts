@@ -162,6 +162,16 @@ export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLin
 export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
   lineage.relationshipToParent !== "subagent" && lineage.sideChat !== true;
 
+/** `thread.delete` also deletes the thread's side chats. */
+export const isDeletedWithThreads = (
+  thread: { readonly id: ThreadId; readonly lineage: OrchestrationV2AppThreadLineage },
+  deletedThreadIds: ReadonlySet<ThreadId>,
+): boolean =>
+  deletedThreadIds.has(thread.id) ||
+  (thread.lineage.sideChat === true &&
+    thread.lineage.parentThreadId !== null &&
+    deletedThreadIds.has(thread.lineage.parentThreadId));
+
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
   "provider_handoff",
@@ -3680,6 +3690,8 @@ export type OrchestrationV2ThreadFamily = typeof OrchestrationV2ThreadFamily.Typ
 
 export const OrchestrationV2GetWorktreeThreadIdsInput = Schema.Struct({
   worktreePath: TrimmedNonEmptyString,
+  /** Leaves out these threads and their side chats. Older servers ignore it. */
+  deletedThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
 });
 export type OrchestrationV2GetWorktreeThreadIdsInput =
   typeof OrchestrationV2GetWorktreeThreadIdsInput.Type;
