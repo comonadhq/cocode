@@ -34,16 +34,12 @@ import {
   type SidebarListMarker,
   type SidebarSection,
   resolveSidebarDropVerb,
-  groupSidebarThreadsByProject,
-  resolveSidebarFolderDot,
-  sidebarFolderExpansionKeys,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
 } from "@cocode/client-runtime/state/thread-sort";
-import { resolveProjectExpanded } from "../uiStateStore";
 import { threadSearchMatchKey } from "@cocode/client-runtime/state/thread-search";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@cocode/contracts";
 
@@ -1591,113 +1587,6 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, widensScope: false });
-  });
-});
-
-describe("sidebarFolderExpansionKeys", () => {
-  it("honors a collapse the legacy sidebar saved under a member's cwd", () => {
-    const keys = sidebarFolderExpansionKeys({
-      projectKey: "github.com/pingdotgg/cocode",
-      memberProjects: [{ physicalProjectKey: "local:/code/cocode", workspaceRoot: "/code/cocode" }],
-    });
-    const cwdKey = keys.at(-1)!;
-
-    expect(resolveProjectExpanded({}, keys)).toBe(true);
-    expect(resolveProjectExpanded({ [cwdKey]: false }, keys)).toBe(false);
-    expect(resolveProjectExpanded({ [keys[0]!]: true, [cwdKey]: false }, keys)).toBe(true);
-  });
-});
-
-describe("groupSidebarThreadsByProject", () => {
-  it("puts each thread in its project's folder and drops empty projects unless kept", () => {
-    const remoteEnvironmentId = EnvironmentId.make("environment-remote");
-    const cocode = ProjectId.make("cocode");
-    const cocodeRemote = ProjectId.make("cocode-remote");
-    const fleet = ProjectId.make("fleet");
-    const thread = (id: string, environmentId: EnvironmentId, projectId: ProjectId) => ({
-      id,
-      environmentId,
-      projectId,
-    });
-    const groups = [
-      {
-        projectKey: "cocode",
-        memberProjectRefs: [
-          { environmentId: localEnvironmentId, projectId: cocode },
-          { environmentId: remoteEnvironmentId, projectId: cocodeRemote },
-        ],
-      },
-      {
-        projectKey: "fleet",
-        memberProjectRefs: [{ environmentId: localEnvironmentId, projectId: fleet }],
-      },
-      {
-        projectKey: "notes",
-        memberProjectRefs: [
-          { environmentId: localEnvironmentId, projectId: ProjectId.make("notes") },
-        ],
-      },
-    ];
-
-    const threads = [
-      thread("a", localEnvironmentId, cocode),
-      thread("orphan", localEnvironmentId, ProjectId.make("deleted")),
-      thread("b", remoteEnvironmentId, cocodeRemote),
-    ];
-    const summarize = (keepEmpty: (group: (typeof groups)[number]) => boolean) =>
-      groupSidebarThreadsByProject(groups, threads, keepEmpty).map((folder) => ({
-        projectKey: folder.group.projectKey,
-        threads: folder.threads.map((entry) => entry.id),
-      }));
-
-    expect(summarize(() => true)).toEqual([
-      { projectKey: "cocode", threads: ["a", "b"] },
-      { projectKey: "fleet", threads: [] },
-      { projectKey: "notes", threads: [] },
-    ]);
-    expect(summarize(() => false)).toEqual([{ projectKey: "cocode", threads: ["a", "b"] }]);
-    // A pinned project keeps its empty folder while other empty projects drop out.
-    expect(summarize((group) => group.projectKey === "fleet")).toEqual([
-      { projectKey: "cocode", threads: ["a", "b"] },
-      { projectKey: "fleet", threads: [] },
-    ]);
-  });
-});
-
-describe("resolveSidebarFolderDot", () => {
-  it("flags the most urgent hidden thread and stays quiet otherwise", () => {
-    const idle = {
-      hasActionableProposedPlan: false,
-      hasPendingApprovals: false,
-      hasPendingUserInput: false,
-      interactionMode: "default" as const,
-      latestRun: makeLatestRun(),
-      lastVisitedAt: "2026-03-09T10:06:00.000Z",
-      runtime: null,
-    };
-    const runtime = {
-      status: "running" as const,
-      activeRunId: null,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      providerName: "Codex",
-      lastError: null,
-      updatedAt: "2026-03-09T10:00:00.000Z",
-    };
-    const working = { ...idle, runtime };
-    const unread = { ...idle, lastVisitedAt: "2026-03-09T10:04:00.000Z" };
-    const limited = {
-      ...idle,
-      runtime: { ...runtime, status: "failed" as const, lastErrorClass: "usage_limit" as const },
-    };
-
-    expect(resolveSidebarFolderDot([idle])).toBeNull();
-    // A waiting thread stays quiet even with an unread completion, like its row.
-    expect(
-      resolveSidebarFolderDot([{ ...unread, runtime: { ...runtime, status: "idle" as const } }]),
-    ).toBeNull();
-    expect(resolveSidebarFolderDot([idle, working])).toBe("working");
-    expect(resolveSidebarFolderDot([working, unread])).toBe("unread");
-    expect(resolveSidebarFolderDot([unread, limited])).toBe("attention");
   });
 });
 
