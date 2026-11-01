@@ -362,9 +362,14 @@ const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
-export const layer = Layer.mergeAll(
+const routes = Layer.mergeAll(
   HttpRouter.add("POST", "/cli/device", handled(issueDevice())),
   HttpRouter.add("POST", "/cli/oauth/token", handled(exchange())),
   HttpRouter.add("POST", "/cli/oauth/authorize", handled(authorizeLoopback())),
   HttpRouter.add("POST", "/cli/device/approve", handled(approveDevice())),
 );
+
+/** Route handlers read services from the request, so `Layer.provide` cannot supply them. */
+export const layer = <E, R>(
+  services: Layer.Layer<RelayConfiguration.RelayConfiguration | RelayDb.RelayDb, E, R>,
+) => routes.pipe(HttpRouter.provideRequest(services));
