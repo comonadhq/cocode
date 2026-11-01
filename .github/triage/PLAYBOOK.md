@@ -24,9 +24,9 @@ the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
 the version of the `cocode` that ran `cocode triage`. It is often not the build the bug
-happened on: `npx cocode triage` runs whatever `cocode` npm resolves, while the user may
-run the desktop app, the background service, or a nightly. The server process line
-gives the local server's version when the server recorded one.
+happened on: `npx @comonad/cocode triage` runs whatever version npm resolves, while
+the user may run the desktop app, the background service, or a nightly. The server
+process line gives the local server's version when the server recorded one.
 
 ## 3. Check for a newer playbook
 
@@ -65,8 +65,8 @@ Diagnosis grounded in source beats guessing.
 First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
-- How is CoCode running on this machine: `npx cocode serve` in a terminal, the
-  background service, or the desktop app?
+- How is CoCode running on this machine: `npx @comonad/cocode serve` in a
+  terminal, the background service, or the desktop app?
 - Which surface is the user connecting from: the website (https://code.comonad.co.uk), the
   desktop app against a local server, the desktop app against a remote server,
   or the mobile app?

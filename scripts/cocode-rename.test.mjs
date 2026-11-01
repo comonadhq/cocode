@@ -138,3 +138,58 @@ it("rejects a discord reference", () => {
     NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("rejects commands that run the unscoped cocode npm package", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
+  try {
+    NodeFS.writeFileSync(
+      NodePath.join(root, "bad.md"),
+      [
+        "npx cocode triage",
+        "pnpm dlx cocode@0.1.2 serve",
+        "bunx --bun cocode",
+        "bun x cocode",
+        "npx -p cocode cocode serve",
+        "npm install --global --prefix '/opt/node' cocode@0.1.2",
+        "pnpm add -g cocode@1.2.3",
+        "yarn global add cocode",
+        "npm view cocode version",
+        'spawn("npx", ["cocode@latest", "serve"])',
+        "`${runner} cocode@${version}`",
+        "deno run npm:cocode",
+      ].join("\n"),
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(root, "good.md"),
+      [
+        "npx @comonad/cocode triage",
+        "npx --package=@comonad/cocode cocode serve",
+        "npm install --global @comonad/cocode@0.1.2",
+        "Run npm install, then cocode starts.",
+        "`${runner} @comonad/cocode@${version}`",
+        "Status: installed · cocode@0.1.2",
+        "expect(output).toContain(`cocode@${version}`);",
+        'GIT_AUTHOR_EMAIL: "cocode@users.noreply.github.com",',
+        "cocode triage",
+        "pnpm exec cocode serve",
+        "/home/me/.npm/_npx/abc/node_modules/cocode/dist/bin.mjs",
+      ].join("\n"),
+    );
+    NodeAssert.deepEqual(findViolations(root, rules), [
+      "bad.md:1:1: unscoped-npm-run: npx cocode",
+      "bad.md:2:1: unscoped-npm-run: pnpm dlx cocode",
+      "bad.md:3:1: unscoped-npm-run: bunx --bun cocode",
+      "bad.md:4:1: unscoped-npm-run: bun x cocode",
+      "bad.md:5:1: unscoped-npm-run: npx -p cocode",
+      "bad.md:6:1: unscoped-npm-install: npm install --global --prefix '/opt/node' cocode",
+      "bad.md:7:1: unscoped-npm-install: pnpm add -g cocode",
+      "bad.md:8:1: unscoped-npm-install: yarn global add cocode",
+      "bad.md:9:1: unscoped-npm-install: npm view cocode",
+      'bad.md:10:15: unscoped-npm-spec: "cocode@latest"',
+      "bad.md:11:2: unscoped-npm-spec: ${runner} cocode@",
+      "bad.md:12:10: unscoped-npm-spec: npm:cocode",
+    ]);
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});

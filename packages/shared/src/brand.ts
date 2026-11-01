@@ -4,6 +4,7 @@
 
 export const BRAND_NAME = "CoCode";
 export const BRAND_ORGANIZATION = "Comonad";
+export const BRAND_NPM_PACKAGE = "@comonad/cocode";
 
 /** Expo organization that owns the EAS project. `EXPO_TOKEN` is that org's robot. */
 export const BRAND_EXPO_OWNER = "comonad";

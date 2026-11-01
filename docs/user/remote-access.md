@@ -236,7 +236,7 @@ sudo cocode browser setup
 ```
 
 The server shows the exact line for how you started it, such as
-`sudo npx cocode browser setup`, and keeps your `PATH` when Node is installed only
+`sudo npx @comonad/cocode browser setup`, and keeps your `PATH` when Node is installed only
 for your user. Where `cocode` is not on your `PATH`, such as with only the
 desktop app installed, it names the full path of the app's own `cocode` instead. It allows Chrome's sandbox with an AppArmor profile and installs
 any missing libraries and system fonts with apt; pages that load without text
@@ -308,11 +308,11 @@ expires.
 To choose a token's permissions, pass `--scope` once for each scope you want:
 
 ```sh
-npx cocode pair --scope orchestration:read --scope relay:read
+npx @comonad/cocode pair --scope orchestration:read --scope relay:read
 ```
 
 The selected scopes replace the default permissions. The same option works with
-`npx cocode auth pairing create` and `npx cocode auth session issue`; each command's
+`npx @comonad/cocode auth pairing create` and `npx @comonad/cocode auth session issue`; each command's
 `--help` lists the available scopes. Without `--scope`, pairing tokens and issued
 bearer sessions get every permission, including managing access and CoCode Connect.
 A terminal or a full-access agent on the host can reach those as well, so a
