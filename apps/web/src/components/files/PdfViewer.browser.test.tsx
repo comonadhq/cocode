@@ -1,5 +1,6 @@
+import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import "~/index.css";
 
 // Vite serves the worker module through its transform with an inline source map (6.8 MB for
@@ -13,6 +14,7 @@ vi.mock(import("pdfjs-dist/build/pdf.worker.min.mjs?url"), async () => {
 });
 
 import PdfViewer from "./PdfViewer";
+import type { SharedPdfWorker } from "./pdfDocument";
 
 // Page 1 is a short banner whose title is drawn in two runs with a font change, so pdf.js
 // splits it into two text spans. Page 2 is a letter page rotated a quarter turn.
@@ -107,5 +109,39 @@ it("fits the width, then finds split and rotated text and jumps to its page", as
     await expect.element(screen.getByRole("status")).toHaveTextContent("0/0");
   } finally {
     URL.revokeObjectURL(url);
+  }
+});
+
+it("starts a new pdf.js worker when Try again follows a load timeout", async () => {
+  const url = URL.createObjectURL(twoPagePdf());
+  const silent = URL.createObjectURL(new Blob([""], { type: "text/javascript" }));
+  const workers: Worker[] = [];
+  try {
+    using _worker = stubGlobal(
+      "Worker",
+      class extends Worker {
+        constructor(...[source, options]: ConstructorParameters<typeof Worker>) {
+          super(workers.length === 0 ? silent : source, options);
+          workers.push(this);
+        }
+      },
+    );
+    using timers = fakeTimers();
+    await using screen = await render(
+      <PdfViewer src={url} title="Planning PDF" sharedWorker={createRef<SharedPdfWorker>()} />,
+    );
+    await vi.waitFor(() => expect(workers).toHaveLength(1));
+    await act(() => vi.advanceTimersByTime(30_000));
+    await expect
+      .element(screen.getByText("This PDF took too long to load. Try again."))
+      .toBeVisible();
+    timers[Symbol.dispose]();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(screen.getByText("1 / 2 pages")).toBeVisible();
+    expect(workers).toHaveLength(2);
+  } finally {
+    for (const worker of workers) worker.terminate();
+    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(silent);
   }
 });
