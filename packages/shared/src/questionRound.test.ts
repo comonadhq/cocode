@@ -394,6 +394,30 @@ How should copied code come in?
     },
   },
   {
+    name: "a title and an option with e.g.",
+    text: "Q1. Do we pin Node, e.g. the LTS?\na. Pin it, e.g. v20.12 (recommended).\nb. Float.",
+    expected: {
+      questions: ["Q1 Do we pin Node, e.g. the LTS? | a* Pin it, e.g. v20.12 | b Float"],
+      defaults: [],
+    },
+  },
+  {
+    name: "an unlabelled question with e.g. in its title",
+    text: "One call is left. Do we pin Node, e.g. the LTS?\na. Pin it (recommended).\nb. Float.",
+    expected: {
+      questions: ["Do we pin Node, e.g. the LTS? | a* Pin it | b Float"],
+      defaults: [],
+    },
+  },
+  {
+    name: "an inline round with i.e. in its title",
+    text: "Q1: do we pin Node, i.e. the LTS? a. Pin it (recommended). b. Float.",
+    expected: {
+      questions: ["Q1 do we pin Node, i.e. the LTS? | a* Pin it | b Float"],
+      defaults: [],
+    },
+  },
+  {
     name: "a question with two recommended markers",
     text: "Q1. Which store do we use?\na. Postgres (recommended).\nb. SQLite (recommended).",
     expected: { questions: ["Q1 Which store do we use? | a Postgres | b SQLite"], defaults: [] },

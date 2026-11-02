@@ -63,7 +63,8 @@ const Q_HEADER = /(?:^(?:#{1,6}[ \t]+)?|[.!?][ \t]+)(Q\d+)[.:)][ \t]+(\S.*)$/;
 const OPTION = /^([A-Za-z])(?:[ \t]*\(recommended\))?[.):][ \t]+(\S.*)$/i;
 const RECOMMENDED = /\(recommended\)|(?:^|[.!?][ \t]+)recommended\b/i;
 const RECOMMENDED_MARKER = /(?<![ \t])[ \t]*\(recommended\)/i;
-const FIRST_SENTENCE = /^.*?[.!?](?=\s|$)/;
+const FIRST_SENTENCE = /^.*?(?<!\b(?:e\.g|i\.e))[.!?](?=\s|$)/i;
+const SENTENCE_BREAK = /(?<!\b(?:e\.g|i\.e))[.!?]\s+/i;
 const DEFAULTS = /^Defaults[.:]/;
 const INLINE_OPTIONS_START = /^[aA][.)][ \t]/;
 
@@ -201,7 +202,7 @@ function labelsRunInOrder(
 
 function unlabelledTitle(line: Line | undefined): string | null {
   if (line?.kind !== "text" || !line.text.endsWith("?")) return null;
-  return line.text.split(/[.!?]\s+/).at(-1) ?? null;
+  return line.text.split(SENTENCE_BREAK).at(-1) ?? null;
 }
 
 function headerIndexAbove(lines: readonly Line[], index: number): number {
