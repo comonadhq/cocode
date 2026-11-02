@@ -73,6 +73,7 @@ export function QuestionRoundSheet({
   readonly onReply: (text: string) => void;
 }) {
   const [answers, setAnswers] = useState<QuestionRoundAnswers>(() => new Map());
+  const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const composer = use(QuestionRoundComposerContext);
   const replyAppends = useComposerDraftStore((store) => {
     if (composer === null) return false;
@@ -87,8 +88,10 @@ export function QuestionRoundSheet({
   const reply = formatQuestionRoundReply(round, answers);
   const questionCount = round.questions.length;
 
-  const setAnswer = (label: string, answer: QuestionRoundAnswer) =>
+  const setAnswer = (label: string, answer: QuestionRoundAnswer) => {
     setAnswers((current) => new Map(current).set(label, answer));
+    if (answer.kind === "own") setOwnTexts((current) => new Map(current).set(label, answer.text));
+  };
   const send = () => {
     if (reply.kind === "ready") onReply(reply.text);
   };
@@ -126,6 +129,7 @@ export function QuestionRoundSheet({
           key={question.label}
           question={question}
           answer={resolveQuestionRoundAnswer(question, answers)}
+          ownText={ownTexts.get(question.label) ?? ""}
           onAnswer={(answer) => setAnswer(question.label, answer)}
           onMove={(step) => focusRow(index + step)}
         />
@@ -164,11 +168,13 @@ export function QuestionRoundSheet({
 function QuestionRoundRow({
   question,
   answer,
+  ownText,
   onAnswer,
   onMove,
 }: {
   readonly question: QuestionRoundQuestion;
   readonly answer: QuestionRoundAnswer | null;
+  readonly ownText: string;
   readonly onAnswer: (answer: QuestionRoundAnswer) => void;
   readonly onMove: (step: 1 | -1) => void;
 }) {
@@ -238,7 +244,7 @@ function QuestionRoundRow({
           picked={choice === OTHER_CHOICE}
           label="Other"
           onPick={() => {
-            if (answer?.kind !== "own") onAnswer({ kind: "own", text: "" });
+            if (answer?.kind !== "own") onAnswer({ kind: "own", text: ownText });
           }}
         >
           <span className="ps-1">Other</span>

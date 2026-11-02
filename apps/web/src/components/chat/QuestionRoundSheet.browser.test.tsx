@@ -88,3 +88,20 @@ it("keeps a letter typed in the Other field in that field", async () => {
     .toHaveAttribute("aria-pressed", "false");
   expect(onReply).not.toHaveBeenCalled();
 });
+
+it("brings back the typed Other text when the user picks Other again", async () => {
+  const onReply = vi.fn<(text: string) => void>();
+  await using screen = await render(<QuestionRoundSheet round={ROUND} onReply={onReply} />);
+  const q1 = screen.getByRole("group", { name: "Q1. Which eviction policy?" });
+
+  await userEvent.click(q1.getByRole("button", { name: "Other" }));
+  await userEvent.keyboard("Keep both caches");
+  await userEvent.click(q1.getByRole("button", { name: /^b\. Time-based/ }));
+  await userEvent.click(q1.getByRole("button", { name: "Other" }));
+
+  await expect
+    .element(q1.getByRole("textbox", { name: "Own answer for Q1" }))
+    .toHaveValue("Keep both caches");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(onReply.mock.calls).toEqual([["agree to the rest\nQ1. Keep both caches"]]);
+});
