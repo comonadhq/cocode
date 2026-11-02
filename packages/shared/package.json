@@ -463,6 +463,10 @@
       "types": "./src/proposedPlanText.ts",
       "import": "./src/proposedPlanText.ts"
     },
+    "./questionRound": {
+      "types": "./src/questionRound.ts",
+      "import": "./src/questionRound.ts"
+    },
     "./markdownWindowsPaths": {
       "types": "./src/markdownWindowsPaths.ts",
       "import": "./src/markdownWindowsPaths.ts"
