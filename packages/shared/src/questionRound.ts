@@ -17,8 +17,8 @@ export interface QuestionRoundQuestion {
 /** The trailing question round of a finished assistant message. The message still renders as written. */
 export interface QuestionRound {
   readonly questions: readonly [QuestionRoundQuestion, ...QuestionRoundQuestion[]];
-  /** Bullet texts under a "Defaults." line. An "agree" reply accepts them. */
-  readonly defaults: readonly string[];
+  /** True when bullets under a "Defaults." line follow the questions. An "agree" reply accepts them. */
+  readonly hasDefaults: boolean;
 }
 
 export type QuestionRoundAnswer =
@@ -262,20 +262,24 @@ function collectQuestions(
   }
 }
 
-function parseTail(lines: readonly Line[]): readonly string[] | null {
+interface Tail {
+  readonly hasDefaults: boolean;
+}
+
+function parseTail(lines: readonly Line[]): Tail | null {
   let index = 0;
   while (lines[index]?.kind === "blank") index += 1;
-  const defaults: string[] = [];
+  let hasDefaults = false;
   if (lines[index]?.kind === "defaults") {
     for (index += 1; index < lines.length; index += 1) {
       const line = lines[index];
-      if (line?.kind === "text" && line.isBullet) defaults.push(line.text);
+      if (line?.kind === "text" && line.isBullet) hasDefaults = true;
       else if (line?.kind !== "blank") break;
     }
   }
   const trailer = lines.slice(index).filter((line) => line.kind !== "blank");
   if (trailer.length > MAX_TRAILER_LINES) return null;
-  return trailer.every((line) => line.kind === "text") ? defaults : null;
+  return trailer.every((line) => line.kind === "text") ? { hasDefaults } : null;
 }
 
 function lastOptionIndex(lines: readonly Line[]): number {
@@ -297,14 +301,16 @@ export function parseQuestionRound(text: string): QuestionRound | null {
   );
   const last = lastOptionIndex(lines);
   if (last < 0) return null;
-  const defaults = parseTail(lines.slice(last + 1));
-  if (defaults === null) return null;
+  const tail = parseTail(lines.slice(last + 1));
+  if (tail === null) return null;
   const collected = collectQuestions(lines, last);
   if (collected === null) return null;
   const hasOptionsAbove = lines.findIndex(carriesOptions) < collected.startIndex;
   if (!labelsRunInOrder(collected.questions, hasOptionsAbove)) return null;
   const [first, ...rest] = collected.questions;
-  return first === undefined ? null : { questions: [first, ...rest], defaults };
+  return first === undefined
+    ? null
+    : { questions: [first, ...rest], hasDefaults: tail.hasDefaults };
 }
 
 /** The answer the sheet shows as picked: the user's answer, else the recommendation. */
@@ -350,7 +356,7 @@ export function formatQuestionRoundReply(
   const unanswered: string[] = [];
   const codes: string[] = [];
   const ownLines: string[] = [];
-  let agreesToRest = round.defaults.length > 0;
+  let agreesToRest = round.hasDefaults;
   for (const question of round.questions) {
     const answer = resolveQuestionRoundAnswer(question, answers);
     if (answer === null) {

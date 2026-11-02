@@ -140,7 +140,7 @@ describe("dev replay agent", () => {
       { label: "Q2", recommended: "a", letters: ["a", "b"] },
       { label: "Q3", recommended: "a", letters: ["a", "b", "c"] },
     ]);
-    expect(first?.defaults).toHaveLength(2);
+    expect(first?.hasDefaults).toBe(true);
     expect(second).toBeNull();
   });
 

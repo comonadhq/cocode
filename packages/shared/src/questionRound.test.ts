@@ -27,7 +27,7 @@ function summarize(round: QuestionRound | null) {
         ),
       ].join(" | "),
     ),
-    defaults: round.defaults,
+    hasDefaults: round.hasDefaults,
   };
 }
 
@@ -122,7 +122,7 @@ const V2_INLINE_EXPECTED = {
   questions: [
     "Q1 do you approve the logo-only sidebar brand? | a* Approve it as shown | b Make the logo larger, 20 px | c Hide the logo too",
   ],
-  defaults: [],
+  hasDefaults: false,
 };
 
 const V2_AFTER_STATUS = `I fixed a red CI test and pushed it to PR #12 as one new commit. The new CI run is in progress, and I am watching it.
@@ -284,11 +284,7 @@ const ROUNDS = [
         "Q6 Do you grant the step 3 writes to production? | a* Grant it after the query | b Grant the cleanup only and skip the migration | c Revoke the grants and add nothing",
         "Q7 What do we do with #11 and #12? | a* Close both as not planned | b Keep both open | c Solve #12 with local runs in a later plan",
       ],
-      defaults: [
-        "The sign-in dialog closes when a session arrives by any path. Because today only the code form closes it. Rejected. Close it in the listener only.",
-        "The logo is 16 px tall, and its link target is 24 px or more. Because web and desktop share one component. Rejected. A desktop-only branch.",
-        "For #13, only the docs change. Because example.ts already names the rule. Rejected. A typed error.",
-      ],
+      hasDefaults: true,
     },
   },
   {
@@ -299,7 +295,7 @@ const ROUNDS = [
         "Q1 Do you grant execution of step 1? | a* Yes, build step 1 now with tool session start plans/ui.md | b Not yet",
         "Q2 Do we file the 4 drafts as issues? | a* File all 4 | b Keep them as drafts",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -309,7 +305,7 @@ const ROUNDS = [
       questions: [
         "Q1 Do you approve the logo-only sidebar brand? | a* Approve it as shown | b Make the logo larger, for example 20 px | c Hide the logo too, and keep only the sidebar toggle",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   { name: "V2 inline after status bullets", text: V2_AFTER_STATUS, expected: V2_INLINE_EXPECTED },
@@ -321,7 +317,7 @@ const ROUNDS = [
       questions: [
         "Q2 do you approve the step 10 result? | a* Approve it: all 3 checks passed | b Walk /link again with a real failure",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -331,7 +327,7 @@ const ROUNDS = [
       questions: [
         "Q3 may I merge PR #12? | a* Merge it now with a merge commit | b Merge it after you add the captures | c Do not merge yet",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -344,7 +340,7 @@ const ROUNDS = [
         "3 Task cache | A* delete it and its CI wiring | B remove only the old endpoint and the hook",
         '4 Agent policy | A take the new policy | B* keep "ask first"',
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -354,7 +350,7 @@ const ROUNDS = [
       questions: [
         "How should copied code come in? | A* as one merge commit per batch from the renamed snapshot | B I rewrite every flagged copied line | C you add exemptions to a new profile file for the synced paths",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -367,7 +363,7 @@ const ROUNDS = [
         "3 Test host | A a shared machine as a self-hosted runner | B a hosted workflow service, shared by all repos | C local runs only",
         "4 Storage format | A move to it, and accept that old clients cannot read the data | B do not move, and keep the old format as the only format",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -382,7 +378,7 @@ How should copied code come in?
       questions: [
         "How should copied code come in? | A* as one merge commit per batch | B as rewritten lines",
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -390,7 +386,7 @@ How should copied code come in?
     text: `\`\`\`npm i\`\`\` installs it.\n\n${STORE_QUESTION}`,
     expected: {
       questions: ["Q1 Which store do we use? | a* Postgres | b SQLite"],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -398,7 +394,7 @@ How should copied code come in?
     text: "Q1. Do we pin Node, e.g. the LTS?\na. Pin it, e.g. v20.12 (recommended).\nb. Float.",
     expected: {
       questions: ["Q1 Do we pin Node, e.g. the LTS? | a* Pin it, e.g. v20.12 | b Float"],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -406,7 +402,7 @@ How should copied code come in?
     text: "One call is left. Do we pin Node, e.g. the LTS?\na. Pin it (recommended).\nb. Float.",
     expected: {
       questions: ["Do we pin Node, e.g. the LTS? | a* Pin it | b Float"],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
@@ -414,13 +410,16 @@ How should copied code come in?
     text: "Q1: do we pin Node, i.e. the LTS? a. Pin it (recommended). b. Float.",
     expected: {
       questions: ["Q1 do we pin Node, i.e. the LTS? | a* Pin it | b Float"],
-      defaults: [],
+      hasDefaults: false,
     },
   },
   {
     name: "a question with two recommended markers",
     text: "Q1. Which store do we use?\na. Postgres (recommended).\nb. SQLite (recommended).",
-    expected: { questions: ["Q1 Which store do we use? | a Postgres | b SQLite"], defaults: [] },
+    expected: {
+      questions: ["Q1 Which store do we use? | a Postgres | b SQLite"],
+      hasDefaults: false,
+    },
   },
   {
     name: "inline options from A to Z before a lone bracket",
@@ -429,7 +428,7 @@ How should copied code come in?
       questions: [
         `Q1 Pick one? | ${A_TO_Z.map((letter) => `${letter} Option ${letter}`).join(" | ")}`,
       ],
-      defaults: [],
+      hasDefaults: false,
     },
   },
 ];
@@ -654,18 +653,18 @@ const CACHE: QuestionRoundQuestion = {
   recommended: "b",
 };
 
-const THREE_QUESTIONS: QuestionRound = { questions: [STORE, QUEUE, CACHE], defaults: [] };
+const THREE_QUESTIONS: QuestionRound = { questions: [STORE, QUEUE, CACHE], hasDefaults: false };
 
-const WITH_DEFAULTS: QuestionRound = { ...THREE_QUESTIONS, defaults: ["Logs stay local."] };
+const WITH_DEFAULTS: QuestionRound = { ...THREE_QUESTIONS, hasDefaults: true };
 
 const WITHOUT_QUEUE_RECOMMENDATION: QuestionRound = {
   questions: [STORE, { ...QUEUE, recommended: null }, CACHE],
-  defaults: [],
+  hasDefaults: false,
 };
 
 const UNLABELLED: QuestionRound = {
   questions: [{ ...STORE, label: "" }],
-  defaults: [],
+  hasDefaults: false,
 };
 
 describe("formatQuestionRoundReply", () => {
