@@ -2,7 +2,7 @@
 import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@cocode/contracts/settings";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import type { EnvironmentThreadShell, PendingSubagentRequest, ThreadRunSummary } from "./models.ts";
 
 interface SettlementRunLike {
   readonly turnId?: unknown;
@@ -132,6 +132,46 @@ export function canSnooze(
   if ((shell.pendingGuestMessageCount ?? 0) > 0) return false;
   if (hasQueuedTurnStart(shell, options)) return false;
   return true;
+}
+
+export interface ThreadWaitsOnUserInput extends Pick<
+  EnvironmentThreadShell,
+  "hasPendingApprovals" | "hasPendingUserInput"
+> {
+  readonly activityRun: Pick<ThreadRunSummary, "status"> | null;
+  readonly hasQueuedMessages: boolean;
+}
+
+/**
+ * Whether the thread waits for the user's reply: its run is over, and no queue or request is open.
+ * The activity run skips a held queue, so `hasQueuedMessages` must count it. Only the shell's
+ * `hasPendingUserInput` covers secret and link requests. A link request waits after its run ends.
+ */
+export function threadWaitsOnUser(thread: ThreadWaitsOnUserInput): boolean {
+  return (
+    thread.activityRun !== null &&
+    runIsOver(thread.activityRun.status) &&
+    !thread.hasQueuedMessages &&
+    !thread.hasPendingApprovals &&
+    !thread.hasPendingUserInput
+  );
+}
+
+function runIsOver(status: ThreadRunSummary["status"]): boolean {
+  switch (status) {
+    case "completed":
+    case "interrupted":
+    case "failed":
+    case "cancelled":
+    case "rolled_back":
+      return true;
+    case "preparing":
+    case "queued":
+    case "starting":
+    case "running":
+    case "waiting":
+      return false;
+  }
 }
 
 export function effectiveSnoozed(
