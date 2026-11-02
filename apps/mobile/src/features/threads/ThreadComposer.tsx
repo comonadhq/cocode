@@ -616,13 +616,13 @@ export const ThreadComposer = function ThreadComposer({
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? "Attaching pasted text" : null) ??
     attachmentBlockReason;
-  const canSendNow =
+  const sendUnblocked =
     (props.canOperateThread || props.connectionState !== "connected") &&
     !contextImports[composerDraftKey] &&
     !isSubmissionLocked &&
     sendBlockedReason === null &&
     !modelUnavailable;
-  const canSend = hasContent && canSendNow;
+  const canSend = hasContent && sendUnblocked;
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- clears the workspace layout's composer-editing flag when the composer unmounts
   useEffect(() => () => setComposerEditing(false), [setComposerEditing]);
@@ -721,7 +721,7 @@ export const ThreadComposer = function ThreadComposer({
       if (inFlightThreadIdsRef.current.has(composerOwnerKey)) return;
       void deliverQuestionRoundReply(reply, {
         readDraft: () => getComposerDraftSnapshot(composerDraftKey),
-        canSend: canSendNow,
+        canSend: sendUnblocked,
         canEdit: !isSubmissionLocked,
         writeDraft: onChangeDraftMessage,
         send: handleSend,
