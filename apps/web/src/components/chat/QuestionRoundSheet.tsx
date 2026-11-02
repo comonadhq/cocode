@@ -127,7 +127,6 @@ export function QuestionRoundSheet({
           key={question.label}
           question={question}
           answer={resolveQuestionRoundAnswer(question, answers)}
-          ownText={ownTexts.get(question.label) ?? ""}
           onPick={(pick) => setPicks((current) => new Map(current).set(question.label, pick))}
           onOwnText={(text) => setOwnTexts((current) => new Map(current).set(question.label, text))}
           onMove={(step) => focusRow(index + step)}
@@ -172,14 +171,12 @@ export function QuestionRoundSheet({
 function QuestionRoundRow({
   question,
   answer,
-  ownText,
   onPick,
   onOwnText,
   onMove,
 }: {
   readonly question: QuestionRoundQuestion;
   readonly answer: QuestionRoundAnswer | null;
-  readonly ownText: string;
   readonly onPick: (pick: QuestionRoundPick) => void;
   readonly onOwnText: (text: string) => void;
   readonly onMove: (step: 1 | -1) => void;
@@ -261,7 +258,7 @@ function QuestionRoundRow({
             aria-label={labelled ? `Own answer for ${question.label}` : "Own answer"}
             placeholder="Your own answer"
             autoComplete="off"
-            value={ownText}
+            value={answer.text}
             onValueChange={onOwnText}
           />
         ) : null}
