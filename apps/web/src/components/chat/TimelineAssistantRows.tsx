@@ -1,4 +1,5 @@
 import { shouldPreserveAssistantLineBreaks } from "@cocode/shared/markdownPipeline";
+import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import { type RunId } from "@cocode/contracts";
 import { canForkProjectedAssistantItem } from "@cocode/client-runtime/state/thread-workflows";
 import { memo, use, useState } from "react";
@@ -47,7 +48,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             listRef={ctx.listRef}
           >
             <ChatMarkdown
-              text={messageText}
+              text={withQuestionRoundLineBreaks(messageText)}
               cwd={ctx.markdownCwd}
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}

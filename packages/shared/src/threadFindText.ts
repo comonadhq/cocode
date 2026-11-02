@@ -28,6 +28,7 @@ import {
 import { assistantCitationLabel, parseAssistantCitationHref } from "./assistantCitations.ts";
 import type { OrchestrationV2ConversationMessage } from "@cocode/contracts";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./proposedPlanText.ts";
+import { withQuestionRoundLineBreaks } from "./questionRound.ts";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -226,7 +227,7 @@ export function searchableMessageSegments(
   }
   if (message.role !== "assistant") return null;
   return markdownThreadFindText(
-    message.text || (message.streaming ? "" : "(empty response)"),
+    withQuestionRoundLineBreaks(message.text || (message.streaming ? "" : "(empty response)")),
     false,
     cwd,
     skills,

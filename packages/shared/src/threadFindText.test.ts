@@ -81,6 +81,22 @@ it("searches displayed prose and file-chip labels without hidden paths", () => {
   expect(assistantSegments("[label](src/main.ts#L3C2)")).toEqual(["label"]);
 });
 
+it("splits only a question round into its rendered lines", () => {
+  const text = [
+    "The draft lives in the\ncomposer store.",
+    "",
+    "Q1. Which store keeps the draft? The composer owns it today.",
+    "a. Keep the composer store. Recommended, because it persists.",
+    "b. Add a sheet store.",
+  ].join("\n");
+  expect(assistantSegments(text)).toEqual([
+    "The draft lives in the composer store.",
+    "Q1. Which store keeps the draft? The composer owns it today.",
+    " a. Keep the composer store. Recommended, because it persists.",
+    " b. Add a sheet store.",
+  ]);
+});
+
 it("keeps fence paths literal and indexes file-chip labels in user messages", () => {
   expect(assistantSegments("```text\n/tmp/file.ts:42\n```")).toEqual(["/tmp/file.ts:42\n"]);
   expect(

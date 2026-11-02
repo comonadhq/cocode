@@ -21,11 +21,12 @@ import {
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, MessageId, RunId } from "@cocode/contracts";
+import { EnvironmentId, MessageId, PlanId, RunId } from "@cocode/contracts";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
+  deriveQuestionRoundMessageId,
   timelineTurnFoldRunIdsByEntryId,
   deriveMessagesTimelineRowsWithState,
   shouldCollapseUserMessage,
@@ -4341,6 +4342,116 @@ describe("subagent continued by a later turn", () => {
       `turn-fold:${run2}`,
       "closing-2",
     ]);
+  });
+});
+
+describe("deriveQuestionRoundMessageId", () => {
+  const run1 = RunId.make("run-1");
+  const run2 = RunId.make("run-2");
+  const at = "2026-11-02T10:00:00Z";
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    runId: RunId,
+    streaming = false,
+  ): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt: at,
+    message: {
+      id: MessageId.make(id),
+      role,
+      text: id,
+      runId,
+      streaming,
+      createdAt: at,
+      updatedAt: at,
+    },
+  });
+  const work = (id: string, runId: RunId, tone: "tool" | "error"): TimelineEntry => ({
+    kind: "work",
+    id,
+    createdAt: at,
+    entry: {
+      id,
+      createdAt: at,
+      runId,
+      label: tone === "tool" ? "Ran command" : "Provider crashed",
+      tone,
+      itemType: tone === "tool" ? "command_execution" : "error",
+      toolLifecycleStatus: tone === "tool" ? "completed" : "failed",
+    },
+  });
+  const plan: TimelineEntry = {
+    kind: "proposed-plan",
+    id: "plan",
+    createdAt: at,
+    proposedPlan: {
+      id: PlanId.make("plan"),
+      runId: run1,
+      planMarkdown: "# Plan",
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
+    },
+  };
+  const prompt = message("prompt", "user", run1);
+  const answer = message("answer", "assistant", run1);
+  const settled = (runId: RunId, status: "completed" | "failed" = "completed") => ({
+    runId,
+    status,
+    startedAt: at,
+    completedAt: at,
+  });
+
+  it.each([
+    {
+      name: "picks a settled answer",
+      entries: [prompt, answer],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "skips an answer that a user message follows",
+      entries: [prompt, answer, message("next", "user", run2)],
+      latestRun: settled(run2),
+      expected: null,
+    },
+    {
+      name: "skips an answer from an older run",
+      entries: [prompt, answer, work("crash", run2, "error")],
+      latestRun: settled(run2, "failed"),
+      expected: null,
+    },
+    {
+      name: "skips a streaming answer",
+      entries: [prompt, message("answer", "assistant", run1, true)],
+      latestRun: settled(run1),
+      expected: null,
+    },
+    {
+      name: "picks an answer that tool work of its run follows",
+      entries: [prompt, answer, work("tool", run1, "tool")],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "skips an answer that a plan of its run follows",
+      entries: [prompt, answer, plan],
+      latestRun: settled(run1),
+      expected: null,
+    },
+  ])("$name", ({ entries, latestRun, expected }) => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      latestRun,
+      expandedRunIds: new Set([run1]),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(deriveQuestionRoundMessageId(rows, true)).toBe(expected);
+    expect(deriveQuestionRoundMessageId(rows, false)).toBe(null);
   });
 });
 
