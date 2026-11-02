@@ -106,7 +106,7 @@ import { compactEditorInsets } from "./compactEditorInsets";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
-import { questionRoundReplyDelivery } from "./questionRoundReply";
+import { deliverQuestionRoundReply } from "./questionRoundReply";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@cocode/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@cocode/client-runtime/link-request";
@@ -672,20 +672,20 @@ export const ThreadComposer = function ThreadComposer({
     onEditorFocusChange?.(false);
     setComposerEditing(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+  const handleSend = async (followUp?: ActiveTurnComposerAction): Promise<boolean> => {
     if (
       isSubmissionLocked ||
       sendBlockedReason !== null ||
       pendingPastedTextAttachmentCountRef.current > 0 ||
       pendingNativeImagePasteCountRef.current > 0
     )
-      return;
+      return false;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
       if (openUsageLimits()) onChangeDraftMessage("");
-      return;
+      return false;
     }
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
-    if (inFlightThreadIdsRef.current.has(threadKey)) return;
+    if (inFlightThreadIdsRef.current.has(threadKey)) return false;
     inFlightThreadIdsRef.current.add(threadKey);
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     const stillSendable = () => {
@@ -704,50 +704,34 @@ export const ThreadComposer = function ThreadComposer({
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
-      return;
+      return false;
     }
-    if (sent.value === null) return;
+    if (sent.value === null) return false;
     // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,
       projectTitle: props.environmentLabel ?? "CoCode",
     });
+    return true;
   };
 
   useImperativeHandle(ref, () => ({
     replyToQuestionRound: (reply) => {
       if (inFlightThreadIdsRef.current.has(composerOwnerKey)) return;
-      const draft = getComposerDraftSnapshot(composerDraftKey);
-      const delivery = questionRoundReplyDelivery(reply, {
-        draftText: draft.text,
-        hasAttachments: draft.attachments.length > 0,
+      void deliverQuestionRoundReply(reply, {
+        readDraft: () => getComposerDraftSnapshot(composerDraftKey),
         editingQueuedMessage: queuedEdit !== null,
         canSend: canSendNow,
         canEdit: !isSubmissionLocked,
-      });
-      switch (delivery.kind) {
-        case "hold":
-          return;
-        case "send":
-          onChangeDraftMessage(delivery.draft);
-          void handleSend();
-          return;
-        case "append":
-          onChangeDraftMessage(delivery.draft);
+        writeDraft: onChangeDraftMessage,
+        send: handleSend,
+        focusDraftEnd: (length) =>
           requestAnimationFrame(() => {
             inputRef.current?.focus();
-            inputRef.current?.setSelection({
-              start: delivery.draft.length,
-              end: delivery.draft.length,
-            });
-          });
-          return;
-        default: {
-          const unhandled: never = delivery;
-          return unhandled;
-        }
-      }
+            inputRef.current?.setSelection({ start: length, end: length });
+          }),
+      });
     },
   }));
 

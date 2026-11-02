@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { questionRoundReplyDelivery } from "./questionRoundReply";
+import { deliverQuestionRoundReply, questionRoundReplyDelivery } from "./questionRoundReply";
 
 const idle = {
   draftText: "",
@@ -54,5 +54,42 @@ describe("questionRoundReplyDelivery", () => {
     },
   ])("$name", ({ composer, expected }) => {
     expect(questionRoundReplyDelivery("agree", composer)).toEqual(expected);
+  });
+});
+
+describe("deliverQuestionRoundReply", () => {
+  function composerWithDraft(sendOutcome: (draft: string) => { draft: string; sent: boolean }) {
+    const sent: string[] = [];
+    const state = { draft: "", sent };
+    const composer = {
+      editingQueuedMessage: false,
+      canSend: true,
+      canEdit: true,
+      readDraft: () => ({ text: state.draft, attachments: [] }),
+      writeDraft: (text: string) => {
+        state.draft = text;
+      },
+      send: () => {
+        state.sent.push(state.draft);
+        const outcome = sendOutcome(state.draft);
+        state.draft = outcome.draft;
+        return Promise.resolve(outcome.sent);
+      },
+      focusDraftEnd: () => undefined,
+    };
+    return { state, composer };
+  }
+
+  it("puts the draft back when the reply does not send, so a second tap sends it again", async () => {
+    const { state, composer } = composerWithDraft((draft) => ({ draft, sent: false }));
+    await deliverQuestionRoundReply("agree", composer);
+    await deliverQuestionRoundReply("agree", composer);
+    expect(state).toEqual({ draft: "", sent: ["agree", "agree"] });
+  });
+
+  it("keeps text typed while the reply was sending", async () => {
+    const { state, composer } = composerWithDraft(() => ({ draft: "agree, then", sent: false }));
+    await deliverQuestionRoundReply("agree", composer);
+    expect(state).toEqual({ draft: "agree, then", sent: ["agree"] });
   });
 });
