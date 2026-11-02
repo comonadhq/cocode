@@ -62,7 +62,7 @@ const NUMBERED_HEADER = /^[ \t]{0,3}(\d+)\.[ \t]+\*\*(.+?)\*\*/;
 const Q_HEADER = /(?:^(?:#{1,6}[ \t]+)?|[.!?][ \t]+)(Q\d+)[.:)][ \t]+(\S.*)$/;
 const OPTION = /^([A-Za-z])(?:[ \t]*\(recommended\))?[.):][ \t]+(\S.*)$/i;
 const RECOMMENDED = /\(recommended\)|(?:^|[.!?][ \t]+)recommended\b/i;
-const RECOMMENDED_MARKER = /[ \t]*\(recommended\)/i;
+const RECOMMENDED_MARKER = /(?<![ \t])[ \t]*\(recommended\)/i;
 const FIRST_SENTENCE = /^.*?[.!?](?=\s|$)/;
 const DEFAULTS = /^Defaults[.:]/;
 const INLINE_OPTIONS_START = /^[aA][.)][ \t]/;
@@ -361,7 +361,7 @@ function opensRound(line: string): boolean {
 }
 
 function withHardBreak(line: string): string {
-  return line.replace(/[ \t]*(\r?)$/, "  $1");
+  return line.replace(/(?<![ \t])[ \t]*(\r?)$/, "  $1");
 }
 
 /**
