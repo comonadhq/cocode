@@ -1,6 +1,7 @@
 import {
   isCompactionCommandMessage,
   type MessageId,
+  type RunId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@cocode/contracts";
@@ -99,18 +100,44 @@ export function createThreadFeedGrouping() {
   };
 }
 
+function feedRowRunId(row: ThreadFeedRow): RunId | null {
+  switch (row.type) {
+    case "message":
+      return row.message.runId;
+    case "guest-pending":
+      return null;
+    case "activity-group":
+    case "work-toggle":
+    case "run-fold":
+    case "thinking":
+    case "html-render":
+    case "mcp-app":
+      return row.runId;
+  }
+}
+
 export function deriveQuestionRoundMessageId(
   presentedFeed: ReadonlyArray<ThreadFeedRow>,
   waitsOnUser: boolean,
 ): MessageId | null {
   if (!waitsOnUser) return null;
-  for (let index = presentedFeed.length - 1; index >= 0; index -= 1) {
-    const entry = presentedFeed[index];
-    if (entry?.type !== "message") continue;
-    const { message } = entry;
-    return message.role === "assistant" && !message.streaming ? message.id : null;
+  const answerIndex = presentedFeed.findLastIndex((entry) => entry.type === "message");
+  const answer = presentedFeed[answerIndex];
+  if (
+    answer?.type !== "message" ||
+    answer.message.role !== "assistant" ||
+    answer.message.streaming ||
+    answer.message.runId === null
+  ) {
+    return null;
   }
-  return null;
+  const { runId } = answer.message;
+  return presentedFeed.slice(answerIndex + 1).every((row) => {
+    const rowRunId = feedRowRunId(row);
+    return rowRunId === null || rowRunId === runId;
+  })
+    ? answer.message.id
+    : null;
 }
 
 /** Waiting guest messages go after the transcript, oldest first. */

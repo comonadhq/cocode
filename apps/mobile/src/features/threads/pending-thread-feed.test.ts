@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  RunId,
   ThreadId,
 } from "@cocode/contracts";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -30,6 +31,7 @@ const pending = (id: string): QueuedThreadMessage => ({
 const delivered = (
   id: string,
   role: "user" | "assistant",
+  runId: RunId | null = null,
   streaming = false,
 ): PendingThreadFeedEntry => ({
   type: "message",
@@ -40,7 +42,7 @@ const delivered = (
     role,
     text: id,
     attachments: [],
-    runId: null,
+    runId,
     streaming,
     visibility: "local",
     sourceThreadId: ThreadId.make("thread"),
@@ -50,16 +52,32 @@ const delivered = (
 });
 
 describe("question round gate", () => {
+  const firstRun = RunId.make("run-1");
   const thinking = {
     type: "thinking",
     runId: null,
     id: "thinking",
     createdAt: "2026-09-06T11:00:00.000Z",
   } as const;
-  const asked = [delivered("prompt", "user"), delivered("ask", "assistant")];
+  const workOf = (runId: RunId) =>
+    ({
+      type: "activity-group",
+      runId,
+      id: `work:${runId}`,
+      activities: [],
+      createdAt: "2026-09-06T11:00:00.000Z",
+    }) as const;
+  const asked = [delivered("prompt", "user", firstRun), delivered("ask", "assistant", firstRun)];
 
   it.each([
     ["the last assistant message, past trailing work", [...asked, thinking], true, "ask"],
+    ["the answer past work of its own run", [...asked, workOf(firstRun)], true, "ask"],
+    [
+      "nothing once a later run's work follows it",
+      [...asked, workOf(RunId.make("run-2"))],
+      true,
+      null,
+    ],
     ["nothing while the thread does not wait on the user", asked, false, null],
     [
       "nothing once a queued message follows it",
@@ -69,13 +87,17 @@ describe("question round gate", () => {
     ],
     [
       "the newest assistant message, not an older one",
-      [...asked, delivered("follow-up", "user"), delivered("answer", "assistant")],
+      [
+        ...asked,
+        delivered("follow-up", "user", RunId.make("run-2")),
+        delivered("answer", "assistant", RunId.make("run-2")),
+      ],
       true,
       "answer",
     ],
     [
       "nothing while a newer assistant message streams",
-      [...asked, delivered("answer", "assistant", true)],
+      [...asked, delivered("answer", "assistant", RunId.make("run-2"), true)],
       true,
       null,
     ],
