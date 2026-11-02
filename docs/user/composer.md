@@ -153,8 +153,8 @@ The sheet shows only under the latest agent message while the agent waits for yo
 while a turn runs, while a queued message waits, and while the agent waits on an approval or
 another request. CoCode does not save your picks.
 
-On web and desktop, click in the sheet to answer from the keyboard. Press an option's letter to
-pick it, and `ArrowUp` or `ArrowDown` to move between questions. Press `Cmd+Enter` on macOS or
+On web and desktop, click an option to answer from the keyboard. Press an option's letter to pick
+it, and `ArrowUp` or `ArrowDown` to move between questions. Press `Cmd+Enter` on macOS or
 `Ctrl+Enter` on Linux to send, also from the **Other** field.
 
 ## Recall a sent prompt
