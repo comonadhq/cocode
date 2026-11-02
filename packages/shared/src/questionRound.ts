@@ -307,6 +307,23 @@ export function resolveQuestionRoundAnswer(
   return question.recommended === null ? null : { kind: "option", letter: question.recommended };
 }
 
+export type QuestionRoundPick =
+  | { readonly kind: "option"; readonly letter: string }
+  | { readonly kind: "own" };
+
+/** Sheet answers. Only an own pick sends the own text that the sheet keeps by label. */
+export function questionRoundAnswersFromPicks(
+  picks: ReadonlyMap<string, QuestionRoundPick>,
+  ownTexts: ReadonlyMap<string, string>,
+): QuestionRoundAnswers {
+  return new Map(
+    Array.from(picks, ([label, pick]): [string, QuestionRoundAnswer] => [
+      label,
+      pick.kind === "own" ? { kind: "own", text: ownTexts.get(label) ?? "" } : pick,
+    ]),
+  );
+}
+
 function withLabel(label: string, separator: string, text: string): string {
   return label === "" ? text : `${label}${separator}${text}`;
 }

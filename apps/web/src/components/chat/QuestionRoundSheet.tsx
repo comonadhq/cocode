@@ -1,10 +1,11 @@
 import {
   formatQuestionRoundReply,
+  questionRoundAnswersFromPicks,
   questionRoundReplyAppends,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
-  type QuestionRoundAnswers,
+  type QuestionRoundPick,
   type QuestionRoundQuestion,
   type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
@@ -80,7 +81,7 @@ export function QuestionRoundSheet({
   readonly round: QuestionRound;
   readonly onReply: (text: string) => void;
 }) {
-  const [answers, setAnswers] = useState<QuestionRoundAnswers>(() => new Map());
+  const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const composer = use(QuestionRoundComposerContext);
   const replyAppends = useComposerDraftStore((store) => {
@@ -94,13 +95,10 @@ export function QuestionRoundSheet({
   });
   const sheetRef = useRef<HTMLDivElement>(null);
   const unansweredHintId = useId();
+  const answers = questionRoundAnswersFromPicks(picks, ownTexts);
   const reply = formatQuestionRoundReply(round, answers);
   const questionCount = round.questions.length;
 
-  const setAnswer = (label: string, answer: QuestionRoundAnswer) => {
-    setAnswers((current) => new Map(current).set(label, answer));
-    if (answer.kind === "own") setOwnTexts((current) => new Map(current).set(label, answer.text));
-  };
   const send = () => {
     if (reply.kind === "ready") onReply(reply.text);
   };
@@ -139,7 +137,8 @@ export function QuestionRoundSheet({
           question={question}
           answer={resolveQuestionRoundAnswer(question, answers)}
           ownText={ownTexts.get(question.label) ?? ""}
-          onAnswer={(answer) => setAnswer(question.label, answer)}
+          onPick={(pick) => setPicks((current) => new Map(current).set(question.label, pick))}
+          onOwnText={(text) => setOwnTexts((current) => new Map(current).set(question.label, text))}
           onMove={(step) => focusRow(index + step)}
         />
       ))}
@@ -183,13 +182,15 @@ function QuestionRoundRow({
   question,
   answer,
   ownText,
-  onAnswer,
+  onPick,
+  onOwnText,
   onMove,
 }: {
   readonly question: QuestionRoundQuestion;
   readonly answer: QuestionRoundAnswer | null;
   readonly ownText: string;
-  readonly onAnswer: (answer: QuestionRoundAnswer) => void;
+  readonly onPick: (pick: QuestionRoundPick) => void;
+  readonly onOwnText: (text: string) => void;
   readonly onMove: (step: 1 | -1) => void;
 }) {
   const choice = answerChoice(answer);
@@ -207,7 +208,7 @@ function QuestionRoundRow({
     const option = question.options.find((candidate) => candidate.letter.toLowerCase() === key);
     if (option === undefined) return;
     event.preventDefault();
-    onAnswer({ kind: "option", letter: option.letter });
+    onPick({ kind: "option", letter: option.letter });
     event.currentTarget
       .querySelector<HTMLElement>(`[data-question-round-choice="${option.letter}"]`)
       ?.focus();
@@ -239,7 +240,7 @@ function QuestionRoundRow({
               choice={option.letter}
               picked={picked}
               label={`${option.letter}. ${option.text}${recommended ? ", recommended" : ""}`}
-              onPick={() => onAnswer({ kind: "option", letter: option.letter })}
+              onPick={() => onPick({ kind: "option", letter: option.letter })}
             >
               <Badge size="sm" variant={picked ? "default" : "secondary"}>
                 {option.letter}
@@ -257,9 +258,7 @@ function QuestionRoundRow({
           choice={OTHER_CHOICE}
           picked={choice === OTHER_CHOICE}
           label="Other"
-          onPick={() => {
-            if (answer?.kind !== "own") onAnswer({ kind: "own", text: ownText });
-          }}
+          onPick={() => onPick({ kind: "own" })}
         >
           <span className="ps-1">Other</span>
         </QuestionRoundChoice>
@@ -271,8 +270,8 @@ function QuestionRoundRow({
             aria-label={labelled ? `Own answer for ${question.label}` : "Own answer"}
             placeholder="Your own answer"
             autoComplete="off"
-            value={answer.text}
-            onValueChange={(text) => onAnswer({ kind: "own", text })}
+            value={ownText}
+            onValueChange={onOwnText}
           />
         ) : null}
       </div>

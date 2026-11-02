@@ -3,12 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatQuestionRoundReply,
   parseQuestionRound,
+  questionRoundAnswersFromPicks,
   questionRoundReplyAfterDraft,
   questionRoundReplyAppends,
   withQuestionRoundLineBreaks,
   type QuestionRound,
   type QuestionRoundAnswer,
   type QuestionRoundAnswers,
+  type QuestionRoundPick,
   type QuestionRoundQuestion,
 } from "./questionRound.ts";
 
@@ -684,6 +686,23 @@ describe("formatQuestionRoundReply", () => {
     },
   ])("$name", ({ round, picks, expected }) => {
     expect(formatQuestionRoundReply(round, picks)).toEqual(expected);
+  });
+});
+
+describe("questionRoundAnswersFromPicks", () => {
+  const ownTexts = new Map([["Q3", "Retry once"]]);
+
+  it.each<{ name: string; pick: QuestionRoundPick; expected: QuestionRoundAnswer }>([
+    {
+      name: "sends the kept text for an own pick",
+      pick: { kind: "own" },
+      expected: own("Retry once"),
+    },
+    { name: "keeps the own text out of an option pick", pick: option("b"), expected: option("b") },
+  ])("$name", ({ pick, expected }) => {
+    expect(questionRoundAnswersFromPicks(new Map([["Q3", pick]]), ownTexts)).toEqual(
+      new Map([["Q3", expected]]),
+    );
   });
 });
 

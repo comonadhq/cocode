@@ -1,11 +1,12 @@
 import {
   formatQuestionRoundReply,
   parseQuestionRound,
+  questionRoundAnswersFromPicks,
   questionRoundReplyAppends,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
-  type QuestionRoundAnswers,
+  type QuestionRoundPick,
   type QuestionRoundQuestion,
   type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
@@ -24,8 +25,6 @@ export interface QuestionRoundComposer {
   readonly onReply: (reply: string) => void;
 }
 
-type QuestionRoundPick = Exclude<QuestionRoundAnswer, { kind: "own" }> | { readonly kind: "own" };
-
 export function QuestionRoundCard(props: {
   readonly text: string;
   readonly composer: QuestionRoundComposer;
@@ -42,12 +41,7 @@ function QuestionRoundAnswerSheet(props: {
 }) {
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const answers: QuestionRoundAnswers = new Map(
-    Array.from(picks, ([label, pick]): [string, QuestionRoundAnswer] => [
-      label,
-      pick.kind === "own" ? { kind: "own", text: ownTexts.get(label) ?? "" } : pick,
-    ]),
-  );
+  const answers = questionRoundAnswersFromPicks(picks, ownTexts);
   const appendsReply = useAtomValue(composerDraftsAtom, (drafts) => {
     const draft = drafts[props.composer.draftKey];
     return questionRoundReplyAppends({
