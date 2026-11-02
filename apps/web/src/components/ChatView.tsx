@@ -272,7 +272,7 @@ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
-import { routeQuestionRoundReply } from "./chat/QuestionRoundSheet.logic";
+import { deliverQuestionRoundReply } from "./chat/QuestionRoundSheet.logic";
 import { threadWaitsOnUser } from "@cocode/client-runtime/state/thread-settled";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1901,13 +1901,19 @@ export default function ChatView(props: ChatViewProps) {
   const replyToQuestionRound = (reply: string) => {
     const composer = composerRef.current;
     if (!composer) return;
-    const route = routeQuestionRoundReply(reply, {
+    const delivered = deliverQuestionRoundReply(reply, {
       prompt: promptRef.current,
       hasOtherContent: composerHasNonPromptContent,
       editingQueuedMessage: queuedRunEdit.isEditing,
+      sendText: composer.sendText,
+      insertTextAtEnd: composer.insertTextAtEnd,
     });
-    if (route.kind === "send") composer.sendText(reply);
-    else composer.insertTextAtEnd(route.text);
+    if (delivered) return;
+    toastManager.add({
+      type: "error",
+      title: "Unable to add to chat",
+      description: "The composer is busy; try again once it is ready.",
+    });
   };
   const replyToQuestionRoundStable = useStableCallback(replyToQuestionRound);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
