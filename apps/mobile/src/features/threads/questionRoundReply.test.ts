@@ -22,9 +22,9 @@ describe("questionRoundReplyDelivery", () => {
       expected: { kind: "append", draft: "Also check the docs.\n\nagree" },
     },
     {
-      name: "holds the reply when the composer cannot send it",
+      name: "puts the reply in an empty draft when the composer cannot send it",
       composer: { ...idle, canSend: false },
-      expected: { kind: "hold" },
+      expected: { kind: "append", draft: "agree" },
     },
     {
       name: "still appends to draft text when the composer cannot send",
@@ -44,10 +44,13 @@ describe("questionRoundReplyDelivery", () => {
 describe("deliverQuestionRoundReply", () => {
   function composerWithDraft(sendOutcome: (draft: string) => { draft: string; sent: boolean }) {
     const sent: string[] = [];
-    const state = { draft: "", sent };
+    const state = { draft: "", sent, held: 0 };
     const composer = {
       canSend: true,
       canEdit: true,
+      reportHeld: () => {
+        state.held += 1;
+      },
       readDraft: () => ({ text: state.draft, attachments: [] }),
       writeDraft: (text: string) => {
         state.draft = text;
@@ -67,12 +70,18 @@ describe("deliverQuestionRoundReply", () => {
     const { state, composer } = composerWithDraft((draft) => ({ draft, sent: false }));
     await deliverQuestionRoundReply("agree", composer);
     await deliverQuestionRoundReply("agree", composer);
-    expect(state).toEqual({ draft: "", sent: ["agree", "agree"] });
+    expect(state).toEqual({ draft: "", sent: ["agree", "agree"], held: 0 });
   });
 
   it("keeps text typed while the reply was sending", async () => {
     const { state, composer } = composerWithDraft(() => ({ draft: "agree, then", sent: false }));
     await deliverQuestionRoundReply("agree", composer);
-    expect(state).toEqual({ draft: "agree, then", sent: ["agree"] });
+    expect(state).toEqual({ draft: "agree, then", sent: ["agree"], held: 0 });
+  });
+
+  it("reports a reply that a locked composer cannot take", async () => {
+    const { state, composer } = composerWithDraft((draft) => ({ draft, sent: true }));
+    await deliverQuestionRoundReply("agree", { ...composer, canSend: false, canEdit: false });
+    expect(state).toEqual({ draft: "", sent: [], held: 1 });
   });
 });

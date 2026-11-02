@@ -730,6 +730,11 @@ export const ThreadComposer = function ThreadComposer({
             inputRef.current?.focus();
             inputRef.current?.setSelection({ start: length, end: length });
           }),
+        reportHeld: () =>
+          Dialog.alert(
+            "Unable to add to chat",
+            "The composer is busy. Try again once it is ready.",
+          ),
       });
     },
   }));

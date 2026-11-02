@@ -17,8 +17,8 @@ export function questionRoundReplyDelivery(
     readonly canEdit: boolean;
   },
 ): QuestionRoundReplyDelivery {
-  if (!questionRoundReplyAppends(composer)) {
-    return composer.canSend ? { kind: "send", draft: reply } : { kind: "hold" };
+  if (!questionRoundReplyAppends(composer) && composer.canSend) {
+    return { kind: "send", draft: reply };
   }
   if (!composer.canEdit) return { kind: "hold" };
   const addition = questionRoundReplyAfterDraft(composer.draftText, reply);
@@ -37,6 +37,7 @@ export async function deliverQuestionRoundReply(
     readonly writeDraft: (text: string) => void;
     readonly send: () => Promise<boolean>;
     readonly focusDraftEnd: (length: number) => void;
+    readonly reportHeld: () => void;
   },
 ): Promise<void> {
   const draft = composer.readDraft();
@@ -48,6 +49,7 @@ export async function deliverQuestionRoundReply(
   });
   switch (delivery.kind) {
     case "hold":
+      composer.reportHeld();
       return;
     case "send":
       composer.writeDraft(delivery.draft);
