@@ -57,20 +57,21 @@ const delivered = (
 
 describe("question round gate", () => {
   const firstRun = RunId.make("run-1");
-  const thinking = {
-    type: "thinking",
-    runId: null,
-    id: "thinking",
+  const foldOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "run-fold",
+    runId,
+    id: `run-fold:${runId}`,
+    label: "Worked for 2s",
+    expanded: false,
     createdAt: "2026-09-06T11:00:00.000Z",
-  } as const;
-  const workOf = (runId: RunId) =>
-    ({
-      type: "activity-group",
-      runId,
-      id: `work:${runId}`,
-      activities: [],
-      createdAt: "2026-09-06T11:00:00.000Z",
-    }) as const;
+  });
+  const workOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "activity-group",
+    runId,
+    id: `work:${runId}`,
+    activities: [],
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
   const asked = [delivered("prompt", "user", firstRun), delivered("ask", "assistant", firstRun)];
   const planAt = DateTime.makeUnsafe("2026-09-06T11:00:00.000Z");
   const plan = buildThreadFeed([
@@ -103,7 +104,7 @@ describe("question round gate", () => {
   ]);
 
   it.each([
-    ["the last assistant message, past trailing work", [...asked, thinking], true, "ask"],
+    ["the answer past the fold of its own run", [...asked, foldOf(firstRun)], true, "ask"],
     ["the answer past work of its own run", [...asked, workOf(firstRun)], true, "ask"],
     [
       "nothing once a later run's work follows it",
