@@ -1902,7 +1902,7 @@ export default function ChatView(props: ChatViewProps) {
     const composer = composerRef.current;
     if (!composer) return;
     const delivered = deliverQuestionRoundReply(reply, {
-      prompt: promptRef.current,
+      draftText: promptRef.current,
       hasOtherContent: composerHasNonPromptContent,
       editingQueuedMessage: queuedRunEdit.isEditing,
       sendText: composer.sendText,

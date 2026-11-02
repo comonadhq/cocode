@@ -4,7 +4,7 @@ import { deliverQuestionRoundReply, questionRoundReplyDelivery } from "./questio
 
 const idle = {
   draftText: "",
-  hasAttachments: false,
+  hasOtherContent: false,
   editingQueuedMessage: false,
   canSend: true,
   canEdit: true,
@@ -18,24 +18,9 @@ describe("questionRoundReplyDelivery", () => {
       expected: { kind: "send", draft: "agree" },
     },
     {
-      name: "sends over a draft of only whitespace",
-      composer: { ...idle, draftText: " \n" },
-      expected: { kind: "send", draft: "agree" },
-    },
-    {
-      name: "appends the reply on a new line after draft text",
+      name: "appends the reply after the draft text as written",
       composer: { ...idle, draftText: "Also check the docs.\n\n" },
-      expected: { kind: "append", draft: "Also check the docs.\nagree" },
-    },
-    {
-      name: "appends to a draft that holds only an attachment",
-      composer: { ...idle, hasAttachments: true },
-      expected: { kind: "append", draft: "agree" },
-    },
-    {
-      name: "appends while a queued message edit is open",
-      composer: { ...idle, editingQueuedMessage: true },
-      expected: { kind: "append", draft: "agree" },
+      expected: { kind: "append", draft: "Also check the docs.\n\nagree" },
     },
     {
       name: "holds the reply when the composer cannot send it",

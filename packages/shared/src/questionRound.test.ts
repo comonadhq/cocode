@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatQuestionRoundReply,
   parseQuestionRound,
+  questionRoundReplyAfterDraft,
+  questionRoundReplyAppends,
   withQuestionRoundLineBreaks,
   type QuestionRound,
   type QuestionRoundAnswer,
@@ -678,6 +680,49 @@ describe("formatQuestionRoundReply", () => {
     },
   ])("$name", ({ round, picks, expected }) => {
     expect(formatQuestionRoundReply(round, picks)).toEqual(expected);
+  });
+});
+
+describe("questionRoundReplyAppends", () => {
+  const idle = { draftText: "", hasOtherContent: false, editingQueuedMessage: false };
+
+  it.each([
+    {
+      name: "sends over a draft of only whitespace",
+      composer: { ...idle, draftText: " \n" },
+      appends: false,
+    },
+    {
+      name: "appends after draft text",
+      composer: { ...idle, draftText: "Also check the docs." },
+      appends: true,
+    },
+    {
+      name: "appends to a draft that holds only an attachment",
+      composer: { ...idle, hasOtherContent: true },
+      appends: true,
+    },
+    {
+      name: "appends while a queued message edit is open",
+      composer: { ...idle, editingQueuedMessage: true },
+      appends: true,
+    },
+  ])("$name", ({ composer, appends }) => {
+    expect(questionRoundReplyAppends(composer)).toBe(appends);
+  });
+});
+
+describe("questionRoundReplyAfterDraft", () => {
+  it.each([
+    { name: "adds no newline after a blank draft", draftText: " ", expected: "agree" },
+    { name: "starts a new line after draft text", draftText: "x", expected: "\nagree" },
+    {
+      name: "adds no newline after a draft that ends with one",
+      draftText: "x\n",
+      expected: "agree",
+    },
+  ])("$name", ({ draftText, expected }) => {
+    expect(questionRoundReplyAfterDraft(draftText, "agree")).toBe(expected);
   });
 });
 

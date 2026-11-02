@@ -1,37 +1,29 @@
+import {
+  questionRoundReplyAfterDraft,
+  questionRoundReplyAppends,
+} from "@cocode/shared/questionRound";
+
 export type QuestionRoundReplyDelivery =
   | { readonly kind: "send"; readonly draft: string }
   | { readonly kind: "append"; readonly draft: string }
   | { readonly kind: "hold" };
 
-export function questionRoundDraftHasContent(draftText: string, hasAttachments: boolean): boolean {
-  return draftText.trim() !== "" || hasAttachments;
-}
-
-export function questionRoundReplyAppends(composer: {
-  readonly draftHasContent: boolean;
-  readonly editingQueuedMessage: boolean;
-}): boolean {
-  return composer.draftHasContent || composer.editingQueuedMessage;
-}
-
 export function questionRoundReplyDelivery(
   reply: string,
   composer: {
     readonly draftText: string;
-    readonly hasAttachments: boolean;
+    readonly hasOtherContent: boolean;
     readonly editingQueuedMessage: boolean;
     readonly canSend: boolean;
     readonly canEdit: boolean;
   },
 ): QuestionRoundReplyDelivery {
-  const appends = questionRoundReplyAppends({
-    draftHasContent: questionRoundDraftHasContent(composer.draftText, composer.hasAttachments),
-    editingQueuedMessage: composer.editingQueuedMessage,
-  });
-  if (!appends) return composer.canSend ? { kind: "send", draft: reply } : { kind: "hold" };
+  if (!questionRoundReplyAppends(composer)) {
+    return composer.canSend ? { kind: "send", draft: reply } : { kind: "hold" };
+  }
   if (!composer.canEdit) return { kind: "hold" };
-  const draftText = composer.draftText.trimEnd();
-  return { kind: "append", draft: draftText === "" ? reply : `${draftText}\n${reply}` };
+  const addition = questionRoundReplyAfterDraft(composer.draftText, reply);
+  return { kind: "append", draft: `${composer.draftText}${addition}` };
 }
 
 export async function deliverQuestionRoundReply(
@@ -52,7 +44,7 @@ export async function deliverQuestionRoundReply(
   const draft = composer.readDraft();
   const delivery = questionRoundReplyDelivery(reply, {
     draftText: draft.text,
-    hasAttachments: draft.attachments.length > 0,
+    hasOtherContent: draft.attachments.length > 0,
     editingQueuedMessage: composer.editingQueuedMessage,
     canSend: composer.canSend,
     canEdit: composer.canEdit,

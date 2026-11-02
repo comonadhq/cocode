@@ -356,6 +356,28 @@ export function formatQuestionRoundReply(
   return { kind: "ready", text: [summary, ...ownLines].filter((line) => line !== "").join("\n") };
 }
 
+/**
+ * True when a reply joins the composer draft instead of sending. It joins when the draft has
+ * text or other content, or when a queued message edit is open.
+ */
+export function questionRoundReplyAppends(composer: {
+  readonly draftText: string;
+  readonly hasOtherContent: boolean;
+  readonly editingQueuedMessage: boolean;
+}): boolean {
+  return (
+    composer.draftText.trim() !== "" || composer.hasOtherContent || composer.editingQueuedMessage
+  );
+}
+
+/**
+ * The text to add at the end of `draftText` to append `reply`. It starts with a newline when
+ * the draft has text and no line break at its end.
+ */
+export function questionRoundReplyAfterDraft(draftText: string, reply: string): string {
+  return draftText.trim() !== "" && !draftText.endsWith("\n") ? `\n${reply}` : reply;
+}
+
 function opensRound(line: string): boolean {
   const letter = OPTION.exec(plain(line))?.[1];
   return letter === "a" || letter === "A";
