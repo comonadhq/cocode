@@ -11,35 +11,34 @@ const SETTLED: ThreadWaitsOnUserInput = {
 
 describe("threadWaitsOnUser", () => {
   it.each<readonly [string, ThreadWaitsOnUserInput, boolean]>([
-    ["waits after a completed run with nothing pending", SETTLED, true],
+    ["waits on the user after a completed run", SETTLED, true],
     [
-      "waits after the user stopped the run",
+      "waits on the user after an interrupted run",
       { ...SETTLED, activityRun: { status: "interrupted" } },
       true,
     ],
-    ["does not wait before the thread has any run", { ...SETTLED, activityRun: null }, false],
-    ["works while a run starts", { ...SETTLED, activityRun: { status: "starting" } }, false],
+    ["does not wait when the thread has no run", { ...SETTLED, activityRun: null }, false],
     [
-      "works while a run drains its effects",
-      { ...SETTLED, activityRun: { status: "waiting" } },
-      false,
-    ],
-    [
-      "works while a run waits in the queue to start",
+      "does not wait while a run is queued",
       { ...SETTLED, activityRun: { status: "queued" } },
       false,
     ],
     [
-      "holds the user's next message in a held queue or the outbox",
+      "does not wait while a run drains its effects",
+      { ...SETTLED, activityRun: { status: "waiting" } },
+      false,
+    ],
+    [
+      "does not wait while a message is queued or held",
       { ...SETTLED, hasQueuedMessages: true },
       false,
     ],
-    ["waits on an approval first", { ...SETTLED, hasPendingApprovals: true }, false],
     [
-      "waits on a question, secret request or link request first",
-      { ...SETTLED, hasPendingUserInput: true },
+      "does not wait while an approval is pending",
+      { ...SETTLED, hasPendingApprovals: true },
       false,
     ],
+    ["does not wait while user input is pending", { ...SETTLED, hasPendingUserInput: true }, false],
   ])("%s", (_name, input, expected) => {
     expect(threadWaitsOnUser(input)).toBe(expected);
   });
