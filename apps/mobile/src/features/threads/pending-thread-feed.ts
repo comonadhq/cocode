@@ -1,5 +1,6 @@
 import {
   isCompactionCommandMessage,
+  type MessageId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@cocode/contracts";
@@ -96,6 +97,20 @@ export function createThreadFeedGrouping() {
       return row;
     });
   };
+}
+
+export function deriveQuestionRoundMessageId(
+  presentedFeed: ReadonlyArray<ThreadFeedRow>,
+  waitsOnUser: boolean,
+): MessageId | null {
+  if (!waitsOnUser) return null;
+  for (let index = presentedFeed.length - 1; index >= 0; index -= 1) {
+    const entry = presentedFeed[index];
+    if (entry?.type !== "message") continue;
+    const { message } = entry;
+    return message.role === "assistant" && !message.streaming ? message.id : null;
+  }
+  return null;
 }
 
 /** Waiting guest messages go after the transcript, oldest first. */

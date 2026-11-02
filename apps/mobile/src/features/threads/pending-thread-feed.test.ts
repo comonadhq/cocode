@@ -11,8 +11,10 @@ import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendPendingThreadMessages,
   createThreadFeedGrouping,
+  deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
   selectPendingAcknowledgedMessages,
+  type PendingThreadFeedEntry,
 } from "./pending-thread-feed";
 
 const pending = (id: string): QueuedThreadMessage => ({
@@ -23,6 +25,63 @@ const pending = (id: string): QueuedThreadMessage => ({
   text: id,
   attachments: [],
   createdAt: "2026-09-06T10:00:00.000Z",
+});
+
+const delivered = (
+  id: string,
+  role: "user" | "assistant",
+  streaming = false,
+): PendingThreadFeedEntry => ({
+  type: "message",
+  id,
+  createdAt: "2026-09-06T10:00:00.000Z",
+  message: {
+    id: MessageId.make(id),
+    role,
+    text: id,
+    attachments: [],
+    runId: null,
+    streaming,
+    visibility: "local",
+    sourceThreadId: ThreadId.make("thread"),
+    createdAt: "2026-09-06T10:00:00.000Z",
+    updatedAt: "2026-09-06T10:00:00.000Z",
+  },
+});
+
+describe("question round gate", () => {
+  const thinking = {
+    type: "thinking",
+    runId: null,
+    id: "thinking",
+    createdAt: "2026-09-06T11:00:00.000Z",
+  } as const;
+  const asked = [delivered("prompt", "user"), delivered("ask", "assistant")];
+
+  it.each([
+    ["the last assistant message, past trailing work", [...asked, thinking], true, "ask"],
+    ["nothing while the thread does not wait on the user", asked, false, null],
+    [
+      "nothing once a queued message follows it",
+      appendPendingThreadMessages(asked, asked, [pending("queued")]),
+      true,
+      null,
+    ],
+    [
+      "the newest assistant message, not an older one",
+      [...asked, delivered("follow-up", "user"), delivered("answer", "assistant")],
+      true,
+      "answer",
+    ],
+    [
+      "nothing while a newer assistant message streams",
+      [...asked, delivered("answer", "assistant", true)],
+      true,
+      null,
+    ],
+  ])("gives %s", (_case, feed, waitsOnUser, expected) => {
+    expect(deriveQuestionRoundMessageId(feed, waitsOnUser)).toBe(expected);
+  });
 });
 
 describe("pending timeline messages", () => {

@@ -59,6 +59,7 @@ import { renderAssistantCitationsAsText } from "@cocode/shared/assistantCitation
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@cocode/shared/promptLinks";
+import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import {
   parseComposerContextHref,
   collectComposerContextReferences,
@@ -2167,7 +2168,7 @@ function renderFeedEntry(
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
-              markdown={renderedText}
+              markdown={withQuestionRoundLineBreaks(renderedText)}
               environmentId={props.environmentId}
               markdownStyles={styles}
               linkHandlers={props.markdownLinkHandlers}
