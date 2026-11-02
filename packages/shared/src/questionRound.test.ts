@@ -867,6 +867,12 @@ describe("withQuestionRoundLineBreaks", () => {
     );
   });
 
+  it("adds a hard break after an escaped backslash at the end of a line", () => {
+    expect(
+      withQuestionRoundLineBreaks("Q1. Which store do we use?\na. Install to C:\\\\\nb. SQLite."),
+    ).toBe("Q1. Which store do we use?  \na. Install to C:\\\\  \nb. SQLite.");
+  });
+
   it("changes nothing on a second pass", () => {
     const once = withQuestionRoundLineBreaks(MESSAGE_WITH_ROUND);
     expect(withQuestionRoundLineBreaks(once)).toBe(once);

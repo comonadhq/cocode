@@ -434,8 +434,15 @@ function opensRound(line: string): boolean {
   return letter === "a" || letter === "A";
 }
 
+function endsWithBackslashBreak(line: string): boolean {
+  const body = line.endsWith("\r") ? line.slice(0, -1) : line;
+  let backslashes = 0;
+  while (body[body.length - 1 - backslashes] === "\\") backslashes += 1;
+  return backslashes % 2 === 1;
+}
+
 function withHardBreak(line: string): string {
-  return /\\\r?$/.test(line) ? line : line.replace(/(?<![ \t])[ \t]*(\r?)$/, "  $1");
+  return endsWithBackslashBreak(line) ? line : line.replace(/(?<![ \t])[ \t]*(\r?)$/, "  $1");
 }
 
 /**
