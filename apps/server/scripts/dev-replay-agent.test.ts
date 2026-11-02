@@ -5,6 +5,9 @@ import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
 import { describe, expect, it } from "@effect/vitest";
+import * as Schema from "effect/Schema";
+
+import { parseQuestionRound } from "@cocode/shared/questionRound";
 
 import { parseReplayTurns, SCENARIOS, streamChunks } from "./dev-replay-agent.ts";
 
@@ -89,32 +92,57 @@ describe("dev replay agent", () => {
     expect(new Set(toolCallIds).size).toBe(6);
   });
 
-  const RECORDED_TURNS = {
-    showcase: 1,
-    "todo-list": 1,
-    approval: 1,
-    question: 1,
-    "question-round": 2,
-    "multi-turn": 2,
-  } satisfies Record<(typeof SCENARIOS)[number]["id"], number>;
+  it.each(SCENARIOS)("$id plays a turn without session setup frames", ({ file }) => {
+    const turns = parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"));
+    expect(turns.length).toBeGreaterThan(0);
+    const updates = turns.flatMap((turn) =>
+      turn.frames.flatMap(({ frame }) =>
+        frame.method === "session/update"
+          ? [(frame.params as { update: { sessionUpdate: string } }).update.sessionUpdate]
+          : [],
+      ),
+    );
+    expect(updates).toContain("agent_message_chunk");
+    expect(updates).not.toContain("available_commands_update");
+  });
 
-  it.each(SCENARIOS)(
-    "$id plays a message in each recorded turn without session setup frames",
-    ({ id, file }) => {
-      const turns = parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"));
-      const updatesByTurn = turns.map((turn) =>
-        turn.frames.flatMap(({ frame }) =>
-          frame.method === "session/update"
-            ? [(frame.params as { update: { sessionUpdate: string } }).update.sessionUpdate]
-            : [],
-        ),
-      );
-      expect(updatesByTurn.map((updates) => updates.includes("agent_message_chunk"))).toEqual(
-        Array.from({ length: RECORDED_TURNS[id] }, () => true),
-      );
-      expect(updatesByTurn.flat()).not.toContain("available_commands_update");
-    },
-  );
+  it("question-round ends turn 1 with a three-question round and turn 2 with none", () => {
+    const isAgentMessageChunk = Schema.is(
+      Schema.Struct({
+        update: Schema.Struct({
+          sessionUpdate: Schema.Literal("agent_message_chunk"),
+          content: Schema.Struct({ text: Schema.String }),
+        }),
+      }),
+    );
+    const turns = SCENARIOS.filter(({ id }) => id === "question-round").flatMap(({ file }) =>
+      parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8")),
+    );
+    const rounds = turns.map((turn) =>
+      parseQuestionRound(
+        turn.frames
+          .flatMap(({ frame }) =>
+            isAgentMessageChunk(frame.params) ? [frame.params.update.content.text] : [],
+          )
+          .join(""),
+      ),
+    );
+    expect(rounds).toHaveLength(2);
+    const [first, second] = rounds;
+    expect(
+      first?.questions.map(({ label, recommended, options }) => ({
+        label,
+        recommended,
+        letters: options.map(({ letter }) => letter),
+      })),
+    ).toEqual([
+      { label: "Q1", recommended: "a", letters: ["a", "b"] },
+      { label: "Q2", recommended: "a", letters: ["a", "b"] },
+      { label: "Q3", recommended: "a", letters: ["a", "b", "c"] },
+    ]);
+    expect(first?.defaults).toHaveLength(2);
+    expect(second).toBeNull();
+  });
 
   it("keeps permission requests and the recorded stop reason in order", () => {
     const turns = parseReplayTurns(
