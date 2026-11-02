@@ -272,6 +272,8 @@ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
+import { routeQuestionRoundReply } from "./chat/QuestionRoundSheet";
+import { threadWaitsOnUser } from "@cocode/client-runtime/state/thread-settled";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
@@ -1896,6 +1898,18 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
+  const replyToQuestionRound = (reply: string) => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const route = routeQuestionRoundReply(reply, {
+      prompt: promptRef.current,
+      hasOtherContent: composerHasNonPromptContent,
+      editingQueuedMessage: queuedRunEdit.isEditing,
+    });
+    if (route.kind === "send") composer.sendText(reply);
+    else composer.insertTextAtEnd(route.text);
+  };
+  const replyToQuestionRoundStable = useStableCallback(replyToQuestionRound);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
 
   const {
@@ -3113,6 +3127,14 @@ export default function ChatView(props: ChatViewProps) {
         message.inputIntent === "queued_turn" &&
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
+  const waitsOnUser = threadWaitsOnUser({
+    activityRun: activeActivityRun,
+    hasQueuedMessages: hasHeldQueuedRuns || hasQueuedTurns,
+    hasPendingApprovals:
+      activePendingApproval !== null || activeThreadShell?.hasPendingApprovals === true,
+    hasPendingUserInput:
+      activePendingUserInput !== null || activeThreadShell?.hasPendingUserInput === true,
+  });
   const scrollToEndSummary =
     [childInputNow?.waitingLabel ?? null, queuedRunCount === 0 ? null : `${queuedRunCount} queued`]
       .filter((part) => part !== null)
@@ -3446,6 +3468,7 @@ export default function ChatView(props: ChatViewProps) {
                 awaitingRequestId={
                   activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
                 }
+                waitsOnUser={waitsOnUser}
                 activeTurnStartedAt={activeWorkStartedAt}
                 worktreeSetup={worktreeSetup}
                 onCancelWorktreeSetup={onCancelWorktreeSetupStable}
@@ -3487,6 +3510,9 @@ export default function ChatView(props: ChatViewProps) {
                 onRevertToTurnCount={onRevertTimelineTurnStable}
                 onUseArtifactTemplate={insertArtifactTemplateStable}
                 onSendAppMessage={sendAppMessageStable}
+                {...(composerMounted && canOperateThread
+                  ? { onQuestionRoundReply: replyToQuestionRoundStable }
+                  : {})}
                 isRevertingCheckpoint={isRevertingCheckpoint}
                 onImageExpand={onExpandTimelineImageStable}
                 onFileOpen={openFileAttachmentStable}

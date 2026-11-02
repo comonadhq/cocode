@@ -1,5 +1,5 @@
 import { shouldPreserveAssistantLineBreaks } from "@cocode/shared/markdownPipeline";
-import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
+import { parseQuestionRound, withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import { type RunId } from "@cocode/contracts";
 import { canForkProjectedAssistantItem } from "@cocode/client-runtime/state/thread-workflows";
 import { memo, use, useState } from "react";
@@ -24,6 +24,7 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { QuestionRoundSheet } from "./QuestionRoundSheet";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -69,6 +70,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             onOpenTurnDiff={ctx.onOpenTurnDiff}
           />
         ) : null}
+        <AssistantQuestionRoundSheet message={row.message} />
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
             className="mt-1.5"
@@ -81,6 +83,15 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       </div>
     </>
   );
+}
+
+function AssistantQuestionRoundSheet({ message }: { readonly message: ChatMessage }) {
+  const { questionRoundMessageId } = use(TimelineRowActivityCtx);
+  const { onQuestionRoundReply } = use(TimelineRowCtx);
+  if (questionRoundMessageId !== message.id || onQuestionRoundReply === undefined) return null;
+  const round = parseQuestionRound(message.text);
+  if (round === null) return null;
+  return <QuestionRoundSheet key={message.id} round={round} onReply={onQuestionRoundReply} />;
 }
 
 function AssistantForkButton({
