@@ -272,7 +272,7 @@ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
-import { routeQuestionRoundReply } from "./chat/QuestionRoundSheet";
+import { routeQuestionRoundReply } from "./chat/QuestionRoundSheet.logic";
 import { threadWaitsOnUser } from "@cocode/client-runtime/state/thread-settled";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
