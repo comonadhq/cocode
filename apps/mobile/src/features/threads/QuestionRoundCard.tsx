@@ -173,7 +173,7 @@ function QuestionRoundChip(props: {
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
       className={cn(
-        "min-h-11 max-w-full flex-row items-center gap-2 rounded-2xl border px-3 py-2 active:opacity-70",
+        "min-h-[44px] max-w-full flex-row items-center gap-2 rounded-2xl border px-3 py-2 active:opacity-70",
         props.selected ? "border-primary bg-primary/10" : "border-border bg-input",
       )}
     >
