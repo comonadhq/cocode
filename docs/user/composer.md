@@ -145,9 +145,9 @@ listed. To change an answer, pick another option. Choose **Other** to type your 
 button then reads **Send** and sends only your changes, such as `Q2 b, agree to the rest`. A
 question with no recommended option needs a pick before you can send.
 
-When the composer already holds text or an attachment, or you edit a queued message, the button
-reads **Add to message**. It adds the reply to the end of your draft instead of sending, so you
-can finish the message yourself.
+When the composer already holds text or an attachment, the button reads **Add to message**. It
+adds the reply to the end of your draft instead of sending, so you can finish the message
+yourself.
 
 The sheet shows only under the latest agent message while the agent waits for you. It hides
 while a turn runs, while a queued message waits, and while the agent waits on an approval or

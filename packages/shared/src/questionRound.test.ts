@@ -777,7 +777,7 @@ describe("questionRoundSendLabel", () => {
 });
 
 describe("questionRoundReplyAppends", () => {
-  const idle = { draftText: "", hasOtherContent: false, editingQueuedMessage: false };
+  const idle = { draftText: "", hasOtherContent: false };
 
   it.each([
     {
@@ -793,11 +793,6 @@ describe("questionRoundReplyAppends", () => {
     {
       name: "appends to a draft that holds only an attachment",
       composer: { ...idle, hasOtherContent: true },
-      appends: true,
-    },
-    {
-      name: "appends while a queued message edit is open",
-      composer: { ...idle, editingQueuedMessage: true },
       appends: true,
     },
   ])("$name", ({ composer, appends }) => {

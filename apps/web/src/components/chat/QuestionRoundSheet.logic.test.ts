@@ -3,7 +3,7 @@ import { expect, it } from "vite-plus/test";
 import { deliverQuestionRoundReply } from "./QuestionRoundSheet.logic";
 
 const REPLY = "Q2 b, agree to the rest";
-const EMPTY = { draftText: "", hasOtherContent: false, editingQueuedMessage: false };
+const EMPTY = { draftText: "", hasOtherContent: false };
 const ACCEPTS_ALL = { send: true, insert: true };
 
 it.each([

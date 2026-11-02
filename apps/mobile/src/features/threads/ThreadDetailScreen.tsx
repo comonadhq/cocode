@@ -1438,7 +1438,6 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                   ? undefined
                   : {
                       draftKey: props.composerDraftKey ?? selectedThreadKey,
-                      editingQueuedMessage: props.queuedRunEdit !== null,
                       onReply: (reply) => composerRef.current?.replyToQuestionRound(reply),
                     }
               }

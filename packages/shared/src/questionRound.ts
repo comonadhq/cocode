@@ -392,18 +392,12 @@ export function formatQuestionRoundReply(
   return { kind: "ready", text, agreesToAll: false };
 }
 
-/**
- * True when a reply joins the composer draft instead of sending. It joins when the draft has
- * text or other content, or when a queued message edit is open.
- */
+/** True when a reply joins the composer draft instead of sending, because the draft has content. */
 export function questionRoundReplyAppends(composer: {
   readonly draftText: string;
   readonly hasOtherContent: boolean;
-  readonly editingQueuedMessage: boolean;
 }): boolean {
-  return (
-    composer.draftText.trim() !== "" || composer.hasOtherContent || composer.editingQueuedMessage
-  );
+  return composer.draftText.trim() !== "" || composer.hasOtherContent;
 }
 
 /**

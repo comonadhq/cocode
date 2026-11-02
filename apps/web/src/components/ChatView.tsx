@@ -1905,7 +1905,6 @@ export default function ChatView(props: ChatViewProps) {
     const delivered = deliverQuestionRoundReply(reply, {
       draftText: promptRef.current,
       hasOtherContent: composerHasNonPromptContent,
-      editingQueuedMessage: queuedRunEdit.isEditing,
       sendText: composer.sendText,
       insertTextAtEnd: composer.insertTextAtEnd,
     });
@@ -3442,12 +3441,7 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
-              <QuestionRoundComposerContext
-                value={{
-                  draftTarget: composerDraftTarget,
-                  editingQueuedMessage: queuedRunEdit.isEditing,
-                }}
-              >
+              <QuestionRoundComposerContext value={composerDraftTarget}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}

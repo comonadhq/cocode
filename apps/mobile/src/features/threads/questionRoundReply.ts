@@ -13,7 +13,6 @@ export function questionRoundReplyDelivery(
   composer: {
     readonly draftText: string;
     readonly hasOtherContent: boolean;
-    readonly editingQueuedMessage: boolean;
     readonly canSend: boolean;
     readonly canEdit: boolean;
   },
@@ -33,7 +32,6 @@ export async function deliverQuestionRoundReply(
       readonly text: string;
       readonly attachments: ReadonlyArray<unknown>;
     };
-    readonly editingQueuedMessage: boolean;
     readonly canSend: boolean;
     readonly canEdit: boolean;
     readonly writeDraft: (text: string) => void;
@@ -45,7 +43,6 @@ export async function deliverQuestionRoundReply(
   const delivery = questionRoundReplyDelivery(reply, {
     draftText: draft.text,
     hasOtherContent: draft.attachments.length > 0,
-    editingQueuedMessage: composer.editingQueuedMessage,
     canSend: composer.canSend,
     canEdit: composer.canEdit,
   });

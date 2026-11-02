@@ -721,7 +721,6 @@ export const ThreadComposer = function ThreadComposer({
       if (inFlightThreadIdsRef.current.has(composerOwnerKey)) return;
       void deliverQuestionRoundReply(reply, {
         readDraft: () => getComposerDraftSnapshot(composerDraftKey),
-        editingQueuedMessage: queuedEdit !== null,
         canSend: canSendNow,
         canEdit: !isSubmissionLocked,
         writeDraft: onChangeDraftMessage,

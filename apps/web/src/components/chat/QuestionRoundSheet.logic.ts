@@ -10,7 +10,6 @@ export function deliverQuestionRoundReply(
   composer: {
     readonly draftText: string;
     readonly hasOtherContent: boolean;
-    readonly editingQueuedMessage: boolean;
     readonly sendText: (text: string) => boolean;
     readonly insertTextAtEnd: (text: string) => boolean;
   },

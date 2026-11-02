@@ -21,7 +21,6 @@ import { composerDraftsAtom } from "../../state/use-composer-drafts";
 
 export interface QuestionRoundComposer {
   readonly draftKey: string;
-  readonly editingQueuedMessage: boolean;
   readonly onReply: (reply: string) => void;
 }
 
@@ -47,7 +46,6 @@ function QuestionRoundAnswerSheet(props: {
     return questionRoundReplyAppends({
       draftText: draft?.text ?? "",
       hasOtherContent: (draft?.attachments.length ?? 0) > 0,
-      editingQueuedMessage: props.composer.editingQueuedMessage,
     });
   });
   const reply = formatQuestionRoundReply(props.round, answers);

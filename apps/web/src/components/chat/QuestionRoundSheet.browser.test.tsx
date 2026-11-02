@@ -42,7 +42,7 @@ it("offers Add to message once the draft has text and hands the reply to the com
   const store = useComposerDraftStore.getState();
   using _draft = { [Symbol.dispose]: () => store.clearComposerContent(draftTarget) };
   await using screen = await render(
-    <QuestionRoundComposerContext value={{ draftTarget, editingQueuedMessage: false }}>
+    <QuestionRoundComposerContext value={draftTarget}>
       <QuestionRoundSheet round={ROUND} onReply={onReply} />
     </QuestionRoundComposerContext>,
   );

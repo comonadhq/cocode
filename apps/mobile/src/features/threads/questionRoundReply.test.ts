@@ -5,7 +5,6 @@ import { deliverQuestionRoundReply, questionRoundReplyDelivery } from "./questio
 const idle = {
   draftText: "",
   hasOtherContent: false,
-  editingQueuedMessage: false,
   canSend: true,
   canEdit: true,
 };
@@ -47,7 +46,6 @@ describe("deliverQuestionRoundReply", () => {
     const sent: string[] = [];
     const state = { draft: "", sent };
     const composer = {
-      editingQueuedMessage: false,
       canSend: true,
       canEdit: true,
       readDraft: () => ({ text: state.draft, attachments: [] }),

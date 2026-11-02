@@ -61,10 +61,7 @@ function unansweredHint(labels: readonly string[]): string {
   return named.length === 0 ? "Answer the question to send" : `Answer ${named.join(", ")} to send`;
 }
 
-export const QuestionRoundComposerContext = createContext<{
-  readonly draftTarget: ComposerThreadTarget;
-  readonly editingQueuedMessage: boolean;
-} | null>(null);
+export const QuestionRoundComposerContext = createContext<ComposerThreadTarget | null>(null);
 
 const isSendChord = (event: KeyboardEvent) =>
   (event.metaKey || event.ctrlKey) && event.key === "Enter";
@@ -78,14 +75,13 @@ export function QuestionRoundSheet({
 }) {
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const composer = use(QuestionRoundComposerContext);
+  const draftTarget = use(QuestionRoundComposerContext);
   const replyAppends = useComposerDraftStore((store) => {
-    if (composer === null) return false;
-    const draft = store.getComposerDraft(composer.draftTarget);
+    if (draftTarget === null) return false;
+    const draft = store.getComposerDraft(draftTarget);
     return questionRoundReplyAppends({
       draftText: draft?.prompt ?? "",
       hasOtherContent: draft !== null && composerDraftHasUserContent({ ...draft, prompt: "" }),
-      editingQueuedMessage: composer.editingQueuedMessage,
     });
   });
   const sheetRef = useRef<HTMLDivElement>(null);
