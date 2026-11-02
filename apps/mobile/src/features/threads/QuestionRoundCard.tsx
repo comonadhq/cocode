@@ -151,16 +151,18 @@ function QuestionRoundRow(props: {
           }}
         />
       </View>
-      {answer?.kind === "own" ? (
-        <TextInput
-          autoFocus
-          value={answer.text}
-          onChangeText={(text) => props.onAnswer({ kind: "own", text })}
-          placeholder="Your own answer"
-          accessibilityLabel={`${labelPrefix}own answer`}
-          returnKeyType="done"
-        />
-      ) : null}
+      <View className="min-h-13.5">
+        {answer?.kind === "own" ? (
+          <TextInput
+            autoFocus
+            value={answer.text}
+            onChangeText={(text) => props.onAnswer({ kind: "own", text })}
+            placeholder="Your own answer"
+            accessibilityLabel={`${labelPrefix}own answer`}
+            returnKeyType="done"
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
