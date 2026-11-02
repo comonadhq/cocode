@@ -3,12 +3,12 @@ import {
   parseQuestionRound,
   questionRoundAnswersFromPicks,
   questionRoundReplyAppends,
+  questionRoundSendLabel,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
   type QuestionRoundPick,
   type QuestionRoundQuestion,
-  type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -79,7 +79,7 @@ function QuestionRoundAnswerSheet(props: {
           </Text>
         ) : null}
         <Button
-          label={sendLabel(reply, appendsReply)}
+          label={questionRoundSendLabel(reply, appendsReply)}
           tone="primary"
           fullWidth
           disabled={reply.kind !== "ready"}
@@ -93,11 +93,6 @@ function QuestionRoundAnswerSheet(props: {
       </View>
     </View>
   );
-}
-
-function sendLabel(reply: QuestionRoundReply, appendsReply: boolean): string {
-  if (appendsReply) return "Add to message";
-  return reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send";
 }
 
 function unansweredHint(labels: readonly string[]): string {

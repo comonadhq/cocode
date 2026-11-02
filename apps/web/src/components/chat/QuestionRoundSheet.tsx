@@ -2,12 +2,12 @@ import {
   formatQuestionRoundReply,
   questionRoundAnswersFromPicks,
   questionRoundReplyAppends,
+  questionRoundSendLabel,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
   type QuestionRoundPick,
   type QuestionRoundQuestion,
-  type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
 import {
   createContext,
@@ -54,11 +54,6 @@ function answerChoice(answer: QuestionRoundAnswer | null): string | null {
       return unhandled;
     }
   }
-}
-
-function sendLabel(reply: QuestionRoundReply, replyAppends: boolean): string {
-  if (replyAppends) return "Add to message";
-  return reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send";
 }
 
 function unansweredHint(labels: readonly string[]): string {
@@ -170,7 +165,7 @@ export function QuestionRoundSheet({
             aria-describedby={reply.kind === "ready" ? undefined : unansweredHintId}
             onClick={send}
           >
-            {sendLabel(reply, replyAppends)}
+            {questionRoundSendLabel(reply, replyAppends)}
           </Button>
         </div>
       </div>

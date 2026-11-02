@@ -6,6 +6,7 @@ import {
   questionRoundAnswersFromPicks,
   questionRoundReplyAfterDraft,
   questionRoundReplyAppends,
+  questionRoundSendLabel,
   withQuestionRoundLineBreaks,
   type QuestionRound,
   type QuestionRoundAnswer,
@@ -703,6 +704,34 @@ describe("questionRoundAnswersFromPicks", () => {
     expect(questionRoundAnswersFromPicks(new Map([["Q3", pick]]), ownTexts)).toEqual(
       new Map([["Q3", expected]]),
     );
+  });
+});
+
+describe("questionRoundSendLabel", () => {
+  const changes = formatQuestionRoundReply(THREE_QUESTIONS, answers([["Q2", option("b")]]));
+  const agree = formatQuestionRoundReply(THREE_QUESTIONS, answers([]));
+
+  it.each([
+    {
+      name: "says Add to message when the reply appends",
+      reply: agree,
+      appends: true,
+      expected: "Add to message",
+    },
+    {
+      name: "says Agree when the reply agrees to everything",
+      reply: agree,
+      appends: false,
+      expected: "Agree",
+    },
+    {
+      name: "says Send for a reply with changes",
+      reply: changes,
+      appends: false,
+      expected: "Send",
+    },
+  ])("$name", ({ reply, appends, expected }) => {
+    expect(questionRoundSendLabel(reply, appends)).toBe(expected);
   });
 });
 

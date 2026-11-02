@@ -398,6 +398,15 @@ export function questionRoundReplyAfterDraft(draftText: string, reply: string): 
   return draftText.trim() !== "" && !draftText.endsWith("\n") ? `\n${reply}` : reply;
 }
 
+/** The sheet button label. "Add to message" wins when the reply goes into a draft that has content. */
+export function questionRoundSendLabel(
+  reply: QuestionRoundReply,
+  appendsToDraft: boolean,
+): "Add to message" | "Agree" | "Send" {
+  if (appendsToDraft) return "Add to message";
+  return reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send";
+}
+
 function opensRound(line: string): boolean {
   const letter = OPTION.exec(plain(line))?.[1];
   return letter === "a" || letter === "A";
