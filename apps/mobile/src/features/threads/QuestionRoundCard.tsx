@@ -24,6 +24,8 @@ export interface QuestionRoundComposer {
   readonly onReply: (reply: string) => void;
 }
 
+type QuestionRoundPick = Exclude<QuestionRoundAnswer, { kind: "own" }> | { readonly kind: "own" };
+
 export function QuestionRoundCard(props: {
   readonly text: string;
   readonly composer: QuestionRoundComposer;
@@ -38,7 +40,14 @@ function QuestionRoundAnswerSheet(props: {
   readonly round: QuestionRound;
   readonly composer: QuestionRoundComposer;
 }) {
-  const [answers, setAnswers] = useState<QuestionRoundAnswers>(() => new Map());
+  const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
+  const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const answers: QuestionRoundAnswers = new Map(
+    Array.from(picks, ([label, pick]): [string, QuestionRoundAnswer] => [
+      label,
+      pick.kind === "own" ? { kind: "own", text: ownTexts.get(label) ?? "" } : pick,
+    ]),
+  );
   const appendsReply = useAtomValue(composerDraftsAtom, (drafts) => {
     const draft = drafts[props.composer.draftKey];
     return questionRoundReplyAppends({
@@ -65,9 +74,8 @@ function QuestionRoundAnswerSheet(props: {
           key={question.label}
           question={question}
           answer={resolveQuestionRoundAnswer(question, answers)}
-          onAnswer={(answer) =>
-            setAnswers((current) => new Map(current).set(question.label, answer))
-          }
+          onPick={(pick) => setPicks((current) => new Map(current).set(question.label, pick))}
+          onOwnText={(text) => setOwnTexts((current) => new Map(current).set(question.label, text))}
         />
       ))}
       <View className="gap-2 px-4 pb-4 pt-3">
@@ -106,7 +114,8 @@ function unansweredHint(labels: readonly string[]): string {
 function QuestionRoundRow(props: {
   readonly question: QuestionRoundQuestion;
   readonly answer: QuestionRoundAnswer | null;
-  readonly onAnswer: (answer: QuestionRoundAnswer) => void;
+  readonly onPick: (pick: QuestionRoundPick) => void;
+  readonly onOwnText: (text: string) => void;
 }) {
   const { question, answer } = props;
   const labelPrefix = question.label === "" ? "" : `${question.label} `;
@@ -131,7 +140,7 @@ function QuestionRoundRow(props: {
               accessibilityLabel={`${labelPrefix}${option.letter}. ${option.text}${
                 recommended ? ", recommended" : ""
               }`}
-              onPress={() => props.onAnswer({ kind: "option", letter: option.letter })}
+              onPress={() => props.onPick({ kind: "option", letter: option.letter })}
             />
           );
         })}
@@ -141,9 +150,7 @@ function QuestionRoundRow(props: {
           recommended={false}
           selected={answer?.kind === "own"}
           accessibilityLabel={`${labelPrefix}Other`}
-          onPress={() => {
-            if (answer?.kind !== "own") props.onAnswer({ kind: "own", text: "" });
-          }}
+          onPress={() => props.onPick({ kind: "own" })}
         />
       </View>
       <View className="min-h-13.5">
@@ -151,7 +158,7 @@ function QuestionRoundRow(props: {
           <TextInput
             autoFocus
             value={answer.text}
-            onChangeText={(text) => props.onAnswer({ kind: "own", text })}
+            onChangeText={props.onOwnText}
             placeholder="Your own answer"
             accessibilityLabel={`${labelPrefix}own answer`}
             returnKeyType="done"
