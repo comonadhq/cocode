@@ -202,11 +202,10 @@ function isFirstLabel(label: string): boolean {
 }
 
 function labelsRunInOrder(
-  questions: readonly QuestionRoundQuestion[],
+  questions: QuestionRound["questions"],
   hasOptionsAbove: boolean,
 ): boolean {
   const [first] = questions;
-  if (first === undefined) return false;
   const standsAlone = questions.length === 1 && !hasOptionsAbove;
   if (!isFirstLabel(first.label) && !standsAlone) return false;
   return questions.every((question, index) => {
@@ -264,17 +263,16 @@ function collectQuestions(
       }
       const headerIndex = headerIndexAbove(lines, index);
       const header = lines[headerIndex];
-      if (header?.kind === "header") {
-        const question = buildQuestion(header.label, header.title, options);
-        if (question === null) return null;
-        questions.unshift(question);
-        index = headerIndex - 1;
-      } else {
+      if (header?.kind !== "header") {
         const title = questions.length === 0 ? unlabelledTitle(lines[index]) : null;
         if (title === null) return null;
         const question = buildQuestion("", title, options);
         return question === null ? null : { questions: [question], startIndex: index };
       }
+      const question = buildQuestion(header.label, header.title, options);
+      if (question === null) return null;
+      questions.unshift(question);
+      index = headerIndex - 1;
     }
     while (lines[index]?.kind === "blank") index -= 1;
     if (!carriesOptions(lines[index])) return { questions, startIndex: index + 1 };
@@ -324,12 +322,12 @@ export function parseQuestionRound(text: string): QuestionRound | null {
   if (tail === null) return null;
   const collected = collectQuestions(lines, last);
   if (collected === null) return null;
-  const hasOptionsAbove = lines.findIndex(carriesOptions) < collected.startIndex;
-  if (!labelsRunInOrder(collected.questions, hasOptionsAbove)) return null;
   const [first, ...rest] = collected.questions;
-  return first === undefined
-    ? null
-    : { questions: [first, ...rest], hasDefaults: tail.hasDefaults };
+  if (first === undefined) return null;
+  const questions: QuestionRound["questions"] = [first, ...rest];
+  const hasOptionsAbove = lines.findIndex(carriesOptions) < collected.startIndex;
+  if (!labelsRunInOrder(questions, hasOptionsAbove)) return null;
+  return { questions, hasDefaults: tail.hasDefaults };
 }
 
 /** The answer the sheet shows as picked: the user's answer, else the recommendation. */
@@ -427,13 +425,11 @@ export function questionRoundReplyAfterDraft(draftText: string, reply: string): 
   return draftText.trim() !== "" && !draftText.endsWith("\n") ? `\n${reply}` : reply;
 }
 
-/** The sheet heading, such as "Answer 3 questions". */
 export function questionRoundHeading(round: QuestionRound): string {
   const count = round.questions.length;
   return count === 1 ? "Answer the question" : `Answer ${count} questions`;
 }
 
-/** The hint beside a disabled sheet button, such as "Answer Q2 to send". */
 export function questionRoundUnansweredHint(labels: readonly string[]): string {
   const named = labels.filter((label) => label !== "");
   return named.length === 0 ? "Answer the question to send" : `Answer ${named.join(", ")} to send`;

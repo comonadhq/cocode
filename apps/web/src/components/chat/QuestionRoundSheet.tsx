@@ -51,10 +51,8 @@ function answerChoice(answer: QuestionRoundAnswer | null): string | null {
       return answer.letter;
     case "own":
       return OTHER_CHOICE;
-    default: {
-      const unhandled: never = answer;
-      return unhandled;
-    }
+    default:
+      return answer satisfies never;
   }
 }
 

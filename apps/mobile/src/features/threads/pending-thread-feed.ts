@@ -120,7 +120,7 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
     case "work-toggle":
       return !row.live && (row.runId === null || row.runId === runId);
     case "run-fold":
-      return row.runId === null || row.runId === runId;
+      return row.runId === runId;
   }
 }
 
