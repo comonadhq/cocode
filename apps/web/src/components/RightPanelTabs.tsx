@@ -277,8 +277,9 @@ export function surfaceShortcutTargetsTypingContext(
   target: { closest(selectors: string): unknown } | null,
 ): boolean {
   return (
-    target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !=
-    null
+    target?.closest(
+      `input, textarea, select, [contenteditable]:not([contenteditable="false"]), ${QUESTION_ROUND_SHEET_SELECTOR}`,
+    ) != null
   );
 }
 
@@ -421,13 +422,7 @@ function RightPanelEmptyState(props: {
     if (!action) return;
     if (document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return;
     const target = event.composedPath()[0] ?? event.target;
-    if (
-      target instanceof Element &&
-      (surfaceShortcutTargetsTypingContext(target) ||
-        target.closest(QUESTION_ROUND_SHEET_SELECTOR) !== null)
-    ) {
-      return;
-    }
+    if (target instanceof Element && surfaceShortcutTargetsTypingContext(target)) return;
     event.preventDefault();
     event.stopPropagation();
     action.onClick();
