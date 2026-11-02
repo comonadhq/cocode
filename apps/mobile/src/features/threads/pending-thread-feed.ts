@@ -104,6 +104,8 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
     case "thinking":
+    case "html-render":
+    case "mcp-app":
       return false;
     case "guest-pending":
       return true;
@@ -118,8 +120,6 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
     case "work-toggle":
       return !row.live && (row.runId === null || row.runId === runId);
     case "run-fold":
-    case "html-render":
-    case "mcp-app":
       return row.runId === null || row.runId === runId;
   }
 }

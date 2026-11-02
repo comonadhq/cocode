@@ -87,6 +87,13 @@ describe("question round gate", () => {
     shimmer: live,
     createdAt: "2026-09-06T11:00:00.000Z",
   });
+  const renderOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "html-render",
+    runId,
+    id: `render:${runId}`,
+    render: { attachmentId: "render", title: "Chart", height: 200 },
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
   const thinking: PendingThreadFeedEntry = {
     type: "thinking",
     runId: null,
@@ -162,6 +169,12 @@ describe("question round gate", () => {
       null,
     ],
     ["nothing once a plan of its run follows it", [...asked, ...plan], true, null],
+    [
+      "nothing once an HTML render of its run follows it",
+      [...asked, renderOf(firstRun)],
+      true,
+      null,
+    ],
     ["nothing while the thread does not wait on the user", asked, false, null],
     [
       "nothing once a queued message follows it",
