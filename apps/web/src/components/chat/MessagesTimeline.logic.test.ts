@@ -4418,7 +4418,14 @@ describe("deriveQuestionRoundMessageId", () => {
       expected: null,
     },
     {
-      name: "skips an answer from an older run",
+      name: "skips a settled answer while the thread does not wait on the user",
+      entries: [prompt, answer],
+      latestRun: settled(run1),
+      waitsOnUser: false,
+      expected: null,
+    },
+    {
+      name: "skips an answer that a trailing row of another run follows",
       entries: [prompt, answer, work("crash", run2, "error")],
       latestRun: settled(run2, "failed"),
       expected: null,
@@ -4430,8 +4437,20 @@ describe("deriveQuestionRoundMessageId", () => {
       expected: null,
     },
     {
+      name: "skips a finished answer while its run is still active",
+      entries: [prompt, answer],
+      latestRun: { runId: run1, status: "running" as const, startedAt: at, completedAt: null },
+      expected: null,
+    },
+    {
       name: "picks an answer that tool work of its run follows",
       entries: [prompt, answer, work("tool", run1, "tool")],
+      latestRun: settled(run1),
+      expected: "answer",
+    },
+    {
+      name: "picks an answer that a tool group toggle of its run follows",
+      entries: [prompt, answer, work("tool-1", run1, "tool"), work("tool-2", run1, "tool")],
       latestRun: settled(run1),
       expected: "answer",
     },
@@ -4441,7 +4460,7 @@ describe("deriveQuestionRoundMessageId", () => {
       latestRun: settled(run1),
       expected: null,
     },
-  ])("$name", ({ entries, latestRun, expected }) => {
+  ])("$name", ({ entries, latestRun, waitsOnUser = true, expected }) => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: entries,
       latestRun,
@@ -4450,8 +4469,7 @@ describe("deriveQuestionRoundMessageId", () => {
       turnDiffSummaries: [],
       supportsConversationRollback: false,
     });
-    expect(deriveQuestionRoundMessageId(rows, true)).toBe(expected);
-    expect(deriveQuestionRoundMessageId(rows, false)).toBe(null);
+    expect(deriveQuestionRoundMessageId(rows, waitsOnUser)).toBe(expected);
   });
 });
 
