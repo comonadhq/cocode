@@ -858,6 +858,10 @@ describe("withQuestionRoundLineBreaks", () => {
     { name: "a list-form round", text: V4_TRAILING_DECISIONS },
     { name: "an inline round", text: V2_AFTER_STATUS },
     { name: "lettered sections over bullets", text: LETTERED_SECTIONS },
+    {
+      name: "backslash hard breaks",
+      text: "Q1. Which store do we use?\\\na. Postgres (recommended).\\\nb. SQLite.",
+    },
   ])("returns a message with $name as it is", ({ text }) => {
     expect(withQuestionRoundLineBreaks(text)).toBe(text);
   });

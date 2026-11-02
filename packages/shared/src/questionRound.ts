@@ -422,7 +422,7 @@ function opensRound(line: string): boolean {
 }
 
 function withHardBreak(line: string): string {
-  return line.replace(/(?<![ \t])[ \t]*(\r?)$/, "  $1");
+  return /\\\r?$/.test(line) ? line : line.replace(/(?<![ \t])[ \t]*(\r?)$/, "  $1");
 }
 
 /**
