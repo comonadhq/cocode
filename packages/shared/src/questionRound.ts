@@ -408,6 +408,18 @@ export function questionRoundReplyAfterDraft(draftText: string, reply: string): 
   return draftText.trim() !== "" && !draftText.endsWith("\n") ? `\n${reply}` : reply;
 }
 
+/** The sheet heading, such as "Answer 3 questions". */
+export function questionRoundHeading(round: QuestionRound): string {
+  const count = round.questions.length;
+  return count === 1 ? "Answer the question" : `Answer ${count} questions`;
+}
+
+/** The hint beside a disabled sheet button, such as "Answer Q2 to send". */
+export function questionRoundUnansweredHint(labels: readonly string[]): string {
+  const named = labels.filter((label) => label !== "");
+  return named.length === 0 ? "Answer the question to send" : `Answer ${named.join(", ")} to send`;
+}
+
 /** The sheet button label. "Add to message" wins when the reply goes into a draft that has content. */
 export function questionRoundSendLabel(
   reply: QuestionRoundReply,

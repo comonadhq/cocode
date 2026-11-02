@@ -1,8 +1,10 @@
 import {
   formatQuestionRoundReply,
   questionRoundAnswersFromPicks,
+  questionRoundHeading,
   questionRoundReplyAppends,
   questionRoundSendLabel,
+  questionRoundUnansweredHint,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
@@ -56,11 +58,6 @@ function answerChoice(answer: QuestionRoundAnswer | null): string | null {
   }
 }
 
-function unansweredHint(labels: readonly string[]): string {
-  const named = labels.filter((label) => label !== "");
-  return named.length === 0 ? "Answer the question to send" : `Answer ${named.join(", ")} to send`;
-}
-
 export const QuestionRoundComposerContext = createContext<ComposerThreadTarget | null>(null);
 
 const isSendChord = (event: KeyboardEvent) =>
@@ -88,7 +85,6 @@ export function QuestionRoundSheet({
   const unansweredHintId = useId();
   const answers = questionRoundAnswersFromPicks(picks, ownTexts);
   const reply = formatQuestionRoundReply(round, answers);
-  const questionCount = round.questions.length;
 
   const send = () => {
     if (reply.kind === "ready") onReply(reply.text);
@@ -115,9 +111,7 @@ export function QuestionRoundSheet({
       }}
     >
       <div className="flex items-baseline justify-between gap-3 border-b px-3 py-2.5">
-        <span className="text-sm font-semibold">
-          {questionCount === 1 ? "Answer 1 question" : `Answer ${questionCount} questions`}
-        </span>
+        <span className="text-sm font-semibold">{questionRoundHeading(round)}</span>
         {round.questions.some((question) => question.recommended !== null) ? (
           <span className="text-xs text-muted-foreground">Recommended picks are on</span>
         ) : null}
@@ -143,7 +137,7 @@ export function QuestionRoundSheet({
             </span>
           ) : (
             <span id={unansweredHintId} className="min-w-0 text-xs text-warning-foreground">
-              {unansweredHint(reply.labels)}
+              {questionRoundUnansweredHint(reply.labels)}
             </span>
           )}
         </div>

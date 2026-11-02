@@ -2,8 +2,10 @@ import {
   formatQuestionRoundReply,
   parseQuestionRound,
   questionRoundAnswersFromPicks,
+  questionRoundHeading,
   questionRoundReplyAppends,
   questionRoundSendLabel,
+  questionRoundUnansweredHint,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
@@ -49,7 +51,6 @@ function QuestionRoundAnswerSheet(props: {
     });
   });
   const reply = formatQuestionRoundReply(props.round, answers);
-  const questionCount = props.round.questions.length;
   return (
     <View
       testID="question-round-card"
@@ -59,7 +60,7 @@ function QuestionRoundAnswerSheet(props: {
         accessibilityRole="header"
         className="px-4 pb-1 pt-3.5 font-cocode-bold text-base text-foreground"
       >
-        {questionCount === 1 ? "Answer the question" : `Answer ${questionCount} questions`}
+        {questionRoundHeading(props.round)}
       </Text>
       {props.round.questions.map((question) => (
         <QuestionRoundRow
@@ -73,7 +74,7 @@ function QuestionRoundAnswerSheet(props: {
       <View className="gap-2 px-4 pb-4 pt-3">
         {reply.kind === "unanswered" ? (
           <Text className="font-sans text-sm text-foreground-muted">
-            {unansweredHint(reply.labels)}
+            {questionRoundUnansweredHint(reply.labels)}
           </Text>
         ) : null}
         <Button
@@ -91,11 +92,6 @@ function QuestionRoundAnswerSheet(props: {
       </View>
     </View>
   );
-}
-
-function unansweredHint(labels: readonly string[]): string {
-  const named = labels.filter((label) => label !== "");
-  return named.length === 0 ? "Pick an answer to send" : `Answer ${named.join(", ")} to send`;
 }
 
 function QuestionRoundRow(props: {
