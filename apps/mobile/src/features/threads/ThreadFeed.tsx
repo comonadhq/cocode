@@ -165,6 +165,7 @@ import { VideoPreviewModal, type VideoPreviewSource } from "../../components/Vid
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { CopyTextButton } from "./CopyTextButton";
+import { QuestionRoundCard } from "./QuestionRoundCard";
 import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionId } from "../review/reviewState";
 import { Menu } from "../../components/ui/Menu";
@@ -227,6 +228,7 @@ import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
   createThreadFeedGrouping,
+  deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
   type GroupedThreadFeedRow,
   type ThreadFeedRow,
@@ -372,6 +374,8 @@ export interface ThreadFeedProps {
   readonly onEndFollowEnabledChange?: (enabled: boolean) => void;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
+  readonly waitsOnUser?: boolean;
+  readonly onReplyToQuestionRound?: ((reply: string) => void) | undefined;
 }
 
 async function waitForThreadShell(
@@ -1575,6 +1579,7 @@ function renderFeedEntry(
     ThreadFeedProps,
     | "environmentId"
     | "onUseArtifactTemplate"
+    | "onReplyToQuestionRound"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -1587,6 +1592,7 @@ function renderFeedEntry(
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly terminalAssistantMessageIds: ReadonlySet<string>;
     readonly unsettledTurnId: RunId | null;
+    readonly questionRoundMessageId: MessageId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
     readonly onCopyWorkRow: (rowId: string, value: string) => void;
@@ -2187,6 +2193,13 @@ function renderFeedEntry(
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
+        {props.onReplyToQuestionRound && message.id === props.questionRoundMessageId ? (
+          <QuestionRoundCard
+            key={message.id}
+            text={message.text}
+            onReply={props.onReplyToQuestionRound}
+          />
+        ) : null}
         {showAssistantMeta && message.checkpointSummary ? (
           <TurnDiffStat
             checkpoint={message.checkpointSummary}
@@ -3272,6 +3285,9 @@ export const ThreadFeed = memo(function ThreadFeed({
     }
     return new Set(terminalIdsByTurn.values());
   })();
+  const questionRoundMessageId = props.onReplyToQuestionRound
+    ? deriveQuestionRoundMessageId(presentedFeed, props.waitsOnUser === true)
+    : null;
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
@@ -3503,6 +3519,7 @@ export const ThreadFeed = memo(function ThreadFeed({
             dispatchingMessageId: props.dispatchingMessageId,
             onEditPendingMessage: props.onEditPendingMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
+            onReplyToQuestionRound: props.onReplyToQuestionRound,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,
@@ -3510,6 +3527,7 @@ export const ThreadFeed = memo(function ThreadFeed({
             workGroupScrollPositions,
             terminalAssistantMessageIds,
             unsettledTurnId,
+            questionRoundMessageId,
             compactionLabelsByEntryId,
             failedRunIds,
             onCopyWorkRow,
@@ -3622,7 +3640,7 @@ export const ThreadFeed = memo(function ThreadFeed({
               followsEnd && !disclosureToggleSettling ? false : maintainVisibleContentPosition
             }
             data={groupedFeed}
-            extraData={listAppearanceData}
+            extraData={{ ...listAppearanceData, questionRoundMessageId }}
             renderItem={renderItem}
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
             keyExtractor={(entry) => entry.id}

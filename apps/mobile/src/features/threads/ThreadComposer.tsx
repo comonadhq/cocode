@@ -28,7 +28,15 @@ import {
 } from "@cocode/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 import { I18nManager, Keyboard, Platform, View, type ViewStyle } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -98,6 +106,7 @@ import { compactEditorInsets } from "./compactEditorInsets";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { questionRoundReplyDelivery } from "./questionRoundReply";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@cocode/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@cocode/client-runtime/link-request";
@@ -197,6 +206,10 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string) {
       style: { flex: 1 },
     },
   };
+}
+
+export interface ThreadComposerHandle {
+  readonly replyToQuestionRound: (reply: string) => void;
 }
 
 export interface ThreadComposerProps {
@@ -405,7 +418,10 @@ function ComposerSurface(props: {
 /** Space below the composer pill, inside the bottom inset it is given. */
 export const THREAD_COMPOSER_BOTTOM_GUTTER = 6;
 
-export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
+export const ThreadComposer = function ThreadComposer({
+  ref,
+  ...props
+}: ThreadComposerProps & { readonly ref?: Ref<ThreadComposerHandle> }) {
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
@@ -698,6 +714,37 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       projectTitle: props.environmentLabel ?? "CoCode",
     });
   };
+
+  useImperativeHandle(ref, () => ({
+    replyToQuestionRound: (reply) => {
+      if (inFlightThreadIdsRef.current.has(composerOwnerKey)) return;
+      const draft = getComposerDraftSnapshot(composerDraftKey);
+      const delivery = questionRoundReplyDelivery(reply, {
+        draftText: draft.text,
+        hasAttachments: draft.attachments.length > 0,
+        editingQueuedMessage: queuedEdit !== null,
+      });
+      onChangeDraftMessage(delivery.draft);
+      switch (delivery.kind) {
+        case "send":
+          void handleSend();
+          return;
+        case "append":
+          requestAnimationFrame(() => {
+            inputRef.current?.focus();
+            inputRef.current?.setSelection({
+              start: delivery.draft.length,
+              end: delivery.draft.length,
+            });
+          });
+          return;
+        default: {
+          const unhandled: never = delivery;
+          return unhandled;
+        }
+      }
+    },
+  }));
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
