@@ -17,6 +17,7 @@ describe("threadWaitsOnUser", () => {
       { ...SETTLED, activityRun: { status: "interrupted" } },
       true,
     ],
+    ["does not wait before the thread has any run", { ...SETTLED, activityRun: null }, false],
     ["works while a run starts", { ...SETTLED, activityRun: { status: "starting" } }, false],
     [
       "works while a run drains its effects",
