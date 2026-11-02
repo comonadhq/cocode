@@ -555,6 +555,16 @@ ${STORE_QUESTION}
     text: "Q1. Which store do we use?\na. Postgres (recommended).",
   },
   {
+    name: "a recap of answers above a later lettered list",
+    text: `Round 1 is recorded in the plan.
+Q1: a, Postgres.
+Q2: b, a broker.
+
+I build step 1 next. It has two parts:
+a. Write the schema.
+b. Add the queue worker.`,
+  },
+  {
     name: "a round followed by more than a short note",
     text: `${STORE_QUESTION}
 

@@ -204,7 +204,9 @@ function headerIndexAbove(lines: readonly Line[], index: number): number {
     headerIndex -= 1;
   }
   const header = lines[headerIndex];
-  return header?.kind === "header" && header.label.startsWith("Q") ? headerIndex : -1;
+  return header?.kind === "header" && header.label.startsWith("Q") && header.title.endsWith("?")
+    ? headerIndex
+    : -1;
 }
 
 interface CollectedQuestions {
