@@ -37,11 +37,11 @@ b. Put the classic values back on the new components. Option b of Q3 gives the s
 c. Change only the colours and fonts. The look stays less flat.
 
 Q3. Which colour values and which focus ring? Open the token page at /tmp/plans/tokens.html. Today the dark ring is 1.83:1 on the primary, which is under the 3:1 rule.
-a. New steps with a \`#0070f3\` ring. Recommended, because the ring is 3.89:1 or more on each canvas (principle prove-it-works).
-b. Old steps with a \`#0070f3\` ring.
+a. New steps with an \`accent\` ring. Recommended, because the ring is 3.89:1 or more on each canvas (principle prove-it-works).
+b. Old steps with an \`accent\` ring.
 c. Keep today's ring colours. The ring stays under 3:1 on primary buttons.
 
-Q4. Does mobile follow, and when does it ship? Mobile reads the shared palette. Each push to main publishes an update to phones.
+Q4. Does mobile follow, and when does it ship? Mobile reads the shared palette. Each release sends an update to phones.
 a. Mobile follows, and the step 2 merge ships the update. Recommended, because one shared palette keeps one look (principle outcome-oriented-execution).
 b. Mobile follows, but step 2 waits for the release cut.
 c. Change web only. That needs a second palette.
@@ -56,7 +56,7 @@ a. Grant it after the query. Recommended, because the query proves that the role
 b. Grant the cleanup only and skip the migration.
 c. Revoke the grants and add nothing.
 
-Q7. What do we do with #11 and #12? #11 needs an account that you create. #12 needs a test host.
+Q7. What do we do with #11 and #12? #11 needs a service that you set up. #12 needs a test host.
 a. Close both as not planned. Recommended, because the issue bodies keep the notes (principle laziness-protocol).
 b. Keep both open.
 c. Solve #12 with local runs in a later plan. #11 still waits.
@@ -64,15 +64,15 @@ c. Solve #12 with local runs in a later plan. #11 still waits.
 Defaults. I decided these because each is cheap to reverse. One "agree" keeps them all.
 - The sign-in dialog closes when a session arrives by any path. Because today only the code form closes it. Rejected. Close it in the listener only.
 - The logo is 16 px tall, and its link target is 24 px or more. Because web and desktop share one component. Rejected. A desktop-only branch.
-- For #13, only the docs change. Because \`db.ts\` already names the rule. Rejected. A typed error.
+- For #13, only the docs change. Because \`example.ts\` already names the rule. Rejected. A typed error.
 
 Answer with short codes, such as "Q1 a, Q2 b". "agree" accepts each recommendation and the defaults.`;
 
 const V1_CONTEXT_BULLETS = `Round 2 is recorded: all 20 of your answers are now settled decisions in the plan. I closed #11 and #12 as not planned.
 
 I checked the facts in your answers against the code. Nothing changes a decision, but two details went into the steps:
-- **Mobile links:** to keep them blue, one line in \`src/theme.ts:420\` must change.
-- **Update badge:** it reads the primary colour in three lines of \`index.css\`.
+- **Mobile links:** to keep them blue, one line in the theme file must change.
+- **Update badge:** it reads the primary colour in three lines of the main stylesheet.
 
 Two questions remain.
 
@@ -120,7 +120,7 @@ const V2_INLINE_EXPECTED = {
   defaults: [],
 };
 
-const V2_AFTER_STATUS = `I fixed a red CI test and pushed it to PR #12 as \`6e97baf96e\`. The new CI run is in progress, and I am watching it.
+const V2_AFTER_STATUS = `I fixed a red CI test and pushed it to PR #12 as one new commit. The new CI run is in progress, and I am watching it.
 
 - **Step 9 is done:** 5 of 5 full web suite runs pass with 5224 tests each.
 - **Other gates:** \`check:changed\` passes format, lint and typecheck.
@@ -128,7 +128,7 @@ const V2_AFTER_STATUS = `I fixed a red CI test and pushed it to PR #12 as \`6e97
 
 ${V2_INLINE_ROUND}`;
 
-const V2_AFTER_CHECKS = `All 23 CI checks pass on \`6e97baf96e\` in PR #12. The PR is still a draft.
+const V2_AFTER_CHECKS = `All 23 CI checks pass on the new commit in PR #12. The PR is still a draft.
 
 - The new bot comment is the transfer report. All its values stay below their limits.
 - **Next:** step 10 checks \`/approve\` and \`/link\` in hosted mode. After it, I mark the PR ready.
@@ -145,7 +145,7 @@ const V2_REASON_AFTER_MARKER = `Step 10 passed all 3 checks, and the PR #12 Veri
 
 Q2: do you approve the step 10 result? a. Approve it (recommended): all 3 checks passed. b. Walk \`/link\` again with a real failure. For that, I restart the dev run, and you sign in again.`;
 
-const V3_BOLD_BULLETS = `PR #12 is ready for review on \`6e97baf96e\`, with 23 of 23 CI checks green.
+const V3_BOLD_BULLETS = `PR #12 is ready for review on the latest commit, with 23 of 23 CI checks green.
 
 - **Review:** the final review returned 0 findings.
 - **Done:** all 10 steps meet their Exit, and I posted the last checkpoint on the PR.
@@ -161,11 +161,11 @@ const V4_TRAILING_DECISIONS = `I finished the audit and stopped before step 2, a
 **Audit:** [audit.md](/tmp/sync/audit.md)
 - **Range:** 356 commits since the last sync.
 - **Result:** 257 take, 47 adapt, 52 skip. Each commit has its area and a one-line reason.
-- **Tracking:** the app already contains vendor tracking in 28 places:
-  - an analytics service with owner identity hashing;
-  - a cache hook that points at a vendor host.
+- **Old styles:** the app already contains legacy styles in 28 places:
+  - a theme service with its own colour table;
+  - a style hook that points at an old token file.
 
-  The new range adds crash reporting for mobile. I skip or strip all of it.
+  The new range adds more of them for mobile. I skip or strip all of it.
 
 **Decisions I need from you.** Reply "agree" to accept all 4 recommendations.
 1. **Linked environments:** 13 commits, about 15k lines. They add a link to another machine with its own sign-in flow.
@@ -174,19 +174,19 @@ const V4_TRAILING_DECISIONS = `I finished the audit and stopped before step 2, a
 2. **"Plain sidebar":** the new range deletes the legacy sidebar, which the app still offers as an option.
    - **A (recommended):** take the series and remove the legacy option.
    - **B:** keep the legacy sidebar and skip the series.
-3. **Task cache:** it is on a vendor account, and CI does not use it.
+3. **Task cache:** it is out of date, and CI does not use it.
    - **A (recommended):** delete it and its CI wiring.
-   - **B:** remove only the vendor endpoint and the hook.
+   - **B:** remove only the old endpoint and the hook.
 4. **Agent policy:** the new range lets agents test in a browser without asking first.
    - **A:** take the new policy.
    - **B (recommended):** keep "ask first".
 
 **Decided under your rules (tell me if you disagree):**
-- Settings "Beta" becomes "Labs", which follows your naming rule.
+- Settings "Beta" becomes "Preview", which follows your naming rule.
 - The composer rebuild is skipped, because it changes the default look.
-- The release step for written release notes is skipped, because it needs a paid key.
-- The relay keeps only one error reporter.
-- The device pool and the secret providers are taken. Both are off by default.`;
+- The release step for written release notes is skipped, because it needs a new token.
+- The server keeps only one log format.
+- The two new panels are taken. Both are off by default.`;
 
 const V4_UNLABELLED_QUESTION = `PR #12 is open with all 18 security fixes, and CI is running. I am watching it and will merge it when its checks are clear.
 
@@ -208,21 +208,21 @@ const V4_UNMARKED_OPTIONS = `Your list works, but the items depend on each other
 
 | # | Item | OK? | Needs first |
 |---|---|---|---|
-| 1 | Linux CLI | Yes | Nothing |
-| 2 | Package | Yes | Item 1 |
+| 1 | Export | Yes | Nothing |
+| 2 | Import | Yes | Item 1 |
 
-**1. Linux CLI.** The new range already ships Linux builds, and the native modules have Linux versions.
+**1. Export.** The new range already has an export button, and the file formats have tests.
 
 ## Other gaps
 
-1. **Actions budget.** All CI is blocked now. Raise the budget first.
+1. **CI time.** All CI is slow now. Fix the slow job first.
 2. **Open PRs.** Merge the open PRs first.
 
 ## Order: one PR for each step
 
-0. A security PR that replaces the old command everywhere.
+0. A cleanup PR that renames the old setting everywhere.
 1. Merge the open sync PRs.
-2. Linux CLI.
+2. Export.
 
 ## Your decisions
 
@@ -231,18 +231,18 @@ The first option is my recommendation each time. Reply "agree" to accept all of 
 1. **Brand in the redesign.**
    - **A:** the new design, plus one small theme file for the name, logo, app icon and accent colour.
    - **B:** the new design with no brand colours.
-2. **Android.**
-   - **A:** stay iOS only, and correct the agent guide.
-   - **B:** add Android. This needs a store account.
-3. **Device pool host.**
-   - **A:** a team Mac as a self-hosted runner.
-   - **B:** a hosted workflow service, paid per run.
+2. **Dark mode.**
+   - **A:** stay light only, and correct the style guide.
+   - **B:** add dark mode. This needs a second palette.
+3. **Test host.**
+   - **A:** a shared machine as a self-hosted runner.
+   - **B:** a hosted workflow service, shared by all repos.
    - **C:** local runs only.
-4. **Package and the private repo.**
-   - **A:** publish, and accept that the compiled server code becomes public.
-   - **B:** do not publish, and keep the install script as the only installer.
+4. **Storage format.**
+   - **A:** move to it, and accept that old clients cannot read the data.
+   - **B:** do not move, and keep the old format as the only format.
 
-When you say go, I start with the security PR. I saved this plan to memory for the next sessions.`;
+When you say go, I start with the cleanup PR. I saved this plan to memory for the next sessions.`;
 
 const LETTERED_SECTIONS = `**Root cause:** The \`/approve\` card stays on screen after Approve because the surface only sets a status line and has no success state.
 
@@ -271,7 +271,7 @@ const ROUNDS = [
       questions: [
         "Q1 Which stale pages does step 1 fix? | a* Fix all three pages in step 1 | b Fix /approve only | c Do a full audit first",
         'Q2 What does "flat style" mean? | a* Re-tune the current design | b Put the classic values back on the new components | c Change only the colours and fonts',
-        "Q3 Which colour values and which focus ring? | a* New steps with a #0070f3 ring | b Old steps with a #0070f3 ring | c Keep today's ring colours",
+        "Q3 Which colour values and which focus ring? | a* New steps with an accent ring | b Old steps with an accent ring | c Keep today's ring colours",
         "Q4 Does mobile follow, and when does it ship? | a* Mobile follows, and the step 2 merge ships the update | b Mobile follows, but step 2 waits for the release cut | c Change web only",
         "Q5 How many PRs? | a* Three PRs, one for each session | b One PR | c Two PRs",
         "Q6 Do you grant the step 3 writes to production? | a* Grant it after the query | b Grant the cleanup only and skip the migration | c Revoke the grants and add nothing",
@@ -280,7 +280,7 @@ const ROUNDS = [
       defaults: [
         "The sign-in dialog closes when a session arrives by any path. Because today only the code form closes it. Rejected. Close it in the listener only.",
         "The logo is 16 px tall, and its link target is 24 px or more. Because web and desktop share one component. Rejected. A desktop-only branch.",
-        "For #13, only the docs change. Because db.ts already names the rule. Rejected. A typed error.",
+        "For #13, only the docs change. Because example.ts already names the rule. Rejected. A typed error.",
       ],
     },
   },
@@ -334,7 +334,7 @@ const ROUNDS = [
       questions: [
         "1 Linked environments | A* take it | B skip it",
         '2 "Plain sidebar" | A* take the series and remove the legacy option | B keep the legacy sidebar and skip the series',
-        "3 Task cache | A* delete it and its CI wiring | B remove only the vendor endpoint and the hook",
+        "3 Task cache | A* delete it and its CI wiring | B remove only the old endpoint and the hook",
         '4 Agent policy | A take the new policy | B* keep "ask first"',
       ],
       defaults: [],
@@ -356,9 +356,9 @@ const ROUNDS = [
     expected: {
       questions: [
         "1 Brand in the redesign | A the new design, plus one small theme file for the name, logo, app icon and accent colour | B the new design with no brand colours",
-        "2 Android | A stay iOS only, and correct the agent guide | B add Android",
-        "3 Device pool host | A a team Mac as a self-hosted runner | B a hosted workflow service, paid per run | C local runs only",
-        "4 Package and the private repo | A publish, and accept that the compiled server code becomes public | B do not publish, and keep the install script as the only installer",
+        "2 Dark mode | A stay light only, and correct the style guide | B add dark mode",
+        "3 Test host | A a shared machine as a self-hosted runner | B a hosted workflow service, shared by all repos | C local runs only",
+        "4 Storage format | A move to it, and accept that old clients cannot read the data | B do not move, and keep the old format as the only format",
       ],
       defaults: [],
     },
@@ -459,7 +459,7 @@ Reply "approve" to accept the UI, or tell me what to change.`,
 
 ### Hook points on mobile
 
-- **A. A new segment kind in the markdown content** (\`Feed.tsx:1181-1212\`). It follows the template pattern.
+- **A. A new segment kind in the markdown content** (in the feed file). It follows the template pattern.
 - **B. A decoration on the message entry**, as the checkpoint summary is attached.
 - **C. A new row kind** in the feed entry content. It is the heaviest option.
 - **D. Above the composer**, as the pending input card is. This suits runtime requests only, not text.`,
@@ -479,7 +479,7 @@ Reply "approve" to accept the UI, or tell me what to change.`,
     text: `The plan draft is written, and the design pass is still running in the background.
 
 - **Draft:** \`plans/agents.md\`. It has one session with 15 steps in 6 waves.
-- **Store:** the recommended role is a list of agent clients for the whole account. Each environment stays the authority.
+- **Store:** the recommended role is a list of agent clients for the whole team. Each environment stays the authority.
 - **Next:** I finish the design and review steps, then send the final plan.`,
   },
   {
@@ -522,8 +522,8 @@ Q2: which queue do we use? a. A table queue (recommended). b. A broker.`,
     text: `${STORE_QUESTION}
 
 How do we deploy it?
-- **A (recommended):** on Fly.
-- **B:** on Vercel.`,
+- **A (recommended):** on one server.
+- **B:** on a hosted service.`,
   },
   {
     name: "a round inside a code fence",

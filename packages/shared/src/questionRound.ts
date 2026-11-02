@@ -297,7 +297,7 @@ export function parseQuestionRound(text: string): QuestionRound | null {
 }
 
 /** The answer the sheet shows as picked: the user's answer, else the recommendation. */
-export function questionRoundAnswer(
+export function resolveQuestionRoundAnswer(
   question: QuestionRoundQuestion,
   answers: QuestionRoundAnswers,
 ): QuestionRoundAnswer | null {
@@ -324,7 +324,7 @@ export function formatQuestionRoundReply(
   const ownLines: string[] = [];
   let agreesToRest = round.defaults.length > 0;
   for (const question of round.questions) {
-    const answer = questionRoundAnswer(question, answers);
+    const answer = resolveQuestionRoundAnswer(question, answers);
     if (answer === null) {
       unanswered.push(question.label);
       continue;
