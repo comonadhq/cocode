@@ -264,7 +264,7 @@ function QuestionRoundRow({
           <span className="ps-1">Other</span>
         </QuestionRoundChoice>
       </div>
-      <div className="h-8.5 sm:h-7.5">
+      <div className="h-9 sm:h-8">
         {answer?.kind === "own" ? (
           <Input
             autoFocus
