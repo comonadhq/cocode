@@ -3,7 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { QuestionRoundSheet } from "./QuestionRoundSheet";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { QuestionRoundComposerContext, QuestionRoundSheet } from "./QuestionRoundSheet";
 
 function parsedRound(text: string): QuestionRound {
   const round = parseQuestionRound(text);
@@ -30,6 +31,24 @@ it("sends agree in one tap when every pick is the recommendation", async () => {
   await using screen = await render(<QuestionRoundSheet round={ROUND} onReply={onReply} />);
 
   await userEvent.click(screen.getByRole("button", { name: "Agree" }));
+
+  expect(onReply.mock.calls).toEqual([["agree"]]);
+});
+
+it("offers Add to message once the draft has text and hands the reply to the composer", async () => {
+  const onReply = vi.fn<(text: string) => void>();
+  const draftTarget = DraftId.make("question-round-sheet-draft");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(draftTarget) };
+  await using screen = await render(
+    <QuestionRoundComposerContext value={{ draftTarget, editingQueuedMessage: false }}>
+      <QuestionRoundSheet round={ROUND} onReply={onReply} />
+    </QuestionRoundComposerContext>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Agree" })).toBeVisible();
+
+  store.setPrompt(draftTarget, "Also check the docs.");
+  await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
 
   expect(onReply.mock.calls).toEqual([["agree"]]);
 });

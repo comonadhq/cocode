@@ -1,14 +1,21 @@
 import {
   formatQuestionRoundReply,
+  questionRoundReplyAppends,
   resolveQuestionRoundAnswer,
   type QuestionRound,
   type QuestionRoundAnswer,
   type QuestionRoundAnswers,
   type QuestionRoundQuestion,
+  type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, use, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { cn } from "~/lib/utils";
+import {
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+  type ComposerThreadTarget,
+} from "../../composerDraftStore";
 import { formatShortcutLabel } from "../../keybindings";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -40,10 +47,20 @@ function answerChoice(answer: QuestionRoundAnswer | null): string | null {
   }
 }
 
+function sendLabel(reply: QuestionRoundReply, replyAppends: boolean): string {
+  if (replyAppends) return "Add to message";
+  return reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send";
+}
+
 function unansweredHint(labels: readonly string[]): string {
   const named = labels.filter((label) => label !== "");
   return named.length === 0 ? "Answer the question to send" : `Answer ${named.join(", ")} to send`;
 }
+
+export const QuestionRoundComposerContext = createContext<{
+  readonly draftTarget: ComposerThreadTarget;
+  readonly editingQueuedMessage: boolean;
+} | null>(null);
 
 const isSendChord = (event: KeyboardEvent) =>
   (event.metaKey || event.ctrlKey) && event.key === "Enter";
@@ -56,6 +73,16 @@ export function QuestionRoundSheet({
   readonly onReply: (text: string) => void;
 }) {
   const [answers, setAnswers] = useState<QuestionRoundAnswers>(() => new Map());
+  const composer = use(QuestionRoundComposerContext);
+  const replyAppends = useComposerDraftStore((store) => {
+    if (composer === null) return false;
+    const draft = store.getComposerDraft(composer.draftTarget);
+    return questionRoundReplyAppends({
+      draftText: draft?.prompt ?? "",
+      hasOtherContent: draft !== null && composerDraftHasUserContent({ ...draft, prompt: "" }),
+      editingQueuedMessage: composer.editingQueuedMessage,
+    });
+  });
   const sheetRef = useRef<HTMLDivElement>(null);
   const reply = formatQuestionRoundReply(round, answers);
   const questionCount = round.questions.length;
@@ -126,7 +153,7 @@ export function QuestionRoundSheet({
             <Kbd>{SEND_SHORTCUT_LABEL}</Kbd>
           </span>
           <Button size="sm" disabled={reply.kind !== "ready"} onClick={send}>
-            {reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send"}
+            {sendLabel(reply, replyAppends)}
           </Button>
         </div>
       </div>
