@@ -4,10 +4,14 @@ import {
   ComposerContextId,
   EnvironmentId,
   MessageId,
+  PlanId,
   ProjectId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
+import { buildThreadFeed } from "../../lib/threadActivity";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendPendingThreadMessages,
@@ -68,6 +72,35 @@ describe("question round gate", () => {
       createdAt: "2026-09-06T11:00:00.000Z",
     }) as const;
   const asked = [delivered("prompt", "user", firstRun), delivered("ask", "assistant", firstRun)];
+  const planAt = DateTime.makeUnsafe("2026-09-06T11:00:00.000Z");
+  const plan = buildThreadFeed([
+    {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: ThreadId.make("thread"),
+      sourceItemId: TurnItemId.make("plan"),
+      item: {
+        id: TurnItemId.make("plan"),
+        threadId: ThreadId.make("thread"),
+        runId: firstRun,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: planAt,
+        completedAt: planAt,
+        updatedAt: planAt,
+        type: "proposed_plan",
+        planId: PlanId.make("plan"),
+        markdown: "# Plan",
+        streaming: false,
+      },
+    },
+  ]);
 
   it.each([
     ["the last assistant message, past trailing work", [...asked, thinking], true, "ask"],
@@ -78,6 +111,7 @@ describe("question round gate", () => {
       true,
       null,
     ],
+    ["nothing once a plan of its run follows it", [...asked, ...plan], true, null],
     ["nothing while the thread does not wait on the user", asked, false, null],
     [
       "nothing once a queued message follows it",

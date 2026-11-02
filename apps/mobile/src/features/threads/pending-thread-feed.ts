@@ -100,19 +100,23 @@ export function createThreadFeedGrouping() {
   };
 }
 
-function feedRowRunId(row: ThreadFeedRow): RunId | null {
+function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
-      return row.message.runId;
+      return false;
     case "guest-pending":
-      return null;
+      return true;
     case "activity-group":
+      return (
+        (row.runId === null || row.runId === runId) &&
+        !row.activities.some((activity) => activity.projectedItem.item.type === "proposed_plan")
+      );
     case "work-toggle":
     case "run-fold":
     case "thinking":
     case "html-render":
     case "mcp-app":
-      return row.runId;
+      return row.runId === null || row.runId === runId;
   }
 }
 
@@ -132,10 +136,7 @@ export function deriveQuestionRoundMessageId(
     return null;
   }
   const { runId } = answer.message;
-  return presentedFeed.slice(answerIndex + 1).every((row) => {
-    const rowRunId = feedRowRunId(row);
-    return rowRunId === null || rowRunId === runId;
-  })
+  return presentedFeed.slice(answerIndex + 1).every((row) => feedRowMayTrailAnswer(row, runId))
     ? answer.message.id
     : null;
 }
