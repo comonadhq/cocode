@@ -390,6 +390,34 @@ How should copied code come in?
     },
   },
   {
+    name: "topic headers with the question on the next line",
+    text: `### Q1. Storage
+Which store do we use for the queue state?
+
+- **a.** Postgres (recommended)
+- **b.** SQLite
+
+### Q2. Queue
+Which queue do we use?
+
+- **a.** Redis (recommended)
+- **b.** SQS`,
+    expected: {
+      questions: ["Q1 Storage | a* Postgres | b SQLite", "Q2 Queue | a* Redis | b SQS"],
+      hasDefaults: false,
+    },
+  },
+  {
+    name: "a header that asks after a first sentence, then a context line",
+    text: "Q1. Step 10 passed. Do you approve it?\nThe captures are on the PR.\na. Approve (recommended).\nb. Hold.",
+    expected: { questions: ["Q1 Step 10 passed | a* Approve | b Hold"], hasDefaults: false },
+  },
+  {
+    name: "a header that ends with a colon, then a context line",
+    text: "Q1. Pick the store:\nPostgres already runs.\na. Postgres (recommended).\nb. SQLite.",
+    expected: { questions: ["Q1 Pick the store | a* Postgres | b SQLite"], hasDefaults: false },
+  },
+  {
     name: "a question title that ends with a quote, then a context line",
     text: 'Q1. Do we keep "ask first?"\nPostgres already runs.\na. Keep it (recommended).\nb. Drop it.',
     expected: {

@@ -42,7 +42,12 @@ type Line =
   | { readonly kind: "barrier" }
   | { readonly kind: "blank" }
   | { readonly kind: "defaults" }
-  | { readonly kind: "header"; readonly label: string; readonly title: string }
+  | {
+      readonly kind: "header";
+      readonly label: string;
+      readonly title: string;
+      readonly asks: boolean;
+    }
   | {
       readonly kind: "question";
       readonly label: string;
@@ -136,7 +141,8 @@ function classifyLine(raw: string): Line {
   if (isBlank(raw)) return BLANK;
   const [, number, boldTitle] = NUMBERED_HEADER.exec(raw) ?? [];
   if (number !== undefined && boldTitle !== undefined) {
-    return { kind: "header", label: number, title: withoutClosingStop(plain(boldTitle)) };
+    const title = withoutClosingStop(plain(boldTitle));
+    return { kind: "header", label: number, title, asks: ENDS_WITH_QUESTION.test(title) };
   }
   const plainLine = plain(raw);
   const bullet = BULLET.exec(plainLine);
@@ -149,7 +155,15 @@ function classifyLine(raw: string): Line {
     const title = withoutClosingStop(sentence);
     const options = inlineOptions(rest.slice(sentence.length).trim());
     return options === null
-      ? { kind: "header", label, title }
+      ? {
+          kind: "header",
+          label,
+          title,
+          asks:
+            ENDS_WITH_QUESTION.test(title) ||
+            ENDS_WITH_QUESTION.test(rest) ||
+            rest.trimEnd().endsWith(":"),
+        }
       : { kind: "question", label, title, options };
   }
   if (HEADING.test(raw)) return BARRIER;
@@ -209,13 +223,15 @@ function unlabelledTitle(line: Line | undefined): string | null {
 function headerIndexAbove(lines: readonly Line[], index: number): number {
   if (lines[index]?.kind === "header") return index;
   let headerIndex = index;
-  while (lines[headerIndex]?.kind === "text" || lines[headerIndex]?.kind === "blank") {
+  let textAsks = false;
+  for (;;) {
+    const line = lines[headerIndex];
+    if (line?.kind === "text") textAsks ||= ENDS_WITH_QUESTION.test(line.text);
+    else if (line?.kind !== "blank") break;
     headerIndex -= 1;
   }
   const header = lines[headerIndex];
-  return header?.kind === "header" &&
-    header.label.startsWith("Q") &&
-    ENDS_WITH_QUESTION.test(header.title)
+  return header?.kind === "header" && header.label.startsWith("Q") && (header.asks || textAsks)
     ? headerIndex
     : -1;
 }
