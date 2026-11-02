@@ -2,7 +2,12 @@
 import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@cocode/contracts/settings";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import {
+  isTerminalRunStatus,
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  type ThreadRunSummary,
+} from "./models.ts";
 
 interface SettlementRunLike {
   readonly turnId?: unknown;
@@ -132,6 +137,28 @@ export function canSnooze(
   if ((shell.pendingGuestMessageCount ?? 0) > 0) return false;
   if (hasQueuedTurnStart(shell, options)) return false;
   return true;
+}
+
+export interface ThreadWaitsOnUserInput extends Pick<
+  EnvironmentThreadShell,
+  "hasPendingApprovals" | "hasPendingUserInput"
+> {
+  readonly activityRun: Pick<ThreadRunSummary, "status"> | null;
+  readonly hasQueuedMessages: boolean;
+}
+
+/**
+ * True when the activity run has a terminal status and the thread has no queued or held
+ * message, pending approval or pending user input.
+ */
+export function threadWaitsOnUser(thread: ThreadWaitsOnUserInput): boolean {
+  return (
+    thread.activityRun !== null &&
+    isTerminalRunStatus(thread.activityRun.status) &&
+    !thread.hasQueuedMessages &&
+    !thread.hasPendingApprovals &&
+    !thread.hasPendingUserInput
+  );
 }
 
 export function effectiveSnoozed(

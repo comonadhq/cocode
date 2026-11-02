@@ -1,5 +1,7 @@
 import {
   isCompactionCommandMessage,
+  type MessageId,
+  type RunId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@cocode/contracts";
@@ -96,6 +98,51 @@ export function createThreadFeedGrouping() {
       return row;
     });
   };
+}
+
+function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
+  switch (row.type) {
+    case "message":
+    case "thinking":
+    case "html-render":
+    case "mcp-app":
+      return false;
+    case "guest-pending":
+      return true;
+    case "activity-group":
+      return (
+        (row.runId === null || row.runId === runId) &&
+        !row.activities.some(
+          (activity) =>
+            activity.live === true || activity.projectedItem.item.type === "proposed_plan",
+        )
+      );
+    case "work-toggle":
+      return !row.live && (row.runId === null || row.runId === runId);
+    case "run-fold":
+      return row.runId === runId;
+  }
+}
+
+export function deriveQuestionRoundMessageId(
+  presentedFeed: ReadonlyArray<ThreadFeedRow>,
+  waitsOnUser: boolean,
+): MessageId | null {
+  if (!waitsOnUser) return null;
+  const answerIndex = presentedFeed.findLastIndex((entry) => entry.type === "message");
+  const answer = presentedFeed[answerIndex];
+  if (
+    answer?.type !== "message" ||
+    answer.message.role !== "assistant" ||
+    answer.message.streaming ||
+    answer.message.runId === null
+  ) {
+    return null;
+  }
+  const { runId } = answer.message;
+  return presentedFeed.slice(answerIndex + 1).every((row) => feedRowMayTrailAnswer(row, runId))
+    ? answer.message.id
+    : null;
 }
 
 /** Waiting guest messages go after the transcript, oldest first. */

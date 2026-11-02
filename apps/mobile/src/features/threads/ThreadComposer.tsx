@@ -28,7 +28,15 @@ import {
 } from "@cocode/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 import { I18nManager, Keyboard, Platform, View, type ViewStyle } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -98,6 +106,7 @@ import { compactEditorInsets } from "./compactEditorInsets";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { deliverQuestionRoundReply } from "./questionRoundReply";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@cocode/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@cocode/client-runtime/link-request";
@@ -197,6 +206,10 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string) {
       style: { flex: 1 },
     },
   };
+}
+
+export interface ThreadComposerHandle {
+  readonly replyToQuestionRound: (reply: string) => void;
 }
 
 export interface ThreadComposerProps {
@@ -405,7 +418,10 @@ function ComposerSurface(props: {
 /** Space below the composer pill, inside the bottom inset it is given. */
 export const THREAD_COMPOSER_BOTTOM_GUTTER = 6;
 
-export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
+export const ThreadComposer = function ThreadComposer({
+  ref,
+  ...props
+}: ThreadComposerProps & { readonly ref?: Ref<ThreadComposerHandle> }) {
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
@@ -600,13 +616,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? "Attaching pasted text" : null) ??
     attachmentBlockReason;
-  const canSend =
+  const sendUnblocked =
     (props.canOperateThread || props.connectionState !== "connected") &&
-    hasContent &&
     !contextImports[composerDraftKey] &&
     !isSubmissionLocked &&
     sendBlockedReason === null &&
     !modelUnavailable;
+  const canSend = hasContent && sendUnblocked;
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- clears the workspace layout's composer-editing flag when the composer unmounts
   useEffect(() => () => setComposerEditing(false), [setComposerEditing]);
@@ -656,20 +672,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(false);
     setComposerEditing(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+  const handleSend = async (followUp?: ActiveTurnComposerAction): Promise<boolean> => {
     if (
       isSubmissionLocked ||
       sendBlockedReason !== null ||
       pendingPastedTextAttachmentCountRef.current > 0 ||
       pendingNativeImagePasteCountRef.current > 0
     )
-      return;
+      return false;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
       if (openUsageLimits()) onChangeDraftMessage("");
-      return;
+      return false;
     }
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
-    if (inFlightThreadIdsRef.current.has(threadKey)) return;
+    if (inFlightThreadIdsRef.current.has(threadKey)) return false;
     inFlightThreadIdsRef.current.add(threadKey);
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     const stillSendable = () => {
@@ -688,16 +704,40 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
-      return;
+      return false;
     }
-    if (sent.value === null) return;
+    if (sent.value === null) return false;
     // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,
       projectTitle: props.environmentLabel ?? "CoCode",
     });
+    return true;
   };
+
+  useImperativeHandle(ref, () => ({
+    replyToQuestionRound: (reply) => {
+      if (inFlightThreadIdsRef.current.has(composerOwnerKey)) return;
+      void deliverQuestionRoundReply(reply, {
+        readDraft: () => getComposerDraftSnapshot(composerDraftKey),
+        canSend: sendUnblocked,
+        canEdit: !isSubmissionLocked,
+        writeDraft: onChangeDraftMessage,
+        send: handleSend,
+        focusDraftEnd: (length) =>
+          requestAnimationFrame(() => {
+            inputRef.current?.focus();
+            inputRef.current?.setSelection({ start: length, end: length });
+          }),
+        reportHeld: () =>
+          Dialog.alert(
+            "Unable to add to chat",
+            "The composer is busy. Try again once it is ready.",
+          ),
+      });
+    },
+  }));
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined

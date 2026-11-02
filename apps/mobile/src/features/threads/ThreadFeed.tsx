@@ -59,6 +59,7 @@ import { renderAssistantCitationsAsText } from "@cocode/shared/assistantCitation
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@cocode/shared/promptLinks";
+import { withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import {
   parseComposerContextHref,
   collectComposerContextReferences,
@@ -164,6 +165,7 @@ import { VideoPreviewModal, type VideoPreviewSource } from "../../components/Vid
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { CopyTextButton } from "./CopyTextButton";
+import { QuestionRoundCard, type QuestionRoundComposer } from "./QuestionRoundCard";
 import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionId } from "../review/reviewState";
 import { Menu } from "../../components/ui/Menu";
@@ -226,6 +228,7 @@ import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
   createThreadFeedGrouping,
+  deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
   type GroupedThreadFeedRow,
   type ThreadFeedRow,
@@ -371,6 +374,8 @@ export interface ThreadFeedProps {
   readonly onEndFollowEnabledChange?: (enabled: boolean) => void;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
+  readonly waitsOnUser?: boolean;
+  readonly questionRoundComposer?: QuestionRoundComposer | undefined;
 }
 
 async function waitForThreadShell(
@@ -1177,7 +1182,10 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
 }) {
-  const liveMarkdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
+  const liveMarkdown = useLiveThreadLinkLabels(
+    withQuestionRoundLineBreaks(props.markdown),
+    props.environmentId,
+  );
   const segments = useMemo(() => splitCodexArtifactTemplateMarkdown(liveMarkdown), [liveMarkdown]);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const linkHandlers: MarkdownLinkHandlers = {
@@ -1571,6 +1579,7 @@ function renderFeedEntry(
     ThreadFeedProps,
     | "environmentId"
     | "onUseArtifactTemplate"
+    | "questionRoundComposer"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -1583,6 +1592,7 @@ function renderFeedEntry(
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly terminalAssistantMessageIds: ReadonlySet<string>;
     readonly unsettledTurnId: RunId | null;
+    readonly questionRoundMessageId: MessageId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
     readonly onCopyWorkRow: (rowId: string, value: string) => void;
@@ -2183,6 +2193,13 @@ function renderFeedEntry(
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
+        {props.questionRoundComposer && message.id === props.questionRoundMessageId ? (
+          <QuestionRoundCard
+            key={message.id}
+            text={message.text}
+            composer={props.questionRoundComposer}
+          />
+        ) : null}
         {showAssistantMeta && message.checkpointSummary ? (
           <TurnDiffStat
             checkpoint={message.checkpointSummary}
@@ -3268,6 +3285,9 @@ export const ThreadFeed = memo(function ThreadFeed({
     }
     return new Set(terminalIdsByTurn.values());
   })();
+  const questionRoundMessageId = props.questionRoundComposer
+    ? deriveQuestionRoundMessageId(presentedFeed, props.waitsOnUser === true)
+    : null;
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
@@ -3499,6 +3519,7 @@ export const ThreadFeed = memo(function ThreadFeed({
             dispatchingMessageId: props.dispatchingMessageId,
             onEditPendingMessage: props.onEditPendingMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
+            questionRoundComposer: props.questionRoundComposer,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,
@@ -3506,6 +3527,7 @@ export const ThreadFeed = memo(function ThreadFeed({
             workGroupScrollPositions,
             terminalAssistantMessageIds,
             unsettledTurnId,
+            questionRoundMessageId,
             compactionLabelsByEntryId,
             failedRunIds,
             onCopyWorkRow,
@@ -3618,7 +3640,11 @@ export const ThreadFeed = memo(function ThreadFeed({
               followsEnd && !disclosureToggleSettling ? false : maintainVisibleContentPosition
             }
             data={groupedFeed}
-            extraData={listAppearanceData}
+            extraData={{
+              ...listAppearanceData,
+              questionRoundMessageId,
+              questionRoundComposer: props.questionRoundComposer,
+            }}
             renderItem={renderItem}
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
             keyExtractor={(entry) => entry.id}

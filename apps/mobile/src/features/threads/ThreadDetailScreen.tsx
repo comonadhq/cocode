@@ -20,6 +20,7 @@ import {
   threadWokeAt,
   isThreadWokeUnseen,
   snoozeWakeLabel,
+  threadWaitsOnUser,
 } from "@cocode/client-runtime/state/thread-settled";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
 import type { ComposerTextPaste } from "../../native/CoCodeComposerEditor.types";
@@ -188,6 +189,7 @@ import {
   COMPOSER_COLLAPSED_CHROME,
   THREAD_COMPOSER_BOTTOM_GUTTER,
   ThreadComposer,
+  type ThreadComposerHandle,
 } from "./ThreadComposer";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHandle, type ThreadFeedHistoryControls } from "./ThreadFeed";
@@ -463,6 +465,16 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const composerRef = useRef<ThreadComposerHandle>(null);
+  const waitsOnUser = threadWaitsOnUser({
+    activityRun: props.activityRun,
+    hasQueuedMessages:
+      queuedCount > 0 || props.queuedMessages.length > 0 || props.onResumeQueue !== null,
+    hasPendingApprovals:
+      props.selectedThread.hasPendingApprovals || props.activePendingApproval !== null,
+    hasPendingUserInput:
+      props.selectedThread.hasPendingUserInput || props.activePendingUserInput !== null,
+  });
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1420,6 +1432,15 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
               onEndFollowEnabledChange={handleEndFollowEnabledChange}
               skills={selectedProviderSkills}
               onUseArtifactTemplate={handleUseArtifactTemplate}
+              waitsOnUser={waitsOnUser}
+              questionRoundComposer={
+                isProviderSubagent || !props.canOperateThread
+                  ? undefined
+                  : {
+                      draftKey: props.composerDraftKey ?? selectedThreadKey,
+                      onReply: (reply) => composerRef.current?.replyToQuestionRound(reply),
+                    }
+              }
             />
           </RenderErrorBoundary>
         </View>
@@ -1666,6 +1687,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                   ) : (
                     <>
                       <ThreadComposer
+                        ref={composerRef}
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}

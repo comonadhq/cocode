@@ -4,15 +4,23 @@ import {
   ComposerContextId,
   EnvironmentId,
   MessageId,
+  PlanId,
   ProjectId,
+  RunId,
   ThreadId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
 } from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
+import { buildThreadFeed } from "../../lib/threadActivity";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendPendingThreadMessages,
   createThreadFeedGrouping,
+  deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
   selectPendingAcknowledgedMessages,
+  type PendingThreadFeedEntry,
 } from "./pending-thread-feed";
 
 const pending = (id: string): QueuedThreadMessage => ({
@@ -23,6 +31,176 @@ const pending = (id: string): QueuedThreadMessage => ({
   text: id,
   attachments: [],
   createdAt: "2026-09-06T10:00:00.000Z",
+});
+
+const delivered = (
+  id: string,
+  role: "user" | "assistant",
+  runId: RunId | null = null,
+  streaming = false,
+): PendingThreadFeedEntry => ({
+  type: "message",
+  id,
+  createdAt: "2026-09-06T10:00:00.000Z",
+  message: {
+    id: MessageId.make(id),
+    role,
+    text: id,
+    attachments: [],
+    runId,
+    streaming,
+    visibility: "local",
+    sourceThreadId: ThreadId.make("thread"),
+    createdAt: "2026-09-06T10:00:00.000Z",
+    updatedAt: "2026-09-06T10:00:00.000Z",
+  },
+});
+
+describe("question round gate", () => {
+  const firstRun = RunId.make("run-1");
+  const foldOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "run-fold",
+    runId,
+    id: `run-fold:${runId}`,
+    label: "Worked for 2s",
+    expanded: false,
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
+  const workOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "activity-group",
+    runId,
+    id: `work:${runId}`,
+    activities: [],
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
+  const toggleOf = (runId: RunId, live: boolean): PendingThreadFeedEntry => ({
+    type: "work-toggle",
+    runId,
+    id: `work-toggle:${runId}`,
+    groupId: `group:${runId}`,
+    hiddenCount: 2,
+    expanded: false,
+    summary: "Ran 2 commands",
+    summaryKind: "command",
+    hasFailure: false,
+    live,
+    shimmer: live,
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
+  const renderOf = (runId: RunId): PendingThreadFeedEntry => ({
+    type: "html-render",
+    runId,
+    id: `render:${runId}`,
+    render: { attachmentId: "render", title: "Chart", height: 200 },
+    createdAt: "2026-09-06T11:00:00.000Z",
+  });
+  const thinking: PendingThreadFeedEntry = {
+    type: "thinking",
+    runId: null,
+    id: "thinking",
+    createdAt: "2026-09-06T11:00:00.000Z",
+  };
+  const asked = [delivered("prompt", "user", firstRun), delivered("ask", "assistant", firstRun)];
+  const itemAt = DateTime.makeUnsafe("2026-09-06T11:00:00.000Z");
+  const itemBase = (id: string) => ({
+    id: TurnItemId.make(id),
+    threadId: ThreadId.make("thread"),
+    runId: firstRun,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed" as const,
+    title: null,
+    startedAt: itemAt,
+    completedAt: itemAt,
+    updatedAt: itemAt,
+  });
+  const itemFeed = (item: OrchestrationV2TurnItem) =>
+    buildThreadFeed([
+      {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: ThreadId.make("thread"),
+        sourceItemId: item.id,
+        item,
+      },
+    ]);
+  const plan = itemFeed({
+    ...itemBase("plan"),
+    type: "proposed_plan",
+    planId: PlanId.make("plan"),
+    markdown: "# Plan",
+    streaming: false,
+  });
+  const liveCall = itemFeed({
+    ...itemBase("call"),
+    type: "command_execution",
+    input: "vp check",
+  }).map((row): PendingThreadFeedEntry =>
+    row.type === "activity-group"
+      ? { ...row, activities: row.activities.map((activity) => ({ ...activity, live: true })) }
+      : row,
+  );
+
+  it.each([
+    ["the answer past the fold of its own run", [...asked, foldOf(firstRun)], true, "ask"],
+    ["the answer past work of its own run", [...asked, workOf(firstRun)], true, "ask"],
+    [
+      "the answer past settled work of its own run",
+      [...asked, toggleOf(firstRun, false)],
+      true,
+      "ask",
+    ],
+    [
+      "nothing while live work of its run follows it",
+      [...asked, toggleOf(firstRun, true)],
+      true,
+      null,
+    ],
+    ["nothing while a live tool call of its run follows it", [...asked, ...liveCall], true, null],
+    ["nothing while thinking follows it", [...asked, thinking], true, null],
+    [
+      "nothing once a later run's work follows it",
+      [...asked, workOf(RunId.make("run-2"))],
+      true,
+      null,
+    ],
+    ["nothing once a plan of its run follows it", [...asked, ...plan], true, null],
+    [
+      "nothing once an HTML render of its run follows it",
+      [...asked, renderOf(firstRun)],
+      true,
+      null,
+    ],
+    ["nothing while the thread does not wait on the user", asked, false, null],
+    [
+      "nothing once a queued message follows it",
+      appendPendingThreadMessages(asked, asked, [pending("queued")]),
+      true,
+      null,
+    ],
+    [
+      "the newest assistant message, not an older one",
+      [
+        ...asked,
+        delivered("follow-up", "user", RunId.make("run-2")),
+        delivered("answer", "assistant", RunId.make("run-2")),
+      ],
+      true,
+      "answer",
+    ],
+    [
+      "nothing while a newer assistant message streams",
+      [...asked, delivered("answer", "assistant", RunId.make("run-2"), true)],
+      true,
+      null,
+    ],
+  ])("gives %s", (_case, feed, waitsOnUser, expected) => {
+    expect(deriveQuestionRoundMessageId(feed, waitsOnUser)).toBe(expected);
+  });
 });
 
 describe("pending timeline messages", () => {

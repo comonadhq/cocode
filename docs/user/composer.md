@@ -133,6 +133,30 @@ The quoted text and comment count toward the message limit.
 Mobile displays saved quotes and comments, but does not create citations or
 navigate to their sources.
 
+## Question rounds
+
+An agent can end its message with numbered questions, such as `Q1` and `Q2`, each with lettered
+options. Then an answer sheet shows under that message on web, desktop, and mobile. The
+recommended option of each question starts picked. Questions without lettered options get no
+sheet.
+
+Choose **Agree** to send `agree`, which accepts every recommendation and any defaults the agent
+listed. To change an answer, pick another option. Choose **Other** to type your own answer. The
+button then reads **Send** and sends only your changes, such as `Q2 b, agree to the rest`. A
+question with no recommended option needs a pick before you can send.
+
+When the composer already holds text or an attachment, the button reads **Add to message**. It
+adds the reply to the end of your draft instead of sending, so you can finish the message
+yourself.
+
+The sheet shows only under the latest agent message while the agent waits for you. It hides
+while a turn runs, while a queued message waits, and while the agent waits on an approval or
+another request. CoCode does not save your picks.
+
+On web and desktop, click an option to answer from the keyboard. Press an option's letter to pick
+it, and `ArrowUp` or `ArrowDown` to move between questions. Press `Cmd+Enter` on macOS or
+`Ctrl+Enter` on Linux to send, also from the **Other** field.
+
 ## Recall a sent prompt
 
 Press `ArrowUp` in an empty composer to bring back the last prompt you sent in this thread. Press

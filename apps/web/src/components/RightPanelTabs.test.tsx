@@ -6,6 +6,7 @@ import {
   surfaceShortcutActionForKey,
   surfaceShortcutTargetsTypingContext,
 } from "./RightPanelTabs";
+import { QUESTION_ROUND_SHEET_SELECTOR } from "./chat/QuestionRoundSheet.logic";
 
 function shortcutEvent(
   key: string,
@@ -116,11 +117,14 @@ describe("surface shortcut typing contexts", () => {
     },
   });
 
-  it("treats form fields and every editable region as typing contexts", () => {
+  it("treats form fields, every editable region and the answer sheet as typing contexts", () => {
     expect(surfaceShortcutTargetsTypingContext(makeTarget("input"))).toBe(true);
     expect(surfaceShortcutTargetsTypingContext(makeTarget("textarea"))).toBe(true);
     expect(surfaceShortcutTargetsTypingContext(makeTarget("select"))).toBe(true);
     expect(surfaceShortcutTargetsTypingContext(makeTarget("[contenteditable]"))).toBe(true);
+    expect(surfaceShortcutTargetsTypingContext(makeTarget(QUESTION_ROUND_SHEET_SELECTOR))).toBe(
+      true,
+    );
   });
 });
 

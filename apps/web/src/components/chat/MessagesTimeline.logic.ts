@@ -681,6 +681,52 @@ export function resolveAssistantMessageCopyState({
   };
 }
 
+function rowMayTrailFinalAnswer(row: MessagesTimelineRow, runId: RunId): boolean {
+  switch (row.kind) {
+    case "work":
+      return row.groupedEntries.every((entry) => entry.runId === runId);
+    case "work-toggle":
+      return row.runId === runId;
+    case "assistant-meta":
+      return row.message.runId === runId;
+    case "event":
+      return row.resourceSummary === true && row.projectedItem.item.runId === runId;
+    case "message":
+    case "proposed-plan":
+    case "html-render":
+    case "mcp-app":
+    case "worktree-setup":
+    case "work-live":
+    case "working":
+    case "thinking":
+    case "turn-fold":
+    case "attempt-fold":
+    case "context-compaction":
+      return false;
+  }
+}
+
+export function deriveQuestionRoundMessageId(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  waitsOnUser: boolean,
+): MessageId | null {
+  if (!waitsOnUser) return null;
+  const answerIndex = rows.findLastIndex((row) => row.kind === "message");
+  const answer = rows[answerIndex];
+  if (
+    answer?.kind !== "message" ||
+    answer.message.role !== "assistant" ||
+    answer.message.runId === null ||
+    answer.assistantCopyStreaming
+  ) {
+    return null;
+  }
+  const { runId } = answer.message;
+  return rows.slice(answerIndex + 1).every((row) => rowMayTrailFinalAnswer(row, runId))
+    ? answer.message.id
+    : null;
+}
+
 function deriveTerminalAssistantMessageIds(timelineEntries: ReadonlyArray<TimelineEntry>) {
   const lastAssistantMessageIdByResponseKey = new Map<string, string>();
   let nullTurnResponseIndex = 0;

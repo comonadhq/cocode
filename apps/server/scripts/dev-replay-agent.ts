@@ -40,7 +40,6 @@ export interface ReplayTurn {
 
 const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 
-// Recorded fixtures the replay tests already pin, plus a hand-written UI showcase.
 // Use acpRegistry transcripts: vendor transcripts carry state in frames this agent drops.
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
@@ -58,6 +57,11 @@ export const SCENARIOS = [
     id: "question",
     name: "Question",
     file: `${FIXTURES}/acp_elicitation/registry_transcript.ndjson`,
+  },
+  {
+    id: "question-round",
+    name: "Question round",
+    file: "./dev-replay/question_round_transcript.ndjson",
   },
   {
     id: "multi-turn",

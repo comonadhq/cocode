@@ -206,7 +206,7 @@ function nullableIso(value: DateTime.Utc | null): string | null {
   return value === null ? null : iso(value);
 }
 
-function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
+export function isTerminalRunStatus(status: OrchestrationV2RunStatus): boolean {
   return (
     status === "completed" ||
     status === "interrupted" ||
@@ -281,7 +281,7 @@ export function presentThreadShell(
           startedAt: nullableIso(thread.latestRunStartedAt ?? null),
           completedAt:
             thread.latestRunCompletedAt === undefined
-              ? thread.status === "idle" || terminalRunStatus(thread.status)
+              ? thread.status === "idle" || isTerminalRunStatus(thread.status)
                 ? updatedAt
                 : null
               : nullableIso(thread.latestRunCompletedAt),
