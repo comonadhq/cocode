@@ -113,7 +113,7 @@ export function QuestionRoundSheet({
       data-question-round-sheet=""
       className="mt-3 rounded-xl border bg-card text-card-foreground"
       onKeyDown={(event) => {
-        if (!isSendChord(event) || event.target instanceof HTMLInputElement) return;
+        if (!isSendChord(event)) return;
         event.preventDefault();
         send();
       }}

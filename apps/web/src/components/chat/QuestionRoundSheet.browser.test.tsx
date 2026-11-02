@@ -69,7 +69,7 @@ it("picks with a letter in the focused row and sends the change with Ctrl+Enter"
   expect(onReply.mock.calls).toEqual([["Q2 b, agree to the rest"]]);
 });
 
-it("keeps a letter typed in the Other field in that field", async () => {
+it("keeps a letter in the Other field and sends the own answer with Ctrl+Enter", async () => {
   const onReply = vi.fn<(text: string) => void>();
   await using screen = await render(<QuestionRoundSheet round={ROUND} onReply={onReply} />);
   const q1 = screen.getByRole("group", { name: "Q1. Which eviction policy?" });
@@ -86,7 +86,7 @@ it("keeps a letter typed in the Other field in that field", async () => {
   await expect
     .element(q1.getByRole("button", { name: /^b\. Time-based/ }))
     .toHaveAttribute("aria-pressed", "false");
-  expect(onReply).not.toHaveBeenCalled();
+  expect(onReply).toHaveBeenCalledExactlyOnceWith("agree to the rest\nQ1. b");
 });
 
 it("brings back the typed Other text when the user picks Other again", async () => {
