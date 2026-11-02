@@ -78,10 +78,17 @@ const plain = (text: string): string => text.replace(CODE_AND_STRONG_MARKS, "").
 const withoutClosingStop = (text: string): string => text.trim().replace(/[.:]$/, "");
 const firstSentence = (text: string): string => FIRST_SENTENCE.exec(text)?.[0] ?? text;
 
+function fenceOf(line: string): string | undefined {
+  const match = FENCE.exec(line);
+  const fence = match?.[1];
+  if (match === null || fence === undefined) return undefined;
+  return fence.startsWith("`") && line.slice(match[0].length).includes("`") ? undefined : fence;
+}
+
 function fencedLineFlags(lines: readonly string[]): readonly boolean[] {
   let opener: string | null = null;
   return lines.map((line) => {
-    const fence = FENCE.exec(line)?.[1];
+    const fence = fenceOf(line);
     if (opener === null) {
       opener = fence ?? null;
       return fence !== undefined;

@@ -386,6 +386,14 @@ How should copied code come in?
     },
   },
   {
+    name: "a round after a line that opens with triple-backtick inline code",
+    text: `\`\`\`npm i\`\`\` installs it.\n\n${STORE_QUESTION}`,
+    expected: {
+      questions: ["Q1 Which store do we use? | a* Postgres | b SQLite"],
+      defaults: [],
+    },
+  },
+  {
     name: "a question with two recommended markers",
     text: "Q1. Which store do we use?\na. Postgres (recommended).\nb. SQLite (recommended).",
     expected: { questions: ["Q1 Which store do we use? | a Postgres | b SQLite"], defaults: [] },
