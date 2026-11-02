@@ -5,6 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { QuestionRoundComposerContext, QuestionRoundSheet } from "./QuestionRoundSheet";
+import { QUESTION_ROUND_SHEET_SELECTOR } from "./QuestionRoundSheet.logic";
 
 function parsedRound(text: string): QuestionRound {
   const round = parseQuestionRound(text);
@@ -64,6 +65,9 @@ it("picks with a letter in the focused row and sends the change with Ctrl+Enter"
   await expect
     .element(q2.getByRole("button", { name: /^b\. 1 minute/ }))
     .toHaveAttribute("aria-pressed", "true");
+  expect(document.activeElement?.closest(QUESTION_ROUND_SHEET_SELECTOR)).toBe(
+    screen.getByRole("group", { name: "Answer sheet" }).element(),
+  );
   await expect.element(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   expect(onReply.mock.calls).toEqual([["Q2 b, agree to the rest"]]);
