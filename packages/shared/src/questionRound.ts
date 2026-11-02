@@ -67,6 +67,7 @@ const FIRST_SENTENCE = /^.*?(?<!\b(?:e\.g|i\.e))[.!?](?=\s|$)/i;
 const SENTENCE_BREAK = /(?<!\b(?:e\.g|i\.e))[.!?]\s+/i;
 const DEFAULTS = /^Defaults[.:]/;
 const INLINE_OPTIONS_START = /^[aA][.)][ \t]/;
+const ENDS_WITH_QUESTION = /[?？][\s"'“”‘’«»)\]}*_~!\\]*$/;
 
 const BARRIER: Line = { kind: "barrier" };
 const BLANK: Line = { kind: "blank" };
@@ -212,7 +213,9 @@ function headerIndexAbove(lines: readonly Line[], index: number): number {
     headerIndex -= 1;
   }
   const header = lines[headerIndex];
-  return header?.kind === "header" && header.label.startsWith("Q") && header.title.endsWith("?")
+  return header?.kind === "header" &&
+    header.label.startsWith("Q") &&
+    ENDS_WITH_QUESTION.test(header.title)
     ? headerIndex
     : -1;
 }

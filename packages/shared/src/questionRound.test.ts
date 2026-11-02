@@ -390,6 +390,14 @@ How should copied code come in?
     },
   },
   {
+    name: "a question title that ends with a quote, then a context line",
+    text: 'Q1. Do we keep "ask first?"\nPostgres already runs.\na. Keep it (recommended).\nb. Drop it.',
+    expected: {
+      questions: ['Q1 Do we keep "ask first?" | a* Keep it | b Drop it'],
+      hasDefaults: false,
+    },
+  },
+  {
     name: "a title and an option with e.g.",
     text: "Q1. Do we pin Node, e.g. the LTS?\na. Pin it, e.g. v20.12 (recommended).\nb. Float.",
     expected: {
