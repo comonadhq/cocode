@@ -89,19 +89,32 @@ describe("dev replay agent", () => {
     expect(new Set(toolCallIds).size).toBe(6);
   });
 
-  it.each(SCENARIOS)("$id plays a turn without session setup frames", ({ file }) => {
-    const turns = parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"));
-    expect(turns.length).toBeGreaterThan(0);
-    const updates = turns.flatMap((turn) =>
-      turn.frames.flatMap(({ frame }) =>
-        frame.method === "session/update"
-          ? [(frame.params as { update: { sessionUpdate: string } }).update.sessionUpdate]
-          : [],
-      ),
-    );
-    expect(updates).toContain("agent_message_chunk");
-    expect(updates).not.toContain("available_commands_update");
-  });
+  const RECORDED_TURNS = {
+    showcase: 1,
+    "todo-list": 1,
+    approval: 1,
+    question: 1,
+    "question-round": 2,
+    "multi-turn": 2,
+  } satisfies Record<(typeof SCENARIOS)[number]["id"], number>;
+
+  it.each(SCENARIOS)(
+    "$id plays a message in each recorded turn without session setup frames",
+    ({ id, file }) => {
+      const turns = parseReplayTurns(NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"));
+      const updatesByTurn = turns.map((turn) =>
+        turn.frames.flatMap(({ frame }) =>
+          frame.method === "session/update"
+            ? [(frame.params as { update: { sessionUpdate: string } }).update.sessionUpdate]
+            : [],
+        ),
+      );
+      expect(updatesByTurn.map((updates) => updates.includes("agent_message_chunk"))).toEqual(
+        Array.from({ length: RECORDED_TURNS[id] }, () => true),
+      );
+      expect(updatesByTurn.flat()).not.toContain("available_commands_update");
+    },
+  );
 
   it("keeps permission requests and the recorded stop reason in order", () => {
     const turns = parseReplayTurns(
