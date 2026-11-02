@@ -182,6 +182,12 @@ describe("React Compiler coverage", () => {
     ).toEqual([true]);
   });
 
+  it("breaks round lines only when the assistant markdown changes", () => {
+    expect(
+      compilerCachedCalls("src/features/threads/ThreadFeed.tsx", "withQuestionRoundLineBreaks"),
+    ).toEqual([true]);
+  });
+
   // The compiler once silently dropped these caches, so the new-task context
   // value changed on every provider render and re-rendered every consumer.
   it("caches the new-task model options and host environments", () => {
