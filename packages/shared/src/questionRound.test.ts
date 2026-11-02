@@ -501,6 +501,31 @@ a. A table queue (recommended).
 b. A broker.`,
   },
   {
+    name: "a round with a text line between its questions",
+    text: `${STORE_QUESTION}
+The store holds about 2 GB.
+
+Q2. Which queue do we use?
+a. A table queue (recommended).
+b. A broker.`,
+  },
+  {
+    name: "inline questions split by a thematic break",
+    text: `Q1: which store do we use? a. Postgres (recommended). b. SQLite.
+
+---
+
+Q2: which queue do we use? a. A table queue (recommended). b. A broker.`,
+  },
+  {
+    name: "an unlabelled question below a labelled question",
+    text: `${STORE_QUESTION}
+
+How do we deploy it?
+- **A (recommended):** on Fly.
+- **B:** on Vercel.`,
+  },
+  {
     name: "a round inside a code fence",
     text: `Use this format:
 

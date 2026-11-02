@@ -72,6 +72,8 @@ const BLANK: Line = { kind: "blank" };
 const DEFAULTS_LINE: Line = { kind: "defaults" };
 
 const isBlank = (line: string): boolean => line.trim() === "";
+const carriesOptions = (line: Line | undefined): boolean =>
+  line?.kind === "option" || line?.kind === "question";
 const plain = (text: string): string => text.replace(CODE_AND_STRONG_MARKS, "").trim();
 const withoutClosingStop = (text: string): string => text.trim().replace(/[.:]$/, "");
 const firstSentence = (text: string): string => FIRST_SENTENCE.exec(text)?.[0] ?? text;
@@ -175,10 +177,14 @@ function isFirstLabel(label: string): boolean {
   return label === "Q1" || label === "1";
 }
 
-function labelsRunInOrder(questions: readonly QuestionRoundQuestion[]): boolean {
+function labelsRunInOrder(
+  questions: readonly QuestionRoundQuestion[],
+  hasOptionsAbove: boolean,
+): boolean {
   const [first] = questions;
   if (first === undefined) return false;
-  if (questions.length > 1 && !isFirstLabel(first.label)) return false;
+  const standsAlone = questions.length === 1 && !hasOptionsAbove;
+  if (!isFirstLabel(first.label) && !standsAlone) return false;
   return questions.every((question, index) => {
     const previous = questions[index - 1];
     return previous === undefined || followsLabel(previous.label, question.label);
@@ -200,10 +206,15 @@ function headerIndexAbove(lines: readonly Line[], index: number): number {
   return header?.kind === "header" && header.label.startsWith("Q") ? headerIndex : -1;
 }
 
+interface CollectedQuestions {
+  readonly questions: readonly QuestionRoundQuestion[];
+  readonly startIndex: number;
+}
+
 function collectQuestions(
   lines: readonly Line[],
   lastOptionIndex: number,
-): readonly QuestionRoundQuestion[] | null {
+): CollectedQuestions | null {
   const questions: QuestionRoundQuestion[] = [];
   let index = lastOptionIndex;
   for (;;) {
@@ -232,12 +243,11 @@ function collectQuestions(
         const title = questions.length === 0 ? unlabelledTitle(lines[index]) : null;
         if (title === null) return null;
         const question = buildQuestion("", title, options);
-        return question === null ? null : [question];
+        return question === null ? null : { questions: [question], startIndex: index };
       }
     }
     while (lines[index]?.kind === "blank") index -= 1;
-    const above = lines[index]?.kind;
-    if (above !== "option" && above !== "question") return questions;
+    if (!carriesOptions(lines[index])) return { questions, startIndex: index + 1 };
   }
 }
 
@@ -259,8 +269,7 @@ function parseTail(lines: readonly Line[]): readonly string[] | null {
 
 function lastOptionIndex(lines: readonly Line[]): number {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const kind = lines[index]?.kind;
-    if (kind === "option" || kind === "question") return index;
+    if (carriesOptions(lines[index])) return index;
   }
   return -1;
 }
@@ -279,9 +288,11 @@ export function parseQuestionRound(text: string): QuestionRound | null {
   if (last < 0) return null;
   const defaults = parseTail(lines.slice(last + 1));
   if (defaults === null) return null;
-  const questions = collectQuestions(lines, last);
-  if (questions === null || !labelsRunInOrder(questions)) return null;
-  const [first, ...rest] = questions;
+  const collected = collectQuestions(lines, last);
+  if (collected === null) return null;
+  const hasOptionsAbove = lines.findIndex(carriesOptions) < collected.startIndex;
+  if (!labelsRunInOrder(collected.questions, hasOptionsAbove)) return null;
+  const [first, ...rest] = collected.questions;
   return first === undefined ? null : { questions: [first, ...rest], defaults };
 }
 
