@@ -263,6 +263,8 @@ const STORE_QUESTION = `Q1. Which store do we use?
 a. Postgres. Recommended, because it already runs.
 b. SQLite.`;
 
+const A_TO_Z = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index));
+
 const ROUNDS = [
   {
     name: "V1 with seven questions, defaults and a closing line",
@@ -382,6 +384,16 @@ How should copied code come in?
     name: "a question with two recommended markers",
     text: "Q1. Which store do we use?\na. Postgres (recommended).\nb. SQLite (recommended).",
     expected: { questions: ["Q1 Which store do we use? | a Postgres | b SQLite"], defaults: [] },
+  },
+  {
+    name: "inline options from A to Z before a lone bracket",
+    text: `Q1. Pick one? ${A_TO_Z.map((letter) => `${letter}. Option ${letter}.`).join(" ")} ) tail`,
+    expected: {
+      questions: [
+        `Q1 Pick one? | ${A_TO_Z.map((letter) => `${letter} Option ${letter}`).join(" | ")}`,
+      ],
+      defaults: [],
+    },
   },
 ];
 

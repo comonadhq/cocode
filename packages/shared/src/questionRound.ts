@@ -113,7 +113,8 @@ function inlineOptions(text: string): readonly ParsedOption[] | null {
   const options: ParsedOption[] = [];
   let rest = text;
   for (let code = text.charCodeAt(0) + 1; ; code += 1) {
-    const next = new RegExp(`\\s${String.fromCharCode(code)}[.)]\\s`).exec(rest);
+    const letter = String.fromCharCode(code);
+    const next = /^[a-z]$/i.test(letter) ? new RegExp(`\\s${letter}[.)]\\s`).exec(rest) : null;
     const option = parseOption(next === null ? rest : rest.slice(0, next.index));
     if (option === null) return null;
     options.push(option);
