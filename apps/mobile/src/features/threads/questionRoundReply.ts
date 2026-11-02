@@ -3,6 +3,17 @@ export type QuestionRoundReplyDelivery =
   | { readonly kind: "append"; readonly draft: string }
   | { readonly kind: "hold" };
 
+export function questionRoundDraftHasContent(draftText: string, hasAttachments: boolean): boolean {
+  return draftText.trim() !== "" || hasAttachments;
+}
+
+export function questionRoundReplyAppends(composer: {
+  readonly draftHasContent: boolean;
+  readonly editingQueuedMessage: boolean;
+}): boolean {
+  return composer.draftHasContent || composer.editingQueuedMessage;
+}
+
 export function questionRoundReplyDelivery(
   reply: string,
   composer: {
@@ -13,11 +24,13 @@ export function questionRoundReplyDelivery(
     readonly canEdit: boolean;
   },
 ): QuestionRoundReplyDelivery {
-  const draftText = composer.draftText.trimEnd();
-  if (draftText === "" && !composer.hasAttachments && !composer.editingQueuedMessage) {
-    return composer.canSend ? { kind: "send", draft: reply } : { kind: "hold" };
-  }
+  const appends = questionRoundReplyAppends({
+    draftHasContent: questionRoundDraftHasContent(composer.draftText, composer.hasAttachments),
+    editingQueuedMessage: composer.editingQueuedMessage,
+  });
+  if (!appends) return composer.canSend ? { kind: "send", draft: reply } : { kind: "hold" };
   if (!composer.canEdit) return { kind: "hold" };
+  const draftText = composer.draftText.trimEnd();
   return { kind: "append", draft: draftText === "" ? reply : `${draftText}\n${reply}` };
 }
 

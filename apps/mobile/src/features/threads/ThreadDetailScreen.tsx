@@ -1433,10 +1433,14 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
               skills={selectedProviderSkills}
               onUseArtifactTemplate={handleUseArtifactTemplate}
               waitsOnUser={waitsOnUser}
-              onReplyToQuestionRound={
+              questionRoundComposer={
                 isProviderSubagent || !props.canOperateThread
                   ? undefined
-                  : (reply) => composerRef.current?.replyToQuestionRound(reply)
+                  : {
+                      draftKey: props.composerDraftKey ?? selectedThreadKey,
+                      editingQueuedMessage: props.queuedRunEdit !== null,
+                      onReply: (reply) => composerRef.current?.replyToQuestionRound(reply),
+                    }
               }
             />
           </RenderErrorBoundary>

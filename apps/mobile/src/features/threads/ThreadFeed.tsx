@@ -165,7 +165,7 @@ import { VideoPreviewModal, type VideoPreviewSource } from "../../components/Vid
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { CopyTextButton } from "./CopyTextButton";
-import { QuestionRoundCard } from "./QuestionRoundCard";
+import { QuestionRoundCard, type QuestionRoundComposer } from "./QuestionRoundCard";
 import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionId } from "../review/reviewState";
 import { Menu } from "../../components/ui/Menu";
@@ -375,7 +375,7 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly waitsOnUser?: boolean;
-  readonly onReplyToQuestionRound?: ((reply: string) => void) | undefined;
+  readonly questionRoundComposer?: QuestionRoundComposer | undefined;
 }
 
 async function waitForThreadShell(
@@ -1579,7 +1579,7 @@ function renderFeedEntry(
     ThreadFeedProps,
     | "environmentId"
     | "onUseArtifactTemplate"
-    | "onReplyToQuestionRound"
+    | "questionRoundComposer"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -2193,11 +2193,11 @@ function renderFeedEntry(
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
-        {props.onReplyToQuestionRound && message.id === props.questionRoundMessageId ? (
+        {props.questionRoundComposer && message.id === props.questionRoundMessageId ? (
           <QuestionRoundCard
             key={message.id}
             text={message.text}
-            onReply={props.onReplyToQuestionRound}
+            composer={props.questionRoundComposer}
           />
         ) : null}
         {showAssistantMeta && message.checkpointSummary ? (
@@ -3285,7 +3285,7 @@ export const ThreadFeed = memo(function ThreadFeed({
     }
     return new Set(terminalIdsByTurn.values());
   })();
-  const questionRoundMessageId = props.onReplyToQuestionRound
+  const questionRoundMessageId = props.questionRoundComposer
     ? deriveQuestionRoundMessageId(presentedFeed, props.waitsOnUser === true)
     : null;
   // An interrupted run unfolds; a run that is no longer latest folds back.
@@ -3519,7 +3519,7 @@ export const ThreadFeed = memo(function ThreadFeed({
             dispatchingMessageId: props.dispatchingMessageId,
             onEditPendingMessage: props.onEditPendingMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
-            onReplyToQuestionRound: props.onReplyToQuestionRound,
+            questionRoundComposer: props.questionRoundComposer,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,
@@ -3640,7 +3640,11 @@ export const ThreadFeed = memo(function ThreadFeed({
               followsEnd && !disclosureToggleSettling ? false : maintainVisibleContentPosition
             }
             data={groupedFeed}
-            extraData={{ ...listAppearanceData, questionRoundMessageId }}
+            extraData={{
+              ...listAppearanceData,
+              questionRoundMessageId,
+              questionRoundComposer: props.questionRoundComposer,
+            }}
             renderItem={renderItem}
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
             keyExtractor={(entry) => entry.id}

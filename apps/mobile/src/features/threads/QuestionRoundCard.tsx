@@ -6,27 +6,52 @@ import {
   type QuestionRoundAnswer,
   type QuestionRoundAnswers,
   type QuestionRoundQuestion,
+  type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
+import { composerDraftsAtom } from "../../state/use-composer-drafts";
+import { questionRoundDraftHasContent, questionRoundReplyAppends } from "./questionRoundReply";
+
+export interface QuestionRoundComposer {
+  readonly draftKey: string;
+  readonly editingQueuedMessage: boolean;
+  readonly onReply: (reply: string) => void;
+}
+
+const draftHasContentAtom = Atom.family((draftKey: string) =>
+  Atom.make((get) => {
+    const draft = get(composerDraftsAtom)[draftKey];
+    return questionRoundDraftHasContent(draft?.text ?? "", (draft?.attachments.length ?? 0) > 0);
+  }),
+);
 
 export function QuestionRoundCard(props: {
   readonly text: string;
-  readonly onReply: (reply: string) => void;
+  readonly composer: QuestionRoundComposer;
 }) {
   const round = parseQuestionRound(props.text);
-  return round === null ? null : <QuestionRoundAnswerSheet round={round} onReply={props.onReply} />;
+  return round === null ? null : (
+    <QuestionRoundAnswerSheet round={round} composer={props.composer} />
+  );
 }
 
 function QuestionRoundAnswerSheet(props: {
   readonly round: QuestionRound;
-  readonly onReply: (reply: string) => void;
+  readonly composer: QuestionRoundComposer;
 }) {
   const [answers, setAnswers] = useState<QuestionRoundAnswers>(() => new Map());
+  const draftHasContent = useAtomValue(draftHasContentAtom(props.composer.draftKey));
+  const appendsReply = questionRoundReplyAppends({
+    draftHasContent,
+    editingQueuedMessage: props.composer.editingQueuedMessage,
+  });
   const reply = formatQuestionRoundReply(props.round, answers);
   const questionCount = props.round.questions.length;
   return (
@@ -57,17 +82,25 @@ function QuestionRoundAnswerSheet(props: {
           </Text>
         ) : null}
         <Button
-          label={reply.kind === "ready" && reply.text === "agree" ? "Agree" : "Send"}
+          label={sendLabel(reply, appendsReply)}
           tone="primary"
           fullWidth
           disabled={reply.kind !== "ready"}
           onPress={() => {
-            if (reply.kind === "ready") props.onReply(reply.text);
+            if (reply.kind === "ready") props.composer.onReply(reply.text);
           }}
         />
+        <Text className="font-sans text-xs text-foreground-muted">
+          With text in the composer, this button adds the reply there instead of sending.
+        </Text>
       </View>
     </View>
   );
+}
+
+function sendLabel(reply: QuestionRoundReply, appendsReply: boolean): string {
+  if (appendsReply) return "Add to message";
+  return reply.kind === "ready" && reply.text === "agree" ? "Agree" : "Send";
 }
 
 function unansweredHint(labels: readonly string[]): string {
