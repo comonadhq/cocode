@@ -29,7 +29,7 @@ export type QuestionRoundAnswer =
 export type QuestionRoundAnswers = ReadonlyMap<string, QuestionRoundAnswer>;
 
 export type QuestionRoundReply =
-  | { readonly kind: "ready"; readonly text: string }
+  | { readonly kind: "ready"; readonly text: string; readonly agreesToAll: boolean }
   | { readonly kind: "unanswered"; readonly labels: readonly [string, ...string[]] };
 
 interface ParsedOption {
@@ -351,9 +351,12 @@ export function formatQuestionRoundReply(
   if (firstUnanswered !== undefined) {
     return { kind: "unanswered", labels: [firstUnanswered, ...moreUnanswered] };
   }
-  if (codes.length === 0 && ownLines.length === 0) return { kind: "ready", text: "agree" };
+  if (codes.length === 0 && ownLines.length === 0) {
+    return { kind: "ready", text: "agree", agreesToAll: true };
+  }
   const summary = [...codes, ...(agreesToRest ? ["agree to the rest"] : [])].join(", ");
-  return { kind: "ready", text: [summary, ...ownLines].filter((line) => line !== "").join("\n") };
+  const text = [summary, ...ownLines].filter((line) => line !== "").join("\n");
+  return { kind: "ready", text, agreesToAll: false };
 }
 
 /**

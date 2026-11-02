@@ -95,7 +95,7 @@ function QuestionRoundAnswerSheet(props: {
 
 function sendLabel(reply: QuestionRoundReply, appendsReply: boolean): string {
   if (appendsReply) return "Add to message";
-  return reply.kind === "ready" && reply.text === "agree" ? "Agree" : "Send";
+  return reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send";
 }
 
 function unansweredHint(labels: readonly string[]): string {

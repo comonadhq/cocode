@@ -126,7 +126,7 @@ export function QuestionRoundSheet({
             <Kbd>{SEND_SHORTCUT_LABEL}</Kbd>
           </span>
           <Button size="sm" disabled={reply.kind !== "ready"} onClick={send}>
-            {reply.kind === "ready" && reply.text === "agree" ? "Agree" : "Send"}
+            {reply.kind === "ready" && reply.agreesToAll ? "Agree" : "Send"}
           </Button>
         </div>
       </div>

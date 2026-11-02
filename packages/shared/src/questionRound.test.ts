@@ -629,13 +629,13 @@ describe("formatQuestionRoundReply", () => {
       name: "agrees when every question keeps its recommendation",
       round: THREE_QUESTIONS,
       picks: answers([["Q1", option("a")]]),
-      expected: { kind: "ready", text: "agree" },
+      expected: { kind: "ready", text: "agree", agreesToAll: true },
     },
     {
       name: "lists one change and agrees to the rest",
       round: THREE_QUESTIONS,
       picks: answers([["Q2", option("b")]]),
-      expected: { kind: "ready", text: "Q2 b, agree to the rest" },
+      expected: { kind: "ready", text: "Q2 b, agree to the rest", agreesToAll: false },
     },
     {
       name: "lists only the changes when nothing else remains",
@@ -645,7 +645,7 @@ describe("formatQuestionRoundReply", () => {
         ["Q2", option("b")],
         ["Q3", option("a")],
       ]),
-      expected: { kind: "ready", text: "Q1 b, Q2 b, Q3 a" },
+      expected: { kind: "ready", text: "Q1 b, Q2 b, Q3 a", agreesToAll: false },
     },
     {
       name: "keeps the defaults when every question changes",
@@ -655,7 +655,7 @@ describe("formatQuestionRoundReply", () => {
         ["Q2", option("b")],
         ["Q3", option("a")],
       ]),
-      expected: { kind: "ready", text: "Q1 b, Q2 b, Q3 a, agree to the rest" },
+      expected: { kind: "ready", text: "Q1 b, Q2 b, Q3 a, agree to the rest", agreesToAll: false },
     },
     {
       name: "puts an own answer on its own line",
@@ -664,7 +664,11 @@ describe("formatQuestionRoundReply", () => {
         ["Q1", option("b")],
         ["Q3", own("  Redis,\n on the same host ")],
       ]),
-      expected: { kind: "ready", text: "Q1 b, agree to the rest\nQ3. Redis, on the same host" },
+      expected: {
+        kind: "ready",
+        text: "Q1 b, agree to the rest\nQ3. Redis, on the same host",
+        agreesToAll: false,
+      },
     },
     {
       name: "names questions with no recommendation, no answer or a blank own answer",
@@ -676,7 +680,7 @@ describe("formatQuestionRoundReply", () => {
       name: "writes an unlabelled question's answer without a label",
       round: UNLABELLED,
       picks: answers([["", option("b")]]),
-      expected: { kind: "ready", text: "b" },
+      expected: { kind: "ready", text: "b", agreesToAll: false },
     },
   ])("$name", ({ round, picks, expected }) => {
     expect(formatQuestionRoundReply(round, picks)).toEqual(expected);
