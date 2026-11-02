@@ -8,7 +8,15 @@ import {
   type QuestionRoundQuestion,
   type QuestionRoundReply,
 } from "@cocode/shared/questionRound";
-import { createContext, use, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { cn } from "~/lib/utils";
 import {
@@ -85,6 +93,7 @@ export function QuestionRoundSheet({
     });
   });
   const sheetRef = useRef<HTMLDivElement>(null);
+  const unansweredHintId = useId();
   const reply = formatQuestionRoundReply(round, answers);
   const questionCount = round.questions.length;
 
@@ -144,7 +153,7 @@ export function QuestionRoundSheet({
               {reply.text}
             </span>
           ) : (
-            <span className="min-w-0 text-xs text-warning-foreground">
+            <span id={unansweredHintId} className="min-w-0 text-xs text-warning-foreground">
               {unansweredHint(reply.labels)}
             </span>
           )}
@@ -156,7 +165,12 @@ export function QuestionRoundSheet({
           <span className="pointer-coarse:hidden">
             <Kbd>{SEND_SHORTCUT_LABEL}</Kbd>
           </span>
-          <Button size="sm" disabled={reply.kind !== "ready"} onClick={send}>
+          <Button
+            size="sm"
+            disabled={reply.kind !== "ready"}
+            aria-describedby={reply.kind === "ready" ? undefined : unansweredHintId}
+            onClick={send}
+          >
             {sendLabel(reply, replyAppends)}
           </Button>
         </div>
