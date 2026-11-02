@@ -103,17 +103,21 @@ export function createThreadFeedGrouping() {
 function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
+    case "thinking":
       return false;
     case "guest-pending":
       return true;
     case "activity-group":
       return (
         (row.runId === null || row.runId === runId) &&
-        !row.activities.some((activity) => activity.projectedItem.item.type === "proposed_plan")
+        !row.activities.some(
+          (activity) =>
+            activity.live === true || activity.projectedItem.item.type === "proposed_plan",
+        )
       );
     case "work-toggle":
+      return !row.live && (row.runId === null || row.runId === runId);
     case "run-fold":
-    case "thinking":
     case "html-render":
     case "mcp-app":
       return row.runId === null || row.runId === runId;
