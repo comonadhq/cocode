@@ -23,16 +23,22 @@ import {
 
 const decodeAskQuestions = Schema.decodeSync(AskQuestionsInput);
 
-it("submits explicit recommendations and keeps own text distinct from an option id", () => {
+it("preserves option descriptions and submits distinct own answers [control:questionnaire-option-description]", () => {
   const input = decodeAskQuestions({
     questions: [
       {
         question: "Which scope?",
-        options: [{ label: "All", recommended: true }, { label: "One" }],
+        options: [
+          { label: "All", description: "Cover every thread.", recommended: true },
+          { label: "One" },
+        ],
       },
       {
         question: "Which letter?",
-        options: [{ label: "A", recommended: true }, { label: "B" }],
+        options: [
+          { label: "A", description: "Faster.\nUses more memory.", recommended: true },
+          { label: "B", description: "B" },
+        ],
       },
     ],
     defaults: ["Keep the draft."],
@@ -46,6 +52,16 @@ it("submits explicit recommendations and keeps own text distinct from an option 
   ]);
   const round = questionRoundFromRequest(questions, input.defaults ?? []);
   if (round === null) throw new Error("The stored questionnaire must render.");
+  expect(round.questions.map((question) => question.options)).toEqual([
+    [
+      { letter: "a", text: "All", description: "Cover every thread." },
+      { letter: "b", text: "One" },
+    ],
+    [
+      { letter: "a", text: "A", description: "Faster.\nUses more memory." },
+      { letter: "b", text: "B" },
+    ],
+  ]);
   expect(questionRoundSubmission(round, new Map([["Q2", { kind: "own", text: " a " }]]))).toEqual({
     kind: "ready",
     submission: {

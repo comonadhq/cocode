@@ -177,9 +177,10 @@ function QuestionRoundRow(props: {
               key={option.letter}
               letter={option.letter}
               text={option.text}
+              description={option.description}
               recommended={recommended}
               selected={answer?.kind === "option" && answer.letter === option.letter}
-              accessibilityLabel={`${labelPrefix}${option.letter}. ${option.text}${
+              accessibilityLabel={`${labelPrefix}${option.letter}. ${option.text}${option.description === undefined ? "" : `. ${option.description}`}${
                 recommended ? ", recommended" : ""
               }`}
               onPress={() => props.onPick({ kind: "option", letter: option.letter })}
@@ -214,6 +215,7 @@ function QuestionRoundRow(props: {
 function QuestionRoundChip(props: {
   readonly letter: string | null;
   readonly text: string;
+  readonly description?: string | undefined;
   readonly recommended: boolean;
   readonly selected: boolean;
   readonly accessibilityLabel: string;
@@ -247,14 +249,19 @@ function QuestionRoundChip(props: {
           </Text>
         </View>
       )}
-      <Text
-        className={cn(
-          "shrink font-cocode-medium text-sm",
-          props.selected ? "text-foreground" : "text-foreground-secondary",
+      <View className="shrink gap-1">
+        <Text
+          className={cn(
+            "font-cocode-medium text-sm",
+            props.selected ? "text-foreground" : "text-foreground-secondary",
+          )}
+        >
+          {props.text}
+        </Text>
+        {props.description === undefined ? null : (
+          <Text className="font-sans text-xs text-foreground-muted">{props.description}</Text>
         )}
-      >
-        {props.text}
-      </Text>
+      </View>
       {props.recommended ? (
         <View className="rounded-full bg-primary/10 px-1.5 py-0.5">
           <Text className="font-cocode-bold text-2xs text-primary-text">Recommended</Text>

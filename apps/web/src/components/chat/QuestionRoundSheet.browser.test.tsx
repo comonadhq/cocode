@@ -37,8 +37,25 @@ it("sends agree in one tap when every pick is the recommendation", async () => {
   expect(onReply.mock.calls).toEqual([["agree"]]);
 });
 
-it("submits a structured own answer with recommendations and defaults while preserving the composer", async () => {
+it("shows option descriptions and submits without changing the draft [control:questionnaire-description-render]", async () => {
   const onSubmit = vi.fn<(submission: QuestionnaireSubmission) => void>();
+  const [question, ...questions] = ROUND.questions;
+  const [option, secondOption, ...options] = question.options;
+  const round = {
+    ...ROUND,
+    hasDefaults: true,
+    questions: [
+      {
+        ...question,
+        options: [
+          { ...option, description: "Bounds memory during long sessions." },
+          secondOption,
+          ...options,
+        ],
+      },
+      ...questions,
+    ],
+  } satisfies QuestionRound;
   const draftTarget = DraftId.make("questionnaire-sheet-draft");
   const store = useComposerDraftStore.getState();
   using _draft = { [Symbol.dispose]: () => store.clearComposerContent(draftTarget) };
@@ -46,13 +63,17 @@ it("submits a structured own answer with recommendations and defaults while pres
   await using screen = await render(
     <QuestionRoundComposerContext value={draftTarget}>
       <QuestionRoundSheet
-        round={{ ...ROUND, hasDefaults: true }}
+        round={round}
         request={{ defaults: ["Keep the draft."], isResponding: false, disabled: false, onSubmit }}
       />
     </QuestionRoundComposerContext>,
   );
+  await expect.element(screen.getByText("Bounds memory during long sessions.")).toBeVisible();
   await expect.element(screen.getByText("Keep the draft.")).toBeVisible();
   const q1 = screen.getByRole("group", { name: "Q1. Which eviction policy?" });
+  await expect
+    .element(q1.getByRole("button", { name: /Bounds memory during long sessions\./ }))
+    .toHaveAttribute("aria-pressed", "true");
   await userEvent.click(q1.getByRole("button", { name: "Other" }));
   await userEvent.keyboard("a");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));

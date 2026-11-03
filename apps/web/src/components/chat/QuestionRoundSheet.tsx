@@ -249,13 +249,20 @@ function QuestionRoundRow({
               key={option.letter}
               choice={option.letter}
               picked={picked}
-              label={`${option.letter}. ${option.text}${recommended ? ", recommended" : ""}`}
+              label={`${option.letter}. ${option.text}${option.description === undefined ? "" : `. ${option.description}`}${recommended ? ", recommended" : ""}`}
               onPick={() => onPick({ kind: "option", letter: option.letter })}
             >
               <Badge size="sm" variant={picked ? "default" : "secondary"}>
                 {option.letter}
               </Badge>
-              <span className="min-w-0 wrap-anywhere">{option.text}</span>
+              <span className="flex min-w-0 flex-col gap-0.5 text-start">
+                <span className="wrap-anywhere">{option.text}</span>
+                {option.description === undefined ? null : (
+                  <span className="text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                    {option.description}
+                  </span>
+                )}
+              </span>
               {recommended ? (
                 <Badge size="sm" variant="info">
                   Rec

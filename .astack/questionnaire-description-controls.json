@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0001-questionnaire-identities-and-wording.md"],
+  "tests": [
+    "packages/shared/src/questionRound.test.ts",
+    "apps/web/src/components/chat/QuestionRoundSheet.browser.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "QUESTIONNAIRE-DESCRIPTION",
+      "controls": ["questionnaire-option-description", "questionnaire-description-render"]
+    }
+  ],
+  "exemptions": []
+}

@@ -326,8 +326,8 @@ describe("pending v2 questions", () => {
               title: "Which scope?",
               recommended: "a",
               options: [
-                { letter: "a", text: "All" },
-                { letter: "b", text: "One" },
+                { letter: "a", text: "All", description: "All callers" },
+                { letter: "b", text: "One", description: "This caller" },
               ],
             },
           ],

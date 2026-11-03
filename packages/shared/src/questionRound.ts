@@ -10,6 +10,7 @@ export interface QuestionRoundOption {
   readonly letter: string;
   /** The first sentence, without the letter, emphasis, code marks or a "(recommended)" marker. */
   readonly text: string;
+  readonly description?: string;
 }
 
 export interface QuestionRoundQuestion {
@@ -68,7 +69,11 @@ export function questionRoundFromRequest(
     const options: QuestionRoundOption[] = [];
     for (const option of question.options) {
       if (option.value === undefined) return null;
-      options.push({ letter: option.value, text: option.label });
+      options.push({
+        letter: option.value,
+        text: option.label,
+        ...(option.description === option.label ? {} : { description: option.description }),
+      });
     }
     const [first, second, ...rest] = options;
     if (first === undefined || second === undefined) return null;
