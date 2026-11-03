@@ -1,4 +1,5 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
+import { questionRoundRequestQuestions } from "@cocode/shared/questionRound";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -15,10 +16,12 @@ import {
   MessageId,
   NodeId,
   RuntimeRequestId,
+  runtimeRequestDelivery,
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2DomainEvent,
   ProjectId,
   type PullRequestDetail,
   type PullRequestComment,
@@ -64,6 +67,9 @@ import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -1294,21 +1300,774 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  const seedQuestionnaire = Effect.fn("runtimeLayerTest.seedQuestionnaire")(function* (
+    name: string,
+    worktreePath: string | null = process.cwd(),
+  ) {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`questionnaire:${name}`);
+    const providerSessionId = ProviderSessionId.make(`${threadId}:session`);
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`${threadId}:create`),
+      createdBy: "user",
+      creationSource: "web",
+      threadId,
+      projectId: ProjectId.make(`${threadId}:project`),
+      title: "Questionnaire",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath,
+    });
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:session-event`),
+          type: "provider-session.attached",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: providerSessionId,
+            driver,
+            providerInstanceId: modelSelection.instanceId,
+            status: "running",
+            cwd: process.cwd(),
+            model: modelSelection.model,
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+        },
+      ],
+    });
+    return {
+      type: "questionnaire.open" as const,
+      commandId: CommandId.make(`${threadId}:open`),
+      threadId,
+      requestId: RuntimeRequestId.make(`${threadId}:request`),
+      nodeId: NodeId.make(`${threadId}:node`),
+      turnItemId: TurnItemId.make(`${threadId}:item`),
+      providerSessionId,
+      runId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      questions: questionRoundRequestQuestions([
+        {
+          question: "Which approach?",
+          options: [{ label: "First", recommended: true }, { label: "Second" }],
+        },
+      ]),
+      defaults: ["Keep the draft"],
+    };
+  });
+
+  it.effect.each(["empty", "completed"] as const)(
+    "opens a background MCP questionnaire without creating or reopening a run (%s)",
+    (state) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const open = yield* seedQuestionnaire(`open:${state}`);
+        if (state === "completed") {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`${open.threadId}:message`),
+            threadId: open.threadId,
+            messageId: MessageId.make(`${open.threadId}:message`),
+            text: "Finish the parent work",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          const parent = yield* orchestrator.getThreadProjection(open.threadId);
+          const [run] = parent.runs;
+          const [providerThread] = parent.providerThreads;
+          if (run === undefined || providerThread === undefined) {
+            return yield* Effect.die("The completed parent must own a provider thread.");
+          }
+          const now = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${open.threadId}:completed`),
+                type: "run.updated",
+                threadId: open.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "completed", completedAt: now },
+              },
+              {
+                id: EventId.make(`${open.threadId}:background-caller`),
+                type: "provider-thread.updated",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: {
+                  ...providerThread,
+                  providerSessionId: open.providerSessionId,
+                  status: "idle",
+                  pendingBackgroundTasks: [{ kind: "subagent", taskId: "native-child" }],
+                },
+              },
+            ],
+          });
+          assert.deepEqual(
+            (yield* orchestrator.getThreadShell(open.threadId))?.pendingBackgroundTasks,
+            [
+              {
+                kind: "subagent",
+                taskId: "native-child",
+                providerInstanceId: modelSelection.instanceId,
+              },
+            ],
+          );
+        }
+        const before = yield* orchestrator.getThreadProjection(open.threadId);
+        yield* orchestrator.dispatch(open);
+        const after = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.deepEqual(after.runs, before.runs);
+        assert.deepInclude(after.runtimeRequests[0], {
+          id: open.requestId,
+          origin: "mcp_tool_call",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: open.providerSessionId },
+        });
+        assert.deepInclude(
+          after.nodes.find((node) => node.id === open.nodeId),
+          {
+            runId: null,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+          },
+        );
+        assert.deepInclude(
+          after.turnItems.find((item) => item.id === open.turnItemId),
+          {
+            type: "user_input_request",
+            runId: null,
+            status: "waiting",
+            questions: open.questions,
+            defaults: ["Keep the draft"],
+          },
+        );
+        assert.deepEqual(
+          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(open.commandId),
+          [],
+        );
+      }),
+  );
+
+  it.effect.each([
+    { phase: "preparing", linked: false, cancelPreparation: false },
+    { phase: "preparing", linked: false, cancelPreparation: true },
+    { phase: "running", linked: false, cancelPreparation: false },
+    { phase: "running", linked: true, cancelPreparation: false },
+  ] as const)(
+    "rejects a late MCP questionnaire after Stop reaches $phase work (linked: $linked, cancelled: $cancelPreparation)",
+    ({ phase, linked, cancelPreparation }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const open = yield* seedQuestionnaire(
+          `stopped-open:${phase}:${linked}:${cancelPreparation}`,
+          phase === "preparing" ? null : process.cwd(),
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${open.threadId}:parent`),
+          threadId: open.threadId,
+          messageId: MessageId.make(`${open.threadId}:parent`),
+          text: "Continue the parent work",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: phase === "preparing" ? "defer_start" : "start_immediately" },
+        });
+        const initial = yield* orchestrator.getThreadProjection(open.threadId);
+        const [run] = initial.runs;
+        const [providerThread] = initial.providerThreads;
+        const session = initial.providerSessions.find(
+          (candidate) => candidate.id === open.providerSessionId,
+        );
+        if (run === undefined || session === undefined) {
+          return yield* Effect.die("The caller must have its run and attached session.");
+        }
+        const now = yield* DateTime.now;
+        const providerTurnId = ProviderTurnId.make(`${open.threadId}:turn`);
+        const readySession = { ...session, status: "ready" as const };
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${open.threadId}:ready`),
+              type: "provider-session.updated",
+              threadId: open.threadId,
+              occurredAt: now,
+              payload: readySession,
+            },
+          ],
+        });
+        using _live = vi.spyOn(sessions, "get").mockReturnValue(
+          Effect.succeedSome({
+            instanceId: readySession.providerInstanceId,
+            driver: readySession.driver,
+            providerSessionId: readySession.id,
+            providerSession: readySession,
+            events: Stream.empty,
+            ensureThread: () => Effect.die("unused ensureThread"),
+            resumeThread: () => Effect.die("unused resumeThread"),
+            startTurn: () => Effect.die("unused startTurn"),
+            steerTurn: () => Effect.die("unused steerTurn"),
+            interruptTurn: () => Effect.die("the interrupt effect must remain undrained"),
+            respondToRuntimeRequest: () => Effect.die("unused respondToRuntimeRequest"),
+            readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
+            rollbackThread: () => Effect.die("unused rollbackThread"),
+            forkThread: () => Effect.die("unused forkThread"),
+          }),
+        );
+        if (phase === "running") {
+          if (run.rootNodeId === null || providerThread === undefined) {
+            return yield* Effect.die(
+              "The running caller must own a root node and provider thread.",
+            );
+          }
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${open.threadId}:running`),
+                type: "run.updated",
+                threadId: open.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "running", startedAt: now },
+              },
+              {
+                id: EventId.make(`${open.threadId}:owner`),
+                type: "provider-thread.updated",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: {
+                  ...providerThread,
+                  providerSessionId: open.providerSessionId,
+                  status: "active",
+                },
+              },
+              {
+                id: EventId.make(`${open.threadId}:turn`),
+                type: "provider-turn.updated",
+                threadId: open.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: providerTurnId,
+                  providerThreadId: providerThread.id,
+                  nodeId: run.rootNodeId,
+                  runAttemptId: run.activeAttemptId,
+                  nativeTurnRef: null,
+                  ordinal: 1,
+                  status: "running",
+                  startedAt: now,
+                  completedAt: null,
+                },
+              },
+            ],
+          });
+        }
+        const beforeStop = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.equal(beforeStop.runs[0]?.status, phase);
+        assert.equal((yield* orchestrator.getThreadShell(open.threadId))?.activeRunId, run.id);
+        if (cancelPreparation) {
+          yield* orchestrator.dispatch({
+            type: "thread.archive",
+            commandId: CommandId.make(`${open.threadId}:archive`),
+            threadId: open.threadId,
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.unarchive",
+            commandId: CommandId.make(`${open.threadId}:unarchive`),
+            threadId: open.threadId,
+          });
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${open.threadId}:surviving-session`),
+                type: "provider-session.attached",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: readySession,
+              },
+            ],
+          });
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make(`${open.threadId}:stop`),
+          threadId: open.threadId,
+        });
+        const stopped = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.equal(stopped.providerSessions[0]?.status, "ready");
+        if (phase === "preparing") {
+          assert.equal(stopped.runs[0]?.status, cancelPreparation ? "cancelled" : "interrupted");
+          if (cancelPreparation) {
+            assert.equal((yield* orchestrator.getThreadShell(open.threadId))?.activeRunId, null);
+            assert.equal(
+              stopped.turnItems.filter(
+                (item) => item.runId === run.id && item.type === "run_interrupt_request",
+              ).length,
+              0,
+            );
+          }
+        } else {
+          assert.equal(stopped.runs[0]?.status, "running");
+          assert.equal(
+            stopped.turnItems.filter(
+              (item) => item.runId === run.id && item.type === "run_interrupt_request",
+            ).length,
+            1,
+          );
+        }
+        const late = yield* orchestrator
+          .dispatch({
+            ...open,
+            runId: linked ? run.id : null,
+            providerThreadId: linked ? (providerThread?.id ?? null) : null,
+            providerTurnId: linked ? providerTurnId : null,
+          })
+          .pipe(Effect.result);
+        assert.equal(late._tag, "Failure");
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(open.threadId)).runtimeRequests,
+          [],
+        );
+        assert.deepEqual(
+          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(open.commandId),
+          [],
+        );
+      }),
+  );
+
+  it.effect.each([
+    { kind: "own", text: "a" },
+    { kind: "option", optionId: "a" },
+  ] as const)("records the canonical MCP $kind answer once without provider delivery", (answer) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const open = yield* seedQuestionnaire(`answer:${answer.kind}`);
+      yield* orchestrator.dispatch(open);
+      const command = {
+        type: "runtime-request.respond" as const,
+        commandId: CommandId.make(`${open.threadId}:answer`),
+        threadId: open.threadId,
+        requestId: open.requestId,
+        questionnaireAnswer: { answers: { Q1: answer }, defaultsAccepted: true },
+      };
+      yield* orchestrator.dispatch(command);
+      const answered = yield* orchestrator.getThreadProjection(open.threadId);
+      const answers = { Q1: { ...answer, answers: [answer.kind === "own" ? "a" : "First"] } };
+      assert.deepInclude(answered.runtimeRequests[0], {
+        origin: "mcp_tool_call",
+        status: "resolved",
+        questionnaireAnswer: command.questionnaireAnswer,
+        answers,
+      });
+      assert.equal(answered.nodes.find((node) => node.id === open.nodeId)?.status, "completed");
+      assert.deepInclude(
+        answered.turnItems.find((item) => item.id === open.turnItemId),
+        {
+          status: "completed",
+          questionAnswer: {
+            requestId: open.requestId,
+            answers,
+            attachmentsByQuestionId: {},
+            questionTextById: { Q1: "Which approach?" },
+          },
+        },
+      );
+      assert.lengthOf(answered.runs, 0);
+      assert.lengthOf(answered.messages, 0);
+      assert.deepEqual(
+        yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(command.commandId),
+        [],
+      );
+      const duplicate = yield* orchestrator
+        .dispatch({
+          ...command,
+          commandId: CommandId.make(`${open.threadId}:duplicate`),
+        })
+        .pipe(Effect.result);
+      assert.equal(duplicate._tag, "Failure");
+      assert.deepEqual(yield* orchestrator.getThreadProjection(open.threadId), answered);
+    }),
+  );
+
+  it.effect(
+    "requires canonical MCP answers and explicit defaults before closing unanswered requests",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const open = yield* seedQuestionnaire("validation");
+        yield* orchestrator.dispatch(open);
+        for (const [index, response] of [
+          { answers: { Q1: "a" } },
+          {
+            questionnaireAnswer: {
+              answers: { Q1: { kind: "option" as const, optionId: "missing" } },
+              defaultsAccepted: true,
+            },
+          },
+          {
+            questionnaireAnswer: {
+              answers: {
+                Q1: { kind: "own" as const, text: "a" },
+                extra: { kind: "own" as const, text: "b" },
+              },
+              defaultsAccepted: true,
+            },
+          },
+          { questionnaireAnswer: { answers: {}, defaultsAccepted: true } },
+          {
+            questionnaireAnswer: {
+              answers: { Q1: { kind: "option" as const, optionId: "a" } },
+              defaultsAccepted: false,
+            },
+          },
+        ].entries()) {
+          const invalid = yield* orchestrator
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId: CommandId.make(`${open.threadId}:invalid:${index}`),
+              threadId: open.threadId,
+              requestId: open.requestId,
+              ...response,
+            })
+            .pipe(Effect.result);
+          assert.equal(invalid._tag, "Failure");
+          if (invalid._tag === "Failure" && index === 0) {
+            assert.include(String(invalid.failure.cause), "Update your CoCode client");
+          }
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(open.threadId)).runtimeRequests[0]?.status,
+            "pending",
+          );
+        }
+        yield* orchestrator.dispatch({
+          type: "questionnaire.close",
+          commandId: CommandId.make(`${open.threadId}:expire`),
+          threadId: open.threadId,
+          requestId: open.requestId,
+          outcome: "expired",
+        });
+        const expired = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.deepInclude(expired.runtimeRequests[0], {
+          origin: "mcp_tool_call",
+          status: "expired",
+          responseCapability: {
+            type: "not_resumable",
+            reason: "The questionnaire expired before an answer was recorded.",
+          },
+        });
+        assert.equal(expired.nodes.find((node) => node.id === open.nodeId)?.status, "interrupted");
+        assert.equal(
+          expired.turnItems.find((item) => item.id === open.turnItemId)?.status,
+          "interrupted",
+        );
+        const cancelled = yield* seedQuestionnaire("cancelled");
+        yield* orchestrator.dispatch(cancelled);
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${cancelled.threadId}:cancel`),
+          threadId: cancelled.threadId,
+          requestId: cancelled.requestId,
+          decision: "cancel",
+        });
+        const closed = yield* orchestrator.getThreadProjection(cancelled.threadId);
+        assert.equal(closed.runtimeRequests[0]?.status, "resolved");
+        assert.equal(closed.runtimeRequests[0]?.decision, "cancel");
+        assert.equal(closed.runtimeRequests[0]?.questionnaireAnswer, undefined);
+        assert.equal(
+          closed.nodes.find((node) => node.id === cancelled.nodeId)?.status,
+          "cancelled",
+        );
+        assert.equal(
+          closed.turnItems.find((item) => item.id === cancelled.turnItemId)?.status,
+          "cancelled",
+        );
+        assert.lengthOf(closed.messages, 0);
+        assert.deepEqual(
+          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+            CommandId.make(`${cancelled.threadId}:cancel`),
+          ),
+          [],
+        );
+      }),
+  );
+
+  it.effect.each([
+    { type: "thread.stop", status: "interrupted" },
+    { type: "thread.delete", status: "cancelled" },
+  ] as const)("closes the background MCP request, node and card on $type", ({ type, status }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const open = yield* seedQuestionnaire(type);
+      yield* orchestrator.dispatch(open);
+      yield* orchestrator.dispatch({
+        type,
+        commandId: CommandId.make(`${open.threadId}:end`),
+        threadId: open.threadId,
+      });
+      const closed = yield* orchestrator.getThreadProjection(open.threadId);
+      assert.equal(closed.runtimeRequests[0]?.status, "cancelled");
+      assert.equal(closed.runtimeRequests[0]?.responseCapability.type, "not_resumable");
+      assert.equal(closed.nodes.find((node) => node.id === open.nodeId)?.status, status);
+      assert.equal(closed.turnItems.find((item) => item.id === open.turnItemId)?.status, status);
+      assert.lengthOf(closed.runs, 0);
+      assert.lengthOf(closed.messages, 0);
+    }),
+  );
+
+  const questionnaireCleanupEvents = (
+    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    name: string,
+    status: "cancelled" | "expired",
+    nodeStatus: "cancelled" | "failed" | "interrupted",
+  ): ReadonlyArray<OrchestrationV2DomainEvent> =>
+    events.map((event) => {
+      const id = EventId.make(`${name}:${event.id}`);
+      switch (event.type) {
+        case "runtime-request.updated":
+          return {
+            ...event,
+            id,
+            payload: {
+              ...event.payload,
+              status,
+              resolvedAt: event.occurredAt,
+              responseCapability: { type: "not_resumable", reason: "Caller stopped." },
+            },
+          };
+        case "node.updated":
+          return {
+            ...event,
+            id,
+            payload: { ...event.payload, status: nodeStatus, completedAt: event.occurredAt },
+          };
+        case "turn-item.updated":
+          return {
+            ...event,
+            id,
+            payload: {
+              ...event.payload,
+              status: nodeStatus,
+              completedAt: event.occurredAt,
+              updatedAt: event.occurredAt,
+            },
+          };
+        default:
+          return { ...event, id };
+      }
+    });
+
+  it.effect.each([
+    { writer: "write", status: "cancelled", nodeStatus: "failed" },
+    { writer: "writeWithEffects", status: "expired", nodeStatus: "interrupted" },
+    { writer: "commitCommand", status: "cancelled", nodeStatus: "cancelled" },
+    { writer: "writeIfRunCurrent", status: "expired", nodeStatus: "cancelled" },
+    { writer: "writeIfProviderThreadOwner", status: "cancelled", nodeStatus: "failed" },
+    { writer: "writeIfProviderThreadUnchanged", status: "expired", nodeStatus: "interrupted" },
+  ] as const)(
+    "preserves the committed MCP request, node and history against stale $writer cleanup",
+    ({ writer, status, nodeStatus }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const open = yield* seedQuestionnaire(`stale:${writer}`);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${open.threadId}:parent`),
+          threadId: open.threadId,
+          messageId: MessageId.make(`${open.threadId}:parent`),
+          text: "Continue parent work",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const opened = yield* orchestrator.dispatch(open);
+        const stale = questionnaireCleanupEvents(
+          opened.storedEvents.map((stored) => stored.event),
+          writer,
+          status,
+          nodeStatus,
+        );
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${open.threadId}:answer`),
+          threadId: open.threadId,
+          requestId: open.requestId,
+          questionnaireAnswer: {
+            answers: { Q1: { kind: "own", text: "a" } },
+            defaultsAccepted: true,
+          },
+        });
+        const answered = yield* orchestrator.getThreadProjection(open.threadId);
+        const [run] = answered.runs;
+        const [providerThread] = answered.providerThreads;
+        if (
+          run === undefined ||
+          run.activeAttemptId === null ||
+          providerThread === undefined ||
+          providerThread.lastRunOrdinal === null
+        ) {
+          return yield* Effect.die("The parent run must own a provider attempt.");
+        }
+        const commandId = CommandId.make(`${open.threadId}:cleanup`);
+        switch (writer) {
+          case "write":
+            yield* eventSink.write({ commandId, events: stale });
+            break;
+          case "writeWithEffects":
+            yield* eventSink.writeWithEffects({ commandId, events: stale, effects: [] });
+            break;
+          case "commitCommand":
+            yield* eventSink.commitCommand({
+              commandId,
+              threadId: open.threadId,
+              commandType: "questionnaire.close",
+              acceptedAt: yield* DateTime.now,
+              events: stale,
+              effects: [],
+            });
+            break;
+          case "writeIfRunCurrent":
+            yield* eventSink.writeIfRunCurrent({
+              commandId,
+              threadId: open.threadId,
+              runId: run.id,
+              activeAttemptId: run.activeAttemptId,
+              expectedStatus: run.status,
+              events: stale,
+            });
+            break;
+          case "writeIfProviderThreadOwner":
+            yield* eventSink.writeIfProviderThreadOwner({
+              commandId,
+              providerThreadId: providerThread.id,
+              runId: run.id,
+              activeAttemptId: run.activeAttemptId,
+              expectedLastRunOrdinal: providerThread.lastRunOrdinal,
+              events: stale,
+            });
+            break;
+          case "writeIfProviderThreadUnchanged":
+            yield* eventSink.writeIfProviderThreadUnchanged({
+              expected: providerThread,
+              events: stale,
+            });
+            break;
+          default: {
+            const unhandled: never = writer;
+            return unhandled;
+          }
+        }
+        const afterCleanup = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.deepEqual(afterCleanup.runtimeRequests, answered.runtimeRequests);
+        assert.deepEqual(afterCleanup.nodes, answered.nodes);
+        assert.deepEqual(afterCleanup.turnItems, answered.turnItems);
+        assert.deepEqual(
+          yield* eventSink.readByCommandId({ commandId }).pipe(Stream.runCollect),
+          [],
+        );
+        yield* orchestrator.dispatch({
+          type: "questionnaire.close",
+          commandId: CommandId.make(`${open.threadId}:close`),
+          threadId: open.threadId,
+          requestId: open.requestId,
+          outcome: "interrupted",
+        });
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(open.threadId)).runtimeRequests,
+          answered.runtimeRequests,
+        );
+      }),
+  );
+
+  it.effect("rejects an MCP answer when caller interruption wins its persistence transaction", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const open = yield* seedQuestionnaire("answer-race");
+      const opened = yield* orchestrator.dispatch(open);
+      const interruption = questionnaireCleanupEvents(
+        opened.storedEvents.map((stored) => stored.event),
+        "release-race",
+        "cancelled",
+        "interrupted",
+      );
+      const command = {
+        type: "runtime-request.respond" as const,
+        commandId: CommandId.make(`${open.threadId}:answer`),
+        threadId: open.threadId,
+        requestId: open.requestId,
+        questionnaireAnswer: {
+          answers: { Q1: { kind: "own" as const, text: "a" } },
+          defaultsAccepted: true,
+        },
+      };
+      const commit = eventSink.commitCommand;
+      using _race = vi
+        .spyOn(eventSink, "commitCommand")
+        .mockImplementation((input) =>
+          input.commandId === command.commandId
+            ? eventSink.write({ events: interruption }).pipe(Effect.andThen(commit(input)))
+            : commit(input),
+        );
+      const result = yield* orchestrator.dispatch(command).pipe(Effect.result);
+      assert.equal(result._tag, "Failure");
+      const after = yield* orchestrator.getThreadProjection(open.threadId);
+      assert.equal(after.runtimeRequests[0]?.status, "cancelled");
+      assert.equal(after.runtimeRequests[0]?.questionnaireAnswer, undefined);
+      assert.equal(after.nodes.find((node) => node.id === open.nodeId)?.status, "interrupted");
+      assert.equal(
+        after.turnItems.find((item) => item.id === open.turnItemId)?.status,
+        "interrupted",
+      );
+      const repeated = yield* orchestrator.dispatch(command).pipe(Effect.result);
+      assert.equal(repeated._tag, "Failure");
+      if (repeated._tag === "Failure")
+        assert.equal(repeated.failure._tag, "OrchestratorCommandPreviouslyRejectedError");
+      assert.deepEqual(
+        yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(Stream.runCollect),
+        [],
+      );
+      assert.deepEqual(
+        yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(command.commandId),
+        [],
+      );
+    }),
+  );
+
   const seedPendingQuestion = Effect.fnUntraced(function* (
     threadId: ThreadId,
     runId: RunId | null,
     responseCapability: OrchestrationV2RuntimeRequest["responseCapability"],
+    prefix: string = threadId,
   ) {
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const requestId = RuntimeRequestId.make(`${threadId}:request`);
-    const nodeId = NodeId.make(`${threadId}:node`);
-    const itemId = TurnItemId.make(`${threadId}:item`);
+    const requestId = RuntimeRequestId.make(`${prefix}:request`);
+    const nodeId = NodeId.make(`${prefix}:node`);
+    const itemId = TurnItemId.make(`${prefix}:item`);
     yield* eventSink.write({
-      commandId: CommandId.make(`${threadId}:seed`),
+      commandId: CommandId.make(`${prefix}:seed`),
       events: [
         {
-          id: EventId.make(`${threadId}:node-event`),
+          id: EventId.make(`${prefix}:node-event`),
           type: "node.updated",
           threadId,
           nodeId,
@@ -1332,7 +2091,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           },
         },
         {
-          id: EventId.make(`${threadId}:request-event`),
+          id: EventId.make(`${prefix}:request-event`),
           type: "runtime-request.updated",
           threadId,
           nodeId,
@@ -1350,7 +2109,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           },
         },
         {
-          id: EventId.make(`${threadId}:item-event`),
+          id: EventId.make(`${prefix}:item-event`),
           type: "turn-item.updated",
           threadId,
           nodeId,
@@ -1395,6 +2154,170 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     });
     return { requestId, nodeId, itemId };
   });
+
+  it.effect("keeps an MCP questionnaire pending when its parent provider turn ends", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2.pipe(
+        Effect.provide(
+          ProviderEventIngestor.layer.pipe(
+            Layer.provide(IdAllocator.layer),
+            Layer.provide(layerTestProviderInstanceRegistry),
+            Layer.provide(GitVcsDriver.layer.pipe(Layer.provide(layerVcsDriverRegistryTest))),
+            Layer.provide(layerServerConfig),
+            Layer.provide(layerPlatformTest),
+          ),
+        ),
+      );
+      const open = yield* seedQuestionnaire("parent-terminal");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${open.threadId}:parent`),
+        threadId: open.threadId,
+        messageId: MessageId.make(`${open.threadId}:parent`),
+        text: "Ask during the parent turn",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const starting = yield* orchestrator.getThreadProjection(open.threadId);
+      const [run] = starting.runs;
+      const [providerThread] = starting.providerThreads;
+      if (run === undefined || run.rootNodeId === null || providerThread === undefined) {
+        return yield* Effect.die("The parent must have a provider thread and a root node.");
+      }
+      const now = yield* DateTime.now;
+      const providerTurnId = ProviderTurnId.make(`${open.threadId}:turn`);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${open.threadId}:running`),
+            type: "run.updated",
+            threadId: open.threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "running", startedAt: now },
+          },
+          {
+            id: EventId.make(`${open.threadId}:owner`),
+            type: "provider-thread.updated",
+            threadId: open.threadId,
+            occurredAt: now,
+            payload: {
+              ...providerThread,
+              providerSessionId: open.providerSessionId,
+              status: "active",
+            },
+          },
+          {
+            id: EventId.make(`${open.threadId}:turn`),
+            type: "provider-turn.updated",
+            threadId: open.threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: providerTurnId,
+              providerThreadId: providerThread.id,
+              nodeId: run.rootNodeId,
+              runAttemptId: run.activeAttemptId,
+              nativeTurnRef: null,
+              ordinal: 1,
+              status: "running",
+              startedAt: now,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        ...open,
+        runId: run.id,
+        providerThreadId: providerThread.id,
+        providerTurnId,
+      });
+      const native = yield* seedPendingQuestion(
+        open.threadId,
+        run.id,
+        { type: "live", providerSessionId: open.providerSessionId },
+        `${open.threadId}:native`,
+      );
+      const before = yield* orchestrator.getThreadProjection(open.threadId);
+      const request = before.runtimeRequests.find((candidate) => candidate.id === native.requestId);
+      const node = before.nodes.find((candidate) => candidate.id === native.nodeId);
+      const item = before.turnItems.find((candidate) => candidate.id === native.itemId);
+      if (request === undefined || node === undefined || item === undefined) {
+        return yield* Effect.die("The native question must have its request, node and item.");
+      }
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${open.threadId}:native-request-turn`),
+            type: "runtime-request.updated",
+            threadId: open.threadId,
+            occurredAt: now,
+            payload: { ...request, providerTurnId },
+          },
+          {
+            id: EventId.make(`${open.threadId}:native-node-turn`),
+            type: "node.updated",
+            threadId: open.threadId,
+            occurredAt: now,
+            payload: { ...node, providerTurnId },
+          },
+          {
+            id: EventId.make(`${open.threadId}:native-item-turn`),
+            type: "turn-item.updated",
+            threadId: open.threadId,
+            occurredAt: now,
+            payload: { ...item, providerTurnId },
+          },
+        ],
+      });
+      yield* ingestor.ingestNormalized({
+        providerSessionId: open.providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+        threadId: open.threadId,
+        runId: run.id,
+        event: {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: providerThread.id,
+          providerTurnId,
+          runOrdinal: 1,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        },
+      });
+      const after = yield* orchestrator.getThreadProjection(open.threadId);
+      assert.equal(
+        after.runtimeRequests.find((candidate) => candidate.id === native.requestId)?.status,
+        "cancelled",
+      );
+      assert.equal(
+        after.nodes.find((candidate) => candidate.id === native.nodeId)?.status,
+        "cancelled",
+      );
+      assert.equal(
+        after.turnItems.find((candidate) => candidate.id === native.itemId)?.status,
+        "cancelled",
+      );
+      assert.equal(
+        after.runtimeRequests.find((candidate) => candidate.id === open.requestId)?.status,
+        "pending",
+      );
+      assert.equal(
+        after.nodes.find((candidate) => candidate.id === open.nodeId)?.status,
+        "waiting",
+      );
+      assert.equal(
+        after.turnItems.find((candidate) => candidate.id === open.turnItemId)?.status,
+        "waiting",
+      );
+    }),
+  );
 
   it.effect.each([
     { trigger: "startup", scope: "run" },
@@ -1509,7 +2432,27 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             },
           ],
         });
+        const mcpOpen = yield* seedQuestionnaire(`recovery:${trigger}:${scope}`);
+        yield* orchestrator.dispatch(mcpOpen);
         yield* recovery.reconcile(trigger);
+        const mcp = yield* orchestrator.getThreadProjection(mcpOpen.threadId);
+        assert.equal(
+          mcp.runtimeRequests[0]?.status,
+          trigger === "startup" ? "expired" : "cancelled",
+        );
+        assert.equal(mcp.runtimeRequests[0]?.responseCapability.type, "not_resumable");
+        assert.equal(
+          mcp.runtimeRequests[0] === undefined
+            ? null
+            : runtimeRequestDelivery(mcp.runtimeRequests[0]),
+          "mcp_tool_call",
+        );
+        assert.equal(mcp.nodes.find((node) => node.id === mcpOpen.nodeId)?.status, "cancelled");
+        assert.equal(
+          mcp.turnItems.find((item) => item.id === mcpOpen.turnItemId)?.status,
+          "cancelled",
+        );
+        assert.lengthOf(mcp.runs, 0);
         const recovered = yield* orchestrator.getThreadProjection(threadId);
         if (scope === "run") {
           assert.equal(recovered.runs[0]?.status, "cancelled");

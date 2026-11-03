@@ -1044,6 +1044,9 @@ function ThreadRouteContent(
           activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
           activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
           respondingUserInputId={requests.respondingUserInputId}
+          pendingQuestionnaires={requests.pendingQuestionnaires}
+          respondingQuestionnaireIds={requests.respondingQuestionnaireIds}
+          onRespondToQuestionnaire={requests.onRespondToQuestionnaire}
           connectionStateLabel={routeConnectionState}
           threadSyncStatus={selectedThreadDetailState.status}
           historyControls={historyControls}

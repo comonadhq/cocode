@@ -1,4 +1,5 @@
 import * as Dialog from "../components/ui/Dialog";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import { useServerConfigs } from "./entities";
 import {
   questionAttachmentDraftKey,
@@ -49,7 +50,11 @@ import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 
-const EMPTY_PENDING_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
+const EMPTY_PENDING_REQUESTS: PendingThreadRequests = {
+  approvals: [],
+  userInputs: [],
+  questionnaires: [],
+};
 
 const userInputDraftsByRequestKeyAtom = Atom.make<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
@@ -157,7 +162,7 @@ function collectAnsweredRequestDrafts(
   pruneResolvedRequestDrafts(
     environmentId,
     threadId,
-    [...current.approvals, ...current.userInputs]
+    [...current.approvals, ...current.userInputs, ...current.questionnaires]
       .map((request) => request.requestId)
       .filter((requestId) => requestId !== answeredRequestId),
   );
@@ -182,6 +187,11 @@ export function useSelectedThreadRequests() {
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);
+  const [respondingQuestionnaireIds, setRespondingQuestionnaireIds] = useState<RuntimeRequestId[]>(
+    [],
+  );
+  const pendingQuestionnaires =
+    pendingRequests?.questionnaires ?? EMPTY_PENDING_REQUESTS.questionnaires;
 
   const activePendingApprovals = pendingRequests?.approvals ?? EMPTY_PENDING_REQUESTS.approvals;
   const activePendingApproval = activePendingApprovals[0] ?? null;
@@ -433,8 +443,46 @@ export function useSelectedThreadRequests() {
     return result;
   };
 
+  const onRespondToQuestionnaire = async (
+    requestId: RuntimeRequestId,
+    questionnaireAnswer: QuestionnaireSubmission,
+  ) => {
+    if (
+      !selectedThreadShell ||
+      !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope) ||
+      pendingQuestionnaires.find((request) => request.requestId === requestId)
+        ?.responseCapability !== "live"
+    )
+      return;
+    const responseKey = userInputDraftKey(
+      selectedThreadShell.environmentId,
+      selectedThreadShell.id,
+      requestId,
+    );
+    if (userInputResponsesInFlight.current.has(responseKey)) return;
+    userInputResponsesInFlight.current.add(responseKey);
+    setRespondingQuestionnaireIds((current) => [...current, requestId]);
+    const result = await respondToUserInput({
+      environmentId: selectedThreadShell.environmentId,
+      input: { threadId: selectedThreadShell.id, requestId, questionnaireAnswer },
+    });
+    userInputResponsesInFlight.current.delete(responseKey);
+    setRespondingQuestionnaireIds((current) => current.filter((id) => id !== requestId));
+    if (result._tag === "Success") {
+      collectAnsweredRequestDrafts(
+        selectedThreadShell.environmentId,
+        selectedThreadShell.id,
+        requestId,
+      );
+    }
+    return result;
+  };
+
   return {
     activePendingApproval,
+    pendingQuestionnaires,
+    respondingQuestionnaireIds,
+    onRespondToQuestionnaire,
     activePendingApprovals,
     activePendingUserInput,
     activePendingUserInputDrafts,

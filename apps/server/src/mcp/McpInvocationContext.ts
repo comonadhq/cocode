@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { formatThreadLink } from "@cocode/shared/threadLinks";
+import type { QuestionnaireCancellation } from "../orchestration-v2/QuestionnaireService.ts";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -126,6 +127,11 @@ export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
 >()("cocode/mcp/McpInvocationContext") {}
+
+export class McpInvocationCancellation extends Context.Service<
+  McpInvocationCancellation,
+  QuestionnaireCancellation
+>()("cocode/mcp/McpInvocationContext/McpInvocationCancellation") {}
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.

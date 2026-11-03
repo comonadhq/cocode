@@ -1,4 +1,4 @@
-import { pendingGuestMessageCount } from "@cocode/contracts";
+import { pendingGuestMessageCount, runtimeRequestDelivery } from "@cocode/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
@@ -4755,7 +4755,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             const runtimeRequests = (yield* decodeRows(
               decodeRuntimeRequestPayload,
               threadId,
-            )(rows)).filter((request) => request.responseCapability.type !== "message");
+            )(rows)).filter(
+              (request) =>
+                runtimeRequestDelivery(request) !== "message" &&
+                runtimeRequestDelivery(request) !== "mcp_tool_call",
+            );
             if (runtimeRequests.length === 0) return { runtimeRequests, nodes: [], turnItems: [] };
             const nodeRows = yield* sql<PayloadRow>`
           SELECT payload_json FROM orchestration_v2_projection_nodes

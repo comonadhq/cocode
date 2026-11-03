@@ -1,4 +1,5 @@
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -57,7 +58,7 @@ const usePendingUserInputAnswers = create<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >(() => ({}));
 const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
-const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
+const NO_PENDING_REQUESTS = { approvals: [], userInputs: [], questionnaires: [] } as const;
 const NO_PENDING_APPROVALS: ReturnType<typeof derivePendingApprovals> = [];
 const NO_PENDING_USER_INPUTS: ReturnType<typeof derivePendingUserInputs> = [];
 
@@ -294,6 +295,37 @@ export function usePendingThreadRequests(input: {
   };
   const onRespondToApprovalStable = useStableCallback(onRespondToApproval);
 
+  const onRespondToQuestionnaire = async (
+    requestId: RuntimeRequestId,
+    questionnaireAnswer: QuestionnaireSubmission,
+  ) => {
+    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+      return;
+    const pending = pendingRequests.questionnaires.find(
+      (request) => request.requestId === requestId,
+    );
+    if (pending?.responseCapability !== "live") return;
+    const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
+    if (userInputResponsesInFlight.current.has(responseKey)) return;
+    userInputResponsesInFlight.current.add(responseKey);
+    setRespondingUserInputRequestIds((current) => [...current, requestId]);
+    const result = await respondToThreadUserInput({
+      environmentId,
+      input: { threadId: activeThreadId, requestId, questionnaireAnswer },
+    });
+    userInputResponsesInFlight.current.delete(responseKey);
+    setRespondingUserInputRequestIds((current) => current.filter((id) => id !== requestId));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setThreadError(
+        activeThreadId,
+        error instanceof Error ? error.message : "Failed to submit the questionnaire.",
+      );
+    }
+    return result;
+  };
+  const onRespondToQuestionnaireStable = useStableCallback(onRespondToQuestionnaire);
+
   const onRespondToUserInput = async (
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
@@ -491,6 +523,9 @@ export function usePendingThreadRequests(input: {
   return {
     pendingApprovals,
     pendingUserInputs,
+    pendingQuestionnaires: pendingRequests.questionnaires,
+    respondingQuestionnaireRequestIds: respondingUserInputRequestIds,
+    onRespondToQuestionnaire: onRespondToQuestionnaireStable,
     activePendingApproval,
     activePendingUserInput,
     activePendingDraftAnswers,

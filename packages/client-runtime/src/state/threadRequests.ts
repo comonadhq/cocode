@@ -10,6 +10,8 @@ import type {
   ProviderRequestKind,
   RuntimeRequestId,
 } from "@cocode/contracts";
+import { runtimeRequestDelivery } from "@cocode/contracts";
+import { questionRoundFromRequest, type QuestionRound } from "@cocode/shared/questionRound";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
@@ -86,6 +88,14 @@ export interface ThreadPendingUserInput {
 export interface PendingThreadRequests {
   readonly approvals: ReadonlyArray<ThreadPendingApproval>;
   readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
+  readonly questionnaires: ReadonlyArray<ThreadPendingQuestionnaire>;
+}
+
+export interface ThreadPendingQuestionnaire {
+  readonly requestId: RuntimeRequestId;
+  readonly defaults: ReadonlyArray<string>;
+  readonly round: QuestionRound | null;
+  readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
 }
 
 export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?: string }>(
@@ -226,6 +236,7 @@ export function derivePendingThreadRequests(
 ): PendingThreadRequests {
   const approvals: ThreadPendingApproval[] = [];
   const userInputs: ThreadPendingUserInput[] = [];
+  const questionnaires: ThreadPendingQuestionnaire[] = [];
 
   for (const request of projection.runtimeRequests) {
     if (request.status !== "pending") continue;
@@ -236,6 +247,16 @@ export function derivePendingThreadRequests(
           candidate.type === "user_input_request" && candidate.requestId === request.id,
       );
       if (item === undefined || item.type !== "user_input_request") continue;
+      if (runtimeRequestDelivery(request) === "mcp_tool_call") {
+        const defaults = item.defaults ?? [];
+        questionnaires.push({
+          requestId: request.id,
+          defaults,
+          round: questionRoundFromRequest(item.questions, defaults),
+          responseCapability,
+        });
+        continue;
+      }
       userInputs.push({
         requestId: request.id,
         createdAt: DateTime.formatIso(request.createdAt),
@@ -276,7 +297,7 @@ export function derivePendingThreadRequests(
     });
   }
 
-  return { approvals, userInputs };
+  return { approvals, userInputs, questionnaires };
 }
 
 export function createQuestionHistoryProjector<

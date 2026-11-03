@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as Schema from "effect/Schema";
+import { AskQuestionsInput } from "@cocode/contracts/questionnaireMcp";
 
 import {
   formatQuestionRoundReply,
@@ -7,6 +9,10 @@ import {
   questionRoundReplyAfterDraft,
   questionRoundReplyAppends,
   questionRoundSendLabel,
+  questionRoundRequestQuestions,
+  questionRoundFromRequest,
+  questionRoundSubmission,
+  validateQuestionRoundSubmission,
   withQuestionRoundLineBreaks,
   type QuestionRound,
   type QuestionRoundAnswer,
@@ -14,6 +20,98 @@ import {
   type QuestionRoundPick,
   type QuestionRoundQuestion,
 } from "./questionRound.ts";
+
+const decodeAskQuestions = Schema.decodeSync(AskQuestionsInput);
+
+it("preserves option descriptions and submits distinct own answers [control:questionnaire-option-description]", () => {
+  const input = decodeAskQuestions({
+    questions: [
+      {
+        question: "Which scope?",
+        options: [
+          { label: "All", description: "Cover every thread.", recommended: true },
+          { label: "One" },
+        ],
+      },
+      {
+        question: "Which letter?",
+        options: [
+          { label: "A", description: "Faster.\nUses more memory.", recommended: true },
+          { label: "B", description: "B" },
+        ],
+      },
+    ],
+    defaults: ["Keep the draft."],
+  });
+  const questions = questionRoundRequestQuestions(input.questions);
+  expect(
+    questions.map((question) => [question.id, ...question.options.map((o) => o.value)]),
+  ).toEqual([
+    ["Q1", "a", "b"],
+    ["Q2", "a", "b"],
+  ]);
+  const round = questionRoundFromRequest(questions, input.defaults ?? []);
+  if (round === null) throw new Error("The stored questionnaire must render.");
+  expect(round.questions.map((question) => question.options)).toEqual([
+    [
+      { letter: "a", text: "All", description: "Cover every thread." },
+      { letter: "b", text: "One" },
+    ],
+    [
+      { letter: "a", text: "A", description: "Faster.\nUses more memory." },
+      { letter: "b", text: "B" },
+    ],
+  ]);
+  expect(questionRoundSubmission(round, new Map([["Q2", { kind: "own", text: " a " }]]))).toEqual({
+    kind: "ready",
+    submission: {
+      answers: { Q1: { kind: "option", optionId: "a" }, Q2: { kind: "own", text: "a" } },
+      defaultsAccepted: true,
+    },
+  });
+  expect(questionRoundSubmission(round, new Map())).toEqual({
+    kind: "ready",
+    submission: {
+      answers: { Q1: { kind: "option", optionId: "a" }, Q2: { kind: "option", optionId: "a" } },
+      defaultsAccepted: true,
+    },
+  });
+});
+
+it("rejects stale question and option ids and requires acceptance of listed defaults", () => {
+  const input = decodeAskQuestions({
+    questions: [{ question: "Scope?", options: [{ label: "All" }, { label: "One" }] }],
+  });
+  const questions = questionRoundRequestQuestions(input.questions);
+  expect(
+    validateQuestionRoundSubmission(questions, [], {
+      answers: { Q2: { kind: "option", optionId: "a" } },
+      defaultsAccepted: false,
+    }),
+  ).toEqual({ kind: "invalid", reason: "unknown_question" });
+  expect(
+    validateQuestionRoundSubmission(questions, [], {
+      answers: { Q1: { kind: "option", optionId: "z" } },
+      defaultsAccepted: false,
+    }),
+  ).toEqual({ kind: "invalid", reason: "unknown_option" });
+  expect(
+    validateQuestionRoundSubmission(questions, ["Keep the draft."], {
+      answers: { Q1: { kind: "own", text: "a" } },
+      defaultsAccepted: false,
+    }),
+  ).toEqual({ kind: "invalid", reason: "defaults_not_accepted" });
+  expect(
+    validateQuestionRoundSubmission(questions, ["Keep the draft."], {
+      answers: { Q1: { kind: "own", text: "a" } },
+      defaultsAccepted: true,
+    }),
+  ).toEqual({
+    kind: "valid",
+    answers: [{ questionId: "Q1", question: "Scope?", answer: { kind: "own", text: "a" } }],
+    acceptedDefaults: ["Keep the draft."],
+  });
+});
 
 function summarize(round: QuestionRound | null) {
   if (round === null) return null;

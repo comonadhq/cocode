@@ -954,6 +954,9 @@ export function NewTaskDraftScreen(props: {
         activePendingUserInputDrafts={{}}
         activePendingUserInputAnswers={null}
         respondingUserInputId={null}
+        pendingQuestionnaires={[]}
+        respondingQuestionnaireIds={[]}
+        onRespondToQuestionnaire={async () => {}}
         connectionStateLabel={connectionState}
         activeThreadBusy={false}
         canStopThread={false}

@@ -27,6 +27,8 @@ import type { ComposerTextPaste } from "../../native/CoCodeComposerEditor.types"
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import type { HandoffEndpoints } from "@cocode/client-runtime/handoff";
+import type { ThreadPendingQuestionnaire } from "@cocode/client-runtime/state/thread-requests";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import { queuedRunEditBlockedReason } from "@cocode/client-runtime/queued-run-edit";
 import {
   childThreadInputsTitle,
@@ -250,6 +252,12 @@ export interface ThreadDetailScreenProps {
   readonly activePendingUserInputDrafts: Record<string, PendingUserInputDraftAnswer>;
   readonly activePendingUserInputAnswers: Record<string, string | ReadonlyArray<string>> | null;
   readonly respondingUserInputId: RuntimeRequestId | null;
+  readonly pendingQuestionnaires: ReadonlyArray<ThreadPendingQuestionnaire>;
+  readonly respondingQuestionnaireIds: ReadonlyArray<RuntimeRequestId>;
+  readonly onRespondToQuestionnaire: (
+    requestId: RuntimeRequestId,
+    submission: QuestionnaireSubmission,
+  ) => Promise<unknown>;
   readonly connectionStateLabel: EnvironmentConnectionPhase;
   readonly threadSyncStatus?: EnvironmentThreadStatus;
   readonly historyControls?: ThreadFeedHistoryControls;
@@ -473,7 +481,9 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     hasPendingApprovals:
       props.selectedThread.hasPendingApprovals || props.activePendingApproval !== null,
     hasPendingUserInput:
-      props.selectedThread.hasPendingUserInput || props.activePendingUserInput !== null,
+      props.selectedThread.hasPendingUserInput ||
+      props.activePendingUserInput !== null ||
+      props.pendingQuestionnaires.length > 0,
   });
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
@@ -1441,6 +1451,14 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                       onReply: (reply) => composerRef.current?.replyToQuestionRound(reply),
                     }
               }
+              questionnaireRequests={{
+                pending: props.pendingQuestionnaires,
+                respondingRequestIds: props.respondingQuestionnaireIds,
+                disabled: !props.canOperateThread || isProviderSubagent,
+                onSubmit: (requestId, submission) => {
+                  void props.onRespondToQuestionnaire(requestId, submission);
+                },
+              }}
             />
           </RenderErrorBoundary>
         </View>

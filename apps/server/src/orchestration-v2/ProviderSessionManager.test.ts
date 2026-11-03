@@ -1672,6 +1672,63 @@ it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops",
   }),
 );
 
+it.effect("registers an MCP caller against its live runtime and rejects it after release", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("mcp-caller-registration");
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const credential = yield* mcpSessions.read(threadId);
+      if (credential === undefined)
+        return yield* Effect.die("The live provider must have an MCP credential.");
+      const caller = {
+        threadId,
+        credentialId: credential.providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+      };
+      assert.notEqual(caller.credentialId, providerSessionId);
+      const registered = yield* Deferred.make<void>();
+      const openCommitted = yield* Deferred.make<void>();
+      const holder = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const owner = yield* manager.acquireMcpCaller(caller);
+          assert.equal(owner.providerSessionId, providerSessionId);
+          yield* Deferred.succeed(registered, undefined);
+          yield* Deferred.await(openCommitted);
+        }),
+      ).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(registered);
+      const closing = yield* manager
+        .close(providerSessionId)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      const delayedCaller = yield* Effect.scoped(manager.acquireMcpCaller(caller)).pipe(
+        Effect.result,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      assert.equal(yield* manager.isLive(providerSessionId), true);
+      yield* Deferred.succeed(openCommitted, undefined);
+      yield* Fiber.join(holder);
+      yield* Fiber.join(closing);
+      assert.equal((yield* Fiber.join(delayedCaller))._tag, "Failure");
+      const result = yield* Effect.scoped(manager.acquireMcpCaller(caller)).pipe(Effect.result);
+      assert.equal(result._tag, "Failure");
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
+  }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 issues MCP credentials before opening and revokes them on close",
   () =>

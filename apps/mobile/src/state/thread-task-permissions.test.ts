@@ -32,7 +32,7 @@ const state = vi.hoisted(() => ({
   },
   serverConfig: null as ServerConfig | null,
   projection: null as OrchestrationV2ThreadProjection | null,
-  pendingRequests: { approvals: [], userInputs: [] } as PendingThreadRequests,
+  pendingRequests: { approvals: [], userInputs: [], questionnaires: [] } as PendingThreadRequests,
   enqueue: vi.fn(async () => undefined),
   clearDraft: vi.fn(),
   approve: vi.fn(),
@@ -196,6 +196,7 @@ beforeEach(() => {
       },
     ],
     userInputs: [],
+    questionnaires: [],
   };
   vi.clearAllMocks();
   state.approve.mockResolvedValue(AsyncResult.success(undefined));
@@ -289,6 +290,7 @@ describe("mobile task permissions", () => {
   it("keeps answer drafts editable after revocation while blocking their submission", async () => {
     state.pendingRequests = {
       approvals: [],
+      questionnaires: [],
       userInputs: [
         {
           requestId: RuntimeRequestId.make("input"),
@@ -316,6 +318,62 @@ describe("mobile task permissions", () => {
       environmentId: "secondary",
       input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
     });
+  });
+
+  it("submits a questionnaire once to its permitted environment and preserves the composer", async () => {
+    const requestId = RuntimeRequestId.make("questionnaire");
+    state.pendingRequests = {
+      approvals: [],
+      userInputs: [],
+      questionnaires: [
+        {
+          requestId,
+          defaults: [],
+          round: {
+            hasDefaults: false,
+            questions: [
+              {
+                label: "Q1",
+                title: "Which scope?",
+                recommended: "a",
+                options: [
+                  { letter: "a", text: "All" },
+                  { letter: "b", text: "One" },
+                ],
+              },
+            ],
+          },
+          responseCapability: "live",
+        },
+      ],
+    };
+    const submission = {
+      answers: { Q1: { kind: "own", text: "a" } },
+      defaultsAccepted: false,
+    } as const;
+    state.grantedEnvironments.add("secondary");
+    const requests = useSelectedThreadRequests();
+    state.grantedEnvironments.delete("secondary");
+    await requests.onRespondToQuestionnaire(requestId, submission);
+    expect(state.answer).not.toHaveBeenCalled();
+    state.grantedEnvironments.add("secondary");
+    const response = Promise.withResolvers<unknown>();
+    state.answer.mockReturnValueOnce(response.promise);
+    const pending = requests.onRespondToQuestionnaire(requestId, submission);
+    await requests.onRespondToQuestionnaire(requestId, submission);
+    expect(state.answer.mock.calls).toEqual([
+      [
+        {
+          environmentId: "secondary",
+          input: { threadId: "thread", requestId, questionnaireAnswer: submission },
+        },
+      ],
+    ]);
+    response.resolve(AsyncResult.success(undefined));
+    await pending;
+    expect(state.draft.text).toBe("Keep my draft");
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
   });
 });
 

@@ -62,3 +62,11 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 | Attachment inventory | The ordered image records shown as thumbnails above the prose, including images with no inline references.                              |
 
 See [composer context references](./composer-context-references.md) for the contract and lifecycle.
+
+## Questionnaires
+
+**Questionnaire**: A structured set of questions that a caller waits for the user to answer.
+
+**Questionnaire option**: A selectable answer with a server-assigned identity, a label, and an optional explanation.
+
+**Text question round**: Numbered questions and lettered options parsed from an assistant message for a text reply.

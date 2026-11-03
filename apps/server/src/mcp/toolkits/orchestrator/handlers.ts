@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@cocode/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -10,8 +11,38 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import * as QuestionnaireService from "../../../orchestration-v2/QuestionnaireService.ts";
+
+export const askQuestions = McpToolAccess.actsAsCaller(
+  (input: Parameters<QuestionnaireService.QuestionnaireService["Service"]["ask"]>[1]) =>
+    Effect.gen(function* () {
+      const { scope } = yield* readCaller();
+      const caller = yield* McpInvocationContext.requireThreadScope(scope, "ask_questions");
+      const service = yield* QuestionnaireService.QuestionnaireService;
+      const cancellation = yield* Effect.serviceOption(
+        McpInvocationContext.McpInvocationCancellation,
+      );
+      return yield* service
+        .ask(
+          {
+            threadId: caller.thread.threadId,
+            credentialId: caller.thread.providerSessionId,
+            providerInstanceId: caller.thread.providerInstanceId,
+          },
+          input,
+          Option.getOrUndefined(cancellation),
+        )
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: cause.message }),
+          ),
+        );
+    }),
+);
 
 const handlers = {
+  ask_questions: askQuestions,
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

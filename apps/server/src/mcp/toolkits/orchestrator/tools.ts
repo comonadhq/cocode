@@ -41,6 +41,8 @@ import {
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
+import { AskQuestionsInput, QuestionnaireResult } from "@cocode/contracts/questionnaireMcp";
+import * as QuestionnaireService from "../../../orchestration-v2/QuestionnaireService.ts";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -207,6 +209,24 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Title, "Request a secret from the user")
   .annotate(Tool.Destructive, false);
 
+const AskQuestionsTool = Tool.make("ask_questions", {
+  description:
+    "Ask the user a blocking decision through CoCode's questionnaire and wait for their answer on this call. Questions have two to eight choices and always allow an own answer. Mark at most one choice recommended. Submission accepts listed defaults. Cancelled, expired, or interrupted means no option or default was accepted. Each call creates its own request.",
+  parameters: AskQuestionsInput,
+  success: QuestionnaireResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    QuestionnaireService.QuestionnaireService,
+  ],
+})
+  .annotate(Tool.Title, "Ask the user questions")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false);
+
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `cocode_thread_launch`. Project, branch, and worktree inherit.",
@@ -358,6 +378,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
+  AskQuestionsTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

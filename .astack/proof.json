@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "change": "Preserve questionnaire option descriptions across client presentations",
+  "base": "d4a6558099d267bb196b540eaf64b9fde38d5918",
+  "scope": [
+    {
+      "path": "packages/shared/src/questionRound.ts",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["Project", "OptionDescriptionsPreserved"]
+    },
+    {
+      "path": "packages/shared/src/questionRound.test.ts",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["OptionDescriptionsPreserved"]
+    },
+    {
+      "path": "apps/web/src/components/chat/QuestionRoundSheet.tsx",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["RenderWeb", "VisibleDescriptionsPreserved"]
+    },
+    {
+      "path": "apps/web/src/components/chat/QuestionRoundSheet.browser.test.tsx",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["VisibleDescriptionsPreserved"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/QuestionRoundCard.tsx",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["RenderMobile", "VisibleDescriptionsPreserved"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["OptionDescriptionsPreserved"]
+    },
+    {
+      "path": "docs/adr/*",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["OptionDescriptionsPreserved"]
+    },
+    {
+      "path": ".astack/**",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["OptionDescriptionsPreserved", "VisibleDescriptionsPreserved"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRequests.test.ts",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["OptionDescriptionsPreserved"]
+    }
+  ],
+  "domain": {
+    "context": "Questionnaires",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/shared/src/questionRound.ts",
+      "symbol": "QuestionRound"
+    },
+    "terms": ["Questionnaire", "Questionnaire option", "Text question round"],
+    "invariants": [
+      {
+        "name": "Structured choices preserve option wording and identity",
+        "modelRef": "OptionDescriptionsPreserved"
+      },
+      {
+        "name": "Both client presentations retain the projected explanation",
+        "modelRef": "VisibleDescriptionsPreserved"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0001-questionnaire-identities-and-wording.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/questionnaire-description-controls.json",
+      "criteria": ["QUESTIONNAIRE-DESCRIPTION"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "pure"
+    },
+    "objects": [
+      {
+        "name": "StoredQuestionsAndDefaults",
+        "link": {
+          "path": "packages/contracts/src/orchestrationV2.ts",
+          "symbol": "OrchestrationV2UserInputQuestion"
+        }
+      },
+      {
+        "name": "QuestionRoundOrNull",
+        "link": {
+          "path": "packages/shared/src/questionRound.ts",
+          "symbol": "QuestionRound"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "projectQuestionnaire",
+        "from": "StoredQuestionsAndDefaults",
+        "to": "QuestionRoundOrNull",
+        "link": {
+          "path": "packages/shared/src/questionRound.ts",
+          "symbol": "questionRoundFromRequest"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Structural equality of ordered question and option fields, preserving meaningful descriptions and submitted option identities.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "This contract declares one changed arrow and no composition operator or composite."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "This contract declares one changed arrow and no composition operator or composite."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "This contract declares one changed arrow and no composition operator or composite."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The conversion is not a generic map over a type constructor."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The conversion is not a generic map over a type constructor."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+      }
+    ],
+    "typedWitness": "packages/shared/src/questionRound.test.ts"
+  },
+  "abstraction": {
+    "hides": "The interpretation of stored option labels, fallback descriptions, and server-assigned values as client choice data.",
+    "callersKnow": [
+      "Request identity is separate from option wording.",
+      "The view model contains a label and an optional meaningful description."
+    ],
+    "deletionTest": "Deleting the projection would duplicate stored-option interpretation in the web and mobile renderers.",
+    "alternatives": [
+      {
+        "name": "Join descriptions into labels",
+        "rejectedBecause": "This mixes explanation with the existing choice label and its compact preview."
+      },
+      {
+        "name": "Use text-round parsing",
+        "rejectedBecause": "Its first-sentence rule discards the structured explanation."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "packages/shared/src/questionRound.ts",
+          "symbol": "questionRoundRequestQuestions"
+        },
+        "modelAction": "Store"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/questionRound.ts",
+          "symbol": "questionRoundFromRequest"
+        },
+        "modelAction": "Project"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/QuestionRoundSheet.tsx",
+          "symbol": "QuestionRoundSheet"
+        },
+        "modelAction": "RenderWeb"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/QuestionRoundCard.tsx",
+          "symbol": "QuestionRoundCard"
+        },
+        "modelAction": "RenderMobile"
+      }
+    ],
+    "omitted": [
+      "Request lifetimes and transport.",
+      "CSS, fonts, accessibility engines, and native view layout."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/QuestionnaireDescriptions.tla",
+    "config": ".astack/models/QuestionnaireDescriptions.cfg",
+    "dependencies": [],
+    "bounds": [
+      "One question and two option identities.",
+      "Two possible labels.",
+      "Absent, repeated-label, one-sentence, and multiline description values."
+    ],
+    "fairness": [],
+    "invariants": ["OptionDescriptionsPreserved", "VisibleDescriptionsPreserved"],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/QuestionnaireDescriptions.tla",
+    "action": "Project",
+    "original": "IF stored[id].description = stored[id].label\n                           THEN \"\" ELSE stored[id].description",
+    "replacement": "\"\"",
+    "defect": "The projection discards every meaningful description, matching the reported defect.",
+    "expect": {
+      "kind": "invariant",
+      "name": "OptionDescriptionsPreserved"
+    }
+  },
+  "limits": [
+    "The proof applies to this repair from the immutable prior PR head, not earlier implementation commits.",
+    "The model establishes bounded data-preservation claims under already-valid questionnaire inputs.",
+    "Implementation tests and typechecks establish separate correspondence. The model does not prove actual pixels or native accessibility.",
+    "Provider, cancellation, restart, and old-client compatibility claims remain outside this model."
+  ]
+}

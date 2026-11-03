@@ -57,6 +57,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   latestProviderTurnForAttempt,
+  runtimeRequestDelivery,
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   orchestrationV2WorktreePending,
@@ -72,6 +73,7 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
 } from "@cocode/contracts";
+import { validateQuestionRoundSubmission } from "@cocode/shared/questionRound";
 import { modelSelectionsEqual } from "@cocode/shared/model";
 import { recordThreadOpen } from "@cocode/shared/paletteSearch";
 import {
@@ -555,6 +557,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "questionnaire.open":
+    case "questionnaire.close":
     case "secret_request.record":
     case "link_request.record":
       return command.threadId;
@@ -8500,6 +8504,271 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchQuestionnaireOpen = Effect.fn("Orchestrator.dispatchQuestionnaireOpen")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "questionnaire.open" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(
+        command.threadId,
+        ["providerSessions", "providerThreads", "nodes", "runs"],
+        {
+          nodeIds: [command.nodeId],
+        },
+      )
+      .pipe(mapDispatchError(command));
+    const session = projection.providerSessions.find(
+      (candidate) => candidate.id === command.providerSessionId,
+    );
+    if (
+      projection.thread.deletedAt !== null ||
+      projection.thread.archivedAt !== null ||
+      session === undefined ||
+      session.status === "stopped" ||
+      session.status === "error"
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The questionnaire caller no longer owns an active provider session on this thread.",
+      });
+    }
+    const shell = yield* projectionStore
+      .getThreadShell(command.threadId)
+      .pipe(mapDispatchError(command));
+    const callerIsActive =
+      shell !== null &&
+      shell.providerInstanceId === session.providerInstanceId &&
+      (projection.runs.length === 0 ||
+        shell.activeRunId !== null ||
+        shell.pendingBackgroundTasks?.some(
+          (task) =>
+            task.kind === "subagent" && task.providerInstanceId === session.providerInstanceId,
+        ));
+    const callerRunId =
+      command.runId ??
+      shell?.activeRunId ??
+      shell?.latestRunId ??
+      projection.runs.findLast((run) => run.status !== "queued")?.id ??
+      null;
+    if (
+      !callerIsActive ||
+      (callerRunId !== null && (yield* stopReachedRun(command, command.threadId, callerRunId)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The questionnaire caller no longer owns active work on this thread.",
+      });
+    }
+    const providerThread = projection.providerThreads.find(
+      (candidate) => candidate.id === command.providerThreadId,
+    );
+    if (
+      command.providerThreadId !== null &&
+      (providerThread?.appThreadId !== command.threadId ||
+        providerThread.providerSessionId !== command.providerSessionId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The questionnaire provider thread does not belong to its caller.",
+      });
+    }
+    if (command.runId !== null) {
+      const active = yield* projectionStore
+        .getRunningTurnContext(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (
+        active.run?.id !== command.runId ||
+        active.providerThread?.providerSessionId !== command.providerSessionId ||
+        active.run.providerThreadId !== command.providerThreadId ||
+        (command.providerTurnId !== null && active.providerTurn?.id !== command.providerTurnId)
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The questionnaire run is no longer active for its caller.",
+        });
+      }
+    } else if (command.providerTurnId !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A questionnaire provider turn requires an active run.",
+      });
+    }
+    const existingRequest = yield* projectionStore
+      .getRuntimeRequest(command.threadId, command.requestId)
+      .pipe(mapDispatchError(command));
+    const existingItem = yield* projectionStore
+      .getTurnItem({ threadId: command.threadId, itemId: command.turnItemId })
+      .pipe(mapDispatchError(command));
+    if (existingRequest !== undefined || existingItem !== null || projection.nodes.length > 0) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The questionnaire identifiers are already in use.",
+      });
+    }
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const association = {
+      threadId: command.threadId,
+      ...(command.runId === null ? {} : { runId: command.runId }),
+      nodeId: command.nodeId,
+      driver: session.driver,
+      providerInstanceId: session.providerInstanceId,
+      occurredAt: now,
+    };
+    yield* emitEvent({
+      ...association,
+      type: "node.updated",
+      payload: {
+        id: command.nodeId,
+        threadId: command.threadId,
+        runId: command.runId,
+        parentNodeId: null,
+        rootNodeId: command.nodeId,
+        kind: "user_input_request",
+        status: "waiting",
+        countsForRun: false,
+        providerThreadId: command.providerThreadId,
+        providerTurnId: command.providerTurnId,
+        nativeItemRef: null,
+        runtimeRequestId: command.requestId,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+    yield* emitEvent({
+      ...association,
+      type: "runtime-request.updated",
+      payload: {
+        id: command.requestId,
+        origin: "mcp_tool_call",
+        nodeId: command.nodeId,
+        providerTurnId: command.providerTurnId,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: command.providerSessionId },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    });
+    yield* emitEvent({
+      ...association,
+      type: "turn-item.updated",
+      payload: {
+        id: command.turnItemId,
+        type: "user_input_request",
+        threadId: command.threadId,
+        runId: command.runId,
+        nodeId: command.nodeId,
+        providerThreadId: command.providerThreadId,
+        providerTurnId: command.providerTurnId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* projectionStore
+          .getNextTurnItemOrdinal(command.threadId)
+          .pipe(mapDispatchError(command)),
+        status: "waiting",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        requestId: command.requestId,
+        questions: command.questions,
+        defaults: command.defaults,
+      },
+    });
+  });
+
+  const dispatchQuestionnaireClose = Effect.fn("Orchestrator.dispatchQuestionnaireClose")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "questionnaire.close" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const context = yield* projectionStore
+        .getRuntimeResponseContext(command.threadId, command.requestId)
+        .pipe(mapDispatchError(command));
+      if (
+        context.request === undefined ||
+        runtimeRequestDelivery(context.request) !== "mcp_tool_call"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The MCP questionnaire was not found on this thread.",
+        });
+      }
+      if (context.request.status !== "pending") return;
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+      const closure = {
+        expired: {
+          requestStatus: "expired",
+          itemStatus: "interrupted",
+          reason: "The questionnaire expired before an answer was recorded.",
+        },
+        interrupted: {
+          requestStatus: "cancelled",
+          itemStatus: "interrupted",
+          reason: "The questionnaire caller stopped before an answer was recorded.",
+        },
+        cancelled: {
+          requestStatus: "resolved",
+          itemStatus: "cancelled",
+          reason: "The user cancelled the questionnaire. No options or defaults were accepted.",
+        },
+      } as const;
+      const terminal = closure[command.outcome];
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        nodeId: context.request.nodeId,
+        occurredAt: now,
+        payload: {
+          ...context.request,
+          status: terminal.requestStatus,
+          ...(command.outcome === "cancelled" ? { decision: "cancel" as const } : {}),
+          responseCapability: {
+            type: "not_resumable",
+            reason: terminal.reason,
+          },
+          resolvedAt: now,
+        },
+      });
+      if (context.node !== undefined) {
+        yield* emitEvent({
+          type: "node.updated",
+          threadId: command.threadId,
+          nodeId: context.node.id,
+          ...(context.node.runId === null ? {} : { runId: context.node.runId }),
+          occurredAt: now,
+          payload: { ...context.node, status: terminal.itemStatus, completedAt: now },
+        });
+      }
+      if (context.item?.type === "user_input_request") {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          nodeId: context.request.nodeId,
+          ...(context.item.runId === null ? {} : { runId: context.item.runId }),
+          occurredAt: now,
+          payload: {
+            ...context.item,
+            status: terminal.itemStatus,
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+    },
+  );
+
   const dispatchSecretRequestRecord = Effect.fn("orchestrationV2.dispatch.secretRequestRecord")(
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
@@ -8808,6 +9077,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
         });
       }
+      if (
+        runtimeRequestDelivery(runtimeRequest) === "mcp_tool_call" &&
+        (command.decision === "cancel" || command.decision === "decline")
+      ) {
+        return yield* dispatchQuestionnaireClose(
+          {
+            type: "questionnaire.close",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: command.requestId,
+            outcome: "cancelled",
+          },
+          events,
+        );
+      }
       if (runtimeRequest.responseCapability.type === "not_resumable") {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -8841,8 +9125,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Provider session ${providerSessionId} was not found.`,
         });
       }
+      const delivery = runtimeRequestDelivery(runtimeRequest);
       let answers = command.answers;
-      if (runtimeRequest.kind === "user_input" && answers !== undefined) {
+      const approvalTurnItem = context.item;
+      const cancelled = command.decision === "decline" || command.decision === "cancel";
+      if (delivery === "mcp_tool_call") {
+        answers = undefined;
+        if (!cancelled) {
+          if (command.questionnaireAnswer === undefined) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause:
+                "Update your CoCode client to answer this questionnaire with explicit option or own-text values.",
+            });
+          }
+          if (approvalTurnItem?.type !== "user_input_request") {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "The questionnaire for this request was not found.",
+            });
+          }
+          const validated = validateQuestionRoundSubmission(
+            approvalTurnItem.questions,
+            approvalTurnItem.defaults ?? [],
+            command.questionnaireAnswer,
+          );
+          if (validated.kind === "invalid") {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `Invalid questionnaire submission: ${validated.reason}.`,
+            });
+          }
+          answers = Object.fromEntries(
+            validated.answers.map(({ questionId, answer }) => [
+              questionId,
+              {
+                ...command.questionnaireAnswer?.answers[questionId],
+                answers: [answer.kind === "option" ? answer.label : answer.text],
+              },
+            ]),
+          );
+        }
+      } else if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
         answers = Object.fromEntries(
           Object.entries(decoded).map(([questionId, answer]) => [
@@ -8852,16 +9179,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
 
-      const approvalTurnItem = context.item;
       const resolvedNodeStatus =
         command.decision === "decline" || command.decision === "cancel"
           ? ("cancelled" as const)
           : ("completed" as const);
       const replies: string[] = [];
-      if (
-        runtimeRequest.responseCapability.type === "message" &&
-        resolvedNodeStatus !== "cancelled"
-      ) {
+      if (delivery === "message" && resolvedNodeStatus !== "cancelled") {
         if (approvalTurnItem?.type !== "user_input_request") {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
@@ -8931,6 +9254,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
+        ...(delivery === "mcp_tool_call" && !cancelled && command.questionnaireAnswer !== undefined
+          ? { questionnaireAnswer: command.questionnaireAnswer }
+          : {}),
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
@@ -9067,7 +9393,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
-      if (runtimeRequest.responseCapability.type === "message") {
+      if (delivery === "mcp_tool_call") return;
+      if (delivery === "message") {
         if (resolvedNodeStatus === "cancelled") return;
         let dispatchMode: Extract<
           OrchestrationV2Command,
@@ -11671,6 +11998,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     if (projection.thread.deletedAt !== null) return undefined;
+    const { runtimeRequests } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runtimeRequests"])
+      .pipe(mapDispatchError(command));
+    const closeQuestionnaires = Effect.forEach(
+      runtimeRequests.filter(
+        (request) =>
+          request.status === "pending" && runtimeRequestDelivery(request) === "mcp_tool_call",
+      ),
+      (request) =>
+        dispatchQuestionnaireClose(
+          {
+            type: "questionnaire.close",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: request.id,
+            outcome: "interrupted",
+          },
+          events,
+        ),
+    );
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -11719,6 +12066,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* Ref.update(effects, (existing) => [...existing, ...enqueued]);
         yield* cancelIdleOrphans({ command, events, projection });
         yield* stopDelegatedTasks;
+        yield* closeQuestionnaires;
         return interrupted.value;
       }
       yield* Effect.logWarning("thread.stop could not interrupt the running turn", {
@@ -11740,6 +12088,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* holdStoppedThread({ command, events, projection, cohortRunIds: [], now });
     yield* cancelIdleOrphans({ command, events, projection });
     yield* stopDelegatedTasks;
+    yield* closeQuestionnaires;
     return undefined;
   });
 
@@ -12897,14 +13246,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           deletion: typeof command,
         ) {
           const projection = yield* projectionStore
-            .getThreadRecords(deletion.threadId, [
-              "runs",
-              "attempts",
-              "nodes",
-              "runtimeRequests",
-              "subagents",
-              "providerSessions",
-            ])
+            .getThreadRecords(
+              deletion.threadId,
+              [
+                "runs",
+                "attempts",
+                "nodes",
+                "runtimeRequests",
+                "subagents",
+                "providerSessions",
+                "turnItems",
+              ],
+              { turnItemTypes: ["user_input_request"] },
+            )
             .pipe(
               Effect.mapError(
                 (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
@@ -13218,6 +13572,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
         break;
+      case "questionnaire.open":
+        yield* dispatchQuestionnaireOpen(command, events);
+        break;
+      case "questionnaire.close":
+        yield* dispatchQuestionnaireClose(command, events);
+        break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
         break;
@@ -13320,6 +13680,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.filterOrFail(
         (planned) =>
           planned.events.length > 0 ||
+          command.type === "questionnaire.close" ||
           command.type === "thread.background-work.settle" ||
           command.type === "thread.interrupt.unresponsive" ||
           command.type === "thread.stop" ||

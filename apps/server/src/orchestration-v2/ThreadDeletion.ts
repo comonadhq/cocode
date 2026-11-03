@@ -1,7 +1,8 @@
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
+import {
+  runtimeRequestDelivery,
+  type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadProjection,
 } from "@cocode/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,7 +19,14 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
+    | "thread"
+    | "runs"
+    | "attempts"
+    | "nodes"
+    | "runtimeRequests"
+    | "subagents"
+    | "providerSessions"
+    | "turnItems"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
@@ -95,17 +103,25 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: { ...attempt, status: "cancelled", completedAt: now },
     });
   }
+  const questionnaires = projection.runtimeRequests.filter(
+    (request) =>
+      request.status === "pending" && runtimeRequestDelivery(request) === "mcp_tool_call",
+  );
+  const questionnaireNodeIds = new Set(questionnaires.map((request) => request.nodeId));
   for (const node of projection.nodes) {
     const run = node.runId === null ? undefined : activeRunById.get(node.runId);
-    if (run === undefined || !["pending", "running", "waiting"].includes(node.status)) {
+    if (
+      (run === undefined && !questionnaireNodeIds.has(node.id)) ||
+      !["pending", "running", "waiting"].includes(node.status)
+    ) {
       continue;
     }
     yield* emitEvent({
       type: "node.updated",
       threadId: command.threadId,
-      runId: run.id,
+      ...(node.runId === null ? {} : { runId: node.runId }),
       nodeId: node.id,
-      providerInstanceId: run.providerInstanceId,
+      ...(run === undefined ? {} : { providerInstanceId: run.providerInstanceId }),
       occurredAt: now,
       payload: { ...node, status: "cancelled", completedAt: now },
     });
@@ -124,6 +140,19 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
         responseCapability: { type: "not_resumable", reason: "The thread was deleted." },
         resolvedAt: now,
       },
+    });
+  }
+
+  const questionnaireIds = new Set(questionnaires.map((request) => request.id));
+  for (const item of projection.turnItems) {
+    if (item.type !== "user_input_request" || !questionnaireIds.has(item.requestId)) continue;
+    yield* emitEvent({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      ...(item.runId === null ? {} : { runId: item.runId }),
+      ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+      occurredAt: now,
+      payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
     });
   }
 

@@ -40,6 +40,8 @@ import { canForkProjectedAssistantItem } from "@cocode/client-runtime/state/thre
 import type { ThreadCheckpointSummary } from "@cocode/client-runtime/state/thread-checkpoints";
 import { formatDiffCount } from "@cocode/client-runtime/diff-count";
 import type { WorkflowOpening } from "@cocode/client-runtime/state/subagentRuntime";
+import type { ThreadPendingQuestionnaire } from "@cocode/client-runtime/state/thread-requests";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import {
   AuthFilesystemReadScope,
   idleCompactionOf,
@@ -52,6 +54,7 @@ import {
   type MessageId,
   type OrchestrationV2ProjectedTurnItem,
   type RunId,
+  type RuntimeRequestId,
   type ScheduledTaskId,
   type ScopedThreadRef,
 } from "@cocode/contracts";
@@ -376,6 +379,12 @@ export interface ThreadFeedProps {
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly waitsOnUser?: boolean;
   readonly questionRoundComposer?: QuestionRoundComposer | undefined;
+  readonly questionnaireRequests?: {
+    readonly pending: ReadonlyArray<ThreadPendingQuestionnaire>;
+    readonly respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+    readonly disabled: boolean;
+    readonly onSubmit: (requestId: RuntimeRequestId, submission: QuestionnaireSubmission) => void;
+  };
 }
 
 async function waitForThreadShell(
@@ -3698,15 +3707,35 @@ export const ThreadFeed = memo(function ThreadFeed({
               </>
             }
             ListFooterComponent={
-              props.pendingHandoff ? (
-                <ThreadHandoffDivider
-                  environmentId={props.environmentId}
-                  endpoints={props.pendingHandoff}
-                  iconColor={iconSubtleColor}
-                  surfaceColor={screenColor}
-                  label="Context handoff pending"
-                />
-              ) : null
+              <>
+                {props.questionnaireRequests?.pending.map((questionnaire) => (
+                  <QuestionRoundCard
+                    key={questionnaire.requestId}
+                    questionnaire={questionnaire}
+                    controls={{
+                      defaults: questionnaire.defaults,
+                      disabled:
+                        props.questionnaireRequests?.disabled === true ||
+                        questionnaire.responseCapability !== "live",
+                      isResponding:
+                        props.questionnaireRequests?.respondingRequestIds.includes(
+                          questionnaire.requestId,
+                        ) === true,
+                      onSubmit: (submission) =>
+                        props.questionnaireRequests?.onSubmit(questionnaire.requestId, submission),
+                    }}
+                  />
+                ))}
+                {props.pendingHandoff ? (
+                  <ThreadHandoffDivider
+                    environmentId={props.environmentId}
+                    endpoints={props.pendingHandoff}
+                    iconColor={iconSubtleColor}
+                    surfaceColor={screenColor}
+                    label="Context handoff pending"
+                  />
+                ) : null}
+              </>
             }
             contentContainerStyle={{
               paddingTop: FEED_PADDING_TOP,
