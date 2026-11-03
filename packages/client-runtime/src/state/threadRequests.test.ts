@@ -276,6 +276,66 @@ const projection: OrchestrationV2ThreadProjection = {
 };
 
 describe("pending v2 questions", () => {
+  it("routes MCP questionnaires away from native panels while retaining defaults and recommendations", () => {
+    const pending = derivePendingThreadRequests({
+      ...projection,
+      runtimeRequests: projection.runtimeRequests.map((request) => ({
+        ...request,
+        origin: "mcp_tool_call" as const,
+        responseCapability: {
+          type: "live" as const,
+          providerSessionId: ProviderSessionId.make("questionnaire-session"),
+        },
+      })),
+      turnItems: projection.turnItems.map((item) =>
+        item.type === "user_input_request"
+          ? {
+              ...item,
+              defaults: ["Keep the draft."],
+              questions: [
+                {
+                  id: "Q1",
+                  header: "Q1",
+                  question: "Which scope?",
+                  options: [
+                    {
+                      label: "All",
+                      value: "a",
+                      description: "All callers",
+                      recommended: true as const,
+                    },
+                    { label: "One", value: "b", description: "This caller" },
+                  ],
+                },
+              ],
+            }
+          : item,
+      ),
+    });
+    expect(pending.userInputs).toEqual([]);
+    expect(pending.questionnaires).toEqual([
+      {
+        requestId,
+        defaults: ["Keep the draft."],
+        responseCapability: "live",
+        round: {
+          hasDefaults: true,
+          questions: [
+            {
+              label: "Q1",
+              title: "Which scope?",
+              recommended: "a",
+              options: [
+                { letter: "a", text: "All" },
+                { letter: "b", text: "One" },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   it("keeps message responses available after the originating runtime exits", () => {
     expect(projection.providerSessions).toEqual([]);
     expect(derivePendingThreadRequests(projection).userInputs).toEqual([

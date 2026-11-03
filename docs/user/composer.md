@@ -140,18 +140,21 @@ options. Then an answer sheet shows under that message on web, desktop, and mobi
 recommended option of each question starts picked. Questions without lettered options get no
 sheet.
 
-Choose **Agree** to send `agree`, which accepts every recommendation and any defaults the agent
-listed. To change an answer, pick another option. Choose **Other** to type your own answer. The
-button then reads **Send** and sends only your changes, such as `Q2 b, agree to the rest`. A
-question with no recommended option needs a pick before you can send.
+An agent can also pause its work and ask through an answer sheet. That sheet sends your choices
+directly and preserves your composer draft. Sending accepts the defaults shown in the sheet.
+The thread keeps the submitted answers.
 
-When the composer already holds text or an attachment, the button reads **Add to message**. It
-adds the reply to the end of your draft instead of sending, so you can finish the message
-yourself.
+Choose **Agree** to accept every recommendation and the listed defaults. To change an answer,
+pick another option. Choose **Other** to type your own answer. The button then reads **Send**.
+A question with no recommended option needs a pick before you can send.
 
-The sheet shows only under the latest agent message while the agent waits for you. It hides
-while a turn runs, while a queued message waits, and while the agent waits on an approval or
-another request. CoCode does not save your picks.
+For questions in an agent message, the sheet sends a text reply, such as `Q2 b, agree to the rest`.
+When the composer already holds text or an attachment, the button reads **Add to message**.
+It adds the reply to your draft so you can finish the message yourself.
+
+The sheet for an agent message appears only under the latest message while the agent waits for you.
+It hides while a turn runs, while a queued message waits, and while the agent waits on another request.
+CoCode does not save picks for these message sheets.
 
 On web and desktop, click an option to answer from the keyboard. Press an option's letter to pick
 it, and `ArrowUp` or `ArrowDown` to move between questions. Press `Cmd+Enter` on macOS or

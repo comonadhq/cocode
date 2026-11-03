@@ -273,7 +273,7 @@ import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { deliverQuestionRoundReply } from "./chat/QuestionRoundSheet.logic";
-import { QuestionRoundComposerContext } from "./chat/QuestionRoundSheet";
+import { QuestionRoundComposerContext, QuestionRoundSheet } from "./chat/QuestionRoundSheet";
 import { threadWaitsOnUser } from "@cocode/client-runtime/state/thread-settled";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1353,6 +1353,9 @@ export default function ChatView(props: ChatViewProps) {
   const {
     pendingApprovals,
     pendingUserInputs,
+    pendingQuestionnaires,
+    respondingQuestionnaireRequestIds,
+    onRespondToQuestionnaire,
     activePendingApproval,
     activePendingUserInput,
     activePendingDraftAnswers,
@@ -1392,7 +1395,7 @@ export default function ChatView(props: ChatViewProps) {
     return findLatestProposedPlan(serverProjection, activeLatestRun?.runId ?? null);
   })();
   const showPlanFollowUpPrompt = shouldShowPlanFollowUpPrompt({
-    pendingUserInputCount: pendingUserInputs.length,
+    pendingUserInputCount: pendingUserInputs.length + pendingQuestionnaires.length,
     interactionMode,
     latestTurnSettled: latestRunSettled,
     hasActionableProposedPlan: hasActionableProposedPlan(activeProposedPlan),
@@ -3139,7 +3142,9 @@ export default function ChatView(props: ChatViewProps) {
     hasPendingApprovals:
       activePendingApproval !== null || activeThreadShell?.hasPendingApprovals === true,
     hasPendingUserInput:
-      activePendingUserInput !== null || activeThreadShell?.hasPendingUserInput === true,
+      activePendingUserInput !== null ||
+      pendingQuestionnaires.length > 0 ||
+      activeThreadShell?.hasPendingUserInput === true,
   });
   const scrollToEndSummary =
     [childInputNow?.waitingLabel ?? null, queuedRunCount === 0 ? null : `${queuedRunCount} queued`]
@@ -3148,12 +3153,34 @@ export default function ChatView(props: ChatViewProps) {
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const timelineFooter =
+    pendingQuestionnaires.length === 0 &&
     pendingHandoff === null &&
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns ? null : (
       <>
+        {pendingQuestionnaires.map((questionnaire) => (
+          <div className="chat-content-lane" key={questionnaire.requestId}>
+            {questionnaire.round === null ? (
+              <p role="alert">
+                This questionnaire cannot be displayed. Stop the agent to close it.
+              </p>
+            ) : (
+              <QuestionRoundSheet
+                round={questionnaire.round}
+                request={{
+                  defaults: questionnaire.defaults,
+                  isResponding: respondingQuestionnaireRequestIds.includes(questionnaire.requestId),
+                  disabled: !canOperateThread || questionnaire.responseCapability !== "live",
+                  onSubmit: (submission) => {
+                    void onRespondToQuestionnaire(questionnaire.requestId, submission);
+                  },
+                }}
+              />
+            )}
+          </div>
+        ))}
         {pendingHandoff === null ? null : (
           <div className="chat-content-lane">
             <HandoffRow

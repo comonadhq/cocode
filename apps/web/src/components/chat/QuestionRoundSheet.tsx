@@ -1,9 +1,11 @@
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import {
   formatQuestionRoundReply,
   questionRoundAnswersFromPicks,
   questionRoundHeading,
   questionRoundReplyAppends,
   questionRoundSendLabel,
+  questionRoundSubmission,
   questionRoundUnansweredHint,
   resolveQuestionRoundAnswer,
   type QuestionRound,
@@ -61,18 +63,26 @@ export const QuestionRoundComposerContext = createContext<ComposerThreadTarget |
 const isSendChord = (event: KeyboardEvent) =>
   (event.metaKey || event.ctrlKey) && event.key === "Enter";
 
-export function QuestionRoundSheet({
-  round,
-  onReply,
-}: {
-  readonly round: QuestionRound;
-  readonly onReply: (text: string) => void;
-}) {
+type QuestionRoundSheetProps = { readonly round: QuestionRound } & (
+  | { readonly onReply: (text: string) => void; readonly request?: never }
+  | {
+      readonly onReply?: never;
+      readonly request: {
+        readonly defaults: ReadonlyArray<string>;
+        readonly disabled: boolean;
+        readonly isResponding: boolean;
+        readonly onSubmit: (submission: QuestionnaireSubmission) => void;
+      };
+    }
+);
+
+export function QuestionRoundSheet(props: QuestionRoundSheetProps) {
+  const { round } = props;
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const draftTarget = use(QuestionRoundComposerContext);
   const replyAppends = useComposerDraftStore((store) => {
-    if (draftTarget === null) return false;
+    if (props.request !== undefined || draftTarget === null) return false;
     const draft = store.getComposerDraft(draftTarget);
     return questionRoundReplyAppends({
       draftText: draft?.prompt ?? "",
@@ -83,9 +93,14 @@ export function QuestionRoundSheet({
   const unansweredHintId = useId();
   const answers = questionRoundAnswersFromPicks(picks, ownTexts);
   const reply = formatQuestionRoundReply(round, answers);
+  const submission = questionRoundSubmission(round, answers);
+  const disabled = props.request?.disabled === true || props.request?.isResponding === true;
 
   const send = () => {
-    if (reply.kind === "ready") onReply(reply.text);
+    if (disabled) return;
+    if (props.request !== undefined) {
+      if (submission.kind === "ready") props.request.onSubmit(submission.submission);
+    } else if (reply.kind === "ready") props.onReply(reply.text);
   };
   const focusRow = (index: number) => {
     const row = sheetRef.current?.querySelectorAll(ROW_SELECTOR)[index];
@@ -100,6 +115,7 @@ export function QuestionRoundSheet({
       ref={sheetRef}
       role="group"
       aria-label="Answer sheet"
+      aria-busy={props.request?.isResponding}
       data-question-round-sheet=""
       className="mt-3 rounded-xl border bg-card text-card-foreground"
       onKeyDown={(event) => {
@@ -125,6 +141,16 @@ export function QuestionRoundSheet({
         />
       ))}
       <div className="flex flex-col gap-2 px-3 pt-2.5 pb-3">
+        {props.request !== undefined && props.request.defaults.length > 0 ? (
+          <div className="text-xs text-muted-foreground">
+            <p>These defaults apply when you send:</p>
+            <ul className="list-disc ps-4">
+              {Array.from(new Set(props.request.defaults)).map((value) => (
+                <li key={value}>{value}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="flex items-baseline gap-2.5 rounded-lg border bg-muted px-2.5 py-2">
           <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
             Reply
@@ -141,18 +167,22 @@ export function QuestionRoundSheet({
         </div>
         <div className="flex items-center gap-2.5">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-            With text in the composer, this button adds the reply there instead of sending.
+            {props.request === undefined
+              ? "With text in the composer, this button adds the reply there instead of sending."
+              : "Send these answers to the agent."}
           </p>
           <span className="pointer-coarse:hidden">
             <Kbd>{SEND_SHORTCUT_LABEL}</Kbd>
           </span>
           <Button
             size="sm"
-            disabled={reply.kind !== "ready"}
+            disabled={disabled || reply.kind !== "ready"}
             aria-describedby={reply.kind === "ready" ? undefined : unansweredHintId}
             onClick={send}
           >
-            {questionRoundSendLabel(reply, replyAppends)}
+            {props.request?.isResponding
+              ? "Sending..."
+              : questionRoundSendLabel(reply, replyAppends)}
           </Button>
         </div>
       </div>

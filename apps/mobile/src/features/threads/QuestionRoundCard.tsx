@@ -1,3 +1,5 @@
+import type { ThreadPendingQuestionnaire } from "@cocode/client-runtime/state/thread-requests";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import {
   formatQuestionRoundReply,
   parseQuestionRound,
@@ -5,6 +7,7 @@ import {
   questionRoundHeading,
   questionRoundReplyAppends,
   questionRoundSendLabel,
+  questionRoundSubmission,
   questionRoundUnansweredHint,
   resolveQuestionRoundAnswer,
   type QuestionRound,
@@ -26,24 +29,51 @@ export interface QuestionRoundComposer {
   readonly onReply: (reply: string) => void;
 }
 
-export function QuestionRoundCard(props: {
-  readonly text: string;
-  readonly composer: QuestionRoundComposer;
-}) {
+interface QuestionnaireControls {
+  readonly defaults: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly isResponding: boolean;
+  readonly onSubmit: (submission: QuestionnaireSubmission) => void;
+}
+
+export function QuestionRoundCard(
+  props:
+    | {
+        readonly text: string;
+        readonly composer: QuestionRoundComposer;
+        readonly questionnaire?: never;
+      }
+    | {
+        readonly questionnaire: ThreadPendingQuestionnaire;
+        readonly controls: QuestionnaireControls;
+      },
+) {
+  if (props.questionnaire !== undefined) {
+    return props.questionnaire.round === null ? (
+      <Text accessibilityRole="alert">
+        This questionnaire cannot be displayed. Stop the agent to close it.
+      </Text>
+    ) : (
+      <QuestionRoundAnswerSheet round={props.questionnaire.round} request={props.controls} />
+    );
+  }
   const round = parseQuestionRound(props.text);
   return round === null ? null : (
     <QuestionRoundAnswerSheet round={round} composer={props.composer} />
   );
 }
 
-function QuestionRoundAnswerSheet(props: {
-  readonly round: QuestionRound;
-  readonly composer: QuestionRoundComposer;
-}) {
+function QuestionRoundAnswerSheet(
+  props: { readonly round: QuestionRound } & (
+    | { readonly composer: QuestionRoundComposer; readonly request?: never }
+    | { readonly composer?: never; readonly request: QuestionnaireControls }
+  ),
+) {
   const [picks, setPicks] = useState<ReadonlyMap<string, QuestionRoundPick>>(() => new Map());
   const [ownTexts, setOwnTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const answers = questionRoundAnswersFromPicks(picks, ownTexts);
   const appendsReply = useAtomValue(composerDraftsAtom, (drafts) => {
+    if (props.composer === undefined) return false;
     const draft = drafts[props.composer.draftKey];
     return questionRoundReplyAppends({
       draftText: draft?.text ?? "",
@@ -51,6 +81,7 @@ function QuestionRoundAnswerSheet(props: {
     });
   });
   const reply = formatQuestionRoundReply(props.round, answers);
+  const submission = questionRoundSubmission(props.round, answers);
   return (
     <View
       testID="question-round-card"
@@ -72,22 +103,50 @@ function QuestionRoundAnswerSheet(props: {
         />
       ))}
       <View className="gap-2 px-4 pb-4 pt-3">
+        {props.request !== undefined && props.request.defaults.length > 0 ? (
+          <View className="gap-1">
+            <Text className="font-sans text-xs text-foreground-muted">
+              These defaults apply when you send:
+            </Text>
+            {Array.from(new Set(props.request.defaults)).map((value) => (
+              <Text key={value} className="font-sans text-xs text-foreground-muted">
+                {value}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         {reply.kind === "unanswered" ? (
           <Text className="font-sans text-sm text-foreground-muted">
             {questionRoundUnansweredHint(reply.labels)}
           </Text>
         ) : null}
         <Button
-          label={questionRoundSendLabel(reply, appendsReply)}
+          label={
+            props.request?.isResponding ? "Sending..." : questionRoundSendLabel(reply, appendsReply)
+          }
           tone="primary"
           fullWidth
-          disabled={reply.kind !== "ready"}
+          disabled={
+            reply.kind !== "ready" ||
+            props.request?.disabled === true ||
+            props.request?.isResponding === true
+          }
           onPress={() => {
-            if (reply.kind === "ready") props.composer.onReply(reply.text);
+            if (props.request !== undefined) {
+              if (
+                !props.request.disabled &&
+                !props.request.isResponding &&
+                submission.kind === "ready"
+              ) {
+                props.request.onSubmit(submission.submission);
+              }
+            } else if (reply.kind === "ready") props.composer.onReply(reply.text);
           }}
         />
         <Text className="font-sans text-xs text-foreground-muted">
-          With text in the composer, this button adds the reply there instead of sending.
+          {props.request === undefined
+            ? "With text in the composer, this button adds the reply there instead of sending."
+            : "Send these answers to the agent."}
         </Text>
       </View>
     </View>

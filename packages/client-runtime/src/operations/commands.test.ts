@@ -10,6 +10,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
+  RuntimeRequestId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -40,6 +41,7 @@ import {
   interruptThreadTurn,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  respondToThreadUserInput,
   startThreadTurn,
 } from "./commands.ts";
 
@@ -134,6 +136,48 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
 });
 
 describe("V2 environment commands", () => {
+  it.effect("submits tagged questionnaire answers and preserves native question submissions", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const requestId = RuntimeRequestId.make("questionnaire-client-request");
+      yield* respondToThreadUserInput({
+        commandId: CommandId.make("native-answer"),
+        threadId: v2ThreadId,
+        requestId,
+        answers: { Q1: "a" },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      yield* respondToThreadUserInput({
+        commandId: CommandId.make("questionnaire-answer"),
+        threadId: v2ThreadId,
+        requestId,
+        questionnaireAnswer: {
+          answers: { Q1: { kind: "own", text: "a" } },
+          defaultsAccepted: true,
+        },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      expect(commands).toEqual([
+        {
+          type: "runtime-request.respond",
+          commandId: "native-answer",
+          threadId: v2ThreadId,
+          requestId,
+          answers: { Q1: "a" },
+        },
+        {
+          type: "runtime-request.respond",
+          commandId: "questionnaire-answer",
+          threadId: v2ThreadId,
+          requestId,
+          questionnaireAnswer: {
+            answers: { Q1: { kind: "own", text: "a" } },
+            defaultsAccepted: true,
+          },
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestCrypto)),
+  );
+
   it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];

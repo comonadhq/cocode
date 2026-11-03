@@ -30,6 +30,7 @@ import {
 } from "@cocode/contracts";
 import { derivePendingBackgroundWork } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@cocode/shared/threadPullRequests";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
@@ -197,11 +198,20 @@ export interface RespondToThreadApprovalInput extends ThreadCommandInput {
   readonly feedback?: string;
 }
 
-export interface RespondToThreadUserInputInput extends ThreadCommandInput {
+export type RespondToThreadUserInputInput = ThreadCommandInput & {
   readonly requestId: RuntimeRequestId;
-  readonly answers: ProviderUserInputAnswers;
-  readonly attachmentsByQuestionId?: import("@cocode/contracts").UserInputAttachments;
-}
+} & (
+    | {
+        readonly answers: ProviderUserInputAnswers;
+        readonly attachmentsByQuestionId?: import("@cocode/contracts").UserInputAttachments;
+        readonly questionnaireAnswer?: never;
+      }
+    | {
+        readonly questionnaireAnswer: QuestionnaireSubmission;
+        readonly answers?: never;
+        readonly attachmentsByQuestionId?: never;
+      }
+  );
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
@@ -896,10 +906,14 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       requestId: input.requestId,
-      answers: input.answers,
-      ...(input.attachmentsByQuestionId === undefined
-        ? {}
-        : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+      ...(input.questionnaireAnswer !== undefined
+        ? { questionnaireAnswer: input.questionnaireAnswer }
+        : {
+            answers: input.answers,
+            ...(input.attachmentsByQuestionId === undefined
+              ? {}
+              : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+          }),
     });
   },
 );

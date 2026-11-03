@@ -1,4 +1,5 @@
 import { parseQuestionRound, type QuestionRound } from "@cocode/shared/questionRound";
+import type { QuestionnaireSubmission } from "@cocode/contracts/questionnaireMcp";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -34,6 +35,42 @@ it("sends agree in one tap when every pick is the recommendation", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Agree" }));
 
   expect(onReply.mock.calls).toEqual([["agree"]]);
+});
+
+it("submits a structured own answer with recommendations and defaults while preserving the composer", async () => {
+  const onSubmit = vi.fn<(submission: QuestionnaireSubmission) => void>();
+  const draftTarget = DraftId.make("questionnaire-sheet-draft");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(draftTarget) };
+  store.setPrompt(draftTarget, "Also check the docs.");
+  await using screen = await render(
+    <QuestionRoundComposerContext value={draftTarget}>
+      <QuestionRoundSheet
+        round={{ ...ROUND, hasDefaults: true }}
+        request={{ defaults: ["Keep the draft."], isResponding: false, disabled: false, onSubmit }}
+      />
+    </QuestionRoundComposerContext>,
+  );
+  await expect.element(screen.getByText("Keep the draft.")).toBeVisible();
+  const q1 = screen.getByRole("group", { name: "Q1. Which eviction policy?" });
+  await userEvent.click(q1.getByRole("button", { name: "Other" }));
+  await userEvent.keyboard("a");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(onSubmit.mock.calls).toEqual([
+    [
+      {
+        answers: {
+          Q1: { kind: "own", text: "a" },
+          Q2: { kind: "option", optionId: "a" },
+          Q3: { kind: "option", optionId: "a" },
+        },
+        defaultsAccepted: true,
+      },
+    ],
+  ]);
+  expect(useComposerDraftStore.getState().getComposerDraft(draftTarget)?.prompt).toBe(
+    "Also check the docs.",
+  );
 });
 
 it("offers Add to message once the draft has text and hands the reply to the composer", async () => {
