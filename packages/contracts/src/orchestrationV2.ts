@@ -1237,6 +1237,24 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
+export function runtimeRequestDelivery(
+  request: Pick<OrchestrationV2RuntimeRequest, "origin" | "responseCapability">,
+): "mcp_tool_call" | "provider_callback" | "message" | "not_resumable" {
+  if (request.origin === "mcp_tool_call") return "mcp_tool_call";
+  switch (request.responseCapability.type) {
+    case "live":
+      return "provider_callback";
+    case "message":
+      return "message";
+    case "not_resumable":
+      return "not_resumable";
+    default: {
+      const unhandled: never = request.responseCapability;
+      return unhandled;
+    }
+  }
+}
+
 const SubagentNotificationSource = Schema.Struct({
   kind: Schema.Literal("subagent"),
   childThreadId: Schema.optional(ThreadId),
@@ -3265,6 +3283,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
+    questionnaireAnswer: Schema.optional(QuestionnaireSubmission),
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
@@ -3365,6 +3384,27 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("questionnaire.open"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    providerSessionId: ProviderSessionId,
+    runId: Schema.NullOr(RunId),
+    providerThreadId: Schema.NullOr(ProviderThreadId),
+    providerTurnId: Schema.NullOr(ProviderTurnId),
+    questions: Schema.NonEmptyArray(OrchestrationV2UserInputQuestion),
+    defaults: Schema.Array(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("questionnaire.close"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    outcome: Schema.Literals(["expired", "interrupted"]),
+  }),
   // Guest share commands the server issues after checking CoCode Connect and the guest token.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),

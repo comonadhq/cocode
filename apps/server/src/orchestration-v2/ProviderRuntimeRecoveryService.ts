@@ -3,6 +3,7 @@ import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import {
   CommandId,
   isProviderNativeSubagentThread,
+  runtimeRequestDelivery,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type OrchestrationV2RestartCancelledBackgroundWork,
@@ -237,7 +238,7 @@ export const make = Effect.gen(function* () {
       const questions = pendingRequests.filter(
         (request) =>
           request.kind === "user_input" &&
-          request.responseCapability.type === "live" &&
+          runtimeRequestDelivery(request) === "provider_callback" &&
           projection.turnItems.some(
             (item) =>
               item.type === "user_input_request" &&
@@ -253,13 +254,13 @@ export const make = Effect.gen(function* () {
         pendingRequests
           .filter(
             (request) =>
-              request.responseCapability.type === "message" || recoveredRequestIds.has(request.id),
+              runtimeRequestDelivery(request) === "message" || recoveredRequestIds.has(request.id),
           )
           .map((request) => request.nodeId),
       );
       const requests = pendingRequests.filter(
         (request) =>
-          request.responseCapability.type !== "message" && !recoveredRequestIds.has(request.id),
+          runtimeRequestDelivery(request) !== "message" && !recoveredRequestIds.has(request.id),
       );
       // Delegated task rows, items and nodes stay open: the child settles them.
       const delegatedTaskNodeIds = new Set<string>([
@@ -383,6 +384,36 @@ export const make = Effect.gen(function* () {
             resolvedAt: now,
           },
         });
+      }
+      for (const request of requests) {
+        if (runtimeRequestDelivery(request) !== "mcp_tool_call") continue;
+        const node = projection.nodes.find((candidate) => candidate.id === request.nodeId);
+        if (node !== undefined && !runs.some((run) => run.id === node.runId)) {
+          events.push({
+            id: yield* allocateEventId(),
+            type: "node.updated",
+            threadId: projection.thread.id,
+            ...(node.runId === null ? {} : { runId: node.runId }),
+            nodeId: node.id,
+            occurredAt: now,
+            payload: { ...node, status: "cancelled", completedAt: now },
+          });
+        }
+        const item = projection.turnItems.find(
+          (candidate) =>
+            candidate.type === "user_input_request" && candidate.requestId === request.id,
+        );
+        if (item !== undefined && !runs.some((run) => run.id === item.runId)) {
+          events.push({
+            id: yield* allocateEventId(),
+            type: "turn-item.updated",
+            threadId: projection.thread.id,
+            ...(item.runId === null ? {} : { runId: item.runId }),
+            nodeId: request.nodeId,
+            occurredAt: now,
+            payload: cancelledItem(item, now),
+          });
+        }
       }
       for (const run of runs) {
         events.push({

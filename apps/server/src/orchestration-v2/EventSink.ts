@@ -8,6 +8,8 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+  runtimeRequestDelivery,
+  type OrchestrationV2RuntimeRequest,
   NodeId,
   type ProjectId,
   ThreadId,
@@ -45,6 +47,15 @@ export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>
 ) {
   override get message(): string {
     return `Failed to write ${this.eventCount} orchestration V2 event(s).`;
+  }
+}
+
+class QuestionnaireResponseConflict extends Schema.TaggedError<QuestionnaireResponseConflict>()(
+  "QuestionnaireResponseConflict",
+  { requestId: RuntimeRequestId },
+) {
+  override get message(): string {
+    return "The questionnaire closed before this answer was recorded.";
   }
 }
 
@@ -329,7 +340,82 @@ const layerBase: Layer.Layer<
         });
       });
 
-    const normalizeEvents = (events: ReadonlyArray<OrchestrationV2DomainEvent>) => {
+    const guardQuestionnaireTransitions = Effect.fn("EventSink.guardQuestionnaireTransitions")(
+      function* (events: ReadonlyArray<OrchestrationV2DomainEvent>) {
+        const requests = new Map<string, OrchestrationV2RuntimeRequest | undefined>();
+        const staleRequests = new Set<string>();
+        const staleNodes = new Set<string>();
+        for (const event of events) {
+          const requestId =
+            event.type === "runtime-request.updated"
+              ? event.payload.id
+              : event.type === "node.updated" &&
+                  event.payload.status !== "pending" &&
+                  event.payload.status !== "running" &&
+                  event.payload.status !== "waiting"
+                ? event.payload.runtimeRequestId
+                : event.type === "turn-item.updated" &&
+                    event.payload.type === "user_input_request" &&
+                    event.payload.status !== "pending" &&
+                    event.payload.status !== "running" &&
+                    event.payload.status !== "waiting"
+                  ? event.payload.requestId
+                  : null;
+          if (requestId === null) continue;
+          const key = `${event.threadId}:${requestId}`;
+          if (!requests.has(key)) {
+            requests.set(
+              key,
+              yield* projectionStore.getRuntimeRequest(event.threadId, requestId).pipe(
+                Effect.catchTags({
+                  ProjectionStoreThreadNotFoundError: () => Effect.succeed(undefined),
+                }),
+              ),
+            );
+          }
+          const current = requests.get(key);
+          const questionnaire =
+            current === undefined
+              ? event.type === "runtime-request.updated" &&
+                event.payload.origin === "mcp_tool_call" &&
+                event.payload.status !== "pending"
+              : runtimeRequestDelivery(current) === "mcp_tool_call";
+          if (!questionnaire || current?.status === "pending") continue;
+          staleRequests.add(key);
+          const nodeId =
+            current?.nodeId ??
+            (event.type === "runtime-request.updated" ? event.payload.nodeId : null);
+          if (nodeId !== null) staleNodes.add(`${event.threadId}:${nodeId}`);
+          if (
+            event.type === "runtime-request.updated" &&
+            event.payload.status === "resolved" &&
+            event.payload.questionnaireAnswer !== undefined
+          ) {
+            return yield* new QuestionnaireResponseConflict({ requestId });
+          }
+        }
+        return events.filter((event) => {
+          switch (event.type) {
+            case "runtime-request.updated":
+              return !staleRequests.has(`${event.threadId}:${event.payload.id}`);
+            case "node.updated":
+              return !staleNodes.has(`${event.threadId}:${event.payload.id}`);
+            case "turn-item.updated":
+              return (
+                event.payload.type !== "user_input_request" ||
+                !staleRequests.has(`${event.threadId}:${event.payload.requestId}`)
+              );
+            default:
+              return true;
+          }
+        });
+      },
+    );
+
+    const normalizeEvents = Effect.fn("EventSink.normalizeEvents")(function* (
+      inputEvents: ReadonlyArray<OrchestrationV2DomainEvent>,
+    ) {
+      const events = yield* guardQuestionnaireTransitions(inputEvents);
       const runOrdinals = new Map(
         events.flatMap((event) =>
           event.type === "run.created" || event.type === "run.updated"
@@ -337,9 +423,14 @@ const layerBase: Layer.Layer<
             : [],
         ),
       );
-      return Effect.forEach(
+      return yield* Effect.forEach(
         events,
-        (event): Effect.Effect<OrchestrationV2DomainEvent, unknown> =>
+        (
+          event,
+        ): Effect.Effect<
+          OrchestrationV2DomainEvent,
+          TurnItemPositionStore.TurnItemPositionStoreError
+        > =>
           event.type === "turn-item.updated"
             ? turnItemPositions
                 .normalize(
@@ -350,7 +441,7 @@ const layerBase: Layer.Layer<
             : Effect.succeed(event),
         { concurrency: 1 },
       );
-    };
+    });
 
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -656,7 +747,26 @@ const layerBase: Layer.Layer<
             runId === undefined
               ? input.events
               : yield* updateDelegatedCompletionOnly(input.events, (id) => id === runId),
-          );
+          ).pipe(Effect.catchTags({ QuestionnaireResponseConflict: () => Effect.succeed(null) }));
+          if (normalized === null) {
+            const receipt: CommandReceiptStore.CommandReceiptV2 = {
+              commandId: input.commandId,
+              threadId: input.threadId,
+              commandType: input.commandType,
+              acceptedAt: input.acceptedAt,
+              resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
+              status: "rejected",
+              error: "The questionnaire closed before this answer was recorded.",
+            };
+            yield* commandReceipts.upsert(receipt);
+            return {
+              receipt,
+              storedEvents: [],
+              outcomes: [],
+              committed: false as const,
+              cancelledEffectIds: [],
+            };
+          }
           const storedEvents = yield* eventStore.append({
             commandId: input.commandId,
             events: normalized,
@@ -664,7 +774,7 @@ const layerBase: Layer.Layer<
           // A Stop that changes nothing can still queue the stop of its delegated tasks.
           const sequence =
             storedEvents.at(-1)?.sequence ??
-            (input.effects.length === 0
+            (input.effects.length === 0 && normalized.length === input.events.length
               ? undefined
               : yield* eventStore.latestSequence({ threadId: input.threadId }));
           if (sequence === undefined) {
