@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./questionnaireMcp": {
+      "types": "./src/questionnaireMcp.ts",
+      "import": "./src/questionnaireMcp.ts"
+    },
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"

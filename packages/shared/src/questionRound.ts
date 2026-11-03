@@ -1,3 +1,10 @@
+import type { OrchestrationV2UserInputQuestion } from "@cocode/contracts";
+import type {
+  AskQuestionsInput,
+  QuestionnaireResult,
+  QuestionnaireSubmission,
+} from "@cocode/contracts/questionnaireMcp";
+
 export interface QuestionRoundOption {
   /** As the agent wrote it, "a" or "A", because the reply echoes it. */
   readonly letter: string;
@@ -31,6 +38,150 @@ export type QuestionRoundAnswers = ReadonlyMap<string, QuestionRoundAnswer>;
 export type QuestionRoundReply =
   | { readonly kind: "ready"; readonly text: string; readonly agreesToAll: boolean }
   | { readonly kind: "unanswered"; readonly labels: readonly [string, ...string[]] };
+
+export function questionRoundRequestQuestions(
+  questions: AskQuestionsInput["questions"],
+): readonly [OrchestrationV2UserInputQuestion, ...OrchestrationV2UserInputQuestion[]] {
+  const stored = (question: AskQuestionsInput["questions"][number], index: number) => ({
+    id: `Q${index + 1}`,
+    header: `Q${index + 1}`,
+    question: question.question,
+    options: question.options.map((option, optionIndex) => ({
+      label: option.label,
+      description: option.description ?? option.label,
+      value: String.fromCharCode(97 + optionIndex),
+      ...(option.recommended === true ? { recommended: true as const } : {}),
+    })),
+    allowCustomAnswer: true,
+    required: true,
+  });
+  const [first, ...rest] = questions;
+  return [stored(first, 0), ...rest.map((question, index) => stored(question, index + 1))];
+}
+
+export function questionRoundFromRequest(
+  questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
+  defaults: ReadonlyArray<string>,
+): QuestionRound | null {
+  const result: QuestionRoundQuestion[] = [];
+  for (const question of questions) {
+    const options: QuestionRoundOption[] = [];
+    for (const option of question.options) {
+      if (option.value === undefined) return null;
+      options.push({ letter: option.value, text: option.label });
+    }
+    const [first, second, ...rest] = options;
+    if (first === undefined || second === undefined) return null;
+    const recommended = question.options.filter((option) => option.recommended === true);
+    result.push({
+      label: question.id,
+      title: question.question,
+      options: [first, second, ...rest],
+      recommended: recommended.length === 1 ? (recommended[0]?.value ?? null) : null,
+    });
+  }
+  const [first, ...rest] = result;
+  return first === undefined
+    ? null
+    : { questions: [first, ...rest], hasDefaults: defaults.length > 0 };
+}
+
+export function questionRoundSubmission(
+  round: QuestionRound,
+  answers: QuestionRoundAnswers,
+):
+  | { readonly kind: "ready"; readonly submission: QuestionnaireSubmission }
+  | Extract<QuestionRoundReply, { readonly kind: "unanswered" }> {
+  const explicit: Record<string, QuestionnaireSubmission["answers"][string]> = {};
+  const unanswered: string[] = [];
+  for (const question of round.questions) {
+    const answer = resolveQuestionRoundAnswer(question, answers);
+    if (answer === null) {
+      unanswered.push(question.label);
+    } else if (answer.kind === "option") {
+      if (!question.options.some((option) => option.letter === answer.letter)) {
+        unanswered.push(question.label);
+      } else {
+        explicit[question.label] = { kind: "option", optionId: answer.letter };
+      }
+    } else {
+      const text = answer.text.trim();
+      if (text === "") unanswered.push(question.label);
+      else explicit[question.label] = { kind: "own", text };
+    }
+  }
+  const [first, ...rest] = unanswered;
+  return first === undefined
+    ? { kind: "ready", submission: { answers: explicit, defaultsAccepted: round.hasDefaults } }
+    : { kind: "unanswered", labels: [first, ...rest] };
+}
+
+export function validateQuestionRoundSubmission(
+  questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
+  defaults: ReadonlyArray<string>,
+  submission: QuestionnaireSubmission,
+):
+  | ({ readonly kind: "valid" } & Pick<
+      Extract<QuestionnaireResult, { readonly status: "answered" }>,
+      "answers" | "acceptedDefaults"
+    >)
+  | {
+      readonly kind: "invalid";
+      readonly reason:
+        | "unknown_question"
+        | "missing_answer"
+        | "unknown_option"
+        | "defaults_not_accepted";
+    } {
+  if (
+    Object.keys(submission.answers).some((id) => !questions.some((question) => question.id === id))
+  ) {
+    return { kind: "invalid", reason: "unknown_question" };
+  }
+  if (defaults.length > 0 && !submission.defaultsAccepted) {
+    return { kind: "invalid", reason: "defaults_not_accepted" };
+  }
+  const answers: Extract<
+    QuestionnaireResult,
+    { readonly status: "answered" }
+  >["answers"][number][] = [];
+  for (const question of questions) {
+    const answer = submission.answers[question.id];
+    if (answer === undefined) return { kind: "invalid", reason: "missing_answer" };
+    switch (answer.kind) {
+      case "option": {
+        const option = question.options.find((option) => option.value === answer.optionId);
+        if (option === undefined) return { kind: "invalid", reason: "unknown_option" };
+        answers.push({
+          questionId: question.id,
+          question: question.question,
+          answer: {
+            kind: "option",
+            optionId: answer.optionId,
+            label: option.label,
+            recommended: option.recommended === true,
+          },
+        });
+        break;
+      }
+      case "own":
+        answers.push({ questionId: question.id, question: question.question, answer });
+        break;
+      default: {
+        const unhandled: never = answer;
+        return unhandled;
+      }
+    }
+  }
+  const [first, ...rest] = answers;
+  return first === undefined
+    ? { kind: "invalid", reason: "missing_answer" }
+    : {
+        kind: "valid",
+        answers: [first, ...rest],
+        acceptedDefaults: submission.defaultsAccepted ? defaults : [],
+      };
+}
 
 interface ParsedOption {
   readonly letter: string;
