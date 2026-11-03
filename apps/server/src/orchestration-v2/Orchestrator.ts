@@ -8707,6 +8707,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (context.request.status !== "pending") return;
       const now = yield* DateTime.now;
       const emitEvent = emit(events, command);
+      const closure = {
+        expired: {
+          requestStatus: "expired",
+          itemStatus: "interrupted",
+          reason: "The questionnaire expired before an answer was recorded.",
+        },
+        interrupted: {
+          requestStatus: "cancelled",
+          itemStatus: "interrupted",
+          reason: "The questionnaire caller stopped before an answer was recorded.",
+        },
+        cancelled: {
+          requestStatus: "resolved",
+          itemStatus: "cancelled",
+          reason: "The user cancelled the questionnaire. No options or defaults were accepted.",
+        },
+      } as const;
+      const terminal = closure[command.outcome];
       yield* emitEvent({
         type: "runtime-request.updated",
         threadId: command.threadId,
@@ -8714,13 +8732,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...context.request,
-          status: command.outcome === "expired" ? "expired" : "cancelled",
+          status: terminal.requestStatus,
+          ...(command.outcome === "cancelled" ? { decision: "cancel" as const } : {}),
           responseCapability: {
             type: "not_resumable",
-            reason:
-              command.outcome === "expired"
-                ? "The questionnaire expired before an answer was recorded."
-                : "The questionnaire caller stopped before an answer was recorded.",
+            reason: terminal.reason,
           },
           resolvedAt: now,
         },
@@ -8732,7 +8748,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nodeId: context.node.id,
           ...(context.node.runId === null ? {} : { runId: context.node.runId }),
           occurredAt: now,
-          payload: { ...context.node, status: "interrupted", completedAt: now },
+          payload: { ...context.node, status: terminal.itemStatus, completedAt: now },
         });
       }
       if (context.item?.type === "user_input_request") {
@@ -8742,7 +8758,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nodeId: context.request.nodeId,
           ...(context.item.runId === null ? {} : { runId: context.item.runId }),
           occurredAt: now,
-          payload: { ...context.item, status: "interrupted", completedAt: now, updatedAt: now },
+          payload: {
+            ...context.item,
+            status: terminal.itemStatus,
+            completedAt: now,
+            updatedAt: now,
+          },
         });
       }
     },
@@ -9066,7 +9087,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandId: command.commandId,
             threadId: command.threadId,
             requestId: command.requestId,
-            outcome: "interrupted",
+            outcome: "cancelled",
           },
           events,
         );

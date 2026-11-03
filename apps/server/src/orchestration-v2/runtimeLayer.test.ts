@@ -1787,15 +1787,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           decision: "cancel",
         });
         const closed = yield* orchestrator.getThreadProjection(cancelled.threadId);
-        assert.equal(closed.runtimeRequests[0]?.status, "cancelled");
+        assert.equal(closed.runtimeRequests[0]?.status, "resolved");
+        assert.equal(closed.runtimeRequests[0]?.decision, "cancel");
         assert.equal(closed.runtimeRequests[0]?.questionnaireAnswer, undefined);
         assert.equal(
           closed.nodes.find((node) => node.id === cancelled.nodeId)?.status,
-          "interrupted",
+          "cancelled",
         );
         assert.equal(
           closed.turnItems.find((item) => item.id === cancelled.turnItemId)?.status,
-          "interrupted",
+          "cancelled",
         );
         assert.lengthOf(closed.messages, 0);
         assert.deepEqual(

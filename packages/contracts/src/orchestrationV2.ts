@@ -3403,7 +3403,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
-    outcome: Schema.Literals(["expired", "interrupted"]),
+    outcome: Schema.Literals(["expired", "interrupted", "cancelled"]),
   }),
   // Guest share commands the server issues after checking CoCode Connect and the guest token.
   Schema.Struct({

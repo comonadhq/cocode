@@ -300,6 +300,22 @@ it.layer(layer)("waiting questionnaire service", (it) => {
           projection.runtimeRequests.find((request) => request.id === explicitRequest.id)?.status,
           "cancelled",
         );
+        const human = yield* service
+          .ask(caller, input)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const humanRequest = yield* nextRequest(threadId, explicitRequest.sequence);
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${humanRequest.id}:user-cancel`),
+          threadId,
+          requestId: humanRequest.id,
+          decision: "cancel",
+        });
+        assert.deepEqual(yield* Fiber.join(human), {
+          status: "cancelled",
+          requestId: humanRequest.id,
+          reason: "The user cancelled the questionnaire. No options or defaults were accepted.",
+        });
         yield* TestClock.adjust(1_000);
         yield* orchestrator
           .streamStoredEventsFrom({ threadId, afterSequence: detachedRequest.sequence })
