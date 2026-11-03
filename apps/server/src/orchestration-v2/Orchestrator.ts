@@ -8509,9 +8509,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const projection = yield* projectionStore
-      .getThreadRecords(command.threadId, ["providerSessions", "providerThreads", "nodes"], {
-        nodeIds: [command.nodeId],
-      })
+      .getThreadRecords(
+        command.threadId,
+        ["providerSessions", "providerThreads", "nodes", "runs"],
+        {
+          nodeIds: [command.nodeId],
+        },
+      )
       .pipe(mapDispatchError(command));
     const session = projection.providerSessions.find(
       (candidate) => candidate.id === command.providerSessionId,
@@ -8527,6 +8531,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "The questionnaire caller no longer owns an active provider session on this thread.",
+      });
+    }
+    const shell = yield* projectionStore
+      .getThreadShell(command.threadId)
+      .pipe(mapDispatchError(command));
+    const callerIsActive =
+      shell !== null &&
+      shell.providerInstanceId === session.providerInstanceId &&
+      (projection.runs.length === 0 ||
+        shell.activeRunId !== null ||
+        shell.pendingBackgroundTasks?.some(
+          (task) =>
+            task.kind === "subagent" && task.providerInstanceId === session.providerInstanceId,
+        ));
+    const callerRunId =
+      command.runId ??
+      shell?.activeRunId ??
+      shell?.latestRunId ??
+      projection.runs.findLast((run) => run.status !== "queued")?.id ??
+      null;
+    if (
+      !callerIsActive ||
+      (callerRunId !== null && (yield* stopReachedRun(command, command.threadId, callerRunId)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The questionnaire caller no longer owns active work on this thread.",
       });
     }
     const providerThread = projection.providerThreads.find(

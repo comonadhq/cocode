@@ -1302,6 +1302,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
 
   const seedQuestionnaire = Effect.fn("runtimeLayerTest.seedQuestionnaire")(function* (
     name: string,
+    worktreePath: string | null = process.cwd(),
   ) {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const eventSink = yield* EventSink.EventSinkV2;
@@ -1320,7 +1321,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: process.cwd(),
+      worktreePath,
     });
     yield* eventSink.write({
       events: [
@@ -1384,9 +1385,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             creationSource: "web",
             dispatchMode: { type: "start_immediately" },
           });
-          const [run] = (yield* orchestrator.getThreadProjection(open.threadId)).runs;
-          assert.isDefined(run);
-          if (run === undefined) return;
+          const parent = yield* orchestrator.getThreadProjection(open.threadId);
+          const [run] = parent.runs;
+          const [providerThread] = parent.providerThreads;
+          if (run === undefined || providerThread === undefined) {
+            return yield* Effect.die("The completed parent must own a provider thread.");
+          }
           const now = yield* DateTime.now;
           yield* eventSink.write({
             events: [
@@ -1398,8 +1402,30 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
                 occurredAt: now,
                 payload: { ...run, status: "completed", completedAt: now },
               },
+              {
+                id: EventId.make(`${open.threadId}:background-caller`),
+                type: "provider-thread.updated",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: {
+                  ...providerThread,
+                  providerSessionId: open.providerSessionId,
+                  status: "idle",
+                  pendingBackgroundTasks: [{ kind: "subagent", taskId: "native-child" }],
+                },
+              },
             ],
           });
+          assert.deepEqual(
+            (yield* orchestrator.getThreadShell(open.threadId))?.pendingBackgroundTasks,
+            [
+              {
+                kind: "subagent",
+                taskId: "native-child",
+                providerInstanceId: modelSelection.instanceId,
+              },
+            ],
+          );
         }
         const before = yield* orchestrator.getThreadProjection(open.threadId);
         yield* orchestrator.dispatch(open);
@@ -1429,6 +1455,195 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             questions: open.questions,
             defaults: ["Keep the draft"],
           },
+        );
+        assert.deepEqual(
+          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(open.commandId),
+          [],
+        );
+      }),
+  );
+
+  it.effect.each([
+    { phase: "preparing", linked: false, cancelPreparation: false },
+    { phase: "preparing", linked: false, cancelPreparation: true },
+    { phase: "running", linked: false, cancelPreparation: false },
+    { phase: "running", linked: true, cancelPreparation: false },
+  ] as const)(
+    "rejects a late MCP questionnaire after Stop reaches $phase work (linked: $linked, cancelled: $cancelPreparation)",
+    ({ phase, linked, cancelPreparation }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const open = yield* seedQuestionnaire(
+          `stopped-open:${phase}:${linked}:${cancelPreparation}`,
+          phase === "preparing" ? null : process.cwd(),
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${open.threadId}:parent`),
+          threadId: open.threadId,
+          messageId: MessageId.make(`${open.threadId}:parent`),
+          text: "Continue the parent work",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: phase === "preparing" ? "defer_start" : "start_immediately" },
+        });
+        const initial = yield* orchestrator.getThreadProjection(open.threadId);
+        const [run] = initial.runs;
+        const [providerThread] = initial.providerThreads;
+        const session = initial.providerSessions.find(
+          (candidate) => candidate.id === open.providerSessionId,
+        );
+        if (run === undefined || session === undefined) {
+          return yield* Effect.die("The caller must have its run and attached session.");
+        }
+        const now = yield* DateTime.now;
+        const providerTurnId = ProviderTurnId.make(`${open.threadId}:turn`);
+        const readySession = { ...session, status: "ready" as const };
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${open.threadId}:ready`),
+              type: "provider-session.updated",
+              threadId: open.threadId,
+              occurredAt: now,
+              payload: readySession,
+            },
+          ],
+        });
+        using _live = vi.spyOn(sessions, "get").mockReturnValue(
+          Effect.succeedSome({
+            instanceId: readySession.providerInstanceId,
+            driver: readySession.driver,
+            providerSessionId: readySession.id,
+            providerSession: readySession,
+            events: Stream.empty,
+            ensureThread: () => Effect.die("unused ensureThread"),
+            resumeThread: () => Effect.die("unused resumeThread"),
+            startTurn: () => Effect.die("unused startTurn"),
+            steerTurn: () => Effect.die("unused steerTurn"),
+            interruptTurn: () => Effect.die("the interrupt effect must remain undrained"),
+            respondToRuntimeRequest: () => Effect.die("unused respondToRuntimeRequest"),
+            readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
+            rollbackThread: () => Effect.die("unused rollbackThread"),
+            forkThread: () => Effect.die("unused forkThread"),
+          }),
+        );
+        if (phase === "running") {
+          if (run.rootNodeId === null || providerThread === undefined) {
+            return yield* Effect.die(
+              "The running caller must own a root node and provider thread.",
+            );
+          }
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${open.threadId}:running`),
+                type: "run.updated",
+                threadId: open.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "running", startedAt: now },
+              },
+              {
+                id: EventId.make(`${open.threadId}:owner`),
+                type: "provider-thread.updated",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: {
+                  ...providerThread,
+                  providerSessionId: open.providerSessionId,
+                  status: "active",
+                },
+              },
+              {
+                id: EventId.make(`${open.threadId}:turn`),
+                type: "provider-turn.updated",
+                threadId: open.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: providerTurnId,
+                  providerThreadId: providerThread.id,
+                  nodeId: run.rootNodeId,
+                  runAttemptId: run.activeAttemptId,
+                  nativeTurnRef: null,
+                  ordinal: 1,
+                  status: "running",
+                  startedAt: now,
+                  completedAt: null,
+                },
+              },
+            ],
+          });
+        }
+        const beforeStop = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.equal(beforeStop.runs[0]?.status, phase);
+        assert.equal((yield* orchestrator.getThreadShell(open.threadId))?.activeRunId, run.id);
+        if (cancelPreparation) {
+          yield* orchestrator.dispatch({
+            type: "thread.archive",
+            commandId: CommandId.make(`${open.threadId}:archive`),
+            threadId: open.threadId,
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.unarchive",
+            commandId: CommandId.make(`${open.threadId}:unarchive`),
+            threadId: open.threadId,
+          });
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${open.threadId}:surviving-session`),
+                type: "provider-session.attached",
+                threadId: open.threadId,
+                occurredAt: now,
+                payload: readySession,
+              },
+            ],
+          });
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make(`${open.threadId}:stop`),
+          threadId: open.threadId,
+        });
+        const stopped = yield* orchestrator.getThreadProjection(open.threadId);
+        assert.equal(stopped.providerSessions[0]?.status, "ready");
+        if (phase === "preparing") {
+          assert.equal(stopped.runs[0]?.status, cancelPreparation ? "cancelled" : "interrupted");
+          if (cancelPreparation) {
+            assert.equal((yield* orchestrator.getThreadShell(open.threadId))?.activeRunId, null);
+            assert.equal(
+              stopped.turnItems.filter(
+                (item) => item.runId === run.id && item.type === "run_interrupt_request",
+              ).length,
+              0,
+            );
+          }
+        } else {
+          assert.equal(stopped.runs[0]?.status, "running");
+          assert.equal(
+            stopped.turnItems.filter(
+              (item) => item.runId === run.id && item.type === "run_interrupt_request",
+            ).length,
+            1,
+          );
+        }
+        const late = yield* orchestrator
+          .dispatch({
+            ...open,
+            runId: linked ? run.id : null,
+            providerThreadId: linked ? (providerThread?.id ?? null) : null,
+            providerTurnId: linked ? providerTurnId : null,
+          })
+          .pipe(Effect.result);
+        assert.equal(late._tag, "Failure");
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(open.threadId)).runtimeRequests,
+          [],
         );
         assert.deepEqual(
           yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(open.commandId),
