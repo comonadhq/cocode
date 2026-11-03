@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
+import type * as Scope from "effect/Scope";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
@@ -33,6 +34,7 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as McpCallCancellation from "./McpCallCancellation.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -132,8 +134,22 @@ type McpAuthMiddleware = (
 ) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   Types.unhandled,
-  HttpServerRequest.HttpServerRequest
+  HttpServerRequest.HttpServerRequest | Scope.Scope
 >;
+
+const decodeQuestionnaireCall = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      jsonrpc: Schema.Literal("2.0"),
+      id: McpSchema.RequestId,
+      method: Schema.Literal("tools/call"),
+      params: Schema.Struct({ name: Schema.Literal("ask_questions") }),
+    }),
+  ),
+);
+const decodeCancellation = Schema.decodeUnknownEffect(
+  McpSchema.CancelledNotification.payloadSchema,
+);
 
 const normalizeMcpHttpResponse = (
   response: HttpServerResponse.HttpServerResponse,
@@ -189,6 +205,7 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
 );
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
+  const cancellations = yield* McpCallCancellation.McpCallCancellation;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -225,7 +242,33 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (limited === undefined) return invalidModeLimit;
     const linkedEnvironments = yield* linksEnabled;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
-    return yield* httpEffect.pipe(
+    let invoked = httpEffect;
+    const sessionId = request.headers["mcp-session-id"];
+    if (request.method === "POST" && sessionId !== undefined) {
+      const body = yield* request.text.pipe(Effect.result);
+      const call = body._tag === "Success" ? decodeQuestionnaireCall(body.success) : Option.none();
+      if (Option.isSome(call)) {
+        const cancellation = yield* cancellations.register({
+          namespace: limited.requestNamespace,
+          sessionId,
+          requestId: call.value.id,
+        });
+        if (Option.isNone(cancellation)) {
+          return HttpServerResponse.jsonUnsafe(
+            {
+              jsonrpc: "2.0",
+              id: call.value.id,
+              error: { code: -32600, message: "This MCP request id is already active." },
+            },
+            { status: 400 },
+          );
+        }
+        invoked = invoked.pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationCancellation, cancellation.value),
+        );
+      }
+    }
+    return yield* invoked.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         ...limited,
         linkedEnvironments,
@@ -928,13 +971,42 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
-export const layerMcpTransport = McpServer.layerHttp({
-  name: "CoCode",
-  version: packageJson.version,
-  path: "/mcp",
-  protocols: [McpProtocol.v2025_06_18],
-  allowSessionTermination: true,
-}).pipe(Layer.provide(layerMcpAuthMiddleware));
+export const layerMcpTransport = Layer.unwrap(
+  Effect.gen(function* () {
+    const cancellations = yield* McpCallCancellation.McpCallCancellation;
+    const protocol = {
+      ...McpProtocol.v2025_06_18,
+      normalizeCancellation: Effect.fn("McpHttpServer.normalizeCancellation")(function* (
+        payload: unknown,
+      ) {
+        const cancellation = yield* decodeCancellation(payload);
+        const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+        const invocation = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+        if (Option.isSome(request) && Option.isSome(invocation)) {
+          const sessionId = request.value.headers["mcp-session-id"];
+          if (sessionId !== undefined)
+            yield* cancellations.cancel({
+              namespace: invocation.value.requestNamespace,
+              sessionId,
+              requestId: cancellation.requestId,
+            });
+        }
+        return {
+          requestId: cancellation.requestId,
+          reason: cancellation.reason,
+          metadata: cancellation._meta,
+        };
+      }),
+    } satisfies McpProtocol.ProtocolAdapter;
+    return McpServer.layerHttp({
+      name: "CoCode",
+      version: packageJson.version,
+      path: "/mcp",
+      protocols: [protocol],
+      allowSessionTermination: true,
+    }).pipe(Layer.provide(layerMcpAuthMiddleware));
+  }),
+).pipe(Layer.provide(McpCallCancellation.layer));
 
 export const layer = Layer.mergeAll(
   layerPreviewToolkit,

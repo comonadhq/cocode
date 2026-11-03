@@ -104,6 +104,15 @@ export class ProviderSessionLookupError extends Schema.TaggedError<ProviderSessi
   }
 }
 
+export class McpCallerUnavailableError extends Schema.TaggedError<McpCallerUnavailableError>()(
+  "McpCallerUnavailableError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "The asking agent no longer has a unique live provider session.";
+  }
+}
+
 export class ProviderSessionCloseError extends Schema.TaggedError<ProviderSessionCloseError>()(
   "ProviderSessionCloseError",
   {
@@ -153,6 +162,18 @@ export type ProviderSessionManagerV2Error = typeof ProviderSessionManagerV2Error
 
 export interface ProviderSessionManagerV2Shape {
   readonly shutdown: Effect.Effect<void>;
+  readonly acquireMcpCaller: (input: {
+    readonly threadId: ThreadId;
+    readonly credentialId: string;
+    readonly providerInstanceId: ProviderInstanceId;
+  }) => Effect.Effect<
+    {
+      readonly providerSessionId: ProviderSessionId;
+      readonly driver: OrchestrationV2ProviderSession["driver"];
+    },
+    McpCallerUnavailableError,
+    Scope.Scope
+  >;
   readonly open: (input: {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
@@ -2116,6 +2137,31 @@ export const layerWithOptions = (
       );
 
       return ProviderSessionManagerV2.of({
+        acquireMcpCaller: Effect.fn("ProviderSessionManager.acquireMcpCaller")(function* (input) {
+          const matches = Array.from((yield* Ref.get(sessions)).values()).filter(
+            (entry) =>
+              entry.attachedThreadIds.has(input.threadId) &&
+              entry.mcpCredentialIdByThread.get(input.threadId) === input.credentialId &&
+              entry.runtime.providerSession.providerInstanceId === input.providerInstanceId,
+          );
+          const [candidate, ...others] = matches;
+          if (candidate === undefined || others.length > 0) {
+            return yield* new McpCallerUnavailableError({ threadId: input.threadId });
+          }
+          yield* Effect.acquireRelease(candidate.requestEventPermit.take(1), () =>
+            candidate.requestEventPermit.release(1),
+          );
+          const providerSessionId = candidate.runtime.providerSession.id;
+          const current = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+          if (
+            current?.requestEventPermit !== candidate.requestEventPermit ||
+            !current.attachedThreadIds.has(input.threadId) ||
+            current.mcpCredentialIdByThread.get(input.threadId) !== input.credentialId
+          ) {
+            return yield* new McpCallerUnavailableError({ threadId: input.threadId });
+          }
+          return { providerSessionId, driver: current.runtime.driver };
+        }),
         shutdown,
         open: (input) =>
           sessionOpen.withLock(
