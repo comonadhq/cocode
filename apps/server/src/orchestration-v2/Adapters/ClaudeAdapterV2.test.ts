@@ -523,7 +523,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     browserToolsAvailable: true,
   });
 
-  it("pre-approves only read-only cocode tools in a read-only sandbox", () => {
+  it("pre-approves read-only cocode tools and questionnaires in a read-only sandbox", () => {
     const threadId = ThreadId.make("thread-claude-mcp-read-only");
     const mcpSession = mcpSessionFor(threadId);
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
@@ -536,6 +536,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       allowedTools: [
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS,
+        "mcp__cocode__ask_questions",
       ],
       mcpServers: COCODE_MCP_SERVERS,
     });
@@ -4293,6 +4294,35 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             assert.deepEqual(result.updatedInput, toolInput);
             assert.equal(result.toolUseID, "tool-plan-write");
           }
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          ),
+        ),
+    );
+
+    it.effect.each([undefined, "never"] as const)(
+      "allows the questionnaire in Plan mode with approval policy %s",
+      (approvalPolicy) =>
+        Effect.gen(function* () {
+          const turn = yield* openPlanTurn("full-access", approvalPolicy);
+          const toolInput = {
+            questions: [
+              {
+                question: "Which scope?",
+                options: [{ label: "All", recommended: true }, { label: "One" }],
+              },
+            ],
+          };
+          const permission = yield* requestWrite(turn, "mcp__cocode__ask_questions", toolInput);
+          assert.equal(permission.first.type, "decision");
+          if (permission.first.type !== "decision") return;
+          assert.deepEqual(permission.first.result, {
+            behavior: "allow",
+            updatedInput: toolInput,
+            toolUseID: "tool-plan-write",
+          });
         }).pipe(
           Effect.scoped,
           Effect.provide(

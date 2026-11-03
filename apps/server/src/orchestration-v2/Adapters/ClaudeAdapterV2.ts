@@ -1689,6 +1689,7 @@ const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunchArgSett
 );
 
 export const CLAUDE_COCODE_MCP_TOOL_WILDCARD = "mcp__cocode__*";
+const CLAUDE_QUESTIONNAIRE_MCP_TOOL = "mcp__cocode__ask_questions";
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
@@ -1711,9 +1712,6 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
 // CoCode waits can block for an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_COCODE_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
-// allowedTools pre-approves calls; tools controls availability. Pre-approve CoCode tools for headless modes,
-// limited to annotated read-only tools in read-only sandboxes.
-
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
@@ -1727,7 +1725,7 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const mcpAllowedTools = input.readOnlySandbox
-    ? CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS
+    ? [...CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS, CLAUDE_QUESTIONNAIRE_MCP_TOOL]
     : [CLAUDE_COCODE_MCP_TOOL_WILDCARD];
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
@@ -9739,6 +9737,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               behavior: "deny",
               message:
                 "The client captured your proposed plan. Stop here and wait for the user's feedback or implementation request in a later turn.",
+              toolUseID: callbackOptions.toolUseID,
+            } satisfies PermissionResult;
+          }
+
+          if (toolName === CLAUDE_QUESTIONNAIRE_MCP_TOOL) {
+            return {
+              behavior: "allow",
+              updatedInput: toolInput,
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
