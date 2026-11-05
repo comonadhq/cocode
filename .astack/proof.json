@@ -34,11 +34,6 @@
       "modelRefs": ["PublicationAuthority"]
     },
     {
-      "path": "packages/client-runtime/src/sharedContext/**",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "BindingAuthority"]
-    },
-    {
       "path": "apps/server/src/sharedContext/**",
       "obligation": "SC-CAPTURE",
       "modelRefs": ["PastSelection", "AtomicFreshView", "RoutineClaimsFenced"]
@@ -47,11 +42,6 @@
       "path": "infra/relay/src/sharedContext/**",
       "obligation": "SC-ACCOUNT",
       "modelRefs": ["BindingAuthority", "ReferenceOnlyLog", "ReceiptAtomic"]
-    },
-    {
-      "path": "knip.jsonc",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
     },
     {
       "path": ".astack/proof.json",
@@ -542,6 +532,46 @@
       "path": ".astack/profile.json",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-undo-notice.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.undo.test.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/core.test.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/localSharedHistory.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/*.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/*.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "docs/operations/shared-context-runner.md",
+      "obligation": "SC-RUNNER",
+      "modelRefs": ["PublicationAuthority"]
     }
   ],
   "domain": {

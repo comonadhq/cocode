@@ -55,6 +55,9 @@ Link each local project to a shared project.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
 The brief includes current memories, accepted plans, and relevant work with source references.
 Each machine uses its own checkout and provider credentials.
+Use **Choose work scope** in the linked project's account controls to select a saved task.
+Clear that choice to use exact branch matching again.
+Missing or ambiguous branch matches keep the brief at project scope.
 
 Capture starts when you enable it.
 To bring in older memories, plans, or projects, approve a provider folder and review an import preview.
@@ -76,7 +79,7 @@ An unavailable model leaves the run pending.
 Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its shared-context delivery.
-Deleting a local thread or project keeps its cloud history.
+Archiving a local thread or deleting a local thread or project keeps its cloud history.
 Use **Delete shared history** to remove cloud source history and dependent records.
 Forgetting a memory also suppresses its supporting evidence until you reverse that choice.
 Content already sent to a provider remains in that provider conversation.

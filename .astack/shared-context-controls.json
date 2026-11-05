@@ -3,6 +3,8 @@
   "specs": [".astack/shared-context-contract.md"],
   "tests": [
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/server/src/mcp/toolkits/core.test.ts",
+    "apps/server/src/mcp/toolkits/project/handlers.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
@@ -17,6 +19,7 @@
     "apps/server/src/sharedContext/sync.test.ts",
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+    "apps/web/src/hooks/useThreadActions.undo.test.ts",
     "infra/relay/scripts/shared-context-postgres.ts",
     "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
@@ -54,7 +57,8 @@
         "sc-switch-offline-vs-revoked",
         "sc-switch-typed-relay-failures",
         "sc-switch-delivery-gates",
-        "sc-switch-token-acquisition"
+        "sc-switch-token-acquisition",
+        "sc-relay-failure-cause"
       ]
     },
     {
@@ -105,7 +109,8 @@
         "sc-capture-cursor-atomic",
         "sc-acp-pretruncate",
         "sc-terminal-pretruncate",
-        "sc-terminal-capture-failure"
+        "sc-terminal-capture-failure",
+        "sc-codex-pretruncate-multifile"
       ]
     },
     {
@@ -137,7 +142,8 @@
         "sc-secret-empty-assignment-boundary",
         "sc-source-origin",
         "sc-capture-pretruncate",
-        "sc-source-metadata-authority"
+        "sc-source-metadata-authority",
+        "sc-secret-serialized-source"
       ]
     },
     {
@@ -205,7 +211,8 @@
         "sc-plan-routine-proposal-only",
         "sc-publication-user-correction",
         "sc-runner-proposals-only",
-        "sc-publication-plan-baseline"
+        "sc-publication-plan-baseline",
+        "sc-plan-runner-baseline"
       ]
     },
     {
@@ -281,7 +288,11 @@
     },
     {
       "criterion": "SC-FRESH",
-      "controls": ["sc-fresh-no-generation", "sc-fresh-retrieval-recent-bound"]
+      "controls": [
+        "sc-fresh-no-generation",
+        "sc-fresh-retrieval-recent-bound",
+        "sc-fresh-live-capture"
+      ]
     },
     {
       "criterion": "SC-WORKSCOPE",
@@ -289,7 +300,10 @@
         "sc-workscope-attach-rules",
         "sc-scope-record-evidence",
         "sc-scope-work-publication",
-        "sc-scope-snapshot-publication"
+        "sc-scope-snapshot-publication",
+        "sc-workscope-account-selection",
+        "sc-workscope-service-selection",
+        "sc-workscope-client-selection"
       ]
     },
     {
@@ -349,7 +363,8 @@
         "sc-scanreplay-stable-unit-identity",
         "sc-claim-postgres-fence",
         "sc-duplicate-client-retry",
-        "sc-routine-started-restart"
+        "sc-routine-started-restart",
+        "sc-db-receipt-before-use"
       ]
     },
     {
@@ -412,7 +427,10 @@
         "sc-schedule-timezone",
         "sc-publication-user-correction",
         "sc-claim-postgres-fence",
-        "sc-routine-durable-result"
+        "sc-routine-durable-result",
+        "sc-schedule-profile-discovery",
+        "sc-schedule-production-config",
+        "sc-schedule-status-discovery"
       ]
     },
     {
@@ -472,7 +490,9 @@
         "sc-runner-offer-fence",
         "sc-runner-offer-bounds",
         "sc-source-origin",
-        "sc-profile-client-exact-selection"
+        "sc-profile-client-exact-selection",
+        "sc-runner-config-authority",
+        "sc-runner-failure-cause"
       ]
     },
     {
@@ -502,7 +522,8 @@
         "sc-forget-rebuild",
         "sc-forget-ineligible-support",
         "sc-publication-user-correction",
-        "sc-echo-independent-support"
+        "sc-echo-independent-support",
+        "sc-db-suppression-before-use"
       ]
     },
     {
@@ -536,7 +557,12 @@
       "controls": [
         "sc-localdelete-project-entry",
         "sc-localdelete-entry-points",
-        "sc-localdelete-mobile-entry"
+        "sc-localdelete-mobile-entry",
+        "sc-localdelete-web-archive",
+        "sc-localdelete-web-result",
+        "sc-localdelete-mobile-archive",
+        "sc-localdelete-mcp-project",
+        "sc-localdelete-mcp-archive"
       ]
     },
     {
