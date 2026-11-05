@@ -2258,11 +2258,13 @@ it.effect.each(["account", "thread-all", "thread-bound"] as const)(
         }),
       );
       expect(deleted.outcome._tag).toBe("deletion-accepted");
+      const origin = f.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
       const fresh = sourceManifest({
         ...f.manifest,
         sourceUnitId: "new-turn",
         streamKey: "new-turn-stream",
-        origin: { ...f.manifest.origin, policyRevision: deleted.accountRevision },
+        origin: { ...origin, policyRevision: deleted.accountRevision },
       });
       expect(yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: fresh })).toBe(true);
       const after = yield* f.ledger.publish(
