@@ -22,6 +22,14 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./sharedContext": {
+      "types": "./src/sharedContext.ts",
+      "import": "./src/sharedContext.ts"
+    },
+    "./sharedContextRelay": {
+      "types": "./src/sharedContextRelay.ts",
+      "import": "./src/sharedContextRelay.ts"
     }
   },
   "scripts": {

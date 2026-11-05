@@ -1,0 +1,945 @@
+import * as Schema from "effect/Schema";
+
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
+
+export const AccountId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextAccountId"));
+export type AccountId = typeof AccountId.Type;
+export const SharedProjectId = TrimmedNonEmptyString.pipe(Schema.brand("SharedProjectId"));
+export type SharedProjectId = typeof SharedProjectId.Type;
+export const WorkScopeId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextWorkScopeId"));
+export type WorkScopeId = typeof WorkScopeId.Type;
+export const SourceStreamKey = TrimmedNonEmptyString.pipe(Schema.brand("SourceStreamKey"));
+export type SourceStreamKey = typeof SourceStreamKey.Type;
+export const SourceUnitId = TrimmedNonEmptyString.pipe(Schema.brand("SourceUnitId"));
+export type SourceUnitId = typeof SourceUnitId.Type;
+export const RecordId = TrimmedNonEmptyString.pipe(Schema.brand("SharedRecordId"));
+export type RecordId = typeof RecordId.Type;
+export const SuppressionId = TrimmedNonEmptyString.pipe(Schema.brand("SuppressionId"));
+export type SuppressionId = typeof SuppressionId.Type;
+export const DeletionId = TrimmedNonEmptyString.pipe(Schema.brand("DeletionId"));
+export type DeletionId = typeof DeletionId.Type;
+export const DayDreamRunId = TrimmedNonEmptyString.pipe(Schema.brand("DayDreamRunId"));
+export type DayDreamRunId = typeof DayDreamRunId.Type;
+export const ImportGrantId = TrimmedNonEmptyString.pipe(Schema.brand("ImportGrantId"));
+export type ImportGrantId = typeof ImportGrantId.Type;
+export const ImportPreviewId = TrimmedNonEmptyString.pipe(Schema.brand("ImportPreviewId"));
+export type ImportPreviewId = typeof ImportPreviewId.Type;
+export const ProviderRootId = TrimmedNonEmptyString.pipe(Schema.brand("ProviderRootId"));
+export type ProviderRootId = typeof ProviderRootId.Type;
+export const ArtifactKey = TrimmedNonEmptyString.pipe(Schema.brand("ImportArtifactKey"));
+export type ArtifactKey = typeof ArtifactKey.Type;
+export const ControlRequestId = TrimmedNonEmptyString.pipe(Schema.brand("ControlRequestId"));
+export type ControlRequestId = typeof ControlRequestId.Type;
+export const IdempotencyKey = TrimmedNonEmptyString.pipe(
+  Schema.brand("SharedContextIdempotencyKey"),
+);
+export type IdempotencyKey = typeof IdempotencyKey.Type;
+export const PlanItemKey = TrimmedNonEmptyString.pipe(Schema.brand("PlanItemKey"));
+export type PlanItemKey = typeof PlanItemKey.Type;
+export const ContentDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).pipe(
+  Schema.brand("ContentDigest"),
+);
+export type ContentDigest = typeof ContentDigest.Type;
+
+export const AccountRevision = NonNegativeInt.pipe(Schema.brand("AccountRevision"));
+export type AccountRevision = typeof AccountRevision.Type;
+export const SyncEpoch = PositiveInt.pipe(Schema.brand("SyncEpoch"));
+export type SyncEpoch = typeof SyncEpoch.Type;
+export const RecordRevision = PositiveInt.pipe(Schema.brand("RecordRevision"));
+export type RecordRevision = typeof RecordRevision.Type;
+export const LinkGeneration = PositiveInt.pipe(Schema.brand("LinkGeneration"));
+export type LinkGeneration = typeof LinkGeneration.Type;
+export const ClaimEpoch = PositiveInt.pipe(Schema.brand("ClaimEpoch"));
+export type ClaimEpoch = typeof ClaimEpoch.Type;
+export const ImportGeneration = PositiveInt.pipe(Schema.brand("ImportGeneration"));
+export type ImportGeneration = typeof ImportGeneration.Type;
+
+export const SyncCursor = Schema.Struct({ epoch: SyncEpoch, revision: AccountRevision });
+export type SyncCursor = typeof SyncCursor.Type;
+
+export const SourceClass = Schema.Literals([
+  "owner-input",
+  "guest",
+  "agent-sender",
+  "scheduled-task",
+  "webhook",
+  "provider-subagent",
+  "agent-output",
+  "repository-observation",
+  "fetched-external",
+  "imported-artifact",
+  "runtime-guidance",
+  "echo",
+  "unknown",
+]);
+export type SourceClass = typeof SourceClass.Type;
+
+export const RecordScope = Schema.Union([
+  Schema.TaggedStruct("personal", {}),
+  Schema.TaggedStruct("project", { sharedProjectId: SharedProjectId }),
+  Schema.TaggedStruct("work", { sharedProjectId: SharedProjectId, workScopeId: WorkScopeId }),
+]);
+export type RecordScope = typeof RecordScope.Type;
+
+export const WorkScope = Schema.Struct({
+  workScopeId: WorkScopeId,
+  sharedProjectId: SharedProjectId,
+  environmentId: EnvironmentId,
+  threadId: Schema.NullOr(ThreadId),
+  branch: Schema.NullOr(TrimmedNonEmptyString),
+  label: TrimmedNonEmptyString,
+});
+export type WorkScope = typeof WorkScope.Type;
+
+export const UnitRange = Schema.Struct({ first: NonNegativeInt, last: NonNegativeInt });
+export type UnitRange = typeof UnitRange.Type;
+
+export const SourceRevisionRef = Schema.Struct({
+  streamKey: SourceStreamKey,
+  throughUnit: NonNegativeInt,
+});
+export type SourceRevisionRef = typeof SourceRevisionRef.Type;
+
+export const EvidenceRef = Schema.Struct({ sourceUnitId: SourceUnitId });
+export type EvidenceRef = typeof EvidenceRef.Type;
+
+export const RecordRef = Schema.Struct({ recordId: RecordId, revision: RecordRevision });
+export type RecordRef = typeof RecordRef.Type;
+
+export const CoverageGapReason = Schema.Literals([
+  "not-captured",
+  "capture-paused",
+  "unselected-history",
+  "truncated-upstream",
+  "unavailable-source",
+  "deleted",
+  "unsupported-format",
+]);
+export type CoverageGapReason = typeof CoverageGapReason.Type;
+
+export const CoverageGap = Schema.Struct({
+  streamKey: SourceStreamKey,
+  range: UnitRange,
+  reason: CoverageGapReason,
+});
+export type CoverageGap = typeof CoverageGap.Type;
+
+export const MaskedRange = Schema.Struct({
+  start: NonNegativeInt,
+  end: NonNegativeInt,
+  marker: Schema.Literals(["detected", "marked"]),
+  detector: TrimmedNonEmptyString,
+});
+export type MaskedRange = typeof MaskedRange.Type;
+
+export const SourceOrigin = Schema.Union([
+  Schema.TaggedStruct("capture", {
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    threadId: ThreadId,
+    linkGeneration: LinkGeneration,
+    policyRevision: AccountRevision,
+  }),
+  Schema.TaggedStruct("import", {
+    environmentId: EnvironmentId,
+    importGrantId: ImportGrantId,
+    importGeneration: ImportGeneration,
+    rootId: ProviderRootId,
+    artifactKey: ArtifactKey,
+  }),
+]);
+export type SourceOrigin = typeof SourceOrigin.Type;
+
+export const SourceChunkManifest = Schema.Struct({
+  index: NonNegativeInt,
+  digest: ContentDigest,
+  byteLength: PositiveInt,
+});
+export type SourceChunkManifest = typeof SourceChunkManifest.Type;
+
+/**
+ * One immutable source unit: a masked revision range of a capture stream or an imported artifact.
+ * `sourceUnitId` derives from stream, range and origin generation, so a retry names the same unit.
+ * Bodies travel as staged chunks. The unit publishes only when every chunk digest matches.
+ */
+export const SourceUnitManifest = Schema.Struct({
+  sourceUnitId: SourceUnitId,
+  sharedProjectId: SharedProjectId,
+  streamKey: SourceStreamKey,
+  range: UnitRange,
+  origin: SourceOrigin,
+  sourceClass: SourceClass,
+  gaps: Schema.Array(CoverageGap),
+  masking: Schema.Array(MaskedRange),
+  chunks: Schema.Array(SourceChunkManifest),
+  contentDigest: ContentDigest,
+  byteLength: NonNegativeInt,
+});
+export type SourceUnitManifest = typeof SourceUnitManifest.Type;
+
+export const PlanItem = Schema.Struct({ key: PlanItemKey, text: TrimmedNonEmptyString });
+export type PlanItem = typeof PlanItem.Type;
+
+export const ProgressEvidenceClass = Schema.Literals([
+  "observed-check",
+  "repository-state",
+  "pull-request-state",
+  "agent-self-report",
+]);
+export type ProgressEvidenceClass = typeof ProgressEvidenceClass.Type;
+
+export const MemoryBasis = Schema.Literals([
+  "owner-input",
+  "repository-observation",
+  "review-resolved",
+]);
+export type MemoryBasis = typeof MemoryBasis.Type;
+
+export const ReviewReason = Schema.Literals([
+  "uncertain-conflict",
+  "correction-dispute",
+  "unknown-origin",
+  "external-authorship",
+  "uncertain-scope",
+  "imported-claim",
+]);
+export type ReviewReason = typeof ReviewReason.Type;
+
+export const SharedRecordBody = Schema.Union([
+  Schema.TaggedStruct("memory", {
+    scope: RecordScope,
+    claim: TrimmedNonEmptyString,
+    basis: MemoryBasis,
+    evidence: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("correction", {
+    scope: RecordScope,
+    statement: TrimmedNonEmptyString,
+    supersedes: Schema.NullOr(RecordId),
+  }),
+  Schema.TaggedStruct("accepted-plan", {
+    sharedProjectId: SharedProjectId,
+    items: Schema.Array(PlanItem),
+    fromProposal: Schema.NullOr(RecordRef),
+  }),
+  Schema.TaggedStruct("plan-proposal", {
+    sharedProjectId: SharedProjectId,
+    baseAccepted: Schema.NullOr(RecordRef),
+    items: Schema.Array(PlanItem),
+    evidence: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("progress", {
+    sharedProjectId: SharedProjectId,
+    planItemKey: PlanItemKey,
+    state: Schema.Literals(["in-progress", "done"]),
+    evidenceClass: ProgressEvidenceClass,
+    evidence: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("working-snapshot", {
+    workScope: WorkScope,
+    summary: TrimmedNonEmptyString,
+    covers: Schema.Array(SourceRevisionRef),
+    gaps: Schema.Array(CoverageGap),
+    acceptedPlan: Schema.NullOr(RecordRef),
+  }),
+  Schema.TaggedStruct("review-item", {
+    reason: ReviewReason,
+    scope: RecordScope,
+    candidate: TrimmedNonEmptyString,
+    sources: Schema.Array(EvidenceRef),
+    contests: Schema.NullOr(RecordRef),
+  }),
+]);
+export type SharedRecordBody = typeof SharedRecordBody.Type;
+
+export const SharedRecordKind = Schema.Literals([
+  "memory",
+  "correction",
+  "accepted-plan",
+  "plan-proposal",
+  "progress",
+  "working-snapshot",
+  "review-item",
+]);
+export type SharedRecordKind = typeof SharedRecordKind.Type;
+type SameMembers<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const recordKindsMatchBodies: SameMembers<SharedRecordKind, SharedRecordBody["_tag"]> = true;
+
+export const RecordAuthor = Schema.Union([
+  Schema.TaggedStruct("user", { accountId: AccountId }),
+  Schema.TaggedStruct("routine", { runId: DayDreamRunId, claimEpoch: ClaimEpoch }),
+  Schema.TaggedStruct("import", { importGrantId: ImportGrantId }),
+]);
+export type RecordAuthor = typeof RecordAuthor.Type;
+
+export const SharedRecord = Schema.Struct({
+  recordId: RecordId,
+  revision: RecordRevision,
+  body: SharedRecordBody,
+  author: RecordAuthor,
+  changedAt: AccountRevision,
+});
+export type SharedRecord = typeof SharedRecord.Type;
+
+export const ProjectLink = Schema.Struct({
+  environmentId: EnvironmentId,
+  localProjectId: ProjectId,
+  sharedProjectId: SharedProjectId,
+  generation: LinkGeneration,
+  state: Schema.Literals(["active", "replaced", "unlinked"]),
+  captureEnabled: Schema.Boolean,
+  captureChangedAt: AccountRevision,
+});
+export type ProjectLink = typeof ProjectLink.Type;
+
+export const SharedProject = Schema.Struct({
+  sharedProjectId: SharedProjectId,
+  name: TrimmedNonEmptyString,
+  changedAt: AccountRevision,
+});
+export type SharedProject = typeof SharedProject.Type;
+
+export const ExposureTarget = Schema.Union([
+  Schema.TaggedStruct("thread", { environmentId: EnvironmentId, threadId: ThreadId }),
+  Schema.TaggedStruct("scheduled-task", {
+    environmentId: EnvironmentId,
+    scheduledTaskId: ScheduledTaskId,
+  }),
+]);
+export type ExposureTarget = typeof ExposureTarget.Type;
+
+export const ProviderRootKind = Schema.Literals(["claude", "codex", "configured"]);
+export type ProviderRootKind = typeof ProviderRootKind.Type;
+
+export const ProviderRootGrant = Schema.Struct({
+  rootId: ProviderRootId,
+  environmentId: EnvironmentId,
+  kind: ProviderRootKind,
+  canonicalPath: TrimmedNonEmptyString,
+  originLabel: TrimmedNonEmptyString,
+  state: Schema.Literals(["active", "revoked"]),
+});
+export type ProviderRootGrant = typeof ProviderRootGrant.Type;
+
+export const DistillRestriction = Schema.Literals([
+  "exact-model",
+  "no-tools",
+  "no-mcp",
+  "no-shell",
+  "no-hooks",
+  "temporary-workspace",
+]);
+export type DistillRestriction = typeof DistillRestriction.Type;
+
+export const DistillBounds = Schema.Struct({
+  maxInputBytes: PositiveInt,
+  maxOutputBytes: PositiveInt,
+  timeoutMs: PositiveInt,
+  maxParallel: PositiveInt,
+  maxInputsPerRun: PositiveInt,
+});
+export type DistillBounds = typeof DistillBounds.Type;
+
+export const DistillQualification = Schema.Struct({
+  catalogEntry: TrimmedNonEmptyString,
+  evidenceDigest: ContentDigest,
+});
+export type DistillQualification = typeof DistillQualification.Type;
+
+export const DistillProfile = Schema.Struct({
+  driver: ProviderDriverKind,
+  model: TrimmedNonEmptyString,
+  bounds: DistillBounds,
+  qualification: Schema.NullOr(DistillQualification),
+});
+export type DistillProfile = typeof DistillProfile.Type;
+
+export const RoutineSchedule = Schema.Struct({
+  localTime: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
+  timeZone: TrimmedNonEmptyString,
+});
+export type RoutineSchedule = typeof RoutineSchedule.Type;
+
+export const RoutineSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  schedule: RoutineSchedule,
+  profile: Schema.NullOr(DistillProfile),
+  changedAt: AccountRevision,
+});
+export type RoutineSettings = typeof RoutineSettings.Type;
+
+export const ExposureGrant = Schema.Struct({
+  target: ExposureTarget,
+  enabled: Schema.Boolean,
+  changedAt: AccountRevision,
+});
+export type ExposureGrant = typeof ExposureGrant.Type;
+
+export const AccountControlState = Schema.Struct({
+  capturePaused: Schema.Boolean,
+  captureChangedAt: AccountRevision,
+  routine: RoutineSettings,
+  exposures: Schema.Array(ExposureGrant),
+  providerRoots: Schema.Array(ProviderRootGrant),
+});
+export type AccountControlState = typeof AccountControlState.Type;
+
+export const Suppression = Schema.Struct({
+  suppressionId: SuppressionId,
+  record: RecordRef,
+  units: Schema.Array(EvidenceRef),
+  claimFingerprint: ContentDigest,
+  state: Schema.Literals(["active", "reversed"]),
+  changedAt: AccountRevision,
+});
+export type Suppression = typeof Suppression.Type;
+
+export const DeletionScope = Schema.Union([
+  Schema.TaggedStruct("source-units", { sourceUnitIds: Schema.Array(SourceUnitId) }),
+  Schema.TaggedStruct("thread-history", {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    throughUnit: Schema.NullOr(NonNegativeInt),
+  }),
+  Schema.TaggedStruct("record", { recordId: RecordId }),
+  Schema.TaggedStruct("shared-project", { sharedProjectId: SharedProjectId }),
+  Schema.TaggedStruct("account-archive", {}),
+]);
+export type DeletionScope = typeof DeletionScope.Type;
+
+export const DeletionState = Schema.Literals([
+  "accepted",
+  "active-store-removed",
+  "cleanup-pending",
+  "purged",
+]);
+export type DeletionState = typeof DeletionState.Type;
+
+export const Deletion = Schema.Struct({
+  deletionId: DeletionId,
+  scope: DeletionScope,
+  state: DeletionState,
+  changedAt: AccountRevision,
+});
+export type Deletion = typeof Deletion.Type;
+
+export const RunPurpose = Schema.Literals(["day-dream"]);
+export type RunPurpose = typeof RunPurpose.Type;
+
+export const RunPendingReason = Schema.Literals([
+  "routine-disabled",
+  "no-profile",
+  "unqualified-profile",
+  "no-eligible-environment",
+  "recovery-hold",
+]);
+export type RunPendingReason = typeof RunPendingReason.Type;
+
+export const RunState = Schema.Union([
+  Schema.TaggedStruct("pending", { reason: RunPendingReason }),
+  Schema.TaggedStruct("claimed", {
+    environmentId: EnvironmentId,
+    claimEpoch: ClaimEpoch,
+    leaseExpiresAt: IsoDateTime,
+  }),
+  Schema.TaggedStruct("published", { publishedAt: AccountRevision }),
+  Schema.TaggedStruct("cancelled", { remainingInputs: NonNegativeInt }),
+]);
+export type RunState = typeof RunState.Type;
+
+export const DayDreamRun = Schema.Struct({
+  runId: DayDreamRunId,
+  purpose: RunPurpose,
+  dueKey: TrimmedNonEmptyString,
+  state: RunState,
+  inputCount: NonNegativeInt,
+  joinedRequests: NonNegativeInt,
+});
+export type DayDreamRun = typeof DayDreamRun.Type;
+
+export const InputOutcome = Schema.Struct({
+  input: EvidenceRef,
+  outcome: Schema.Literals(["processed", "failed", "ineligible", "cancelled"]),
+});
+export type InputOutcome = typeof InputOutcome.Type;
+
+export const ImportSelection = Schema.Struct({
+  artifactKey: ArtifactKey,
+  revision: ContentDigest,
+  ranges: Schema.Array(UnitRange),
+  fingerprint: ContentDigest,
+  sourceKind: Schema.Literals(["memory", "plan", "project-reference", "transcript"]),
+});
+export type ImportSelection = typeof ImportSelection.Type;
+
+export const ImportGrant = Schema.Struct({
+  importGrantId: ImportGrantId,
+  environmentId: EnvironmentId,
+  previewId: ImportPreviewId,
+  rootId: ProviderRootId,
+  sharedProjectId: SharedProjectId,
+  selections: Schema.Array(ImportSelection),
+  generation: ImportGeneration,
+  state: Schema.Literals(["authorized", "uploaded", "revoked"]),
+  grantedBy: AccountId,
+});
+export type ImportGrant = typeof ImportGrant.Type;
+
+export const AgentProposer = Schema.Union([
+  Schema.TaggedStruct("thread-agent", { threadId: ThreadId, driver: ProviderDriverKind }),
+  Schema.TaggedStruct("routine", { runId: DayDreamRunId }),
+]);
+export type AgentProposer = typeof AgentProposer.Type;
+
+/**
+ * Every protected control. The relay takes the actor from the authenticated user principal.
+ * No member carries an actor, approval label or account id.
+ * Agents and routines can store one of these only as a pending `ControlRequest`.
+ */
+export const UserControlCommand = Schema.Union([
+  Schema.TaggedStruct("enable-shared-context", {}),
+  Schema.TaggedStruct("create-shared-project", { name: TrimmedNonEmptyString }),
+  Schema.TaggedStruct("confirm-project-link", {
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    sharedProjectId: SharedProjectId,
+    expectedGeneration: Schema.NullOr(LinkGeneration),
+  }),
+  Schema.TaggedStruct("unlink-project", {
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    expectedGeneration: LinkGeneration,
+  }),
+  Schema.TaggedStruct("set-capture", {
+    target: Schema.Union([
+      Schema.TaggedStruct("account", {}),
+      Schema.TaggedStruct("link", { environmentId: EnvironmentId, localProjectId: ProjectId }),
+    ]),
+    enabled: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("correct-memory", {
+    scope: RecordScope,
+    statement: TrimmedNonEmptyString,
+    supersedes: Schema.NullOr(RecordRef),
+  }),
+  Schema.TaggedStruct("forget-memory", { record: RecordRef, previewDigest: ContentDigest }),
+  Schema.TaggedStruct("reverse-suppression", {
+    suppressionId: SuppressionId,
+    expectedChangedAt: AccountRevision,
+  }),
+  Schema.TaggedStruct("resolve-review", {
+    reviewItem: RecordRef,
+    resolution: Schema.Literals(["accept-candidate", "keep-current", "dismiss"]),
+  }),
+  Schema.TaggedStruct("decide-proposal", {
+    proposal: RecordRef,
+    sharedProjectId: SharedProjectId,
+    decision: Schema.Literals(["accept", "reject"]),
+  }),
+  Schema.TaggedStruct("delete-scope", { scope: DeletionScope, previewDigest: ContentDigest }),
+  Schema.TaggedStruct("set-routine", {
+    enabled: Schema.Boolean,
+    schedule: RoutineSchedule,
+    profile: Schema.NullOr(DistillProfile),
+  }),
+  Schema.TaggedStruct("request-run-now", { purpose: RunPurpose }),
+  Schema.TaggedStruct("set-exposure", { target: ExposureTarget, enabled: Schema.Boolean }),
+  Schema.TaggedStruct("set-provider-root", {
+    environmentId: EnvironmentId,
+    kind: ProviderRootKind,
+    canonicalPath: TrimmedNonEmptyString,
+    originLabel: TrimmedNonEmptyString,
+    enabled: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("authorize-import", {
+    environmentId: EnvironmentId,
+    previewId: ImportPreviewId,
+    rootId: ProviderRootId,
+    sharedProjectId: SharedProjectId,
+    selections: Schema.Array(ImportSelection),
+  }),
+  Schema.TaggedStruct("decide-control-request", {
+    requestId: ControlRequestId,
+    decision: Schema.Literals(["accept", "reject"]),
+  }),
+]);
+export type UserControlCommand = typeof UserControlCommand.Type;
+
+export const ControlRequest = Schema.Struct({
+  requestId: ControlRequestId,
+  proposer: AgentProposer,
+  environmentId: EnvironmentId,
+  command: UserControlCommand,
+  state: Schema.Literals(["pending", "accepted", "rejected"]),
+  changedAt: AccountRevision,
+});
+export type ControlRequest = typeof ControlRequest.Type;
+
+export const EntityRef = Schema.Union([
+  Schema.TaggedStruct("record", { recordId: RecordId }),
+  Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
+  Schema.TaggedStruct("shared-project", { sharedProjectId: SharedProjectId }),
+  Schema.TaggedStruct("link", { environmentId: EnvironmentId, localProjectId: ProjectId }),
+  Schema.TaggedStruct("controls", {}),
+  Schema.TaggedStruct("suppression", { suppressionId: SuppressionId }),
+  Schema.TaggedStruct("deletion", { deletionId: DeletionId }),
+  Schema.TaggedStruct("run", { runId: DayDreamRunId }),
+  Schema.TaggedStruct("import-grant", { importGrantId: ImportGrantId }),
+  Schema.TaggedStruct("control-request", { requestId: ControlRequestId }),
+]);
+export type EntityRef = typeof EntityRef.Type;
+
+export const ChangeEntry = Schema.Struct({ revision: AccountRevision, ref: EntityRef });
+export type ChangeEntry = typeof ChangeEntry.Type;
+
+export const ControlRejection = Schema.Literals([
+  "not-enabled",
+  "not-found",
+  "stale-preview",
+  "stale-revision",
+  "proposal-superseded",
+  "link-conflict",
+  "unknown-environment",
+  "unqualified-profile",
+  "invalid-schedule",
+  "root-not-granted",
+]);
+export type ControlRejection = typeof ControlRejection.Type;
+
+export const ControlOutcome = Schema.Union([
+  Schema.TaggedStruct("applied", { refs: Schema.Array(EntityRef) }),
+  Schema.TaggedStruct("replayed", { originalRevision: AccountRevision }),
+  Schema.TaggedStruct("rejected", { reason: ControlRejection }),
+  Schema.TaggedStruct("deletion-accepted", { deletionId: DeletionId, state: DeletionState }),
+  Schema.TaggedStruct("run-joined", { runId: DayDreamRunId, state: RunState }),
+]);
+export type ControlOutcome = typeof ControlOutcome.Type;
+
+export const ControlEnvelope = Schema.Struct({
+  idempotencyKey: IdempotencyKey,
+  command: UserControlCommand,
+});
+export type ControlEnvelope = typeof ControlEnvelope.Type;
+
+export const ControlReceipt = Schema.Struct({
+  accountRevision: AccountRevision,
+  outcome: ControlOutcome,
+});
+export type ControlReceipt = typeof ControlReceipt.Type;
+
+export const ForgetPreview = Schema.Struct({
+  record: RecordRef,
+  units: Schema.Array(EvidenceRef),
+  collateral: Schema.Array(
+    Schema.Struct({
+      record: RecordRef,
+      outcome: Schema.Literals(["keeps-other-support", "remains-without-evidence"]),
+    }),
+  ),
+  digest: ContentDigest,
+});
+export type ForgetPreview = typeof ForgetPreview.Type;
+
+export const DeletionPreview = Schema.Struct({
+  scope: DeletionScope,
+  unitCount: NonNegativeInt,
+  derived: Schema.Array(
+    Schema.Struct({
+      record: RecordRef,
+      outcome: Schema.Literals(["invalidated", "keeps-other-support"]),
+    }),
+  ),
+  digest: ContentDigest,
+});
+export type DeletionPreview = typeof DeletionPreview.Type;
+
+export const EnvironmentBindingView = Schema.Struct({
+  environmentId: EnvironmentId,
+  state: Schema.Literals(["bound", "relink-required", "revoked"]),
+  lastSyncedRevision: Schema.NullOr(AccountRevision),
+});
+export type EnvironmentBindingView = typeof EnvironmentBindingView.Type;
+
+export const UsageView = Schema.Struct({
+  storedBytes: NonNegativeInt,
+  limitBytes: Schema.NullOr(PositiveInt),
+  state: Schema.Literals(["ok", "near-limit", "uploads-paused"]),
+});
+export type UsageView = typeof UsageView.Type;
+
+export const AccountOverview = Schema.Struct({
+  accountId: AccountId,
+  revision: AccountRevision,
+  controls: AccountControlState,
+  sharedProjects: Schema.Array(SharedProject),
+  links: Schema.Array(ProjectLink),
+  environments: Schema.Array(EnvironmentBindingView),
+  runs: Schema.Array(DayDreamRun),
+  deletions: Schema.Array(Deletion),
+  suppressions: Schema.Array(Suppression),
+  pendingRequests: Schema.Array(ControlRequest),
+  reviewItems: NonNegativeInt,
+  usage: UsageView,
+});
+export type AccountOverview = typeof AccountOverview.Type;
+
+export const SourceBody = Schema.Struct({
+  manifest: SourceUnitManifest,
+  maskedText: Schema.String,
+});
+export type SourceBody = typeof SourceBody.Type;
+
+export const AccountQuery = Schema.Union([
+  Schema.TaggedStruct("overview", {}),
+  Schema.TaggedStruct("records", {
+    sharedProjectId: Schema.NullOr(SharedProjectId),
+    kinds: Schema.Array(SharedRecordKind),
+    after: Schema.NullOr(RecordId),
+    limit: PositiveInt,
+  }),
+  Schema.TaggedStruct("forget-preview", { record: RecordRef }),
+  Schema.TaggedStruct("deletion-preview", { scope: DeletionScope }),
+  Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
+]);
+export type AccountQuery = typeof AccountQuery.Type;
+
+export const AccountQueryEnvelope = Schema.Struct({ query: AccountQuery });
+export type AccountQueryEnvelope = typeof AccountQueryEnvelope.Type;
+
+export const AccountQueryResult = Schema.Union([
+  Schema.TaggedStruct("overview", { overview: AccountOverview }),
+  Schema.TaggedStruct("records", {
+    records: Schema.Array(SharedRecord),
+    next: Schema.NullOr(RecordId),
+  }),
+  Schema.TaggedStruct("forget-preview", { preview: ForgetPreview }),
+  Schema.TaggedStruct("deletion-preview", { preview: DeletionPreview }),
+  Schema.TaggedStruct("source", { source: SourceBody }),
+  Schema.TaggedStruct("not-enabled", {}),
+]);
+export type AccountQueryResult = typeof AccountQueryResult.Type;
+
+export const ModelCandidate = Schema.Union([
+  Schema.TaggedStruct("memory", {
+    scope: RecordScope,
+    claim: TrimmedNonEmptyString,
+    certainty: Schema.Literals(["clear", "uncertain"]),
+    evidence: Schema.Array(EvidenceRef),
+    supersedes: Schema.NullOr(RecordRef),
+  }),
+  Schema.TaggedStruct("progress", {
+    sharedProjectId: SharedProjectId,
+    planItemKey: PlanItemKey,
+    state: Schema.Literals(["in-progress", "done"]),
+    evidenceClass: ProgressEvidenceClass,
+    evidence: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("plan-change", {
+    sharedProjectId: SharedProjectId,
+    baseAccepted: Schema.NullOr(RecordRef),
+    items: Schema.Array(PlanItem),
+    evidence: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("working-snapshot", {
+    workScope: WorkScope,
+    summary: TrimmedNonEmptyString,
+    covers: Schema.Array(SourceRevisionRef),
+    gaps: Schema.Array(CoverageGap),
+  }),
+]);
+export type ModelCandidate = typeof ModelCandidate.Type;
+
+export const EnvironmentBatch = Schema.Union([
+  Schema.TaggedStruct("captured", { items: Schema.Array(SourceUnitManifest) }),
+  Schema.TaggedStruct("imported", {
+    importGrantId: ImportGrantId,
+    items: Schema.Array(SourceUnitManifest),
+  }),
+  Schema.TaggedStruct("run-result", {
+    runId: DayDreamRunId,
+    claimEpoch: ClaimEpoch,
+    candidates: Schema.Array(ModelCandidate),
+    outcomes: Schema.Array(InputOutcome),
+  }),
+  Schema.TaggedStruct("propose-control", {
+    proposer: AgentProposer,
+    command: UserControlCommand,
+  }),
+]);
+export type EnvironmentBatch = typeof EnvironmentBatch.Type;
+
+export const PublicationEnvelope = Schema.Struct({
+  idempotencyKey: IdempotencyKey,
+  batch: EnvironmentBatch,
+});
+export type PublicationEnvelope = typeof PublicationEnvelope.Type;
+
+export const PublicationRejection = Schema.Literals([
+  "link-inactive",
+  "link-generation-stale",
+  "capture-disabled-after-capture",
+  "deleted-source",
+  "suppressed-evidence",
+  "stale-claim",
+  "routine-disabled",
+  "expected-revision-conflict",
+  "grant-mismatch",
+  "runtime-origin",
+  "out-of-scope",
+  "integrity-mismatch",
+]);
+export type PublicationRejection = typeof PublicationRejection.Type;
+
+export const PublicationHold = Schema.Literals(["capacity", "incomplete-upload", "recovery-hold"]);
+export type PublicationHold = typeof PublicationHold.Type;
+
+export const ItemResult = Schema.Union([
+  Schema.TaggedStruct("published", { ref: EntityRef }),
+  Schema.TaggedStruct("duplicate", { ref: EntityRef }),
+  Schema.TaggedStruct("review", { ref: EntityRef }),
+  Schema.TaggedStruct("proposal", { ref: EntityRef }),
+  Schema.TaggedStruct("preserved-correction", { correction: RecordRef }),
+  Schema.TaggedStruct("rejected", { reason: PublicationRejection }),
+  Schema.TaggedStruct("held", { reason: PublicationHold }),
+]);
+export type ItemResult = typeof ItemResult.Type;
+
+export const PublicationReceipt = Schema.Struct({
+  accountRevision: AccountRevision,
+  replayed: Schema.Boolean,
+  items: Schema.Array(Schema.Struct({ index: NonNegativeInt, result: ItemResult })),
+});
+export type PublicationReceipt = typeof PublicationReceipt.Type;
+
+export const StagedChunk = Schema.Struct({
+  sourceUnitId: SourceUnitId,
+  index: NonNegativeInt,
+  digest: ContentDigest,
+  base64: Schema.String,
+});
+export type StagedChunk = typeof StagedChunk.Type;
+
+export const PullRequest = Schema.Struct({
+  cursor: Schema.NullOr(SyncCursor),
+  limit: PositiveInt,
+});
+export type PullRequest = typeof PullRequest.Type;
+
+export const PullResult = Schema.Union([
+  Schema.TaggedStruct("changes", {
+    epoch: SyncEpoch,
+    entries: Schema.Array(ChangeEntry),
+    through: AccountRevision,
+    head: AccountRevision,
+  }),
+  Schema.TaggedStruct("snapshot-required", {
+    epoch: SyncEpoch,
+    reason: Schema.Literals(["no-cursor", "epoch-changed", "below-log-floor"]),
+  }),
+]);
+export type PullResult = typeof PullResult.Type;
+
+export const SnapshotRequest = Schema.Struct({
+  after: Schema.NullOr(EntityRef),
+  limit: PositiveInt,
+});
+export type SnapshotRequest = typeof SnapshotRequest.Type;
+
+export const SnapshotPage = Schema.Struct({
+  epoch: SyncEpoch,
+  revision: AccountRevision,
+  refs: Schema.Array(EntityRef),
+  nextAfter: Schema.NullOr(EntityRef),
+});
+export type SnapshotPage = typeof SnapshotPage.Type;
+
+export const HydrateRequest = Schema.Struct({
+  refs: Schema.Array(EntityRef),
+  sourceBodies: Schema.Literals(["none", "bounded"]),
+});
+export type HydrateRequest = typeof HydrateRequest.Type;
+
+export const HydratedEntity = Schema.Union([
+  Schema.TaggedStruct("record", { record: SharedRecord }),
+  Schema.TaggedStruct("source", {
+    manifest: SourceUnitManifest,
+    maskedText: Schema.NullOr(Schema.String),
+  }),
+  Schema.TaggedStruct("shared-project", { project: SharedProject }),
+  Schema.TaggedStruct("link", { link: ProjectLink }),
+  Schema.TaggedStruct("controls", { controls: AccountControlState }),
+  Schema.TaggedStruct("suppression", { suppression: Suppression }),
+  Schema.TaggedStruct("deletion", { deletion: Deletion }),
+  Schema.TaggedStruct("run", { run: DayDreamRun }),
+  Schema.TaggedStruct("import-grant", { grant: ImportGrant }),
+  Schema.TaggedStruct("control-request", { request: ControlRequest }),
+  Schema.TaggedStruct("tombstone", { ref: EntityRef, changedAt: AccountRevision }),
+]);
+export type HydratedEntity = typeof HydratedEntity.Type;
+
+export const HydrateResult = Schema.Struct({
+  revision: AccountRevision,
+  entities: Schema.Array(HydratedEntity),
+});
+export type HydrateResult = typeof HydrateResult.Type;
+
+export const BindingView = Schema.Struct({
+  accountId: AccountId,
+  environmentId: EnvironmentId,
+  enabled: Schema.Boolean,
+  epoch: SyncEpoch,
+  head: AccountRevision,
+});
+export type BindingView = typeof BindingView.Type;
+
+export const DistillOffer = Schema.Struct({
+  driver: ProviderDriverKind,
+  model: TrimmedNonEmptyString,
+  enforced: Schema.Array(DistillRestriction),
+});
+export type DistillOffer = typeof DistillOffer.Type;
+
+export const ClaimRequest = Schema.Struct({
+  purpose: RunPurpose,
+  offer: DistillOffer,
+});
+export type ClaimRequest = typeof ClaimRequest.Type;
+
+export const ClaimResult = Schema.Union([
+  Schema.TaggedStruct("claimed", {
+    run: DayDreamRun,
+    claimEpoch: ClaimEpoch,
+    leaseExpiresAt: IsoDateTime,
+    inputs: Schema.Array(EvidenceRef),
+  }),
+  Schema.TaggedStruct("nothing-due", {}),
+  Schema.TaggedStruct("held-by-other", { runId: DayDreamRunId }),
+  Schema.TaggedStruct("ineligible", {
+    reason: Schema.Literals(["profile-mismatch", "routine-disabled", "no-active-link"]),
+  }),
+]);
+export type ClaimResult = typeof ClaimResult.Type;
+
+export const RenewClaimRequest = Schema.Struct({
+  runId: DayDreamRunId,
+  claimEpoch: ClaimEpoch,
+});
+export type RenewClaimRequest = typeof RenewClaimRequest.Type;
+
+export const RenewClaimResult = Schema.Union([
+  Schema.TaggedStruct("renewed", { leaseExpiresAt: IsoDateTime }),
+  Schema.TaggedStruct("fenced", {
+    reason: Schema.Literals(["reassigned", "expired", "routine-disabled", "cancelled"]),
+  }),
+]);
+export type RenewClaimResult = typeof RenewClaimResult.Type;
