@@ -47,16 +47,6 @@
       "path": ".astack/proof.json",
       "obligation": "AGENT-SKILLS-CONFIG",
       "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
-    },
-    {
-      "path": ".astack/validate-agent-skills.mjs",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
-    },
-    {
-      "path": ".github/workflows/ci.yml",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Resolve", "RoutesPreserved"]
     }
   ],
   "domain": {
