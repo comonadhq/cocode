@@ -916,6 +916,7 @@
     "Bodies are abstract presence values. Byte preservation, credential detection, chunk integrity, semantic forgetting, model fidelity, context budgets, timezone scheduling, and provider restrictions require executable controls.",
     "There is no fairness or temporal property. Pending work can remain pending indefinitely. Recovery after the one modeled logical batch is outside the bound.",
     "Known lineage mismatches can trigger recovery. A controlled restore must rotate epoch and recover controls. No witness can detect an arbitrary silent rollback for a fresh client.",
-    "The model declares no custom functor, monad or generic composition operator. ADR 0003 governs the typed pure arrows and effect boundaries."
+    "The model declares no custom functor, monad or generic composition operator. ADR 0003 governs the typed pure arrows and effect boundaries.",
+    "The retention branch abstracts observed account revisions. Exact deletion-revision equality is checked at upload and delivery seams."
   ]
 }

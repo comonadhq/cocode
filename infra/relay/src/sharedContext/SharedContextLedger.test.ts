@@ -31,6 +31,7 @@ const testLayer = SharedContextLedger.layer.pipe(
 
 const control = Schema.decodeSync(ControlEnvelope);
 const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
+const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
 const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
 const decodeCountRows = Schema.decodeUnknownEffect(
@@ -2215,5 +2216,79 @@ it.effect(
         }),
       );
       expect(cleared.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["account", "thread-all", "thread-bound"] as const)(
+  "[control:sc-recapture-upload-boundary] admits the first new capture after %s deletion without admitting old units",
+  (kind) =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture(`delete-boundary-${kind}`);
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      const before = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "before", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      expect(before.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: f.manifest.sourceUnitId },
+          },
+        },
+      ]);
+      const scope = decodeDeletionScope(
+        kind === "account"
+          ? { _tag: "account-archive" }
+          : {
+              _tag: "thread-history",
+              environmentId: f.env.environmentId,
+              threadId: "thread",
+              throughUnit: kind === "thread-all" ? null : 0,
+            },
+      );
+      const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      const deleted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete",
+          command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+        }),
+      );
+      expect(deleted.outcome._tag).toBe("deletion-accepted");
+      const fresh = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "new-turn",
+        streamKey: "new-turn-stream",
+        origin: { ...f.manifest.origin, policyRevision: deleted.accountRevision },
+      });
+      expect(yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: fresh })).toBe(true);
+      const after = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "after", batch: { _tag: "captured", items: [fresh] } }),
+      );
+      expect(after.items).toEqual([
+        {
+          index: 0,
+          result: { _tag: "published", ref: { _tag: "source", sourceUnitId: fresh.sourceUnitId } },
+        },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: fresh.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: fresh, maskedText: f.text } });
+      const stale = sourceManifest({ ...f.manifest, sourceUnitId: "unseen-old-queue" });
+      for (const manifest of [stale, { ...f.manifest, origin: fresh.origin }]) {
+        expect(yield* Effect.flip(f.ledger.stageChunk(f.env, { ...f.chunk, manifest }))).toEqual(
+          new SharedContextLedger.SharedContextUploadRejected({
+            accountId: f.actor.accountId,
+            reason: "policy",
+          }),
+        );
+      }
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
+      ).toEqual({ _tag: "not-found" });
     }).pipe(Effect.provide(testLayer)),
 );

@@ -51,6 +51,10 @@ Effects, current records, reference-only change entries, per-input outcomes, and
 Local synchronization applies checked state and its cursor together.
 Current controls govern hydration, so old change entries cannot replay deleted bodies.
 
+A capture stamp records the last account revision applied by the environment.
+A new source can use the deletion revision itself.
+Its publication follows the deletion, and tombstones still reject old source identities.
+
 The same authority fences routine claims and rechecks source revisions, corrections, links, deletion, suppression, and enablement before publication.
 Claims save the accepted plan revision. Changed plans invalidate dependent results, including results that reuse a plan item key.
 Model calls stay outside transactions. A local journal saves execution intent and the completed result before publication.

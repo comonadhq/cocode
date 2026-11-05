@@ -755,7 +755,10 @@ const make = Effect.gen(function* () {
         manifest.copiedFrom?.some((copy) => copy.recordId === scope.recordId)
       )
         return "deleted-source";
-      if (manifest.origin._tag !== "capture" || manifest.origin.policyRevision > deletion.changedAt)
+      if (
+        manifest.origin._tag !== "capture" ||
+        manifest.origin.policyRevision >= deletion.changedAt
+      )
         continue;
       if (
         scope._tag === "account-archive" ||

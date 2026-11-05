@@ -205,7 +205,12 @@ const sourceBlockReason = (
     const scope = deletion.scope;
     switch (scope._tag) {
       case "account-archive":
-        if (source.changedAt <= deletion.changedAt) return "deleted";
+        if (
+          source.changedAt <= deletion.changedAt ||
+          (source.manifest.origin._tag === "capture" &&
+            source.manifest.origin.policyRevision < deletion.changedAt)
+        )
+          return "deleted";
         break;
       case "shared-project":
         if (scope.sharedProjectId === source.manifest.sharedProjectId) return "deleted";
@@ -219,7 +224,7 @@ const sourceBlockReason = (
           origin._tag === "capture" &&
           origin.environmentId === scope.environmentId &&
           origin.threadId === scope.threadId &&
-          (source.changedAt <= deletion.changedAt || origin.policyRevision <= deletion.changedAt) &&
+          (source.changedAt <= deletion.changedAt || origin.policyRevision < deletion.changedAt) &&
           (scope.throughUnit === null || source.manifest.range.first <= scope.throughUnit)
         )
           return "deleted";

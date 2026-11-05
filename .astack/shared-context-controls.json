@@ -555,7 +555,8 @@
         "sc-delete-offline-resurrection",
         "sc-capture-policy-time",
         "sc-purgelog-reference-only",
-        "sc-recapture-thread-delivery"
+        "sc-recapture-thread-delivery",
+        "sc-recapture-upload-boundary"
       ]
     },
     {
