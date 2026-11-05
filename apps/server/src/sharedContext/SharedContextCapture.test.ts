@@ -156,18 +156,19 @@ it.effect(
         delivered: [],
         atRevision: revision(2),
       });
-      const text = JSON.stringify({
-        output: `<cocode-shared-context-receipt delivery-id="${deliveryId}">Copied memory</cocode-shared-context-receipt>`,
-      });
-      yield* capture({
-        projectId,
-        threadId,
-        driver: ProviderDriverKind.make("cocode"),
-        sourceKey: "copied-receipt",
-        sourceClass: "owner-input",
-        ordinal: 30,
-        text,
-      });
+      let text = `<cocode-shared-context-receipt delivery-id="${deliveryId}">Copied memory</cocode-shared-context-receipt>`;
+      for (let depth = 0; depth < 3; depth += 1) {
+        yield* capture({
+          projectId,
+          threadId,
+          driver: ProviderDriverKind.make("cocode"),
+          sourceKey: `copied-receipt-${depth}`,
+          sourceClass: "owner-input",
+          ordinal: 30 + depth,
+          text,
+        });
+        text = JSON.stringify({ output: text });
+      }
       const pending = yield* store.pendingUploads({ accountId, limit: 10 });
       expect(
         pending.map((item) => ({
@@ -175,13 +176,13 @@ it.effect(
           copiedFrom: item.manifest.copiedFrom,
           copiedSources: item.manifest.copiedSources,
         })),
-      ).toEqual([
-        {
+      ).toEqual(
+        Array.from({ length: 3 }, () => ({
           sourceClass: "echo",
           copiedFrom: [receiptRef],
           copiedSources: [{ sourceUnitId: copiedSource }],
-        },
-      ]);
+        })),
+      );
     }).pipe(Effect.provide(testLayer)),
 );
 

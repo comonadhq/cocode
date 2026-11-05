@@ -125,7 +125,7 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
       ...new Set(
         [
           ...input.text.matchAll(
-            /<cocode-shared-context-receipt\s+delivery-id=\\?"(shared-context:[a-f0-9]{48})\\?"/gu,
+            /<cocode-shared-context-receipt\s+delivery-id=\\*"(shared-context:[a-f0-9]{48})\\*"/gu,
           ),
         ].flatMap((match) => (match[1] === undefined ? [] : [DeliveryId.make(match[1])])),
       ),
