@@ -60,6 +60,7 @@ const decodeResult = Schema.decodeSync(AccountQueryResult);
 const decodeOffer = Schema.decodeSync(DistillOffer);
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
+const decodeAccountResult = Schema.decodeSync(AccountQueryResult);
 
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
@@ -245,7 +246,60 @@ describe("shared context account controls", () => {
       visibleRows?.find((item) => item.actions.some((action) => action.kind === "work-scope"))
         ?.detail,
     ).toBe("Capture off\nSelected work: work-b");
-    const form = Panel.workScopeForm(linked, link, snapshots);
+    const action = {
+      kind: "work-scope",
+      label: "Choose work scope",
+      link,
+      after: null,
+    } satisfies Extract<Panel.PanelAction, { readonly kind: "work-scope" }>;
+    expect(Panel.workScopeQuery(action)).toEqual({
+      _tag: "work-scopes",
+      environmentId: link.environmentId,
+      localProjectId: link.localProjectId,
+      expectedGeneration: 2,
+      after: null,
+      limit: 50,
+    });
+    const scopes = snapshots.flatMap((record) =>
+      record.body._tag === "working-snapshot" &&
+      record.body.workScope.sharedProjectId === link.sharedProjectId
+        ? [record.body.workScope]
+        : [],
+    );
+    const response = decodeAccountResult({ _tag: "work-scopes", link, scopes, next: null });
+    const sourceOnly = Panel.workScopePage(offPage, action, response);
+    expect(sourceOnly._tag).toBe("Success");
+    if (sourceOnly._tag !== "Success") throw new Error("Source-only choices were rejected");
+    const form = sourceOnly.success.form;
+    const stale = decodeAccountResult({
+      _tag: "work-scopes",
+      link: { ...link, generation: 3 },
+      scopes,
+      next: null,
+    });
+    expect(Panel.workScopePage(offPage, action, stale)._tag).toBe("Failure");
+    const foreign = snapshots.flatMap((record) =>
+      record.body._tag === "working-snapshot" &&
+      record.body.workScope.sharedProjectId !== link.sharedProjectId
+        ? [record.body.workScope]
+        : [],
+    );
+    expect(
+      Panel.workScopePage(
+        offPage,
+        action,
+        decodeAccountResult({ _tag: "work-scopes", link, scopes: foreign, next: null }),
+      )._tag,
+    ).toBe("Failure");
+    const more = Panel.workScopePage(
+      offPage,
+      action,
+      decodeAccountResult({ _tag: "work-scopes", link, scopes, next: "work-b" }),
+    );
+    expect(more).toMatchObject({
+      _tag: "Success",
+      success: { more: { kind: "work-scope", after: "work-b" } },
+    });
     expect(form.fields[0]?.choices?.map((item) => item.label)).toEqual([
       "Automatic exact-branch matching",
       "work-a · main",

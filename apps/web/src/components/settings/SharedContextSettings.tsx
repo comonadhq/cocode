@@ -222,28 +222,19 @@ function AccountControls({
         setReading(true);
         const result = await query({
           session: view.session,
-          query: {
-            _tag: "records",
-            sharedProjectId: action.link.sharedProjectId,
-            kinds: ["working-snapshot"],
-            after: action.after,
-            limit: 50,
-          },
+          query: SharedContextPanel.workScopeQuery(action),
         });
         setReading(false);
         if (result._tag === "Failure") {
           setMessage(failureMessage(squashAtomCommandFailure(result)));
           return;
         }
-        if (result.value._tag !== "records") {
-          setMessage("Work choices are unavailable. Refresh and try again.");
+        const page = SharedContextPanel.workScopePage(data, action, result.value);
+        if (Result.isFailure(page)) {
+          setMessage(page.failure.message);
           return;
         }
-        setWork({
-          kind: "form",
-          form: SharedContextPanel.workScopeForm(data, action.link, result.value.records),
-          ...(result.value.next === null ? {} : { more: { ...action, after: result.value.next } }),
-        });
+        setWork({ kind: "form", ...page.success });
         return;
       }
       case "forget":

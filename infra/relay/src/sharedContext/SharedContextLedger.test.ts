@@ -14,7 +14,7 @@ import * as SharedContextLedger from "./SharedContextLedger.ts";
 import * as RelayDb from "../db.ts";
 import { relayEnvironmentLinks, relayEnvironmentCredentials } from "../persistence/schema.ts";
 import * as Sc from "@cocode/contracts/sharedContext";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
@@ -31,6 +31,7 @@ const testLayer = SharedContextLedger.layer.pipe(
 
 const control = Schema.decodeSync(ControlEnvelope);
 const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
+const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
@@ -2084,5 +2085,135 @@ it.effect(
           changedAt: cleared.accountRevision,
         },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const sourceWorkScopes = Effect.fn("SharedContextLedgerTest.sourceWorkScopes")(function* (
+  name: string,
+) {
+  const f = yield* setupCapture(name);
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected captured source fixture");
+  const manifests: Sc.SourceUnitManifest[] = [];
+  for (const [index, id] of ["work-a", "work-a", "work-b"].entries()) {
+    const threadId = `${id}-thread`;
+    const manifest = sourceManifest({
+      ...f.manifest,
+      sourceUnitId: `${name}-source-${index}`,
+      streamKey: `${name}-stream-${index}`,
+      origin: { ...origin, threadId },
+      workScopeId: id,
+      workScope: {
+        workScopeId: id,
+        sharedProjectId: f.projectId,
+        environmentId: f.env.environmentId,
+        threadId,
+        branch: "main",
+        label: `Task ${id}`,
+      },
+    });
+    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+    const published = yield* f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: `${name}-publish-${index}`,
+        batch: { _tag: "captured", items: [manifest] },
+      }),
+    );
+    expect(published.items[0]?.result._tag).toBe("published");
+    manifests.push(manifest);
+  }
+  return { ...f, manifests };
+});
+
+it.effect(
+  "discovers unique source-backed work without snapshots and fences pagination to the current link [control:sc-workscope-source-discovery]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* sourceWorkScopes("source-choices");
+      const query = {
+        _tag: "work-scopes",
+        environmentId: f.env.environmentId,
+        localProjectId: ProjectId.make("local"),
+        expectedGeneration: decodeLinkGeneration(1),
+        after: null,
+        limit: 1,
+      } satisfies Sc.AccountQuery;
+      const page = yield* f.ledger.query(f.actor, query);
+      expect(page._tag).toBe("work-scopes");
+      if (page._tag !== "work-scopes") throw new Error("Expected source-backed choices");
+      expect(page.scopes.map((scope) => [scope.workScopeId, scope.label])).toEqual([
+        ["work-a", "Task work-a"],
+      ]);
+      expect(page.next).toBe("work-a");
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["working-snapshot"],
+          after: null,
+          limit: 50,
+        }),
+      ).toEqual({ _tag: "records", records: [], next: null });
+      const next = yield* f.ledger.query(f.actor, { ...query, after: page.next });
+      expect(next).toMatchObject({
+        _tag: "work-scopes",
+        scopes: [{ workScopeId: "work-b", label: "Task work-b" }],
+        next: null,
+      });
+      expect(
+        yield* f.ledger.query(f.actor, { ...query, expectedGeneration: decodeLinkGeneration(2) }),
+      ).toEqual({ _tag: "not-found" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "accepts a user-selected source-only scope and rejects it after its supporting history is deleted [control:sc-workscope-source-selection]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* sourceWorkScopes("source-selection");
+      const command = {
+        _tag: "set-work-scope",
+        environmentId: f.env.environmentId,
+        localProjectId: "local",
+        expectedGeneration: 1,
+        workScopeId: "work-b",
+      } satisfies typeof Sc.UserControlCommand.Encoded;
+      const selected = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "choose-source-work", command }),
+      );
+      expect(selected.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const source = f.manifests.find((manifest) => manifest.workScopeId === command.workScopeId);
+      if (source === undefined) throw new Error("Expected selected task source");
+      const preview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "source-units", sourceUnitIds: [source.sourceUnitId] },
+      });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-task-source",
+          command: {
+            _tag: "delete-scope",
+            scope: preview.preview.scope,
+            previewDigest: preview.preview.digest,
+          },
+        }),
+      );
+      const refused = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "choose-deleted-work", command }),
+      );
+      expect(refused.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+      const cleared = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "clear-source-work",
+          command: { ...command, workScopeId: null },
+        }),
+      );
+      expect(cleared.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
     }).pipe(Effect.provide(testLayer)),
 );

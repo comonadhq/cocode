@@ -3099,6 +3099,88 @@ const make = Effect.gen(function* () {
     yield* write.changed({ _tag: "run", runId: run.runId });
     return items;
   });
+  const workScopesFor = Effect.fn("relay.shared_context.work_scopes")(function* (
+    accountId: AccountId,
+    sharedProjectId: Sc.SharedProjectId,
+  ) {
+    const facts = yield* sourceFacts(accountId);
+    const available = facts.sources.filter((source) => {
+      const fact = facts.facts.get(source.manifest.sourceUnitId);
+      return (
+        source.manifest.sharedProjectId === sharedProjectId &&
+        fact?.eligibility === "eligible" &&
+        fact.sourceClass !== "runtime-guidance" &&
+        fact.sourceClass !== "echo" &&
+        fact.sourceClass !== "unknown" &&
+        (source.manifest.copiedFrom?.length ?? 0) === 0 &&
+        (source.manifest.copiedSources?.length ?? 0) === 0
+      );
+    });
+    const groups = new Map<Sc.ContentDigest, Sc.SourceUnitManifest[]>();
+    for (const source of available) {
+      const fragment = source.manifest.fragment;
+      if (fragment === undefined) continue;
+      const group = groups.get(fragment.group) ?? [];
+      group.push(source.manifest);
+      groups.set(fragment.group, group);
+    }
+    const complete = new Set(
+      [...groups].filter(([, manifests]) => completeFragments(manifests)).map(([group]) => group),
+    );
+    const sources = available.filter(
+      (source) =>
+        source.manifest.fragment === undefined || complete.has(source.manifest.fragment.group),
+    );
+    const eligible = new Set(sources.map((source) => source.manifest.sourceUnitId));
+    const scopes = new Map<Sc.WorkScopeId, Sc.WorkScope>();
+    for (const item of [...(yield* allRecords(accountId))].sort(
+      (left, right) => right.record.changedAt - left.record.changedAt,
+    )) {
+      const record = item.record;
+      const body = record.body;
+      if (
+        item.state !== "active" ||
+        record.author._tag === "import" ||
+        (record.author._tag === "user" && record.author.accountId !== accountId) ||
+        body._tag !== "working-snapshot" ||
+        body.workScope.sharedProjectId !== sharedProjectId ||
+        scopes.has(body.workScope.workScopeId)
+      )
+        continue;
+      const covered = body.covers.every((cover) => {
+        const support = facts.sources.filter(
+          (source) =>
+            source.manifest.streamKey === cover.streamKey &&
+            source.manifest.range.first <= cover.throughUnit,
+        );
+        return (
+          support.length > 0 &&
+          support.every(
+            (source) =>
+              eligible.has(source.manifest.sourceUnitId) &&
+              (source.manifest.workScopeId === undefined ||
+                source.manifest.workScopeId === body.workScope.workScopeId),
+          )
+        );
+      });
+      if (covered) scopes.set(body.workScope.workScopeId, body.workScope);
+    }
+    for (const source of [...sources].sort(
+      (left, right) => (right.publishedAt ?? 0) - (left.publishedAt ?? 0),
+    )) {
+      const scope = source.manifest.workScope;
+      if (
+        source.manifest.origin._tag === "capture" &&
+        scope !== undefined &&
+        !scopes.has(scope.workScopeId)
+      )
+        scopes.set(scope.workScopeId, scope);
+    }
+    return [...scopes.values()].sort((left, right) =>
+      left.workScopeId < right.workScopeId ? -1 : left.workScopeId > right.workScopeId ? 1 : 0,
+    );
+  });
+
   const sanitizedCommand = (command: Sc.UserControlCommand): Sc.UserControlCommand => {
     switch (command._tag) {
       case "create-shared-project":
@@ -3485,18 +3567,13 @@ const make = Effect.gen(function* () {
             item.generation === command.expectedGeneration,
         );
         if (link === undefined) return { _tag: "rejected", reason: "link-conflict" };
-        if (command.workScopeId !== null) {
-          const target = (yield* allRecords(actor.accountId)).find(
-            (item) =>
-              item.state === "active" &&
-              item.record.author._tag !== "import" &&
-              item.record.body._tag === "working-snapshot" &&
-              item.record.body.workScope.sharedProjectId === link.sharedProjectId &&
-              item.record.body.workScope.workScopeId === command.workScopeId,
-          );
-          if (target?.record.body._tag !== "working-snapshot")
-            return { _tag: "rejected", reason: "not-found" };
-        }
+        if (
+          command.workScopeId !== null &&
+          !(yield* workScopesFor(actor.accountId, link.sharedProjectId)).some(
+            (scope) => scope.workScopeId === command.workScopeId,
+          )
+        )
+          return { _tag: "rejected", reason: "not-found" };
         const selection = yield* decodeScWorkScopeSelection({
           environmentId: command.environmentId,
           localProjectId: command.localProjectId,
@@ -4255,6 +4332,29 @@ const make = Effect.gen(function* () {
           _tag: "import-grants",
           grants,
           next: rows.length > limit ? (grants.at(-1)?.importGrantId ?? null) : null,
+        };
+      }
+      if (query._tag === "work-scopes") {
+        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
+        if ((yield* ownedEnvironment(actor.accountId, query.environmentId)) === undefined)
+          return { _tag: "not-found" };
+        const link = (yield* projectLinks(actor.accountId)).find(
+          (item) =>
+            item.environmentId === query.environmentId &&
+            item.localProjectId === query.localProjectId &&
+            item.generation === query.expectedGeneration &&
+            item.state === "active",
+        );
+        if (link === undefined) return { _tag: "not-found" };
+        const scopes = (yield* workScopesFor(actor.accountId, link.sharedProjectId)).filter(
+          (scope) => query.after === null || scope.workScopeId > query.after,
+        );
+        const page = scopes.slice(0, Math.min(query.limit, 50));
+        return {
+          _tag: "work-scopes",
+          link,
+          scopes: page,
+          next: scopes.length > page.length ? (page.at(-1)?.workScopeId ?? null) : null,
         };
       }
       if (query._tag === "records") {

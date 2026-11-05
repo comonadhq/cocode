@@ -11,10 +11,10 @@ import {
   type ExposureTarget,
   type ProviderRootGrant,
   type ProjectLink,
-  type RecordId,
   type RecordRef,
   type RecordScope,
   type SharedRecord,
+  type WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -65,7 +65,7 @@ export type PanelAction =
       readonly kind: "work-scope";
       readonly label: string;
       readonly link: ProjectLink;
-      readonly after: RecordId | null;
+      readonly after: WorkScopeId | null;
     };
 export interface PanelRow {
   readonly key: string;
@@ -429,39 +429,55 @@ function currentWorkSelection(data: SharedContextAccountData, link: ProjectLink)
   );
 }
 
-export function workScopeForm(
+export function workScopeQuery(
+  action: Extract<PanelAction, { readonly kind: "work-scope" }>,
+): Extract<AccountQuery, { readonly _tag: "work-scopes" }> {
+  return {
+    _tag: "work-scopes",
+    environmentId: action.link.environmentId,
+    localProjectId: action.link.localProjectId,
+    expectedGeneration: action.link.generation,
+    after: action.after,
+    limit: 50,
+  };
+}
+
+export function workScopePage(
   data: SharedContextAccountData,
-  link: ProjectLink,
-  records: ReadonlyArray<SharedRecord>,
-): PanelForm {
-  const scopes = new Map<
-    string,
-    Extract<SharedRecord["body"], { readonly _tag: "working-snapshot" }>["workScope"]
-  >();
-  for (const record of [...records].sort((left, right) => right.changedAt - left.changedAt)) {
-    const body = record.body;
-    if (
-      body._tag === "working-snapshot" &&
-      body.workScope.sharedProjectId === link.sharedProjectId &&
-      record.author._tag !== "import" &&
-      !scopes.has(body.workScope.workScopeId)
-    )
-      scopes.set(body.workScope.workScopeId, body.workScope);
-  }
+  action: Extract<PanelAction, { readonly kind: "work-scope" }>,
+  response: AccountQueryResult,
+) {
+  const link = action.link;
+  if (
+    response._tag !== "work-scopes" ||
+    response.link.state !== "active" ||
+    response.link.environmentId !== link.environmentId ||
+    response.link.localProjectId !== link.localProjectId ||
+    response.link.sharedProjectId !== link.sharedProjectId ||
+    response.link.generation !== link.generation ||
+    response.scopes.some((scope) => scope.sharedProjectId !== link.sharedProjectId) ||
+    new Set(response.scopes.map((scope) => scope.workScopeId)).size !== response.scopes.length
+  )
+    return Result.fail(
+      new SharedContextFormError({
+        message: "Work choices changed. Refresh the project link and try again.",
+      }),
+    );
   const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
   const choices = [
     { value: "null", label: "Automatic exact-branch matching" },
-    ...[...scopes.values()].map((scope) => ({
+    ...response.scopes.map((scope) => ({
       value: json(scope.workScopeId),
       label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
     })),
   ];
-  return {
+  const form = {
     key: json([
       link.environmentId,
       link.localProjectId,
       link.generation,
-      records.map((record) => [record.recordId, record.revision]),
+      action.after,
+      response.scopes,
     ]),
     title: "Choose work scope",
     description:
@@ -483,10 +499,14 @@ export function workScopeForm(
       workScopeId:
         values.workScope === "null"
           ? null
-          : [...scopes.values()].find((scope) => json(scope.workScopeId) === values.workScope)
+          : response.scopes.find((scope) => json(scope.workScopeId) === values.workScope)
               ?.workScopeId,
     }),
-  };
+  } satisfies PanelForm;
+  return Result.succeed({
+    form,
+    ...(response.next === null ? {} : { more: { ...action, after: response.next } }),
+  });
 }
 
 export function buildSections(
@@ -1300,6 +1320,7 @@ function accountPreview(
       };
     case "overview":
     case "records":
+    case "work-scopes":
     case "import-grants":
       return {
         title: "Shared context",

@@ -817,6 +817,13 @@ export const AccountQuery = Schema.Union([
     after: Schema.NullOr(RecordId),
     limit: PositiveInt,
   }),
+  Schema.TaggedStruct("work-scopes", {
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    expectedGeneration: LinkGeneration,
+    after: Schema.NullOr(WorkScopeId),
+    limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
+  }),
   Schema.TaggedStruct("forget-preview", { record: RecordRef }),
   Schema.TaggedStruct("deletion-preview", { scope: DeletionScope }),
   Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
@@ -838,6 +845,11 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("records", {
     records: Schema.Array(SharedRecord),
     next: Schema.NullOr(RecordId),
+  }),
+  Schema.TaggedStruct("work-scopes", {
+    link: ProjectLink,
+    scopes: Schema.Array(WorkScope).check(Schema.isMaxLength(50)),
+    next: Schema.NullOr(WorkScopeId),
   }),
   Schema.TaggedStruct("forget-preview", { preview: ForgetPreview }),
   Schema.TaggedStruct("deletion-preview", { preview: DeletionPreview }),
