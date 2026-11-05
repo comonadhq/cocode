@@ -20,6 +20,7 @@ import {
   type OrchestrationV2TurnItem,
   ProjectId,
   type ProviderApprovalDecision,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderSetupError,
@@ -34,7 +35,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
 import * as CodexError from "effect-codex-app-server/errors";
-import type * as CodexSchema from "effect-codex-app-server/schema";
+import * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Crypto from "effect/Crypto";
@@ -62,6 +63,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@cocode/provider-core/server/ProviderEventLoggers";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
@@ -82,6 +84,9 @@ const isProviderAdapterEventStreamError = Schema.is(
   ProviderAdapter.ProviderAdapterEventStreamError,
 );
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodeCompletedNotificationJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(CodexSchema.V2ItemCompletedNotification),
+);
 
 describe("CodexAdapterV2 context usage", () => {
   it("uses the current context rather than cumulative processed tokens", () => {
@@ -8400,6 +8405,92 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
         ),
       ),
+    );
+
+    it.effect(
+      "[control:sc-codex-pretruncate-multifile] archives every native diff before projecting the first file",
+      () =>
+        Effect.gen(function* () {
+          const captured: Array<SourceCapture.SourceObservation> = [];
+          const changes: ReadonlyArray<FileUpdateChange> = [
+            addA,
+            {
+              path: "/w/b.ts",
+              kind: { type: "update", move_path: null },
+              diff: "@@ second-file-diff-sentinel @@\n+export const second = 2;",
+            },
+          ];
+          const { harness } = yield* startApprovalTurn("file-change-full-source", [
+            fileChange("started", nativeTurnId, "patch-full", changes),
+            fileChange("completed", nativeTurnId, "patch-full", changes),
+            turnCompleted(nativeTurnId),
+          ]).pipe(
+            Effect.provideService(SourceCapture.SourceCapture, {
+              record: (observation) =>
+                Effect.sync(() => {
+                  captured.push(observation);
+                  return { kind: "captured", units: 1 };
+                }),
+            }),
+          );
+          yield* harness.firstTerminal;
+
+          assert.deepEqual(
+            harness.events.flatMap((event) =>
+              event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+                ? [
+                    {
+                      fileName: event.turnItem.fileName,
+                      diffStr: event.turnItem.diffStr,
+                      changes: event.turnItem.changes,
+                    },
+                  ]
+                : [],
+            ),
+            [
+              {
+                fileName: "/w/a.ts",
+                diffStr: "export {};",
+                changes: [
+                  { operation: "add", path: "/w/a.ts" },
+                  { operation: "update", path: "/w/b.ts" },
+                ],
+              },
+            ],
+          );
+          assert.deepEqual(
+            captured.map(({ text: _text, ...source }) => source),
+            [
+              {
+                threadId: harness.threadId,
+                driver: ProviderDriverKind.make("codex"),
+                sourceKey:
+                  '["item/completed","file-approval-thread","file-approval-turn","patch-full"]',
+                ordinal: 0,
+                sourceClass: "repository-observation",
+                observation: "file-content",
+              },
+            ],
+          );
+          assert.deepEqual(
+            yield* Effect.forEach(captured, (source) =>
+              decodeCompletedNotificationJson(source.text),
+            ),
+            [
+              {
+                completedAtMs: 3,
+                threadId: nativeThreadId,
+                turnId: nativeTurnId,
+                item: { type: "fileChange", id: "patch-full", status: "completed", changes },
+              },
+            ],
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          ),
+        ),
     );
 
     it.effect("classifies permission requests that only list sandbox entries", () =>
