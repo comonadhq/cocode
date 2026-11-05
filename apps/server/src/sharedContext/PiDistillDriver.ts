@@ -1,11 +1,4 @@
-import {
-  DistillDrivers,
-  productionDistillQualifications,
-  DistillUnavailableError,
-  DISTILL_RUNTIME_INSTRUCTIONS,
-  runDistillProcess,
-  type DistillDriver,
-} from "@cocode/provider-core/server/distill";
+import * as Distill from "@cocode/provider-core/server/distill";
 import {
   DEFAULT_DISTILL_BOUNDS,
   REQUIRED_DISTILL_RESTRICTIONS,
@@ -60,17 +53,19 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
   input: PiDistillConfig,
 ) {
   const config = yield* decodeConfig(input).pipe(
-    Effect.mapError(() => new DistillUnavailableError({ reason: "restriction-unverifiable" })),
+    Effect.mapError(
+      () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+    ),
   );
   const platform = yield* HostProcess.Platform;
   if (platform !== "darwin" && platform !== "linux")
-    return yield* new DistillUnavailableError({ reason: "restriction-unverifiable" });
+    return yield* new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const endpoint = yield* Effect.try({
     try: () => new URL(config.baseUrl),
-    catch: () => new DistillUnavailableError({ reason: "restriction-unverifiable" }),
+    catch: () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
   });
   if (
     !path.isAbsolute(config.binaryPath) ||
@@ -81,18 +76,20 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
     endpoint.search !== "" ||
     endpoint.hash !== ""
   ) {
-    return yield* new DistillUnavailableError({ reason: "restriction-unverifiable" });
+    return yield* new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" });
   }
   const binaryPath = yield* fs
     .realPath(config.binaryPath)
-    .pipe(Effect.mapError(() => new DistillUnavailableError({ reason: "model-unavailable" })));
+    .pipe(
+      Effect.mapError(() => new Distill.DistillUnavailableError({ reason: "model-unavailable" })),
+    );
   const exactModel = `cocode-local/${config.modelId}`;
   const lock = yield* Semaphore.make(1);
 
   const isolated = Effect.fn("PiDistillDriver.isolated")(
     function* (request: {
       readonly prompt: string;
-      readonly bounds: DistillDriver["bounds"];
+      readonly bounds: Distill.DistillDriver["bounds"];
       readonly generate: boolean;
     }) {
       const temporaryRoot = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-distill-pi-" });
@@ -165,7 +162,7 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
         LANG: "C.UTF-8",
       };
       const probe = (args: ReadonlyArray<string>) =>
-        runDistillProcess({
+        Distill.runDistillProcess({
           binaryPath,
           args: [...restrictionFlags, ...args],
           cwd,
@@ -179,12 +176,12 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
         }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       const version = yield* probe(["--version"]);
       if (version.trim() !== supportedVersion)
-        return yield* new DistillUnavailableError({ reason: "restriction-unverifiable" });
+        return yield* new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" });
       const help = yield* probe(["--help"]);
       if (!requiredFlags.every((flag) => new RegExp(`(?:^|\\s)${flag}(?=[\\s,=<]|$)`).test(help)))
-        return yield* new DistillUnavailableError({ reason: "restriction-unverifiable" });
+        return yield* new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" });
       if (!request.generate) return "";
-      return yield* runDistillProcess({
+      return yield* Distill.runDistillProcess({
         binaryPath,
         args: [
           ...restrictionFlags,
@@ -194,7 +191,7 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
           "--model",
           config.modelId,
           "--system-prompt",
-          `<cocode-distill-runtime>${DISTILL_RUNTIME_INSTRUCTIONS}</cocode-distill-runtime>`,
+          `<cocode-distill-runtime>${Distill.DISTILL_RUNTIME_INSTRUCTIONS}</cocode-distill-runtime>`,
         ],
         cwd,
         env,
@@ -204,11 +201,12 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
     },
     Effect.scoped,
     Effect.catchTags({
-      PlatformError: () => Effect.fail(new DistillUnavailableError({ reason: "process-failed" })),
+      PlatformError: () =>
+        Effect.fail(new Distill.DistillUnavailableError({ reason: "process-failed" })),
     }),
   );
 
-  const driver: DistillDriver = {
+  const driver: Distill.DistillDriver = {
     bounds: DEFAULT_DISTILL_BOUNDS,
     enforced: new Set(REQUIRED_DISTILL_RESTRICTIONS),
     availableModels: isolated({ prompt: "", bounds: DEFAULT_DISTILL_BOUNDS, generate: false }).pipe(
@@ -216,11 +214,11 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
     ),
     run: Effect.fn("PiDistillDriver.run")(function* (request) {
       if (request.model !== exactModel)
-        return yield* new DistillUnavailableError({ reason: "model-unavailable" });
+        return yield* new Distill.DistillUnavailableError({ reason: "model-unavailable" });
       if (boundKeys.some((key) => request.bounds[key] > DEFAULT_DISTILL_BOUNDS[key]))
-        return yield* new DistillUnavailableError({ reason: "profile-ineligible" });
+        return yield* new Distill.DistillUnavailableError({ reason: "profile-ineligible" });
       if (new TextEncoder().encode(request.prompt).length > request.bounds.maxInputBytes)
-        return yield* new DistillUnavailableError({ reason: "input-too-large" });
+        return yield* new Distill.DistillUnavailableError({ reason: "input-too-large" });
       return yield* isolated({
         prompt: request.prompt,
         bounds: request.bounds,
@@ -229,7 +227,7 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
         lock.withPermits(1),
         Effect.timeoutOrElse({
           duration: request.bounds.timeoutMs,
-          orElse: () => Effect.fail(new DistillUnavailableError({ reason: "timeout" })),
+          orElse: () => Effect.fail(new Distill.DistillUnavailableError({ reason: "timeout" })),
         }),
       );
     }),
@@ -238,26 +236,28 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
 });
 
 export const layer = Layer.effect(
-  DistillDrivers,
+  Distill.DistillDrivers,
   Effect.gen(function* () {
     const configured = yield* Config.String("COCODE_SHARED_CONTEXT_DISTILL_PI").pipe(
       Config.option,
-      Effect.mapError(() => new DistillUnavailableError({ reason: "restriction-unverifiable" })),
+      Effect.mapError(
+        () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+      ),
     );
     const driver = Option.isNone(configured)
       ? null
       : yield* decodeOperatorConfig(configured.value).pipe(
           Effect.mapError(
-            () => new DistillUnavailableError({ reason: "restriction-unverifiable" }),
+            () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
           ),
           Effect.flatMap(makePiDistillDriver),
         );
-    return DistillDrivers.of({
+    return Distill.DistillDrivers.of({
       resolve: (key) =>
         key === "pi" && driver !== null
           ? { kind: "available", driver }
           : { kind: "unsupported", reason: "restriction-unverifiable" },
-      qualifications: productionDistillQualifications,
+      qualifications: Distill.productionDistillQualifications,
       executionContext: "production",
     });
   }),

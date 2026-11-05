@@ -8,12 +8,7 @@ import {
   type InputOutcome,
   type SharedRecord,
 } from "@cocode/contracts/sharedContext";
-import {
-  DistillDrivers,
-  DistillUnavailableError,
-  DISTILL_RUNTIME_INSTRUCTIONS,
-  unqualifiedDriversLayer,
-} from "@cocode/provider-core/server/distill";
+import * as Distill from "@cocode/provider-core/server/distill";
 import type { ParsedCandidate } from "@cocode/shared/sharedContext/authority";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import {
@@ -38,7 +33,7 @@ export interface DistillInput {
 export interface DistillOutput {
   readonly candidates: ReadonlyArray<ParsedCandidate>;
   readonly outcomes: ReadonlyArray<InputOutcome>;
-  readonly failure: DistillUnavailableError["reason"] | null;
+  readonly failure: Distill.DistillUnavailableError["reason"] | null;
 }
 
 export class DistillRunner extends Context.Service<
@@ -48,13 +43,13 @@ export class DistillRunner extends Context.Service<
     readonly offerFor: (profile: DistillProfile | null) => Effect.Effect<{
       readonly check: ProfileCheck;
       readonly offer: DistillOffer | null;
-      readonly unavailable: DistillUnavailableError["reason"] | null;
+      readonly unavailable: Distill.DistillUnavailableError["reason"] | null;
     }>;
     readonly distill: (input: {
       readonly profile: DistillProfile;
       readonly inputs: ReadonlyArray<DistillInput>;
       readonly contextRecords?: ReadonlyArray<SharedRecord>;
-    }) => Effect.Effect<DistillOutput, DistillUnavailableError>;
+    }) => Effect.Effect<DistillOutput, Distill.DistillUnavailableError>;
   }
 >()("cocode/sharedContext/DistillRunner") {}
 
@@ -86,7 +81,7 @@ const instructions = `${instructionPrelude.join(" ")} ${encodeJson(outputJsonSch
 const runtimeInstructions = [
   ...instructionPrelude,
   ...instructionLimits,
-  DISTILL_RUNTIME_INSTRUCTIONS,
+  Distill.DISTILL_RUNTIME_INSTRUCTIONS,
 ];
 const sourceStart = "<cocode-distill-source-data>";
 const sourceEnd = "</cocode-distill-source-data>";
@@ -306,7 +301,7 @@ const completeBundle = (entries: readonly [IndexedInput, ...IndexedInput[]]) => 
 };
 
 const make = Effect.gen(function* () {
-  const drivers = yield* DistillDrivers;
+  const drivers = yield* Distill.DistillDrivers;
   const crypto = yield* Crypto.Crypto;
   const lock = yield* Semaphore.make(1);
   const inspect = Effect.fn("DistillRunner.inspect")(function* (profile: DistillProfile | null) {
@@ -317,7 +312,7 @@ const make = Effect.gen(function* () {
         ? yield* entry.driver.availableModels.pipe(
             Effect.timeoutOrElse({
               duration: profile?.bounds.timeoutMs ?? DEFAULT_DISTILL_BOUNDS.timeoutMs,
-              orElse: () => Effect.fail(new DistillUnavailableError({ reason: "timeout" })),
+              orElse: () => Effect.fail(new Distill.DistillUnavailableError({ reason: "timeout" })),
             }),
             Effect.match({
               onFailure: (error) => ({ models: new Set<string>(), unavailable: error.reason }),
@@ -375,7 +370,7 @@ const make = Effect.gen(function* () {
       const startedAt = yield* Clock.currentTimeMillis;
       const inspected = yield* inspect(profile);
       if (inspected.offer === null || inspected.entry.kind !== "available") {
-        return yield* new DistillUnavailableError({
+        return yield* new Distill.DistillUnavailableError({
           reason:
             inspected.unavailable ??
             (inspected.check.kind === "ineligible" &&
@@ -466,7 +461,7 @@ const make = Effect.gen(function* () {
       );
       const attempt =
         remainingMs <= 0
-          ? Effect.fail(new DistillUnavailableError({ reason: "timeout" }))
+          ? Effect.fail(new Distill.DistillUnavailableError({ reason: "timeout" }))
           : inspected.entry.driver.run({
               model: profile.model,
               prompt: encodePrompt(selected, contextRecords),
@@ -476,19 +471,21 @@ const make = Effect.gen(function* () {
         lock.withPermits(1),
         Effect.timeoutOrElse({
           duration: Math.max(0, remainingMs),
-          orElse: () => Effect.fail(new DistillUnavailableError({ reason: "timeout" })),
+          orElse: () => Effect.fail(new Distill.DistillUnavailableError({ reason: "timeout" })),
         }),
         Effect.flatMap((text) =>
           encoder.encode(text).length > profile.bounds.maxOutputBytes
-            ? Effect.fail(new DistillUnavailableError({ reason: "output-too-large" }))
+            ? Effect.fail(new Distill.DistillUnavailableError({ reason: "output-too-large" }))
             : decodeOutput(maskCredentials(text, { detectors: [], marks: [] }).text).pipe(
-                Effect.mapError(() => new DistillUnavailableError({ reason: "invalid-output" })),
+                Effect.mapError(
+                  () => new Distill.DistillUnavailableError({ reason: "invalid-output" }),
+                ),
               ),
         ),
         Effect.filterOrFail(
           (output) =>
             output.candidates.every((candidate) => hasSelectedEvidence(candidate, selected)),
-          () => new DistillUnavailableError({ reason: "invalid-output" }),
+          () => new Distill.DistillUnavailableError({ reason: "invalid-output" }),
         ),
         Effect.flatMap((output) =>
           Effect.forEach(output.candidates, (candidate) =>
@@ -497,7 +494,9 @@ const make = Effect.gen(function* () {
                 candidate,
                 claimFingerprint: decodeDigest(Hex.encode(hash)),
               })),
-              Effect.mapError(() => new DistillUnavailableError({ reason: "process-failed" })),
+              Effect.mapError(
+                () => new Distill.DistillUnavailableError({ reason: "process-failed" }),
+              ),
             ),
           ),
         ),
@@ -529,4 +528,4 @@ const make = Effect.gen(function* () {
 });
 
 export const layerWithDrivers = Layer.effect(DistillRunner, make);
-export const layer = layerWithDrivers.pipe(Layer.provide(unqualifiedDriversLayer));
+export const layer = layerWithDrivers.pipe(Layer.provide(Distill.unqualifiedDriversLayer));
