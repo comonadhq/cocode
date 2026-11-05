@@ -1,9 +1,9 @@
 ------------------------- MODULE AgentSkillsSetup -------------------------
 
-CONSTANTS Repository, DocumentPaths, DomainPaths, Roles, WayfinderLabels
+CONSTANTS Repository, DocumentPaths, DomainPaths, Roles, WayfinderLabels, DecisionRecord
 
-VARIABLES documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, phase
-vars == <<documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, phase>>
+VARIABLES documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, decisionRecord, phase
+vars == <<documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, decisionRecord, phase>>
 
 Init ==
     /\ documents = {}
@@ -13,19 +13,20 @@ Init ==
     /\ domainPaths = {}
     /\ prRequests = FALSE
     /\ wayfinderLabels = {}
+    /\ decisionRecord = ""
     /\ phase = "unconfigured"
 
 Install ==
     /\ phase = "unconfigured"
     /\ documents' = DocumentPaths
     /\ phase' = "documents"
-    /\ UNCHANGED <<pointers, repository, labels, domainPaths, prRequests, wayfinderLabels>>
+    /\ UNCHANGED <<pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, decisionRecord>>
 
 Wire ==
     /\ phase = "documents"
     /\ pointers' = DocumentPaths
     /\ phase' = "linked"
-    /\ UNCHANGED <<documents, repository, labels, domainPaths, prRequests, wayfinderLabels>>
+    /\ UNCHANGED <<documents, repository, labels, domainPaths, prRequests, wayfinderLabels, decisionRecord>>
 
 Resolve ==
     /\ phase = "linked"
@@ -34,6 +35,7 @@ Resolve ==
     /\ domainPaths' = DomainPaths
     /\ prRequests' = FALSE
     /\ wayfinderLabels' = WayfinderLabels
+    /\ decisionRecord' = DecisionRecord
     /\ phase' = "ready"
     /\ UNCHANGED <<documents, pointers>>
 
@@ -50,6 +52,7 @@ RoutesPreserved ==
         /\ pointers \subseteq documents
         /\ repository = Repository
         /\ domainPaths = DomainPaths
+        /\ decisionRecord = DecisionRecord
         /\ ~prRequests
 
 RoleNamesPreserved ==

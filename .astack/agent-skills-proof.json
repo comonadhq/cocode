@@ -112,7 +112,7 @@
       }
     ],
     "composites": [],
-    "equality": "Extensional equality of repository strings, document sets, role mappings, Wayfinder label sets, domain sets, and the PR flag.",
+    "equality": "Extensional equality of the repository, document sets, role map, Wayfinder labels, domain destinations, PR flag, and default decision record.",
     "laws": [
       {
         "law": "id-left",
@@ -214,7 +214,8 @@
       "Five default triage roles.",
       "Three existing domain destinations.",
       "One disabled PR request flag.",
-      "Five approved Wayfinder label names."
+      "Five approved Wayfinder label names.",
+      "One default decision-record section."
     ],
     "fairness": [],
     "invariants": ["RoutesPreserved", "RoleNamesPreserved"],

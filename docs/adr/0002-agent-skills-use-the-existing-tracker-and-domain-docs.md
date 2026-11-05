@@ -26,6 +26,7 @@ PR discovery stays outside the request surface.
 
 The model represents installation, pointer setup, and interpretation of the selected documents.
 Readiness requires all three document routes to resolve.
+The default decision record is the map's `Decisions so far` section.
 The selected repository and domain destinations remain fixed.
 Each of five triage roles maps to its own label name.
 The five Wayfinder labels retain their approved names.

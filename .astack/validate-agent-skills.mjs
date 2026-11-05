@@ -50,7 +50,9 @@ function resolveAgentSkills(instructions, documents, expected) {
   NodeAssert.deepEqual(domainPaths, new Set(expected.DomainPaths));
   NodeAssert.equal(prRequests, false);
   NodeAssert.deepEqual(wayfinderLabels, new Set(expected.WayfinderLabels));
-  return { repository, pointers, labels, domainPaths, prRequests, wayfinderLabels };
+  const decisionRecord = tracker.match(/^Default decision record:\s*\x60([^\x60]+)\x60\.$/m)?.[1];
+  NodeAssert.equal(decisionRecord, expected.DecisionRecord);
+  return { repository, pointers, labels, domainPaths, prRequests, wayfinderLabels, decisionRecord };
 }
 
 const root = new URL("../", import.meta.url);
@@ -71,6 +73,7 @@ const expected = Object.fromEntries(
   }),
 );
 NodeAssert.equal(typeof expected.Repository, "string");
+NodeAssert.equal(typeof expected.DecisionRecord, "string");
 for (const name of ["DocumentPaths", "DomainPaths", "Roles", "WayfinderLabels"]) {
   NodeAssert.ok(Array.isArray(expected[name]));
   NodeAssert.ok(expected[name].every((value) => typeof value === "string"));

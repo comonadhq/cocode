@@ -37,7 +37,8 @@ PRs as a request surface: no.
 
 Create one parent issue with `wayfinder:map`.
 Use the map headings from `astack:wayfinder`.
-Follow the map's Notes for the location of its decision record.
+Default decision record: `Decisions so far`.
+Use that section in the map body unless Notes names another record.
 Refer to each map or ticket by its linked title.
 
 ### Children
@@ -76,6 +77,6 @@ Use `gh issue edit CHILD --repo vahaah/cocode --add-assignee "@me"`.
 Post the answer as a comment before closing the issue.
 Link its assets instead of copying their contents into the ticket.
 Close the child after recording the answer.
-Update the decision record named by the map's Notes.
+Update the default map section or the record named by Notes.
 Keep each decision summary short.
 Link the resolved ticket.
