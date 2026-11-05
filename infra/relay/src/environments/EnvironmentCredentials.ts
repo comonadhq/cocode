@@ -69,6 +69,7 @@ const BoundCredentialPrincipal = Schema.Struct({
   environmentId: EnvironmentId,
   environmentPublicKey: Schema.String,
 });
+const decodeBoundCredentialPrincipal = Schema.decodeEffect(BoundCredentialPrincipal);
 export type BoundCredentialOutcome =
   | { readonly kind: "bound"; readonly principal: typeof BoundCredentialPrincipal.Type }
   | { readonly kind: "relink-required" }
@@ -259,11 +260,6 @@ const make = Effect.gen(function* () {
 
     authenticateBound: Effect.fn("relay.environment_credentials.authenticate_bound")(
       function* (token) {
-        const failed = (cause: unknown) =>
-          new EnvironmentCredentialAuthenticatePersistenceError({
-            stage: "lookup-credential",
-            cause,
-          });
         const credentialHash = yield* hashToken(token).pipe(
           Effect.mapError(
             (cause) =>
@@ -285,7 +281,15 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError(failed));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new EnvironmentCredentialAuthenticatePersistenceError({
+                  stage: "lookup-credential",
+                  cause,
+                }),
+            ),
+          );
         const credential = rows[0];
         if (credential === undefined) return { kind: "not-authorized" };
         if (credential.userId === null) return { kind: "relink-required" };
@@ -301,14 +305,30 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError(failed));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new EnvironmentCredentialAuthenticatePersistenceError({
+                  stage: "lookup-credential",
+                  cause,
+                }),
+            ),
+          );
         if (links.length === 0) return { kind: "not-authorized" };
-        const principal = yield* Schema.decodeEffect(BoundCredentialPrincipal)({
+        const principal = yield* decodeBoundCredentialPrincipal({
           accountId: credential.userId,
           credentialId: credential.credentialId,
           environmentId: credential.environmentId,
           environmentPublicKey: credential.environmentPublicKey,
-        }).pipe(Effect.mapError(failed));
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new EnvironmentCredentialAuthenticatePersistenceError({
+                stage: "lookup-credential",
+                cause,
+              }),
+          ),
+        );
         return { kind: "bound", principal };
       },
     ),
