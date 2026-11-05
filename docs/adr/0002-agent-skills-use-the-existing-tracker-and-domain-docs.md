@@ -7,6 +7,7 @@ Date: 2026-11-05
 
 Maintainer work already belongs in GitHub Issues for `vahaah/cocode`.
 The repository already has a shared glossary and central ADRs.
+Agent skills configuration belongs to that shared glossary.
 The astack defaults assume root domain files unless the repository names its layout.
 The maintainer approved GitHub, the default triage labels, and the existing document locations.
 

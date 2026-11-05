@@ -70,3 +70,11 @@ See [composer context references](./composer-context-references.md) for the cont
 **Questionnaire option**: A selectable answer with a server-assigned identity, a label, and an optional explanation.
 
 **Text question round**: Numbered questions and lettered options parsed from an assistant message for a text reply.
+
+## Agent skills
+
+**Agent skills configuration**: The repository's selected tracker, triage vocabulary, and domain-document routes for engineering skills.
+
+**Triage role**: An issue's preparation or implementation category, represented by a configured tracker label.
+
+**Decision map**: A tracker issue that groups questions that must be resolved before execution can begin.

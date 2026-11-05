@@ -7,7 +7,6 @@ The existing locations remain authoritative.
 
 Read `docs/internals/glossary.md` before exploring a domain.
 Read `docs/adr/README.md` and the accepted ADRs relevant to the proposed change.
-Read a context map first if the repo later adopts one.
 
 ## Vocabulary
 
@@ -27,5 +26,7 @@ Preserve superseded decisions and their reasons.
 ## Missing documents
 
 Proceed silently when an optional domain document does not exist.
-Create a document when a resolved term or qualifying decision needs it.
+Add resolved terms to `docs/internals/glossary.md`.
+Add qualifying decisions under `docs/adr/`.
+Do not create a root `CONTEXT.md` or `GLOSSARY.md` alongside the existing glossary.
 Setup keeps the existing document layout and creates no empty domain files.

@@ -100,6 +100,14 @@ wrongDocuments.set(
 NodeAssert.throws(() => resolveAgentSkills(instructions, wrongDocuments, expected), {
   code: "ERR_ASSERTION",
 });
+const sharedGlossaries = [...configuration.domainPaths].filter((path) =>
+  path.endsWith("/glossary.md"),
+);
+NodeAssert.equal(sharedGlossaries.length, 1);
+const proof = JSON.parse(
+  NodeFS.readFileSync(new URL(".astack/agent-skills-proof.json", root), "utf8"),
+);
+NodeAssert.equal(proof?.domain?.glossary, sharedGlossaries[0]);
 for (const path of configuration.domainPaths) {
   const target = NodeFS.lstatSync(new URL(path, root));
   NodeAssert.ok(path.endsWith("/") ? target.isDirectory() : target.isFile(), path);

@@ -42,16 +42,21 @@
       "path": ".github/workflows/ci.yml",
       "obligation": "AGENT-SKILLS-CONFIG",
       "modelRefs": ["Resolve", "RoutesPreserved"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     }
   ],
   "domain": {
     "context": "Agent skills",
-    "glossary": "AGENTS.md",
+    "glossary": "docs/internals/glossary.md",
     "aggregate": {
       "path": ".astack/validate-agent-skills.mjs",
       "symbol": "configuration"
     },
-    "terms": ["Agent skills", "Issue tracker", "Triage labels", "Domain docs"],
+    "terms": ["Agent skills configuration", "Triage role", "Decision map"],
     "invariants": [
       {
         "name": "Installed routes preserve the selected tracker and domain destinations",
