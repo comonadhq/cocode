@@ -1,7 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 
-function resolveAgentSkills(instructions, documents) {
+function resolveAgentSkills(instructions, documents, expected) {
   const block = instructions.match(/(?:^|\n)## Agent skills\n([\s\S]*?)(?=\n## |$)/);
   NodeAssert.ok(block?.[1], "AGENTS.md must contain its Agent skills block");
   const pointers = new Set(
@@ -17,6 +17,10 @@ function resolveAgentSkills(instructions, documents) {
   NodeAssert.equal(typeof domain, "string");
   const repository = tracker.match(/\x60--repo ([^\x60]+)\x60/)?.[1];
   NodeAssert.ok(repository, "The tracker must name its destination repository");
+  const instructionRepositories = new Set(
+    [...block[1].matchAll(/\x60([\w.-]+\/[\w.-]+)\x60/g)].map(([, repository]) => repository),
+  );
+  NodeAssert.deepEqual(instructionRepositories, new Set([repository]));
   const commands = [...tracker.matchAll(/\x60(gh [^\x60]+)\x60/g)];
   NodeAssert.ok(commands.length > 0, "The tracker must provide GitHub commands");
   for (const command of commands) {
@@ -34,9 +38,19 @@ function resolveAgentSkills(instructions, documents) {
       return match[1];
     }),
   );
+  const wayfinderLabels = new Set(
+    [...tracker.matchAll(/\x60(wayfinder:[a-z-]+)\x60/g)].map(([, label]) => label),
+  );
   const prSurface = tracker.match(/^PRs as a request surface: (yes|no)\.$/m)?.[1];
   NodeAssert.ok(prSurface, "The tracker must declare its PR request policy");
-  return { repository, pointers, labels, domainPaths, prRequests: prSurface === "yes" };
+  const prRequests = prSurface === "yes";
+  NodeAssert.equal(repository, expected.Repository);
+  NodeAssert.deepEqual(pointers, new Set(expected.DocumentPaths));
+  NodeAssert.deepEqual(labels, new Map(expected.Roles.map((role) => [role, role])));
+  NodeAssert.deepEqual(domainPaths, new Set(expected.DomainPaths));
+  NodeAssert.equal(prRequests, false);
+  NodeAssert.deepEqual(wayfinderLabels, new Set(expected.WayfinderLabels));
+  return { repository, pointers, labels, domainPaths, prRequests, wayfinderLabels };
 }
 
 const root = new URL("../", import.meta.url);
@@ -57,22 +71,35 @@ const expected = Object.fromEntries(
   }),
 );
 NodeAssert.equal(typeof expected.Repository, "string");
-for (const name of ["DocumentPaths", "DomainPaths", "Roles"]) {
+for (const name of ["DocumentPaths", "DomainPaths", "Roles", "WayfinderLabels"]) {
   NodeAssert.ok(Array.isArray(expected[name]));
   NodeAssert.ok(expected[name].every((value) => typeof value === "string"));
 }
 const documents = new Map(
   expected.DocumentPaths.map((path) => [path, NodeFS.readFileSync(new URL(path, root), "utf8")]),
 );
-const configuration = resolveAgentSkills(
-  NodeFS.readFileSync(new URL("AGENTS.md", root), "utf8"),
-  documents,
+const instructions = NodeFS.readFileSync(new URL("AGENTS.md", root), "utf8");
+const configuration = resolveAgentSkills(instructions, documents, expected);
+const quote = "\x60";
+NodeAssert.throws(
+  () =>
+    resolveAgentSkills(
+      instructions.replace(quote + expected.Repository + quote, quote + "wrong/cocode" + quote),
+      documents,
+      expected,
+    ),
+  { code: "ERR_ASSERTION" },
 );
-NodeAssert.equal(configuration.repository, expected.Repository);
-NodeAssert.deepEqual(configuration.pointers, new Set(expected.DocumentPaths));
-NodeAssert.deepEqual(configuration.labels, new Map(expected.Roles.map((role) => [role, role])));
-NodeAssert.deepEqual(configuration.domainPaths, new Set(expected.DomainPaths));
-NodeAssert.equal(configuration.prRequests, false);
+const wrongDocuments = new Map(documents);
+wrongDocuments.set(
+  "docs/agents/issue-tracker.md",
+  documents
+    .get("docs/agents/issue-tracker.md")
+    .replace(/\x60wayfinder:map\x60/, "\x60wayfinder:wrong\x60"),
+);
+NodeAssert.throws(() => resolveAgentSkills(instructions, wrongDocuments, expected), {
+  code: "ERR_ASSERTION",
+});
 for (const path of configuration.domainPaths) {
   const target = NodeFS.lstatSync(new URL(path, root));
   NodeAssert.ok(path.endsWith("/") ? target.isDirectory() : target.isFile(), path);

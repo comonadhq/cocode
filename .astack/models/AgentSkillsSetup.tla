@@ -1,9 +1,9 @@
 ------------------------- MODULE AgentSkillsSetup -------------------------
 
-CONSTANTS Repository, DocumentPaths, DomainPaths, Roles
+CONSTANTS Repository, DocumentPaths, DomainPaths, Roles, WayfinderLabels
 
-VARIABLES documents, pointers, repository, labels, domainPaths, prRequests, phase
-vars == <<documents, pointers, repository, labels, domainPaths, prRequests, phase>>
+VARIABLES documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, phase
+vars == <<documents, pointers, repository, labels, domainPaths, prRequests, wayfinderLabels, phase>>
 
 Init ==
     /\ documents = {}
@@ -12,19 +12,20 @@ Init ==
     /\ labels = [role \in Roles |-> ""]
     /\ domainPaths = {}
     /\ prRequests = FALSE
+    /\ wayfinderLabels = {}
     /\ phase = "unconfigured"
 
 Install ==
     /\ phase = "unconfigured"
     /\ documents' = DocumentPaths
     /\ phase' = "documents"
-    /\ UNCHANGED <<pointers, repository, labels, domainPaths, prRequests>>
+    /\ UNCHANGED <<pointers, repository, labels, domainPaths, prRequests, wayfinderLabels>>
 
 Wire ==
     /\ phase = "documents"
     /\ pointers' = DocumentPaths
     /\ phase' = "linked"
-    /\ UNCHANGED <<documents, repository, labels, domainPaths, prRequests>>
+    /\ UNCHANGED <<documents, repository, labels, domainPaths, prRequests, wayfinderLabels>>
 
 Resolve ==
     /\ phase = "linked"
@@ -32,6 +33,7 @@ Resolve ==
     /\ labels' = [role \in Roles |-> role]
     /\ domainPaths' = DomainPaths
     /\ prRequests' = FALSE
+    /\ wayfinderLabels' = WayfinderLabels
     /\ phase' = "ready"
     /\ UNCHANGED <<documents, pointers>>
 
@@ -52,6 +54,7 @@ RoutesPreserved ==
 
 RoleNamesPreserved ==
     phase = "ready" =>
+        /\ wayfinderLabels = WayfinderLabels
         /\ DOMAIN labels = Roles
         /\ \A role \in Roles: labels[role] = role
 

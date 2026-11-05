@@ -58,7 +58,7 @@
         "modelRef": "RoutesPreserved"
       },
       {
-        "name": "Default triage roles preserve their label identities",
+        "name": "Configured triage and Wayfinder labels retain their approved names",
         "modelRef": "RoleNamesPreserved"
       }
     ],
@@ -107,7 +107,7 @@
       }
     ],
     "composites": [],
-    "equality": "Extensional equality of repository strings, document sets, role-to-label mappings, domain sets, and the PR request flag.",
+    "equality": "Extensional equality of repository strings, document sets, role mappings, Wayfinder label sets, domain sets, and the PR flag.",
     "laws": [
       {
         "law": "id-left",
@@ -208,7 +208,8 @@
       "Three instruction document routes.",
       "Five default triage roles.",
       "Three existing domain destinations.",
-      "One disabled PR request flag."
+      "One disabled PR request flag.",
+      "Five approved Wayfinder label names."
     ],
     "fairness": [],
     "invariants": ["RoutesPreserved", "RoleNamesPreserved"],

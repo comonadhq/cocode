@@ -27,6 +27,7 @@ The model represents installation, pointer setup, and interpretation of the sele
 Readiness requires all three document routes to resolve.
 The selected repository and domain destinations remain fixed.
 Each of five triage roles maps to its own label name.
+The five Wayfinder labels retain their approved names.
 
 The model has one repository and three instruction routes.
 It includes the glossary, ADR index, and ADR directory as domain destinations.
@@ -35,8 +36,8 @@ These are bounded safety claims with no fairness assumption.
 #### Category composition
 
 `resolveAgentSkills` interprets document text as the agent-skill configuration.
-Its input contains the instruction block and the three configuration documents.
-Its output contains repository, pointer, role, domain, and PR policy data.
+Its input contains the instruction block, three configuration documents, and selected contract data.
+Its output contains repository, pointer, triage, Wayfinder, domain, and PR policy data.
 The artifact carrier preserves this selected configuration.
 The transformation has no filesystem effects.
 
