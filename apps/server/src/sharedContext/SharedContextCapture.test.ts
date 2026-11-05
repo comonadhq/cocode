@@ -293,7 +293,12 @@ it.effect(
       });
       yield* events.append({ events: [message("old-unselected", "Unselected old history")] });
       const committed = yield* events.append({
-        events: [message("selected-new", "Current owner input password=secret")],
+        events: [
+          message(
+            "selected-new",
+            'Current owner input password=secret\n{"client_secret":"json-value"}\npassword="two words"',
+          ),
+        ],
       });
       const selected = committed[0];
       if (selected === undefined) throw new Error("Expected a committed source event.");
@@ -320,6 +325,8 @@ it.effect(
         ),
       );
       expect(text).toContain("Current owner input password=******");
+      expect(text).not.toContain("json-value");
+      expect(text).not.toContain("two words");
       expect(text).not.toContain("Unselected old history");
       expect(yield* store.captureCursor).toBe(selected.sequence);
       expect(yield* captureOnce).toEqual({ kind: "idle" });

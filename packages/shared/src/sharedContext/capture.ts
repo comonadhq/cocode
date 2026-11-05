@@ -166,13 +166,20 @@ export const CREDENTIAL_DETECTION_LIMITS = [
   "Credential-like text can produce false matches. Masking does not prove complete removal.",
 ] as const;
 
-const credentialAssignment = String.raw`\b(?:password|passwd|pwd|api[_-]?key|client[_-]?secret|access[_-]?token)["']?[ \t]*[:=][ \t]*`;
+const credentialWordStart = String.raw`(?:\b|(?<=\\[nrt]))`;
+const credentialAssignment = String.raw`${credentialWordStart}(?:password|passwd|pwd|api[_-]?key|client[_-]?secret|access[_-]?token)(?:\\*["'])?[ \t]*[:=][ \t]*`;
 
 const credentialDetectors: ReadonlyArray<CredentialDetector> = [
-  { name: "aws-access-key", pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  {
+    name: "aws-access-key",
+    pattern: new RegExp(String.raw`${credentialWordStart}(?:AKIA|ASIA)[A-Z0-9]{16}\b`, "g"),
+  },
   {
     name: "github-token",
-    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g,
+    pattern: new RegExp(
+      String.raw`${credentialWordStart}(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{20,255})\b`,
+      "g",
+    ),
   },
   {
     name: "pem-private-key",
@@ -181,12 +188,18 @@ const credentialDetectors: ReadonlyArray<CredentialDetector> = [
   },
   {
     name: "credential-assignment",
-    pattern: new RegExp(String.raw`(?<prefix>${credentialAssignment})[^\s"'\x60;,]+`, "gi"),
+    pattern: new RegExp(
+      String.raw`(?<prefix>${credentialAssignment})(?:(?!\\+(?:["'nr]|$))[^\s"'\x60;,])+`,
+      "gi",
+    ),
     preservedPrefixGroup: "prefix",
   },
   {
     name: "credential-assignment",
-    pattern: new RegExp(String.raw`(?<prefix>${credentialAssignment}")[^"\r\n]+`, "gi"),
+    pattern: new RegExp(
+      String.raw`(?<prefix>${credentialAssignment}(?<quote>\\*"))(?:(?!\k<quote>)[^\r\n])+`,
+      "gi",
+    ),
     preservedPrefixGroup: "prefix",
   },
   {

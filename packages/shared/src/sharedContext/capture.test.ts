@@ -148,16 +148,14 @@ describe("shared context capture", () => {
     }
   });
 
-  it("[control:sc-secret-quoted-values] preserves delimiters around quoted credential values", () => {
-    expect(
-      maskCredentials(
-        'password="two words";\napi_key: \'quoted\'\n{"client_secret":"json-value"}',
-        {
-          detectors: [],
-          marks: [],
-        },
-      ).text,
-    ).toBe('password="*********";\napi_key: \'******\'\n{"client_secret":"**********"}');
+  it("[control:sc-secret-quoted-values] [control:sc-secret-serialized-source] preserves quoted credential masks through event encoding", () => {
+    let source = 'password="two words";\napi_key: \'quoted\'\n{"client_secret":"json-value"}';
+    let expected = 'password="*********";\napi_key: \'******\'\n{"client_secret":"**********"}';
+    for (let depth = 0; depth < 3; depth += 1) {
+      expect(maskCredentials(source, { detectors: [], marks: [] }).text).toBe(expected);
+      source = JSON.stringify({ text: source });
+      expected = JSON.stringify({ text: expected });
+    }
   });
 
   it("[control:sc-secret-empty-assignment-boundary] keeps following lines outside an empty credential assignment", () => {
