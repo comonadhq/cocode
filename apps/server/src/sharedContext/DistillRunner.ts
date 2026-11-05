@@ -274,7 +274,7 @@ const fragmentScope = (manifest: SourceUnitManifest) =>
     project: manifest.sharedProjectId,
     origin: manifest.origin,
     sourceClass: manifest.sourceClass,
-    range: manifest.range,
+    streamKey: manifest.streamKey,
     workScopeId: manifest.workScopeId,
     workScope: manifest.workScope,
     preferenceScope: manifest.preferenceScope,

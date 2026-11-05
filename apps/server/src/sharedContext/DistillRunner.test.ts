@@ -857,8 +857,23 @@ describe("DistillRunner", () => {
         const second = source("source-second", "second fragment");
         const group = qualificationDigest;
         const fragmented = [
-          { ...second, manifest: { ...second.manifest, fragment: { group, index: 1, count: 2 } } },
-          { ...first, manifest: { ...first.manifest, fragment: { group, index: 0, count: 2 } } },
+          {
+            ...second,
+            manifest: {
+              ...second.manifest,
+              streamKey: first.manifest.streamKey,
+              range: { first: 1, last: 1 },
+              fragment: { group, index: 1, count: 2 },
+            },
+          },
+          {
+            ...first,
+            manifest: {
+              ...first.manifest,
+              range: { first: 0, last: 0 },
+              fragment: { group, index: 0, count: 2 },
+            },
+          },
         ];
         yield* Effect.gen(function* () {
           const runner = yield* DistillRunner.DistillRunner;

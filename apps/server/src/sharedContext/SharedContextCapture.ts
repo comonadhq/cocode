@@ -89,10 +89,16 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
         .digest("SHA-256", bytes)
         .pipe(Effect.map((hash) => ContentDigest.make(Hex.encode(hash))));
     const encoder = new TextEncoder();
-    const streamKey = SourceStreamKey.make(
+    const positionKey = SourceStreamKey.make(
       yield* digest(
         encoder.encode(
-          encodeIdentity([environmentId, input.driver, input.threadId, input.sourceKey]),
+          encodeIdentity([
+            environmentId,
+            input.driver,
+            input.threadId,
+            input.sourceKey,
+            String(input.ordinal),
+          ]),
         ),
       ),
     );
@@ -106,8 +112,8 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
             sharedProjectId: stamp.sharedProjectId,
             workScopeId: null,
             gap: {
-              streamKey,
-              range: { first: input.ordinal, last: input.ordinal },
+              streamKey: positionKey,
+              range: { first: 0, last: 0 },
               reason: stamp.reason,
             },
           },
@@ -149,6 +155,20 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
             text: input.text,
           });
     const masked = maskCredentials(input.text, { detectors: [], marks: [] });
+    const streamKey = SourceStreamKey.make(
+      yield* digest(
+        encoder.encode(
+          encodeIdentity([
+            stamp.accountId,
+            stamp.origin.bindingId,
+            stamp.sharedProjectId,
+            String(stamp.origin.linkGeneration),
+            positionKey,
+            yield* digest(encoder.encode(masked.text)),
+          ]),
+        ),
+      ),
+    );
     const group = yield* digest(
       encoder.encode(
         encodeIdentity([
@@ -172,18 +192,12 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
       const bytes = encoder.encode(body.text);
       const contentDigest = yield* digest(bytes);
       const part = units.length;
-      const partStream =
-        part === 0
-          ? streamKey
-          : SourceStreamKey.make(
-              yield* digest(encoder.encode(encodeIdentity([streamKey, String(part)]))),
-            );
-      const range = { first: input.ordinal, last: input.ordinal };
+      const range = { first: part, last: part };
       const gaps: CoverageGap[] =
         part === 0 && ((input.droppedBytes ?? 0) > 0 || input.gapReason !== undefined)
           ? [
               {
-                streamKey: partStream,
+                streamKey,
                 range,
                 reason: input.gapReason ?? "cocode-truncated",
                 ...(input.droppedBytes === undefined ? {} : { droppedBytes: input.droppedBytes }),
@@ -198,7 +212,8 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
               stamp.origin.bindingId,
               stamp.sharedProjectId,
               String(stamp.origin.linkGeneration),
-              partStream,
+              streamKey,
+              String(part),
               String(input.ordinal),
               group,
               sourceClass,
@@ -222,7 +237,7 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
         manifest: {
           sourceUnitId,
           sharedProjectId: stamp.sharedProjectId,
-          streamKey: partStream,
+          streamKey,
           range,
           origin: stamp.origin,
           sourceClass,

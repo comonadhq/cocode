@@ -20,7 +20,10 @@ import {
   SyncEpoch,
   RecordRef,
   SourceUnitId,
+  ContentDigest,
+  ModelCandidate,
 } from "@cocode/contracts/sharedContext";
+import { assemble, decide } from "@cocode/shared/sharedContext/authority";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -48,6 +51,7 @@ const revision = Schema.decodeSync(AccountRevision);
 const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const receiptRef = Schema.decodeSync(RecordRef)({ recordId: "old-memory", revision: 1 });
+const decodeCandidate = Schema.decodeUnknownSync(ModelCandidate);
 const testLayer = Layer.mergeAll(
   SharedContextStore.layer,
   EventStore.layer,
@@ -448,11 +452,87 @@ it.effect(
       });
       expect(pending[0]?.manifest.sourceClass).toBe("repository-observation");
       expect(pending[0]?.manifest.observation).toBe("file-content");
+      expect(new Set(pending.map((unit) => unit.manifest.streamKey)).size).toBe(1);
+      expect(pending.map((unit) => unit.manifest.range).sort((a, b) => a.first - b.first)).toEqual([
+        { first: 0, last: 0 },
+        { first: 1, last: 1 },
+      ]);
       expect(yield* store.captureCursor).toBe(0);
       yield* capture(observation);
       expect(yield* store.pendingUploads({ accountId, limit: 10 })).toEqual(pending);
       yield* capture({ ...observation, sourceKey: `${observation.sourceKey}-distinct` });
       expect(yield* store.pendingUploads({ accountId, limit: 10 })).toHaveLength(4);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "publishes a snapshot from live capture and gives later observations new coverage [control:sc-fresh-live-capture]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const observation = {
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("codex"),
+        sourceKey: "live-tool",
+        ordinal: 42,
+        text: "The implementation is ready for review.",
+        sourceClass: "repository-observation",
+        observation: "file-content",
+        hostScope: { branch: "feature/task", label: "Live task" },
+      } as const;
+      yield* capture(observation);
+      const first = (yield* store.pendingUploads({ accountId, limit: 10 }))[0]?.manifest;
+      if (first?.workScope === undefined) throw new Error("Expected scoped live source.");
+      const candidate = decodeCandidate({
+        _tag: "working-snapshot",
+        workScope: first.workScope,
+        summary: "Ready for review.",
+        covers: [{ streamKey: first.streamKey, throughUnit: first.range.last }],
+        gaps: [],
+      });
+      const result = decide(
+        assemble(
+          {
+            writableProjects: new Set([first.sharedProjectId]),
+            facts: new Map([
+              [
+                first.sourceUnitId,
+                {
+                  ...first,
+                  publishedAt: revision(3),
+                  eligibility: "eligible",
+                },
+              ],
+            ]),
+          },
+          { candidate, claimFingerprint: ContentDigest.make("c".repeat(64)) },
+          {
+            contestedCorrection: null,
+            supersededCurrent: null,
+            suppressedFingerprints: new Set(),
+            acceptedPlan: null,
+          },
+        ),
+      );
+      expect(result).toEqual({
+        kind: "publish",
+        write: {
+          kind: "working-snapshot",
+          workScope: first.workScope,
+          summary: "Ready for review.",
+          covers: [{ streamKey: first.streamKey, throughUnit: 0 }],
+          gaps: [],
+          acceptedPlan: null,
+        },
+      });
+      yield* capture({ ...observation, ordinal: 43, text: "A new defect needs a fix." });
+      const later = (yield* store.pendingUploads({ accountId, limit: 10 })).find(
+        (unit) => unit.manifest.sourceUnitId !== first.sourceUnitId,
+      );
+      if (later === undefined) throw new Error("Expected later source observation.");
+      expect(later.manifest.streamKey).not.toBe(first.streamKey);
+      expect(later.manifest.range).toEqual({ first: 0, last: 0 });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -476,7 +556,7 @@ it.effect(
       expect(pending[0]?.manifest.gaps).toEqual([
         {
           streamKey: pending[0]?.manifest.streamKey,
-          range: { first: 8, last: 8 },
+          range: { first: 0, last: 0 },
           reason: "cocode-truncated",
           droppedBytes: 42,
         },
