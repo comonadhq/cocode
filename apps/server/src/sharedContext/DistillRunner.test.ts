@@ -18,6 +18,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Deferred from "effect/Deferred";
@@ -29,6 +30,7 @@ import { TestClock } from "effect/testing";
 
 import * as DistillRunner from "./DistillRunner.ts";
 import { makePiDistillDriver } from "./PiDistillDriver.ts";
+import * as SharedContextRuntime from "./runtimeLayer.ts";
 
 const driver = Schema.decodeSync(ProviderDriverKind)("pi");
 const decodeSource = Schema.decodeSync(SourceUnitManifest);
@@ -182,6 +184,41 @@ const writePiFixture = Effect.fn("DistillRunner.test.writePiFixture")(function* 
 
 describe("DistillRunner", () => {
   it.effect(
+    "[control:sc-schedule-profile-discovery] discovers a qualified exact profile before selection without generating",
+    () => {
+      let calls = 0;
+      const fixture = fixtureLayer(() =>
+        Effect.sync(() => {
+          calls++;
+          return '{"candidates":[]}';
+        }),
+      );
+      return Effect.gen(function* () {
+        const runner = yield* DistillRunner.DistillRunner;
+        expect(yield* runner.availableOffers).toEqual([
+          {
+            driver: "pi",
+            model: "cocode-local/tiny-model",
+            enforced: REQUIRED_DISTILL_RESTRICTIONS,
+            bounds: {
+              maxInputBytes: 65_536,
+              maxOutputBytes: 16_384,
+              timeoutMs: 120_000,
+              maxParallel: 1,
+              maxInputsPerRun: 32,
+            },
+            qualification: { catalogEntry: "synthetic:unit", evidenceDigest: "a".repeat(64) },
+          },
+        ]);
+        expect((yield* runner.offerFor(null)).check).toEqual({
+          kind: "ineligible",
+          reasons: [{ kind: "no-profile" }],
+        });
+        expect(calls).toBe(0);
+      }).pipe(Effect.provide(fixture.layer));
+    },
+  );
+  it.effect(
     "[control:sc-runner-plan-context] supplies accepted plan context within the total input budget",
     () => {
       const requests: DistillRequest[] = [];
@@ -243,6 +280,99 @@ describe("DistillRunner", () => {
           expect(result.check.reasons).toContainEqual({ kind: "unqualified" });
         }
       }).pipe(Effect.provide(DistillRunner.layer.pipe(Layer.provide(NodeCrypto.layer)))),
+  );
+
+  it.live(
+    "[control:sc-schedule-production-config] wires one configured local runner without qualifying or generating from it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const fixture = yield* writePiFixture();
+        yield* Effect.gen(function* () {
+          const drivers = yield* DistillDrivers;
+          const runner = yield* DistillRunner.DistillRunner;
+          const entry = drivers.resolve(driver);
+          expect(entry.kind).toBe("available");
+          if (entry.kind === "available") {
+            expect(Array.from(yield* entry.driver.availableModels)).toEqual([
+              "cocode-local/tiny-model",
+            ]);
+          }
+          expect(drivers.resolve(ProviderDriverKind.make("codex"))).toEqual({
+            kind: "unsupported",
+            reason: "restriction-unverifiable",
+          });
+          expect(drivers.qualifications).toEqual([]);
+          expect(drivers.executionContext).toBe("production");
+          expect(yield* runner.availableOffers).toEqual([]);
+          const offered = yield* runner.offerFor(profile);
+          expect(offered.check).toEqual({
+            kind: "ineligible",
+            reasons: [{ kind: "unqualified" }],
+          });
+          const rejected = yield* runner
+            .distill({ profile, inputs: [source("source-a")] })
+            .pipe(Effect.flip);
+          expect(rejected.reason).toBe("profile-ineligible");
+          expect(yield* fs.exists(fixture.logPath)).toBe(false);
+        }).pipe(
+          Effect.provide(
+            SharedContextRuntime.layerDistillRunner.pipe(
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      COCODE_SHARED_CONTEXT_DISTILL_PI: JSON.stringify({
+                        binaryPath: fixture.binaryPath,
+                        modelId: "tiny-model",
+                        baseUrl: "http://127.0.0.1:11434/v1",
+                      }),
+                    },
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "[control:sc-runner-config-authority] disables absent configuration and rejects configuration that supplies qualification authority",
+    () =>
+      Effect.gen(function* () {
+        const resolve = Effect.gen(function* () {
+          const drivers = yield* DistillDrivers;
+          return drivers.resolve(driver);
+        }).pipe(Effect.provide(SharedContextRuntime.layerDistillRunner));
+        expect(
+          yield* resolve.pipe(
+            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+          ),
+        ).toEqual({ kind: "unsupported", reason: "restriction-unverifiable" });
+        for (const raw of [
+          "{",
+          JSON.stringify({
+            binaryPath: "/unused/pi-fixture",
+            baseUrl: "http://127.0.0.1:11434/v1",
+            modelId: "tiny-model",
+            qualifications: [profile.qualification],
+          }),
+        ]) {
+          const error = yield* resolve.pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { COCODE_SHARED_CONTEXT_DISTILL_PI: raw } }),
+              ),
+            ),
+            Effect.flip,
+          );
+          expect(error.reason).toBe("restriction-unverifiable");
+          expect(JSON.stringify(error)).toBe(
+            '{"_tag":"DistillUnavailableError","reason":"restriction-unverifiable"}',
+          );
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
@@ -317,6 +447,7 @@ describe("DistillRunner", () => {
           const runner = yield* DistillRunner.DistillRunner;
           expect((yield* runner.offerFor(profile)).offer?.model).toBe(profile.model);
           currentModels = new Set();
+          expect(yield* runner.availableOffers).toEqual([]);
           expect(
             (yield* Effect.flip(runner.distill({ profile, inputs: [source("source-a")] }))).reason,
           ).toBe("model-unavailable");
@@ -336,6 +467,7 @@ describe("DistillRunner", () => {
         yield* Effect.gen(function* () {
           const runner = yield* DistillRunner.DistillRunner;
           const result = yield* runner.offerFor(profile);
+          expect(yield* runner.availableOffers).toEqual([]);
           expect(result.offer).toBeNull();
           expect(result.check).toEqual({
             kind: "ineligible",

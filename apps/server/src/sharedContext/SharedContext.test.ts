@@ -24,7 +24,11 @@ import {
   ProviderRootId,
   SourceUnitManifest,
   RecordId,
+  DistillProfile,
+  DistillOffer,
 } from "@cocode/contracts/sharedContext";
+import * as Distill from "@cocode/provider-core/server/distill";
+import { REQUIRED_DISTILL_RESTRICTIONS } from "@cocode/shared/sharedContext/routine";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +53,7 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { RetrievalOutcome } from "../mcp/toolkits/sharedContext/tools.ts";
+import * as DistillRunner from "./DistillRunner.ts";
 
 const accountId = AccountId.make("service-account");
 const bindingId = BindingId.make("service-binding");
@@ -56,6 +61,8 @@ const environmentId = EnvironmentId.make("service-environment");
 const projectId = ProjectId.make("service-project");
 const threadId = ThreadId.make("service-thread");
 const revision = Schema.decodeSync(AccountRevision);
+const decodeDistillProfile = Schema.decodeSync(DistillProfile);
+const decodeDistillOffer = Schema.decodeSync(DistillOffer);
 const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
@@ -816,6 +823,74 @@ it.effect(
         McpHttpServer.layerSharedContextToolkit.pipe(
           Layer.provideMerge(serviceLayer(lookup, readProjection)),
           Layer.provideMerge(McpServer.McpServer.layer),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "[control:sc-schedule-status-discovery] offers a qualified runner while the account has no selected profile",
+  () => {
+    const profile = decodeDistillProfile({
+      driver: "pi",
+      model: "cocode-local/discovery-fixture",
+      qualification: { catalogEntry: "synthetic:discovery", evidenceDigest: "a".repeat(64) },
+      bounds: {
+        maxInputBytes: 65_536,
+        maxOutputBytes: 16_384,
+        timeoutMs: 120_000,
+        maxParallel: 1,
+        maxInputsPerRun: 32,
+      },
+    });
+    if (profile.qualification === null) throw new Error("Fixture qualification is required");
+    const offer = decodeDistillOffer({
+      ...profile,
+      qualification: profile.qualification,
+      enforced: REQUIRED_DISTILL_RESTRICTIONS,
+    });
+    const runnerLayer = DistillRunner.layerWithDrivers.pipe(
+      Layer.provide(
+        Layer.succeed(Distill.DistillDrivers, {
+          resolve: (key) =>
+            key === "pi"
+              ? {
+                  kind: "available",
+                  driver: {
+                    enforced: new Set(REQUIRED_DISTILL_RESTRICTIONS),
+                    bounds: profile.bounds,
+                    availableModels: Effect.succeed(new Set([profile.model])),
+                    run: () => Effect.die("Status cannot generate"),
+                  },
+                }
+              : { kind: "unsupported", reason: "restriction-unverifiable" },
+          qualifications: [
+            {
+              ...profile.qualification,
+              driver: profile.driver,
+              model: profile.model,
+              bounds: profile.bounds,
+              evidenceKind: "synthetic-test",
+            },
+          ],
+          executionContext: "test",
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      expect((yield* service.status({ projectId })).distillOffers).toEqual([offer]);
+      expect(
+        (yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))?.controls.routine
+          .profile,
+      ).toBeNull();
+    }).pipe(
+      Effect.provide(
+        serviceLayer(Effect.succeed(binding)).pipe(
+          Layer.provide(runnerLayer),
+          Layer.provide(NodeServices.layer),
         ),
       ),
     );

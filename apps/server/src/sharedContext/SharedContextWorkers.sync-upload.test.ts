@@ -457,6 +457,7 @@ it.effect(
       ]);
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
+        availableOffers: Effect.succeed([]),
         offerFor: () => Effect.die("Restart cannot inspect a new model offer"),
         distill: () =>
           Effect.sync(() => {
@@ -601,6 +602,7 @@ it.effect(
       expect(yield* journal.read(unit.accountId)).toBeNull();
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
+        availableOffers: Effect.succeed([]),
         offerFor: () =>
           Effect.succeed({
             check: { kind: "eligible", bounds: routineProfile.bounds },
@@ -720,6 +722,7 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
           }),
         ),
         Effect.provideService(DistillRunner.DistillRunner, {
+          availableOffers: Effect.succeed([]),
           offerFor: () =>
             Effect.succeed({
               check: { kind: "eligible", bounds: routineProfile.bounds },
@@ -954,6 +957,7 @@ it.effect.each(["before-save", "after-save"] as const)(
       };
       const pending = yield* Workers.routineOnce.pipe(
         Effect.provideService(DistillRunner.DistillRunner, {
+          availableOffers: Effect.succeed([]),
           offerFor: () =>
             Effect.succeed({
               check: { kind: "eligible", bounds: routineProfile.bounds },

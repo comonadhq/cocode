@@ -1,4 +1,6 @@
 import {
+  DistillDrivers,
+  productionDistillQualifications,
   DistillUnavailableError,
   DISTILL_RUNTIME_INSTRUCTIONS,
   runDistillProcess,
@@ -10,7 +12,10 @@ import {
 } from "@cocode/shared/sharedContext/routine";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -39,6 +44,9 @@ export const PiDistillConfig = Schema.Struct({
 });
 export type PiDistillConfig = typeof PiDistillConfig.Type;
 const decodeConfig = Schema.decodeEffect(PiDistillConfig, { onExcessProperty: "error" });
+const decodeOperatorConfig = Schema.decodeEffect(Schema.fromJsonString(PiDistillConfig), {
+  onExcessProperty: "error",
+});
 const boundKeys = [
   "maxInputBytes",
   "maxOutputBytes",
@@ -228,3 +236,29 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
   };
   return driver;
 });
+
+export const layer = Layer.effect(
+  DistillDrivers,
+  Effect.gen(function* () {
+    const configured = yield* Config.String("COCODE_SHARED_CONTEXT_DISTILL_PI").pipe(
+      Config.option,
+      Effect.mapError(() => new DistillUnavailableError({ reason: "restriction-unverifiable" })),
+    );
+    const driver = Option.isNone(configured)
+      ? null
+      : yield* decodeOperatorConfig(configured.value).pipe(
+          Effect.mapError(
+            () => new DistillUnavailableError({ reason: "restriction-unverifiable" }),
+          ),
+          Effect.flatMap(makePiDistillDriver),
+        );
+    return DistillDrivers.of({
+      resolve: (key) =>
+        key === "pi" && driver !== null
+          ? { kind: "available", driver }
+          : { kind: "unsupported", reason: "restriction-unverifiable" },
+      qualifications: productionDistillQualifications,
+      executionContext: "production",
+    });
+  }),
+);

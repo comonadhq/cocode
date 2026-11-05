@@ -8,6 +8,7 @@ import * as SharedContextStore from "./SharedContextStore.ts";
 import * as SharedContextRelayClient from "./SharedContextRelayClient.ts";
 import * as SharedContextCapture from "./SharedContextCapture.ts";
 import * as DistillRunner from "./DistillRunner.ts";
+import * as PiDistillDriver from "./PiDistillDriver.ts";
 import * as SharedContextRoutineStore from "./SharedContextRoutineStore.ts";
 import * as ProviderArtifactScanner from "./imports/ProviderArtifactScanner.ts";
 
@@ -16,10 +17,14 @@ const layerCapture = SharedContextCapture.layer.pipe(
   Layer.provide(ProjectionStore.layer),
 );
 
+export const layerDistillRunner = DistillRunner.layerWithDrivers.pipe(
+  Layer.provideMerge(PiDistillDriver.layer),
+);
+
 export const layer = SharedContext.layer.pipe(
   Layer.provideMerge(layerCapture),
   Layer.provideMerge(SharedContextRelayClient.layer),
-  Layer.provideMerge(DistillRunner.layer),
+  Layer.provideMerge(layerDistillRunner),
   Layer.provideMerge(SharedContextRoutineStore.layer),
   Layer.provide(ProviderArtifactScanner.layer),
   Layer.provide(ProjectionStore.layer),

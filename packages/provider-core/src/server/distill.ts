@@ -53,9 +53,11 @@ export class DistillDrivers extends Context.Service<
   }
 >()("@cocode/provider-core/server/distill/DistillDrivers") {}
 
+export const productionDistillQualifications: ReadonlyArray<TrustedDistillQualification> = [];
+
 export const unqualifiedDriversLayer = Layer.succeed(DistillDrivers, {
   resolve: () => ({ kind: "unsupported", reason: "restriction-unverifiable" }),
-  qualifications: [],
+  qualifications: productionDistillQualifications,
   executionContext: "production",
 });
 

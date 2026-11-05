@@ -44,6 +44,7 @@ export interface DistillOutput {
 export class DistillRunner extends Context.Service<
   DistillRunner,
   {
+    readonly availableOffers: Effect.Effect<ReadonlyArray<DistillOffer>>;
     readonly offerFor: (profile: DistillProfile | null) => Effect.Effect<{
       readonly check: ProfileCheck;
       readonly offer: DistillOffer | null;
@@ -346,6 +347,22 @@ const make = Effect.gen(function* () {
     return { check, offer, entry, unavailable: availability.unavailable };
   });
   return DistillRunner.of({
+    availableOffers: Effect.gen(function* () {
+      const offers: DistillOffer[] = [];
+      for (const qualification of drivers.qualifications) {
+        const { offer } = yield* inspect({
+          driver: qualification.driver,
+          model: qualification.model,
+          bounds: qualification.bounds,
+          qualification: {
+            catalogEntry: qualification.catalogEntry,
+            evidenceDigest: qualification.evidenceDigest,
+          },
+        });
+        if (offer !== null) offers.push(offer);
+      }
+      return offers;
+    }),
     offerFor: Effect.fn("DistillRunner.offerFor")(function* (profile) {
       const { check, offer, unavailable } = yield* inspect(profile);
       return { check, offer, unavailable };
