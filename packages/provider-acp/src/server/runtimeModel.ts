@@ -73,10 +73,7 @@ function isBase64DataCode(code: number): boolean {
   );
 }
 
-function decodeBase64TerminalFrame(encoded: string): Uint8Array | undefined {
-  if (encoded.length > Math.ceil(MAX_ACP_TERMINAL_FRAME_BYTES / 3) * 4) {
-    return undefined;
-  }
+export function terminalOutputFrameSize(encoded: string): number | null {
   const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
   const dataLength = encoded.length - padding;
   if (
@@ -85,11 +82,17 @@ function decodeBase64TerminalFrame(encoded: string): Uint8Array | undefined {
     (padding === 1 && dataLength % 4 !== 3) ||
     (padding === 2 && dataLength % 4 !== 2)
   ) {
-    return undefined;
+    return null;
   }
   for (let index = 0; index < dataLength; index += 1) {
-    if (!isBase64DataCode(encoded.charCodeAt(index))) return undefined;
+    if (!isBase64DataCode(encoded.charCodeAt(index))) return null;
   }
+  return Math.floor((dataLength * 3) / 4);
+}
+
+function decodeBase64TerminalFrame(encoded: string): Uint8Array | undefined {
+  const byteLength = terminalOutputFrameSize(encoded);
+  if (byteLength === null || byteLength > MAX_ACP_TERMINAL_FRAME_BYTES) return undefined;
   const decoded = Buffer.from(encoded, "base64");
   return decoded.byteLength <= MAX_ACP_TERMINAL_FRAME_BYTES ? decoded : undefined;
 }
@@ -113,7 +116,7 @@ function trailingIncompleteUtf8Start(bytes: Uint8Array): number {
   return bytes.length - leadIndex < expectedLength ? leadIndex : bytes.length;
 }
 
-function decodeTerminalOutputChunk(
+export function decodeTerminalOutputChunk(
   pending: Uint8Array | undefined,
   encoded: string,
 ): { readonly text: string; readonly pendingOutputBytes?: Uint8Array } | undefined {

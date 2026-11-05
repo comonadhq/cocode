@@ -119,6 +119,13 @@ function ConfiguredSettingsRouteScreen() {
         },
         environmentsRow(Object.keys(savedConnectionsById).length),
         {
+          id: "SettingsSharedContext",
+          icon: "brain",
+          label: "Shared context",
+          target: "SettingsSharedContext",
+          value: isSignedIn ? "Manage" : "Sign in",
+        },
+        {
           id: "SettingsNotifications",
           icon: "bell.badge",
           label: "Notifications",
@@ -131,7 +138,19 @@ function ConfiguredSettingsRouteScreen() {
 
 function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
-  return <SettingsList connections={[environmentsRow(Object.keys(savedConnectionsById).length)]} />;
+  return (
+    <SettingsList
+      connections={[
+        environmentsRow(Object.keys(savedConnectionsById).length),
+        {
+          id: "SettingsSharedContext",
+          icon: "brain",
+          label: "Shared context",
+          target: "SettingsSharedContext",
+        },
+      ]}
+    />
+  );
 }
 
 function environmentsRow(count: number): SettingsListRow {

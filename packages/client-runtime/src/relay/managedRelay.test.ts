@@ -1,9 +1,11 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { IdempotencyKey, UserControlCommand } from "@cocode/contracts/sharedContext";
 import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import { RELAY_GATEWAY_TIMEOUT_MESSAGE, relayRequestFailureDetail } from "./errorPresentation.ts";
 import * as ManagedRelay from "./managedRelay.ts";
@@ -36,7 +38,106 @@ function clerkToken(subject: string, nonce: string): string {
   return `${encode({ alg: "none" })}.${encode({ sub: subject, nonce })}.signature`;
 }
 
+const enableSharedContext = Schema.decodeSync(UserControlCommand)({
+  _tag: "enable-shared-context",
+  limitBytes: 26_214_400,
+});
+const sharedContextRequestId = Schema.decodeSync(IdempotencyKey)("settings-enable-1");
+
 describe("ManagedRelayClient", () => {
+  it.effect(
+    "[control:sc-rollout-client-unavailable] distinguishes recovery holds from unsupported account endpoints",
+    () =>
+      Effect.gen(function* () {
+        for (const [response, failure] of [
+          [
+            Response.json(
+              {
+                _tag: "SharedContextRecoveryHoldError",
+                code: "recovery_hold",
+                reason: "deletion-state-unverified",
+                traceId: "trace-a",
+              },
+              { status: 503 },
+            ),
+            "recovery-hold",
+          ],
+          [new Response("Not found", { status: 404 }), "unavailable"],
+        ] as const) {
+          const fetchFn = (() => Promise.resolve(response)) satisfies typeof globalThis.fetch;
+          yield* Effect.gen(function* () {
+            const relay = yield* ManagedRelay.ManagedRelayClient;
+            const error = yield* relay
+              .sharedContextQuery({
+                userAccessToken: "supabase-user-session",
+                query: { _tag: "overview" },
+              })
+              .pipe(Effect.flip);
+            expect(error).toMatchObject({ _tag: "ManagedRelaySharedContextError", failure });
+          }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+        }
+      }),
+  );
+  it.effect(
+    "[control:sc-noenv-account-controls] sends account controls and reads with the user session directly",
+    () => {
+      const requests: Array<{
+        readonly url: string;
+        readonly authorization: string | null;
+        readonly dpop: string | null;
+        readonly body: unknown;
+      }> = [];
+      const fetchFn = ((url, init) => {
+        const headers = new Headers(init?.headers);
+        requests.push({
+          url: String(url),
+          authorization: headers.get("authorization"),
+          dpop: headers.get("dpop"),
+          body: JSON.parse(String(init?.body)),
+        });
+        return Promise.resolve(
+          Response.json(
+            String(url).endsWith("/controls")
+              ? {
+                  actor: "user-1",
+                  accountRevision: 1,
+                  outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+                }
+              : { _tag: "not-enabled" },
+          ),
+        );
+      }) satisfies typeof globalThis.fetch;
+      return Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        const receipt = yield* relay.sharedContextControl({
+          userAccessToken: "supabase-user-session",
+          idempotencyKey: sharedContextRequestId,
+          command: enableSharedContext,
+        });
+        expect(receipt.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+        expect(
+          yield* relay.sharedContextQuery({
+            userAccessToken: "supabase-user-session",
+            query: { _tag: "overview" },
+          }),
+        ).toEqual({ _tag: "not-enabled" });
+        expect(requests).toEqual([
+          {
+            url: "https://relay.example.test/v1/shared-context/controls",
+            authorization: "Bearer supabase-user-session",
+            dpop: null,
+            body: { idempotencyKey: sharedContextRequestId, command: enableSharedContext },
+          },
+          {
+            url: "https://relay.example.test/v1/shared-context/queries",
+            authorization: "Bearer supabase-user-session",
+            dpop: null,
+            body: { query: { _tag: "overview" } },
+          },
+        ]);
+      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+    },
+  );
   it.effect("rejects unsafe relay URLs before sending credentials", () => {
     let requestCount = 0;
     const fetchFn = (() => {

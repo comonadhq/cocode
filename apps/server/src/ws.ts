@@ -4,6 +4,8 @@ import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as SharedContext from "./sharedContext/SharedContext.ts";
+import { SharedContextEnvironmentError } from "@cocode/contracts/sharedContextRpc";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -1265,6 +1267,20 @@ export const layerWsRpc = (
       const sessions = yield* SessionStore.SessionStore;
       const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
       const triage = yield* TriageService.TriageService;
+      const sharedContext = yield* SharedContext.SharedContext;
+      const sharedContextResult = <A>(
+        operation: string,
+        effect: Effect.Effect<A, SharedContext.SharedContextStoreError>,
+      ) =>
+        effect.pipe(
+          Effect.mapError(
+            () =>
+              new SharedContextEnvironmentError({
+                operation,
+                message: "Shared context is unavailable. Refresh and try again.",
+              }),
+          ),
+        );
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
@@ -2427,6 +2443,18 @@ export const layerWsRpc = (
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
+        [WS_METHODS.sharedContextStatus]: (input) =>
+          sharedContextResult("status", sharedContext.status(input)),
+        [WS_METHODS.sharedContextPreviewImport]: (input) =>
+          sharedContextResult("previewImport", sharedContext.previewImport(input)),
+        [WS_METHODS.sharedContextPreviewText]: (input) =>
+          sharedContextResult("previewText", sharedContext.previewText(input)),
+        [WS_METHODS.sharedContextEnqueueImport]: (input) =>
+          sharedContextResult("enqueueImport", sharedContext.enqueueImport(input)),
+        [WS_METHODS.sharedContextLocalDeletionEffect]: (input) =>
+          sharedContextResult("localDeletionEffect", sharedContext.localDeletionEffect(input)),
+        [WS_METHODS.sharedContextRemoveHeldPartition]: (input) =>
+          sharedContextResult("removeHeldPartition", sharedContext.removeHeldPartition(input)),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           Ref.update(rpcClientIds, (clientIds) => {

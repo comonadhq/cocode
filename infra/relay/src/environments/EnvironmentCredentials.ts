@@ -8,6 +8,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { and, eq, exists, isNull, ne, notExists } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
+import { EnvironmentId } from "@cocode/contracts";
+import { AccountId } from "@cocode/contracts/sharedContext";
 
 import * as RelayDb from "../db.ts";
 import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../persistence/schema.ts";
@@ -61,10 +63,22 @@ export interface EnvironmentCredentialPrincipal {
   readonly environmentPublicKey: string;
 }
 
+const BoundCredentialPrincipal = Schema.Struct({
+  accountId: AccountId,
+  credentialId: Schema.String,
+  environmentId: EnvironmentId,
+  environmentPublicKey: Schema.String,
+});
+export type BoundCredentialOutcome =
+  | { readonly kind: "bound"; readonly principal: typeof BoundCredentialPrincipal.Type }
+  | { readonly kind: "relink-required" }
+  | { readonly kind: "not-authorized" };
+
 export class EnvironmentCredentials extends Context.Service<
   EnvironmentCredentials,
   {
     readonly create: (input: {
+      readonly userId?: string;
       readonly environmentId: string;
       readonly environmentPublicKey: string;
     }) => Effect.Effect<string, EnvironmentCredentialCreatePersistenceError>;
@@ -74,6 +88,9 @@ export class EnvironmentCredentials extends Context.Service<
       Option.Option<EnvironmentCredentialPrincipal>,
       EnvironmentCredentialAuthenticatePersistenceError
     >;
+    readonly authenticateBound: (
+      token: string,
+    ) => Effect.Effect<BoundCredentialOutcome, EnvironmentCredentialAuthenticatePersistenceError>;
     readonly revokeForEnvironmentPublicKey: (input: {
       readonly environmentId: string;
       readonly environmentPublicKey: string;
@@ -129,6 +146,7 @@ const make = Effect.gen(function* () {
         .insert(relayEnvironmentCredentials)
         .values({
           credentialId: credential.credentialId,
+          userId: input.userId ?? null,
           environmentId: input.environmentId,
           environmentPublicKey: input.environmentPublicKey,
           credentialHash,
@@ -238,6 +256,62 @@ const make = Effect.gen(function* () {
           })
         : Option.none();
     }),
+
+    authenticateBound: Effect.fn("relay.environment_credentials.authenticate_bound")(
+      function* (token) {
+        const failed = (cause: unknown) =>
+          new EnvironmentCredentialAuthenticatePersistenceError({
+            stage: "lookup-credential",
+            cause,
+          });
+        const credentialHash = yield* hashToken(token).pipe(
+          Effect.mapError(
+            (cause) =>
+              new EnvironmentCredentialAuthenticatePersistenceError({ stage: "hash-token", cause }),
+          ),
+        );
+        const rows = yield* db
+          .select({
+            credentialId: relayEnvironmentCredentials.credentialId,
+            userId: relayEnvironmentCredentials.userId,
+            environmentId: relayEnvironmentCredentials.environmentId,
+            environmentPublicKey: relayEnvironmentCredentials.environmentPublicKey,
+          })
+          .from(relayEnvironmentCredentials)
+          .where(
+            and(
+              eq(relayEnvironmentCredentials.credentialHash, credentialHash),
+              isNull(relayEnvironmentCredentials.revokedAt),
+            ),
+          )
+          .limit(1)
+          .pipe(Effect.mapError(failed));
+        const credential = rows[0];
+        if (credential === undefined) return { kind: "not-authorized" };
+        if (credential.userId === null) return { kind: "relink-required" };
+        const links = yield* db
+          .select({ userId: relayEnvironmentLinks.userId })
+          .from(relayEnvironmentLinks)
+          .where(
+            and(
+              eq(relayEnvironmentLinks.userId, credential.userId),
+              eq(relayEnvironmentLinks.environmentId, credential.environmentId),
+              eq(relayEnvironmentLinks.environmentPublicKey, credential.environmentPublicKey),
+              isNull(relayEnvironmentLinks.revokedAt),
+            ),
+          )
+          .limit(1)
+          .pipe(Effect.mapError(failed));
+        if (links.length === 0) return { kind: "not-authorized" };
+        const principal = yield* Schema.decodeEffect(BoundCredentialPrincipal)({
+          accountId: credential.userId,
+          credentialId: credential.credentialId,
+          environmentId: credential.environmentId,
+          environmentPublicKey: credential.environmentPublicKey,
+        }).pipe(Effect.mapError(failed));
+        return { kind: "bound", principal };
+      },
+    ),
 
     revokeForEnvironmentPublicKey: Effect.fn(
       "relay.environment_credentials.revoke_for_environment_public_key",

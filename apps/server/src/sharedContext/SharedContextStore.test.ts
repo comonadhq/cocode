@@ -1,0 +1,751 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import {
+  AccountId,
+  AccountRevision,
+  BindingId,
+  ChangeId,
+  EntityRef,
+  HydratedEntity,
+  SharedProjectId,
+  ArtifactKey,
+  ContentDigest,
+  ImportGeneration,
+  ImportPreviewId,
+  ProviderRootId,
+  RecordRef,
+  SourceUnitManifest,
+  SyncEpoch,
+} from "@cocode/contracts/sharedContext";
+import { entityKey, type CachedEntity, type PartitionState } from "./sync.ts";
+import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { parseArtifact, type PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
+import * as Effect from "effect/Effect";
+import * as Crypto from "effect/Crypto";
+import * as Hex from "effect/encoding/Hex";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { expect } from "vite-plus/test";
+
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as SharedContextStore from "./SharedContextStore.ts";
+import { DeliveryId } from "./SharedContext.ts";
+
+const accountId = Schema.decodeSync(AccountId);
+const revision = Schema.decodeSync(AccountRevision);
+const bindingId = Schema.decodeSync(BindingId);
+const changeId = Schema.decodeSync(ChangeId);
+const epoch = Schema.decodeSync(SyncEpoch);
+const sourceManifest = Schema.decodeUnknownSync(SourceUnitManifest);
+const hydrated = Schema.decodeUnknownSync(HydratedEntity);
+const ref = Schema.decodeUnknownSync(EntityRef);
+const projectId = Schema.decodeSync(SharedProjectId);
+const artifactKey = Schema.decodeSync(ArtifactKey);
+const contentDigest = Schema.decodeSync(ContentDigest);
+const importGeneration = Schema.decodeSync(ImportGeneration);
+const previewId = Schema.decodeSync(ImportPreviewId);
+const rootId = Schema.decodeSync(ProviderRootId);
+const recordRef = Schema.decodeSync(RecordRef);
+const environmentId = Schema.decodeSync(EnvironmentId);
+const threadId = Schema.decodeSync(ThreadId);
+const deliveryId = Schema.decodeSync(DeliveryId);
+const controls: CachedEntity = {
+  key: entityKey(ref({ _tag: "controls" })),
+  changedAt: revision(1),
+  entity: hydrated({
+    _tag: "controls",
+    controls: {
+      capturePaused: false,
+      captureChangedAt: 1,
+      routine: {
+        enabled: false,
+        schedule: { localTime: "02:00", timeZone: "UTC" },
+        profile: null,
+        changedAt: 1,
+      },
+      exposures: [],
+      providerRoots: [],
+    },
+  }),
+};
+const memory = (changedAt: number, claim: string, project = "project-one"): CachedEntity => ({
+  key: entityKey(ref({ _tag: "record", recordId: `memory-${project}` })),
+  changedAt: revision(changedAt),
+  entity: hydrated({
+    _tag: "record",
+    record: {
+      recordId: `memory-${project}`,
+      revision: changedAt,
+      changedAt,
+      author: { _tag: "user", accountId: "account-one" },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: project },
+        claim,
+        basis: "owner-input",
+        evidence: [],
+      },
+    },
+  }),
+});
+
+const capturedUnit = Effect.gen(function* () {
+  const crypto = yield* Crypto.Crypto;
+  const body = maskCredentials("visible output\npassword=secret\n", { detectors: [], marks: [] });
+  const bytes = new TextEncoder().encode(body.text);
+  const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+  return {
+    accountId: accountId("account-one"),
+    body,
+    manifest: sourceManifest({
+      sourceUnitId: "source-one",
+      sharedProjectId: "project-one",
+      streamKey: "stream-one",
+      range: { first: 0, last: 0 },
+      origin: {
+        _tag: "capture",
+        environmentId: "environment-one",
+        bindingId: "binding-one",
+        localProjectId: "local-project",
+        threadId: "thread-one",
+        linkGeneration: 1,
+        policyRevision: 2,
+      },
+      sourceClass: "owner-input",
+      gaps: [],
+      masking: body.ranges,
+      chunks: [{ index: 0, digest, byteLength: bytes.length }],
+      contentDigest: digest,
+      byteLength: bytes.length,
+    }),
+  };
+});
+const makePreview = Effect.fn("test.makeSharedContextPreview")(function* (
+  text: string,
+  account: AccountId,
+) {
+  const crypto = yield* Crypto.Crypto;
+  const bytes = new TextEncoder().encode(text);
+  const fingerprint = contentDigest(Hex.encode(yield* crypto.digest("SHA-256", bytes)));
+  const artifact: PreviewEntry["artifact"] = {
+    artifactKey: artifactKey("artifact-one"),
+    rootId: rootId("root-one"),
+    relativePath: "MEMORY.md",
+    format: "markdown",
+    parserVersion: "selected-markdown-v1",
+    byteLength: bytes.length,
+    revision: fingerprint,
+    sourceKind: "memory",
+  };
+  const entry: PreviewEntry = {
+    previewId: previewId("preview-one"),
+    accountId: account,
+    environmentId: environmentId("environment-one"),
+    bindingId: bindingId("binding-one"),
+    sharedProjectId: projectId("project-one"),
+    generation: importGeneration(1),
+    reviewedText: text,
+    artifact,
+    parsed: parseArtifact(artifact, bytes),
+    fingerprint,
+  };
+  return {
+    accountId: account,
+    previewId: entry.previewId,
+    rootId: artifact.rootId,
+    entries: [entry],
+    bytes: new Map([[artifact.artifactKey, bytes]]),
+  };
+});
+
+it.effect(
+  "retains separate account partitions and recovery holds after reopening [control:sc-restore-local-hold]",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const filename = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cocode-shared-store-" }),
+        "statev2.sqlite",
+      );
+      const states: ReadonlyArray<PartitionState> = [
+        {
+          kind: "active",
+          accountId: accountId("account-one"),
+          bindingId: bindingId("binding-one"),
+          epoch: epoch(1),
+          cursor: revision(2),
+          lastChangeId: changeId("change-two"),
+          mode: "reconciling",
+        },
+        { kind: "held", accountId: accountId("account-two"), reason: "recovery-hold" },
+      ];
+      const storeLayer = SharedContextStore.layer.pipe(
+        Layer.provide(Sqlite.layerFromPath(filename)),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        yield* store.writePartitions(states);
+      }).pipe(Effect.provide(storeLayer));
+
+      const reopened = yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        return yield* store.readPartitions;
+      }).pipe(Effect.provide(storeLayer));
+
+      assert.deepStrictEqual(reopened, states);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "retains immutable reviewed previews and scoped receipts through restart and cleanup [control:sc-scanreplay-preview-restart]",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const filename = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cocode-shared-records-" }),
+        "statev2.sqlite",
+      );
+      const storeLayer = SharedContextStore.layer.pipe(
+        Layer.provide(Sqlite.layerFromPath(filename)),
+      );
+      const unit = yield* capturedUnit;
+      const other = accountId("account-two");
+      const preview = yield* makePreview("# Memory\npassword=secret\n", unit.accountId);
+      const changed = yield* makePreview("# Memory\nreplacement\n", unit.accountId);
+      const otherPreview = yield* makePreview("# Memory\nother account\n", other);
+      const record: SharedContextStore.DeliveryRecord = {
+        accountId: unit.accountId,
+        deliveryId: deliveryId("delivery-one"),
+        threadId: threadId("thread-one"),
+        state: "delivered",
+        delivered: [
+          { kind: "source", sourceUnitId: unit.manifest.sourceUnitId },
+          { kind: "record", ref: recordRef({ recordId: "memory-one", revision: 2 }) },
+        ],
+        atRevision: revision(2),
+      };
+      yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId: unit.accountId,
+            bindingId: bindingId("binding-one"),
+            epoch: epoch(1),
+            cursor: revision(1),
+            lastChangeId: changeId("change-one"),
+            mode: "current",
+          },
+          { kind: "held", accountId: other, reason: "account-switched" },
+        ]);
+        yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+        yield* store.savePreview(preview);
+        yield* store.savePreview(preview);
+        const altered = yield* store.savePreview(changed).pipe(Effect.flip);
+        expect(altered._tag).toBe("SharedContextStoreError");
+        yield* store.savePreview(otherPreview);
+        yield* store.writeDelivery(record);
+        yield* store.writeDelivery({
+          ...record,
+          accountId: other,
+          state: "unavailable",
+          delivered: [],
+          atRevision: null,
+        });
+        const changedReceipt = yield* store
+          .writeDelivery({ ...record, delivered: [] })
+          .pipe(Effect.flip);
+        expect(changedReceipt._tag).toBe("SharedContextStoreError");
+        expect(
+          (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map(
+            (upload) => upload.itemId,
+          ),
+        ).toEqual(["source-one"]);
+        yield* store.settleUploads({
+          accountId: unit.accountId,
+          results: [
+            {
+              itemId: "source-one",
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: unit.manifest.sourceUnitId },
+              },
+            },
+          ],
+        });
+        yield* store.settleUploads({
+          accountId: unit.accountId,
+          results: [{ itemId: "source-one", result: { _tag: "held", reason: "capacity" } }],
+        });
+      }).pipe(Effect.provide(storeLayer));
+
+      yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        const loaded = yield* store.loadPreview({
+          accountId: unit.accountId,
+          previewId: preview.previewId,
+        });
+        expect({
+          accountId: loaded?.accountId,
+          text: loaded?.entries.map((entry) => entry.reviewedText),
+          bytes:
+            loaded === null
+              ? null
+              : [...loaded.bytes.values()].map((bytes) => new TextDecoder().decode(bytes)),
+        }).toEqual({
+          accountId: "account-one",
+          text: ["# Memory\npassword=secret\n"],
+          bytes: ["# Memory\npassword=secret\n"],
+        });
+        expect(
+          yield* store.readDelivery({ accountId: unit.accountId, threadId: record.threadId }),
+        ).toEqual({
+          accountId: "account-one",
+          deliveryId: "delivery-one",
+          threadId: "thread-one",
+          state: "delivered",
+          delivered: [
+            { kind: "source", sourceUnitId: "source-one" },
+            { kind: "record", ref: { recordId: "memory-one", revision: 2 } },
+          ],
+          atRevision: 2,
+        });
+        expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).toEqual([]);
+        yield* store.dropPartition(unit.accountId);
+        expect(
+          yield* store.loadPreview({ accountId: unit.accountId, previewId: preview.previewId }),
+        ).toBeNull();
+        expect(
+          yield* store.readDelivery({ accountId: unit.accountId, threadId: record.threadId }),
+        ).toBeNull();
+        expect(
+          yield* store.cacheSnapshot({
+            accountId: unit.accountId,
+            sharedProjectId: projectId("project-one"),
+          }),
+        ).toBeNull();
+        expect(yield* store.readPartitions).toEqual([
+          { kind: "held", accountId: "account-two", reason: "account-switched" },
+        ]);
+        const remaining = yield* store.loadPreview({
+          accountId: other,
+          previewId: preview.previewId,
+        });
+        expect(remaining?.entries.map((entry) => entry.reviewedText)).toEqual([
+          "# Memory\nother account\n",
+        ]);
+        expect(
+          (yield* store.readDelivery({ accountId: other, threadId: record.threadId }))?.state,
+        ).toBe("unavailable");
+      }).pipe(Effect.provide(storeLayer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "applies cache bodies and their cursor atomically and replaces full snapshots [control:sc-cursor-store-atomic-apply]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const sql = yield* SqlClient.SqlClient;
+      const account = accountId("account-one");
+      const binding = bindingId("binding-one");
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: binding,
+          epoch: epoch(1),
+          cursor: revision(0),
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [controls, memory(1, "old claim"), memory(1, "other project", "project-two")],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      yield* sql`CREATE TEMP TRIGGER fail_sync_cursor BEFORE UPDATE ON shared_context_partitions
+      BEGIN SELECT RAISE(ABORT, 'injected sync cursor failure'); END`;
+      const failed = yield* store
+        .applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+          entities: [memory(2, "new claim")],
+          mode: "current",
+          replaceSnapshot: false,
+        })
+        .pipe(Effect.flip);
+      assert.equal(failed._tag, "SharedContextStoreError");
+      const retained = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({
+        partition: retained?.partition,
+        claims: retained?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+      }).toEqual({
+        partition: {
+          kind: "active",
+          accountId: "account-one",
+          bindingId: "binding-one",
+          epoch: 1,
+          cursor: 1,
+          lastChangeId: "change-one",
+          mode: "current",
+        },
+        claims: ["old claim"],
+      });
+      yield* sql`DROP TRIGGER fail_sync_cursor`;
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(3), changeId: changeId("change-three") },
+        entities: [controls],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      const replaced = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({ partition: replaced?.partition, records: replaced?.records }).toEqual({
+        partition: {
+          kind: "active",
+          accountId: "account-one",
+          bindingId: "binding-one",
+          epoch: 1,
+          cursor: 3,
+          lastChangeId: "change-three",
+          mode: "current",
+        },
+        records: [],
+      });
+      expect(
+        yield* store.cacheSnapshot({
+          accountId: accountId("account-two"),
+          sharedProjectId: projectId("project-one"),
+        }),
+      ).toBeNull();
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "commits immutable uploads with a monotonic capture cursor or rolls back both [control:sc-capture-cursor-atomic]",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const filename = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cocode-shared-capture-" }),
+        "statev2.sqlite",
+      );
+      const storeLayer = SharedContextStore.layer.pipe(
+        Layer.provideMerge(Sqlite.layerFromPath(filename)),
+      );
+      const unit = yield* capturedUnit;
+      yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        const sql = yield* SqlClient.SqlClient;
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId: unit.accountId,
+            bindingId: bindingId("binding-one"),
+            epoch: epoch(1),
+            cursor: revision(0),
+            lastChangeId: null,
+            mode: "current",
+          },
+        ]);
+        yield* sql`CREATE TEMP TRIGGER fail_capture_cursor BEFORE UPDATE ON shared_context_capture_cursor
+        BEGIN SELECT RAISE(ABORT, 'injected cursor failure'); END`;
+        const failure = yield* store
+          .commitCapture({ throughSequence: 4, units: [unit], gaps: [] })
+          .pipe(Effect.flip);
+        assert.equal(failure._tag, "SharedContextStoreError");
+        assert.equal(yield* store.captureCursor, 0);
+        assert.deepStrictEqual(
+          yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 }),
+          [],
+        );
+        yield* sql`DROP TRIGGER fail_capture_cursor`;
+        yield* sql`CREATE TEMP TRIGGER callback_must_not_advance_cursor BEFORE UPDATE ON shared_context_capture_cursor
+          BEGIN SELECT RAISE(ABORT, 'callback cannot advance the event cursor'); END`;
+        yield* store.commitCapture({ throughSequence: null, units: [unit], gaps: [] });
+        expect(yield* store.captureCursor).toBe(0);
+        expect(
+          (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map(
+            (upload) => upload.itemId,
+          ),
+        ).toEqual(["source-one"]);
+        yield* sql`DROP TRIGGER callback_must_not_advance_cursor`;
+        yield* store.commitCapture({ throughSequence: 4, units: [unit], gaps: [] });
+        yield* store.commitCapture({ throughSequence: 2, units: [unit], gaps: [] });
+      }).pipe(Effect.provide(storeLayer));
+
+      const reopened = yield* Effect.gen(function* () {
+        const store = yield* SharedContextStore.SharedContextStore;
+        return {
+          cursor: yield* store.captureCursor,
+          uploads: (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map(
+            (upload) => ({
+              itemId: upload.itemId,
+              sourceUnitId: upload.manifest.sourceUnitId,
+              origin: upload.manifest.origin,
+              text: upload.chunks.map((chunk) => new TextDecoder().decode(chunk.bytes)).join(""),
+            }),
+          ),
+          otherAccount: yield* store.pendingUploads({
+            accountId: accountId("account-two"),
+            limit: 10,
+          }),
+        };
+      }).pipe(Effect.provide(storeLayer));
+      expect(reopened).toEqual({
+        cursor: 4,
+        uploads: [
+          {
+            itemId: "source-one",
+            sourceUnitId: "source-one",
+            origin: {
+              _tag: "capture",
+              environmentId: "environment-one",
+              bindingId: "binding-one",
+              localProjectId: "local-project",
+              threadId: "thread-one",
+              linkGeneration: 1,
+              policyRevision: 2,
+            },
+            text: "visible output\npassword=******\n",
+          },
+        ],
+        otherAccount: [],
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "deletes cached and queued source bytes without blocking later thread activity [control:sc-delete-offline-resurrection]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const sql = yield* SqlClient.SqlClient;
+      const unit = yield* capturedUnit;
+      const binding = bindingId("binding-one");
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: unit.accountId,
+          bindingId: binding,
+          epoch: epoch(1),
+          cursor: revision(0),
+          lastChangeId: null,
+          mode: "current",
+        },
+      ]);
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      const source: CachedEntity = {
+        key: entityKey({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId }),
+        changedAt: revision(1),
+        entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+      };
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [controls, source],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      expect(
+        yield* sql`SELECT masked_text FROM shared_context_outbox WHERE account_id = ${unit.accountId} AND item_id = ${unit.manifest.sourceUnitId}`,
+      ).toEqual([{ masked_text: "visible output\npassword=******\n" }]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(3), changeId: changeId("change-three") },
+        entities: [
+          {
+            key: source.key,
+            changedAt: revision(3),
+            entity: hydrated({
+              _tag: "tombstone",
+              ref: { _tag: "source", sourceUnitId: unit.manifest.sourceUnitId },
+              changedAt: 3,
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(4), changeId: changeId("change-four") },
+        entities: [{ ...source, changedAt: revision(2) }],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      expect(
+        yield* sql`SELECT masked_text FROM shared_context_outbox WHERE account_id = ${unit.accountId} AND item_id = ${unit.manifest.sourceUnitId}`,
+      ).toEqual([]);
+      const snapshot = yield* store.cacheSnapshot({
+        accountId: unit.accountId,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(snapshot?.sources).toEqual([]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(5), changeId: changeId("change-five") },
+        entities: [controls],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      yield* store.commitCapture({ throughSequence: 4, units: [unit], gaps: [] });
+      const later = {
+        ...unit,
+        manifest: sourceManifest({
+          ...unit.manifest,
+          sourceUnitId: "source-later",
+          range: { first: 1, last: 1 },
+        }),
+      };
+      yield* store.commitCapture({ throughSequence: 5, units: [later], gaps: [] });
+      expect(
+        (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map((upload) => ({
+          itemId: upload.itemId,
+          range: upload.manifest.range,
+        })),
+      ).toEqual([{ itemId: "source-later", range: { first: 1, last: 1 } }]);
+      expect(yield* store.captureCursor).toBe(5);
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(NodeCrypto.layer),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "keeps offline and reconciling states distinct and preserves authority holds [control:sc-offline-store-hold-states] [control:sc-restore-hold-delivery]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const unit = yield* capturedUnit;
+      const active: Extract<PartitionState, { kind: "active" }> = {
+        kind: "active",
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        epoch: epoch(1),
+        cursor: revision(1),
+        lastChangeId: changeId("change-one"),
+        mode: "current",
+      };
+      yield* store.writePartitions([active]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: active.bindingId,
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [controls, memory(1, "retained claim")],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      yield* store.writePartitions([{ ...active, mode: "relay-unreachable" }]);
+      const offline = yield* store.cacheSnapshot({
+        accountId: unit.accountId,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({
+        mode: offline?.partition.kind === "active" ? offline.partition.mode : undefined,
+        claims: offline?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+        uploads: yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 }),
+      }).toEqual({ mode: "relay-unreachable", claims: ["retained claim"], uploads: [] });
+      yield* store.writePartitions([{ ...active, mode: "reconciling" }]);
+      const reconciling = yield* store.cacheSnapshot({
+        accountId: unit.accountId,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(
+        reconciling?.partition.kind === "active" ? reconciling.partition.mode : undefined,
+      ).toBe("reconciling");
+      expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).toEqual([]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: active.bindingId,
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities: [],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      expect(
+        (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map(
+          (upload) => upload.itemId,
+        ),
+      ).toEqual(["source-one"]);
+      yield* store.writePartitions([
+        { kind: "held", accountId: unit.accountId, reason: "revoked" },
+        { kind: "held", accountId: accountId("account-two"), reason: "recovery-hold" },
+      ]);
+      yield* store.writePartitions([
+        { ...active, cursor: revision(2), lastChangeId: changeId("change-two") },
+        { ...active, accountId: accountId("account-two"), bindingId: bindingId("binding-two") },
+      ]);
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "revoked" },
+        { kind: "held", accountId: "account-two", reason: "recovery-hold" },
+      ]);
+      expect(
+        yield* store.cacheSnapshot({
+          accountId: unit.accountId,
+          sharedProjectId: projectId("project-one"),
+        }),
+      ).toBeNull();
+      expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).toEqual([]);
+      const held = yield* store
+        .applySyncPage({
+          accountId: unit.accountId,
+          bindingId: active.bindingId,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("change-three") },
+          entities: [],
+          mode: "current",
+          replaceSnapshot: false,
+        })
+        .pipe(Effect.flip);
+      expect(held._tag).toBe("SharedContextStoreError");
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(NodeCrypto.layer),
+        ),
+      ),
+    ),
+);

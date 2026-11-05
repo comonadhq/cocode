@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
@@ -923,6 +924,7 @@ export function useThreadActions() {
           [
             `Delete thread "${title}"?`,
             "This permanently clears conversation history for this thread.",
+            LOCAL_DELETION_NOTICE,
           ].join("\n"),
           { variant: "destructive" },
         ),

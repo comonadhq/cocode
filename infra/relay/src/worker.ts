@@ -75,6 +75,10 @@ import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
 import * as CliLogin from "./auth/CliLogin.ts";
+import * as SharedContextHttp from "./sharedContext/http.ts";
+import * as SharedContextEnvironmentBinding from "./sharedContext/EnvironmentBinding.ts";
+import * as SharedContextLedger from "./sharedContext/SharedContextLedger.ts";
+import * as DistillQualifications from "./sharedContext/DistillQualifications.ts";
 
 const layerWebcrypto = Layer.succeed(
   Crypto.Crypto,
@@ -111,6 +115,8 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerTokenApi,
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
+  SharedContextHttp.layerSharedContextAccountApi,
+  SharedContextHttp.layerSharedContextEnvironmentApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
@@ -277,7 +283,12 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(EnvironmentLinker.layer),
+      Layer.provideMerge(
+        Layer.merge(
+          EnvironmentLinker.layer,
+          SharedContextLedger.layer.pipe(Layer.provide(DistillQualifications.layer)),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
@@ -374,6 +385,7 @@ export const layer = Api.make(
       Layer.provideMerge(RelayHttpApi.layerClientAuth),
       Layer.provideMerge(RelayHttpApi.layerDpopClientAuth),
       Layer.provideMerge(RelayHttpApi.layerEnvironmentAuth),
+      Layer.provideMerge(SharedContextEnvironmentBinding.layerSharedContextEnvironmentAuth),
       Layer.provide(layerRuntime),
     );
 

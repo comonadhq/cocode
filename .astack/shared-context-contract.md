@@ -1,0 +1,178 @@
+# Shared context contract
+
+This contract records the accepted shared-context behavior for executable traceability.
+[ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
+The criterion matrix must link every criterion to an implementation control.
+
+## Account authority
+
+[criterion:SC-ACCOUNT] Every access derives account scope from authenticated authority before it reads or writes shared data.
+
+[criterion:SC-BINDING] An environment credential requires an exact active account binding. Missing or ambiguous bindings reject access.
+
+[criterion:SC-SWITCH] Account changes and observed revocation hold the old account's queue, cache, claims, and automatic delivery.
+An offline network failure remains distinct from lost authority.
+
+[criterion:SC-USERONLY] Trusted account clients own corrections, accepted plans, deletion, links, import selection, exposure, and capture or routine settings.
+Agents and routines can propose these actions. A request field cannot create user authority.
+
+[criterion:SC-ACK] Plan acceptance binds the authenticated user, exact proposal revision, decision, and authorized scope.
+Generic agent answers cannot approve plans.
+
+[criterion:SC-AUDIENCE] New retrieval tools serve eligible CoCode thread callers only.
+OAuth and peer MCP callers receive explicit unavailability.
+
+[criterion:SC-NOENV] Account controls reach the relay directly when all environments are offline.
+Returning environments reconcile deletion, revocation, routine disablement, and account capture pause before automatic use.
+
+[criterion:SC-EXPOSED] Active guest shares and webhook tasks exclude automatic briefs and retrieval unless the owner explicitly opts in.
+The current setting governs execution. Context already delivered remains outside recall.
+
+Account authentication protects protocol authority. It cannot stop another process that already controls the same operating-system account and its credentials.
+CLI-linked environments can hold Supabase session credentials. The shared-context interface does not claim resistance to their theft.
+The distiller receives text with no tool access, which limits its ability to use instructions embedded in source material.
+
+## Sources and portable records
+
+[criterion:SC-CAPTURE] Enabled capture preserves available conversation and tool content before lossy handoff rendering.
+Coverage identifies unavailable upstream content and masked ranges.
+
+[criterion:SC-IMPORT] Historical content requires a separate preview and selection.
+Resume does not import the paused interval or rewritten historical content automatically.
+
+[criterion:SC-RELINK] Queued sources keep their capture-time account, target, and link generation. Relinking cannot move them silently.
+
+[criterion:SC-SECRET] Detected and explicitly marked credentials become typed masks before upload, model input, briefs, or automatic retrieval.
+Surrounding eligible content remains available. The interface states detection limits and cannot promise perfect removal.
+
+[criterion:SC-ECHO] Delivered briefs and retrieval copies retain their source identities and revisions.
+These copies cannot establish independent evidence. Known copies follow the source's suppression and deletion state.
+
+[criterion:SC-RUNTIME] Known source-provider runtime instructions cannot become portable directives.
+Unknown and mixed origin need explicit eligibility outcomes. Message roles or model rewriting alone cannot prove separation.
+
+[criterion:SC-SCOPE] Personal, shared-project, and work scopes remain distinct.
+Confirmed local links grant project access. Repository similarity supplies suggestions only.
+
+[criterion:SC-AUTHOR] Sources retain actual authorship independently of message roles and later thread or task changes.
+Owner input and observed repository facts can support clear automatic updates within scope.
+Guest, webhook, agent, external, and imported derived claims alone wait for review.
+An observed file proves its contents, not each assertion's authority.
+
+[criterion:SC-CLASSIFY] Personal scope requires an owner-authored general preference. Project statements and uncertain scope cannot become personal memory automatically.
+
+[criterion:SC-AUTHORITY] Explicit corrections survive model guesses and stale updates. Uncertain conflicts keep their sources for review.
+
+[criterion:SC-DISPUTE] Clear contrary evidence opens a review item while the correction stays authoritative.
+A guess without new evidence does not create a dispute.
+
+[criterion:SC-PLAN] Only the trusted user action can change accepted goals or planned work.
+Routines create proposals or update evidence-backed progress.
+
+[criterion:SC-PROGRESS] Completion distinguishes observed checks, repository state, and agent self-report. Self-report alone cannot become verified completion.
+
+[criterion:SC-SCAN] Explicit provider scans discover memories, plans, and project references with versioned format coverage and volume outcomes.
+Unsupported artifacts remain visible.
+
+[criterion:SC-SCANROOT] Scans use bounded read-only access within selected canonical roots.
+Authentication stores, runtime configuration, nested links, and referenced paths cannot expand ingestion authority.
+Unstable, unreadable, and malformed sources produce explicit outcomes without provider writes or process execution.
+
+[criterion:SC-SCANTRUST] Discovered project references remain suggestions. Import selection grants neither a project link nor plan approval.
+Native memory and plan assertions retain derived or unknown authority.
+
+[criterion:SC-SCANREPLAY] Selection binds the immutable reviewed revision, fingerprint, ranges, root, target, and user actor.
+Changed files require the reviewed bytes or a new preview. Stable receipts prevent unchanged duplicate imports.
+Deletion requires a separate authorized import generation before reimport.
+
+## Delivery
+
+[criterion:SC-BRIEF] New sessions and provider switches receive a small historical brief with applicable memories, accepted-plan references, work state, and evidence links.
+Full history stays retrievable on demand.
+
+[criterion:SC-FRESH] Selection uses the relevant snapshot, current structured records, and bounded recent eligible sources without another model call.
+Coverage identifies snapshot revisions, unsummarized ranges, staleness, omissions, and missing content.
+
+[criterion:SC-WORKSCOPE] A new destination starts with project context and work choices.
+Only explicit selection or one exact unambiguous branch match can attach a work snapshot within the same account and shared project.
+Missing or ambiguous identity cannot select the newest work scope or merge several scopes.
+
+[criterion:SC-REFRESH] Relevant changes refresh at eligible turn boundaries without replacing an active turn's context.
+Native commands retain their syntax. Observed provider resets require reconsideration of delivery.
+
+[criterion:SC-REVALIDATE] Deferred delivery checks current controls, active links, and scope again. Its receipt names the actual delivered revisions.
+
+[criterion:SC-BUDGET] Budgets include content, coverage, source markers, and envelope overhead.
+Mandatory content that cannot fit produces explicit unavailability outside the provider payload.
+
+[criterion:SC-PROVIDERS] Each provider uses its ordinary-turn delivery seam and declares scoped-retrieval and restoration limits.
+OpenCode covers both generations. External OpenCode servers do not gain automatic MCP attachment.
+Opaque native compaction has no unsupported restoration promise. Antigravity does not gain managed compaction.
+
+[criterion:SC-OFFLINE] Eligible cached context remains usable with an explicit stale indication during network failure.
+Local work queues durably. A missing cache cannot establish a complete handoff.
+
+## Synchronization, routines, and deletion
+
+[criterion:SC-CURSOR] A per-account head lock serializes revision assignment through commit.
+The same transaction writes the change reference. Local apply and its cursor commit together.
+
+[criterion:SC-DUPLICATE] Stable source identities and publication receipts prevent duplicate logical effects after retries or lost responses.
+
+[criterion:SC-ATOMIC] A publication's declared effects, per-input outcomes, and receipt commit as one unit.
+
+[criterion:SC-PARTIAL] Body content remains unpublished until all bounded chunks and manifest integrity agree.
+
+[criterion:SC-RECONCILE] Fresh authority, active links, controls, and expected versions govern queued publication after reconnection.
+Stale results cannot replace corrections or accepted plans.
+
+[criterion:SC-PURGELOG] Change entries contain references and revisions, without archived bodies.
+Hydration reads current eligible content under current controls. Reconciliation cannot expose unchecked intermediate content as fresh.
+
+[criterion:SC-HORIZON] A cursor before the retained floor requires a consistent snapshot and matching change position.
+The implementation declares its log-retention policy before release.
+
+[criterion:SC-RESTORE] Restore changes the sync epoch and requires reconciliation.
+Automatic use stays held until deletion and control recovery is established.
+
+[criterion:SC-SCHEDULE] Explicitly configured day dream becomes due nightly in the persistent account timezone and supports Run now.
+Missing eligible environments or configured models leave a visible pending reason.
+
+[criterion:SC-CLAIM] Shared authority controls claim expiry and rejects stale generations. Recovery can repeat computation.
+
+[criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
+
+[criterion:SC-FENCE] Publication rechecks claim, input eligibility, versions, controls, links, and routine enablement.
+Disablement revokes publication rights. Capture pause does not disable a separately enabled routine over retained eligible history.
+
+[criterion:SC-COVERAGE] Per-input identities, revisions, and outcomes cover late completion and later turns independently of the model summary.
+Routine output cannot authorize itself as new evidence.
+
+[criterion:SC-RUNNER] An eligible model profile defines access, enforced capability restrictions, input bounds, execution bounds, parallelism, and fidelity evidence.
+An unsupported restriction or unavailable model rejects execution without a provider or model fallback.
+
+[criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
+A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
+
+[criterion:SC-CONTROLS] The user can inspect records, correct memories, resolve proposals, pause capture, unlink, disable routines, suppress, and reverse retained-source suppression.
+These controls keep distinct visible states.
+
+[criterion:SC-FORGET] Forgetting excludes the memory and its known evidence from automatic reuse through rebuilds.
+The product states its source coverage and semantic limits.
+
+[criterion:SC-COLLATERAL] Suppression preview identifies source ranges and other memories that share them.
+Rebuild preserves the stated outcome for unrelated supported memories.
+
+[criterion:SC-DELETE] Scoped deletion invalidates derived copies and blocks stale resurrection.
+Outcomes distinguish accepted deletion, active removal, and pending managed cleanup.
+Independent exports, provider logs, and backups retain their declared limits.
+
+[criterion:SC-RECAPTURE] Deletion covers source units and revision ranges. New later activity follows capture settings without restoring deleted ranges.
+
+[criterion:SC-LOCALDELETE] Every applicable local archive or deletion entry point states its separate shared-history outcome and authorized deletion path.
+
+[criterion:SC-SURFACES] Applicable web, desktop, mobile, RPC, MCP, and routine paths share authority and destination-permission rules.
+Local, relay, and tunnel paths retain those rules.
+
+[criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner restrictions, adapter verification, and current change-specific proof.
+Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.

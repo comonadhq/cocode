@@ -4,6 +4,7 @@ import type {
   RelayAgentAwarenessPreferences,
   RelayManagedEndpointOrigin,
 } from "@cocode/contracts/relay";
+export * from "../sharedContext/schema.ts";
 import {
   bigint,
   boolean,
@@ -130,6 +131,7 @@ export const relayEnvironmentCredentials = pgTable(
   "relay_environment_credentials",
   {
     credentialId: varchar("credential_id", { length: 64 }).primaryKey(),
+    userId: varchar("user_id", { length: 191 }),
     environmentId: varchar("environment_id", { length: 191 }).notNull(),
     environmentPublicKey: text("environment_public_key").notNull(),
     credentialHash: varchar("credential_hash", { length: 191 }).notNull(),

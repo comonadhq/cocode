@@ -6660,8 +6660,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             });
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
-              if (turnStartParams.additionalContext)
-                next.set(threadId, turnStartParams.additionalContext);
+              const runtimeContext = Object.fromEntries(
+                Object.entries(turnStartParams.additionalContext ?? {}).filter(
+                  ([key, entry]) => key.startsWith("cocode_") && entry.kind === "application",
+                ),
+              );
+              if (Object.keys(runtimeContext).length > 0) next.set(threadId, runtimeContext);
               else next.delete(threadId);
               return next;
             });

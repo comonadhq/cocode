@@ -174,6 +174,8 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
   });
   const unexpected = () => Effect.die("Unexpected relay request");
   const relay = ManagedRelay.ManagedRelayClient.of({
+    sharedContextControl: () => Effect.die("unused"),
+    sharedContextQuery: () => Effect.die("unused"),
     relayUrl: "https://relay.example.test",
     listEnvironments: unexpected,
     listDevices: unexpected,

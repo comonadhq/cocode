@@ -1,241 +1,891 @@
 {
   "version": 1,
-  "change": "Configure the approved GitHub tracker, triage labels, and domain document routes",
-  "base": "bfb92c06cd0d209ae0a39ba3d72d85da5d11d65a",
+  "change": "Implement account-owned shared context across CoCode providers and environments",
+  "base": "43e2d163651442bfa86b09489d88318a1ec5a4a9",
   "scope": [
     {
-      "path": "AGENTS.md",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Wire", "RoutesPreserved"]
+      "path": "packages/contracts/src/sharedContext*.ts",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
     },
     {
-      "path": "docs/agents/*.md",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/contracts/package.json",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority"]
     },
     {
-      "path": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/shared/src/sharedContext/**",
+      "obligation": "SC-RUNTIME",
+      "modelRefs": ["IndependentEvidence", "CorrectionPriority", "AuthorshipAuthority"]
     },
     {
-      "path": "docs/adr/README.md",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/shared/package.json",
+      "obligation": "SC-RUNTIME",
+      "modelRefs": ["IndependentEvidence"]
     },
     {
-      "path": ".astack/agent-skills-*.json",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/provider-core/src/server/distill.ts",
+      "obligation": "SC-RUNNER",
+      "modelRefs": ["PublicationAuthority"]
     },
     {
-      "path": ".astack/models/AgentSkillsSetup.*",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/provider-core/package.json",
+      "obligation": "SC-RUNNER",
+      "modelRefs": ["PublicationAuthority"]
     },
     {
-      "path": "scripts/agent-skills.test.ts",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
+      "path": "packages/client-runtime/src/sharedContext/**",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "BindingAuthority"]
     },
     {
-      "path": "docs/internals/glossary.md",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "path": "apps/server/src/sharedContext/**",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["PastSelection", "AtomicFreshView", "RoutineClaimsFenced"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/**",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority", "ReferenceOnlyLog", "ReceiptAtomic"]
+    },
+    {
+      "path": "knip.jsonc",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/models/Shared*.*",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "RoutineClaimsFenced"]
+    },
+    {
+      "path": ".astack/shared-context-*.*",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority"]
+    },
+    {
+      "path": "docs/adr/0003-*.md",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "docs/adr/README.md",
+      "obligation": "SC-ACCOUNT",
+      "modelRefs": ["BindingAuthority"]
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SharedContextEnvironmentControls.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/settings-page-targets.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/sharedContext/handlers.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/sharedContext/tools.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/legacy/LegacyV1ThreadImporter.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/079_SharedContext.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/080_SharedContextCaptureHeaders.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionImporter.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/web/src/cloud/sharedContextState.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SharedContextEnvironmentControls.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SharedContextSettings.tsx",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "docs/user/portable-handoffs.md",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/shared-context.ndjson",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "evals/mcp-tool-use/run.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261105185842_shared_context/migration.sql",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261105185842_shared_context/snapshot.json",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/package.json",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentLinker.test.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentLinker.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/http/Api.test.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/http/Api.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/src/persistence/schema.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": "infra/relay/src/worker.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "packages/client-runtime/src/authorization/layer.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/index.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextLocal.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "SC-USERONLY",
+      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+    },
+    {
+      "path": "packages/contracts/src/relay.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "packages/contracts/src/relayAuth.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/clientTerminals.test.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/clientTerminals.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/runtimeModel.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "packages/provider-core/src/server/SourceCapture.ts",
+      "obligation": "SC-CAPTURE",
+      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsClientStorageRouteScreen.tsx",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SharedContextDestinationControl.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.test.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/chat/SideChatPane.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SharedContextDestinationControl.tsx",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "apps/web/src/components/settings/StorageSettings.tsx",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActionMenu.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": "docs/operations/shared-context-recovery.md",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK", "BindingAuthority"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/projectRemoval.ts",
+      "obligation": "SC-LOCALDELETE",
+      "modelRefs": ["RetentionUntilDelete"]
+    },
+    {
+      "path": ".astack/profile.json",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["TypeOK"]
     }
   ],
   "domain": {
-    "context": "Agent skills",
+    "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "scripts/agent-skills.test.ts",
-      "symbol": "configuration"
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "symbol": "SharedContextLedger"
     },
-    "terms": ["Agent skills configuration", "Triage role", "Decision map"],
+    "terms": [
+      "Shared project",
+      "Shared context binding",
+      "Source unit",
+      "Memory record",
+      "User correction",
+      "Accepted plan",
+      "Working snapshot",
+      "Import preview",
+      "Shared brief",
+      "Day dream",
+      "Publication claim",
+      "Publication receipt"
+    ],
     "invariants": [
       {
-        "name": "Installed routes preserve the selected tracker and domain destinations",
-        "modelRef": "RoutesPreserved"
+        "name": "Exact account binding and caller authority govern private shared state",
+        "modelRef": "BindingAuthority"
       },
       {
-        "name": "Configured triage and Wayfinder labels retain their approved names",
-        "modelRef": "RoleNamesPreserved"
+        "name": "Derived and echoed content cannot establish independent evidence",
+        "modelRef": "IndependentEvidence"
+      },
+      {
+        "name": "Shared claims fence idempotent atomic publication",
+        "modelRef": "RoutineClaimsFenced"
+      },
+      {
+        "name": "Reference-only changes hydrate current eligible state",
+        "modelRef": "AtomicFreshView"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
+        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
         "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/agent-skills-controls.json",
-      "criteria": ["AGENT-SKILLS-CONFIG"]
+      "matrix": ".astack/shared-context-controls.json",
+      "criteria": [
+        "SC-ACCOUNT",
+        "SC-BINDING",
+        "SC-SWITCH",
+        "SC-USERONLY",
+        "SC-ACK",
+        "SC-AUDIENCE",
+        "SC-NOENV",
+        "SC-EXPOSED",
+        "SC-CAPTURE",
+        "SC-IMPORT",
+        "SC-RELINK",
+        "SC-SECRET",
+        "SC-ECHO",
+        "SC-RUNTIME",
+        "SC-SCOPE",
+        "SC-AUTHOR",
+        "SC-CLASSIFY",
+        "SC-AUTHORITY",
+        "SC-DISPUTE",
+        "SC-PLAN",
+        "SC-PROGRESS",
+        "SC-SCAN",
+        "SC-SCANROOT",
+        "SC-SCANTRUST",
+        "SC-SCANREPLAY",
+        "SC-BRIEF",
+        "SC-FRESH",
+        "SC-WORKSCOPE",
+        "SC-REFRESH",
+        "SC-REVALIDATE",
+        "SC-BUDGET",
+        "SC-PROVIDERS",
+        "SC-OFFLINE",
+        "SC-CURSOR",
+        "SC-DUPLICATE",
+        "SC-ATOMIC",
+        "SC-PARTIAL",
+        "SC-RECONCILE",
+        "SC-PURGELOG",
+        "SC-HORIZON",
+        "SC-RESTORE",
+        "SC-SCHEDULE",
+        "SC-CLAIM",
+        "SC-OVERLAP",
+        "SC-FENCE",
+        "SC-COVERAGE",
+        "SC-RUNNER",
+        "SC-RETENTION",
+        "SC-CONTROLS",
+        "SC-FORGET",
+        "SC-COLLATERAL",
+        "SC-DELETE",
+        "SC-RECAPTURE",
+        "SC-LOCALDELETE",
+        "SC-SURFACES",
+        "SC-ROLLOUT"
+      ]
     }
   },
   "category": {
     "carrier": {
-      "kind": "artifact",
-      "contract": "The installed instructions preserve the selected repository, document routes, triage role identities, domain destinations, and PR request policy."
+      "kind": "pure"
     },
     "objects": [
       {
-        "name": "InstalledSetupDocuments",
+        "name": "CheckedInput",
         "link": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "documents"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "CheckedInput"
         }
       },
       {
-        "name": "ResolvedAgentSkills",
+        "name": "PublicationDecision",
         "link": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "configuration"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "PublicationDecision"
         }
       }
     ],
     "arrows": [
       {
-        "name": "resolveAgentSkills",
-        "from": "InstalledSetupDocuments",
-        "to": "ResolvedAgentSkills",
+        "name": "decide",
+        "from": "CheckedInput",
+        "to": "PublicationDecision",
         "link": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "resolveAgentSkills"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "decide"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Extensional equality of the repository, document sets, role map, Wayfinder labels, domain destinations, PR flag, and default decision record.",
+    "equality": "Extensional equality of publication dispositions, record identities, revisions, supporting evidence and authority outcomes.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
+        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
+        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
+        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The document interpretation declares no generic map over a type constructor."
+        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The document interpretation declares no generic map over a type constructor."
+        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
+        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
+        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
+        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
       }
     ],
-    "typedWitness": "scripts/agent-skills.test.ts"
+    "typedWitness": "packages/shared/src/sharedContext/authority.test.ts"
   },
   "abstraction": {
-    "hides": "Extraction of the Agent skills block, tracker commands, triage role rows, and domain document references.",
+    "hides": "Account binding, evidence eligibility, correction authority, selected previews, serialized revisions and publication fences.",
     "callersKnow": [
-      "Tracker operations target the approved repository.",
-      "Triage roles retain their approved label names.",
-      "Domain exploration reaches the existing glossary and ADR layout."
+      "Protected user controls require authenticated account authority.",
+      "Environment work requires its exact active binding and applicable confirmed project links.",
+      "Publication and delivery use current controls and explicit coverage outcomes."
     ],
-    "deletionTest": "Deleting this control would remove executable checks that the instruction routes and role mapping match the selected contract data.",
+    "deletionTest": "Deleting the ledger and shared-context interface copies lock order, authority, provenance and reconciliation rules into every transport and client.",
     "alternatives": [
       {
-        "name": "Rely on Markdown formatting alone",
-        "rejectedBecause": "Formatting cannot detect a tracker command pointed at a different repository or a changed role mapping."
+        "name": "Per-concern writers",
+        "rejectedBecause": "Independent writers repeat authority rechecks and can omit the account lock."
       },
       {
-        "name": "Adopt root domain filenames",
-        "rejectedBecause": "The repository already names its glossary and ADR layout."
+        "name": "Direct Data API synchronization",
+        "rejectedBecause": "It repeats the private synchronization protocol across clients and environments."
+      },
+      {
+        "name": "Native session copying",
+        "rejectedBecause": "Runtime-specific instructions and tool state cannot establish portable authority."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "documents"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "decide"
         },
-        "modelAction": "Install"
+        "modelAction": "Evaluate"
       },
       {
         "concrete": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "pointers"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "SharedContextLedger"
         },
-        "modelAction": "Wire"
+        "modelAction": "Publish"
       },
       {
         "concrete": {
-          "path": "scripts/agent-skills.test.ts",
-          "symbol": "resolveAgentSkills"
+          "path": "apps/server/src/sharedContext/SharedContextStore.ts",
+          "symbol": "SharedContextStore"
         },
-        "modelAction": "Resolve"
+        "modelAction": "ApplyAtomic"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "maskCredentials"
+        },
+        "modelAction": "Upload"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/sharedContext/importArtifacts.ts",
+          "symbol": "bindGrant"
+        },
+        "modelAction": "ConfirmSnapshot"
       }
     ],
     "omitted": [
-      "GitHub permissions and API delivery.",
-      "Agent compliance and concurrent edits to the source documents.",
-      "CI scheduling and authorization."
+      "The finite branches do not compose all cross-contract interleavings.",
+      "Atomic model actions require concrete SQL and SQLite transaction controls.",
+      "Authentication, RLS, filesystem confinement, credential detection and provider restrictions need executable edge controls.",
+      "Model fidelity and hosted operations require their separate owner grants."
     ]
   },
   "model": {
-    "module": ".astack/models/AgentSkillsSetup.tla",
-    "config": ".astack/models/AgentSkillsSetup.cfg",
-    "dependencies": [],
+    "module": ".astack/models/SharedContext.tla",
+    "config": ".astack/models/SharedContext.cfg",
+    "dependencies": [
+      ".astack/models/SharedAuthority.tla",
+      ".astack/models/SharedImport.tla",
+      ".astack/models/SharedPlanBaseline.tla",
+      ".astack/models/SharedRetention.tla",
+      ".astack/models/SharedRoutine.tla",
+      ".astack/models/SharedSync.tla"
+    ],
     "bounds": [
-      "One selected repository.",
-      "Three instruction document routes.",
-      "Five default triage roles.",
-      "Three existing domain destinations.",
-      "One disabled PR request flag.",
-      "Five approved Wayfinder label names.",
-      "One default decision-record section."
+      "The root selects one of six independent contract branches. It does not compose cross-branch transitions.",
+      "Authority has 39 finite cases, two accounts, two projects, and one selected work scope.",
+      "Synchronization has two source units, two epochs, four revisions, and one local cache.",
+      "Retention has three source generations, two memories, two local link generations and two transitive copies.",
+      "Import has ten artifact classes, two import policies, two revisions, two paths, and two target generations.",
+      "Routine work has two workers, two input revisions, two claim tokens, two request reasons, and one logical publication batch.",
+      "Plan baselines have two workers, three plan revisions, two item keys and separate memory, progress and snapshot result kinds."
     ],
     "fairness": [],
-    "invariants": ["RoutesPreserved", "RoleNamesPreserved"],
+    "invariants": [
+      "TypeOK",
+      "BindingAuthority",
+      "IndependentEvidence",
+      "CorrectionPriority",
+      "CorrectionDispute",
+      "UserPlanAuthority",
+      "UserCorrectionAuthority",
+      "AuthorshipAuthority",
+      "PersonalClassification",
+      "ThreadAudience",
+      "ReferenceOnlyLog",
+      "AtomicFreshView",
+      "NoActiveResurrection",
+      "HorizonSnapshot",
+      "RevocationHolds",
+      "RetentionUntilDelete",
+      "NoResurrection",
+      "PastSelection",
+      "NoRetarget",
+      "SuppressionRebuild",
+      "SupportedCollateral",
+      "EchoDeletion",
+      "EchoSuppression",
+      "CopiedEvidenceExcluded",
+      "OnlyReviewedRevision",
+      "ExcludedArtifactsStayOut",
+      "ImportDoesNotApprove",
+      "ImportIdempotence",
+      "DeletedImportStaysDeleted",
+      "RoutineClaimsFenced",
+      "PublicationAuthority",
+      "ReceiptAtomic",
+      "OneLogicalPublication",
+      "CoverageRetained",
+      "PlanBaselineCurrent"
+    ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/AgentSkillsSetup.tla",
-    "action": "Resolve",
-    "original": "labels' = [role \\in Roles |-> role]",
-    "replacement": "labels' = [role \\in Roles |-> IF role = \"ready-for-agent\" THEN \"ready-for-human\" ELSE role]",
-    "defect": "The installed role map sends agent-ready work to the human label.",
+    "file": ".astack/models/SharedRoutine.tla",
+    "action": "Publish",
+    "original": "/\\ state.owner = worker /\\ state.resultToken[worker] = state.token",
+    "replacement": "/\\ TRUE",
+    "defect": "A finished stale claimant can publish after shared claim expiry or reassignment.",
     "expect": {
       "kind": "invariant",
-      "name": "RoleNamesPreserved"
+      "name": "RoutineClaimsFenced"
     }
   },
   "limits": [
-    "This proof covers the selected setup data and document-routing procedure at its fixed base.",
-    "The model checks readiness safety without proving eventual setup completion or concurrent filesystem behavior.",
-    "The executable document control checks actual files. A separate live readback checks GitHub label existence.",
-    "The contract does not prove that an agent follows the instructions or that external tracker operations succeed."
+    "These are finite safety contracts, not current source-code conformance evidence. Bind real functions and run current ChangeProof admission.",
+    "The root adds independent branch state spaces. Cross-contract interleavings need real integration controls.",
+    "Atomic actions assume transaction boundaries. The model does not establish SQL locks, RLS, authentication, host isolation, or filesystem confinement.",
+    "Restore safety assumes the operator sets a new epoch and holds data until a recovery procedure establishes deletion and control state.",
+    "Bodies are abstract presence values. Byte preservation, credential detection, chunk integrity, semantic forgetting, model fidelity, context budgets, timezone scheduling, and provider restrictions require executable controls.",
+    "There is no fairness or temporal property. Pending work can remain pending indefinitely. Recovery after the one modeled logical batch is outside the bound.",
+    "Known lineage mismatches can trigger recovery. A controlled restore must rotate epoch and recover controls. No witness can detect an arbitrary silent rollback for a fresh client.",
+    "The model declares no custom functor, monad or generic composition operator. ADR 0003 governs the typed pure arrows and effect boundaries."
   ]
 }

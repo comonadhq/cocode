@@ -14,6 +14,10 @@ import { ProviderDriverKind } from "./providerInstance.ts";
 
 export const AccountId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextAccountId"));
 export type AccountId = typeof AccountId.Type;
+export const ChangeId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextChangeId"));
+export type ChangeId = typeof ChangeId.Type;
+export const BindingId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextBindingId"));
+export type BindingId = typeof BindingId.Type;
 export const SharedProjectId = TrimmedNonEmptyString.pipe(Schema.brand("SharedProjectId"));
 export type SharedProjectId = typeof SharedProjectId.Type;
 export const WorkScopeId = TrimmedNonEmptyString.pipe(Schema.brand("SharedContextWorkScopeId"));
@@ -64,7 +68,11 @@ export type ClaimEpoch = typeof ClaimEpoch.Type;
 export const ImportGeneration = PositiveInt.pipe(Schema.brand("ImportGeneration"));
 export type ImportGeneration = typeof ImportGeneration.Type;
 
-export const SyncCursor = Schema.Struct({ epoch: SyncEpoch, revision: AccountRevision });
+export const SyncCursor = Schema.Struct({
+  epoch: SyncEpoch,
+  revision: AccountRevision,
+  changeId: Schema.NullOr(ChangeId),
+});
 export type SyncCursor = typeof SyncCursor.Type;
 
 export const SourceClass = Schema.Literals([
@@ -101,7 +109,9 @@ export const WorkScope = Schema.Struct({
 });
 export type WorkScope = typeof WorkScope.Type;
 
-export const UnitRange = Schema.Struct({ first: NonNegativeInt, last: NonNegativeInt });
+export const UnitRange = Schema.Struct({ first: NonNegativeInt, last: NonNegativeInt }).check(
+  Schema.makeFilter((range) => range.last >= range.first),
+);
 export type UnitRange = typeof UnitRange.Type;
 
 export const SourceRevisionRef = Schema.Struct({
@@ -121,6 +131,7 @@ export const CoverageGapReason = Schema.Literals([
   "capture-paused",
   "unselected-history",
   "truncated-upstream",
+  "cocode-truncated",
   "unavailable-source",
   "deleted",
   "unsupported-format",
@@ -131,6 +142,7 @@ export const CoverageGap = Schema.Struct({
   streamKey: SourceStreamKey,
   range: UnitRange,
   reason: CoverageGapReason,
+  droppedBytes: Schema.optional(NonNegativeInt),
 });
 export type CoverageGap = typeof CoverageGap.Type;
 
@@ -145,6 +157,7 @@ export type MaskedRange = typeof MaskedRange.Type;
 export const SourceOrigin = Schema.Union([
   Schema.TaggedStruct("capture", {
     environmentId: EnvironmentId,
+    bindingId: BindingId,
     localProjectId: ProjectId,
     threadId: ThreadId,
     linkGeneration: LinkGeneration,
@@ -153,6 +166,9 @@ export const SourceOrigin = Schema.Union([
   Schema.TaggedStruct("import", {
     environmentId: EnvironmentId,
     importGrantId: ImportGrantId,
+    previewId: ImportPreviewId,
+    artifactRevision: ContentDigest,
+    sourceFingerprint: ContentDigest,
     importGeneration: ImportGeneration,
     rootId: ProviderRootId,
     artifactKey: ArtifactKey,
@@ -179,12 +195,43 @@ export const SourceUnitManifest = Schema.Struct({
   range: UnitRange,
   origin: SourceOrigin,
   sourceClass: SourceClass,
+  fragment: Schema.optional(
+    Schema.Struct({
+      group: ContentDigest,
+      index: NonNegativeInt,
+      count: PositiveInt,
+    }).check(Schema.makeFilter((fragment) => fragment.index < fragment.count)),
+  ),
+  copiedFrom: Schema.optional(Schema.Array(RecordRef)),
+  copiedSources: Schema.optional(Schema.Array(EvidenceRef)),
+  preferenceScope: Schema.optional(Schema.Literals(["general", "project-specific", "unknown"])),
+  observation: Schema.optional(
+    Schema.Literals([
+      "unknown",
+      "file-content",
+      "check-passed",
+      "repository-state",
+      "pull-request-state",
+    ]),
+  ),
+  workScopeId: Schema.optional(WorkScopeId),
+  workScope: Schema.optional(WorkScope),
   gaps: Schema.Array(CoverageGap),
   masking: Schema.Array(MaskedRange),
   chunks: Schema.Array(SourceChunkManifest),
   contentDigest: ContentDigest,
   byteLength: NonNegativeInt,
-});
+}).check(
+  Schema.makeFilter(
+    (manifest) =>
+      manifest.workScope === undefined ||
+      (manifest.workScopeId === manifest.workScope.workScopeId &&
+        manifest.sharedProjectId === manifest.workScope.sharedProjectId &&
+        manifest.origin.environmentId === manifest.workScope.environmentId &&
+        (manifest.origin._tag !== "capture" ||
+          manifest.origin.threadId === manifest.workScope.threadId)),
+  ),
+);
 export type SourceUnitManifest = typeof SourceUnitManifest.Type;
 
 export const PlanItem = Schema.Struct({ key: PlanItemKey, text: TrimmedNonEmptyString });
@@ -272,8 +319,6 @@ export const SharedRecordKind = Schema.Literals([
   "review-item",
 ]);
 export type SharedRecordKind = typeof SharedRecordKind.Type;
-type SameMembers<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-export const recordKindsMatchBodies: SameMembers<SharedRecordKind, SharedRecordBody["_tag"]> = true;
 
 export const RecordAuthor = Schema.Union([
   Schema.TaggedStruct("user", { accountId: AccountId }),
@@ -327,6 +372,8 @@ export const ProviderRootGrant = Schema.Struct({
   kind: ProviderRootKind,
   canonicalPath: TrimmedNonEmptyString,
   originLabel: TrimmedNonEmptyString,
+  layout: Schema.optional(Schema.Literals(["home", "memory", "plans", "markdown"])),
+  markdownKind: Schema.optional(Schema.Literals(["memory", "plan"])),
   state: Schema.Literals(["active", "revoked"]),
 });
 export type ProviderRootGrant = typeof ProviderRootGrant.Type;
@@ -366,7 +413,16 @@ export type DistillProfile = typeof DistillProfile.Type;
 
 export const RoutineSchedule = Schema.Struct({
   localTime: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
-  timeZone: TrimmedNonEmptyString,
+  timeZone: TrimmedNonEmptyString.check(
+    Schema.makeFilter((timeZone) => {
+      try {
+        const formatter = new Intl.DateTimeFormat("en", { timeZone });
+        return formatter.resolvedOptions().timeZone.length > 0;
+      } catch {
+        return false;
+      }
+    }),
+  ),
 });
 export type RoutineSchedule = typeof RoutineSchedule.Type;
 
@@ -457,6 +513,29 @@ export const RunState = Schema.Union([
 ]);
 export type RunState = typeof RunState.Type;
 
+export const InputOutcome = Schema.Struct({
+  input: EvidenceRef,
+  outcome: Schema.Literals(["processed", "failed", "ineligible", "cancelled"]),
+  reason: Schema.optional(
+    Schema.Literals([
+      "generation-failed",
+      "deleted",
+      "suppressed",
+      "disabled",
+      "link-revoked",
+      "stale-revision",
+      "unavailable",
+      "budget",
+      "runtime-origin",
+      "echo-origin",
+      "invalid-output",
+      "timeout",
+      "output-too-large",
+    ]),
+  ),
+});
+export type InputOutcome = typeof InputOutcome.Type;
+
 export const DayDreamRun = Schema.Struct({
   runId: DayDreamRunId,
   purpose: RunPurpose,
@@ -464,14 +543,9 @@ export const DayDreamRun = Schema.Struct({
   state: RunState,
   inputCount: NonNegativeInt,
   joinedRequests: NonNegativeInt,
+  inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
 });
 export type DayDreamRun = typeof DayDreamRun.Type;
-
-export const InputOutcome = Schema.Struct({
-  input: EvidenceRef,
-  outcome: Schema.Literals(["processed", "failed", "ineligible", "cancelled"]),
-});
-export type InputOutcome = typeof InputOutcome.Type;
 
 export const ImportSelection = Schema.Struct({
   artifactKey: ArtifactKey,
@@ -485,6 +559,7 @@ export type ImportSelection = typeof ImportSelection.Type;
 export const ImportGrant = Schema.Struct({
   importGrantId: ImportGrantId,
   environmentId: EnvironmentId,
+  bindingId: BindingId,
   previewId: ImportPreviewId,
   rootId: ProviderRootId,
   sharedProjectId: SharedProjectId,
@@ -507,7 +582,8 @@ export type AgentProposer = typeof AgentProposer.Type;
  * Agents and routines can store one of these only as a pending `ControlRequest`.
  */
 export const UserControlCommand = Schema.Union([
-  Schema.TaggedStruct("enable-shared-context", {}),
+  Schema.TaggedStruct("enable-shared-context", { limitBytes: PositiveInt }),
+  Schema.TaggedStruct("set-storage-limit", { limitBytes: PositiveInt }),
   Schema.TaggedStruct("create-shared-project", { name: TrimmedNonEmptyString }),
   Schema.TaggedStruct("confirm-project-link", {
     environmentId: EnvironmentId,
@@ -559,6 +635,8 @@ export const UserControlCommand = Schema.Union([
     kind: ProviderRootKind,
     canonicalPath: TrimmedNonEmptyString,
     originLabel: TrimmedNonEmptyString,
+    layout: ProviderRootGrant.fields.layout,
+    markdownKind: ProviderRootGrant.fields.markdownKind,
     enabled: Schema.Boolean,
   }),
   Schema.TaggedStruct("authorize-import", {
@@ -599,10 +677,15 @@ export const EntityRef = Schema.Union([
 ]);
 export type EntityRef = typeof EntityRef.Type;
 
-export const ChangeEntry = Schema.Struct({ revision: AccountRevision, ref: EntityRef });
+export const ChangeEntry = Schema.Struct({
+  revision: AccountRevision,
+  changeId: ChangeId,
+  ref: EntityRef,
+});
 export type ChangeEntry = typeof ChangeEntry.Type;
 
 export const ControlRejection = Schema.Literals([
+  "capacity",
   "not-enabled",
   "not-found",
   "stale-preview",
@@ -613,6 +696,7 @@ export const ControlRejection = Schema.Literals([
   "unqualified-profile",
   "invalid-schedule",
   "root-not-granted",
+  "idempotency-conflict",
 ]);
 export type ControlRejection = typeof ControlRejection.Type;
 
@@ -632,6 +716,7 @@ export const ControlEnvelope = Schema.Struct({
 export type ControlEnvelope = typeof ControlEnvelope.Type;
 
 export const ControlReceipt = Schema.Struct({
+  actor: AccountId,
   accountRevision: AccountRevision,
   outcome: ControlOutcome,
 });
@@ -701,6 +786,14 @@ export type SourceBody = typeof SourceBody.Type;
 
 export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("overview", {}),
+  Schema.TaggedStruct("record", { recordId: RecordId }),
+  Schema.TaggedStruct("run", { runId: DayDreamRunId }),
+  Schema.TaggedStruct("import-grants", {
+    environmentId: Schema.NullOr(EnvironmentId),
+    after: Schema.NullOr(ImportGrantId),
+    limit: PositiveInt,
+    previewId: Schema.optional(ImportPreviewId),
+  }),
   Schema.TaggedStruct("records", {
     sharedProjectId: Schema.NullOr(SharedProjectId),
     kinds: Schema.Array(SharedRecordKind),
@@ -717,7 +810,14 @@ export const AccountQueryEnvelope = Schema.Struct({ query: AccountQuery });
 export type AccountQueryEnvelope = typeof AccountQueryEnvelope.Type;
 
 export const AccountQueryResult = Schema.Union([
+  Schema.TaggedStruct("not-found", {}),
   Schema.TaggedStruct("overview", { overview: AccountOverview }),
+  Schema.TaggedStruct("run", { run: DayDreamRun }),
+  Schema.TaggedStruct("record", { record: SharedRecord }),
+  Schema.TaggedStruct("import-grants", {
+    grants: Schema.Array(ImportGrant),
+    next: Schema.NullOr(ImportGrantId),
+  }),
   Schema.TaggedStruct("records", {
     records: Schema.Array(SharedRecord),
     next: Schema.NullOr(RecordId),
@@ -822,7 +922,7 @@ export const PublicationReceipt = Schema.Struct({
 export type PublicationReceipt = typeof PublicationReceipt.Type;
 
 export const StagedChunk = Schema.Struct({
-  sourceUnitId: SourceUnitId,
+  manifest: SourceUnitManifest,
   index: NonNegativeInt,
   digest: ContentDigest,
   base64: Schema.String,
@@ -840,24 +940,36 @@ export const PullResult = Schema.Union([
     epoch: SyncEpoch,
     entries: Schema.Array(ChangeEntry),
     through: AccountRevision,
+    throughChangeId: Schema.NullOr(ChangeId),
     head: AccountRevision,
+    headChangeId: Schema.NullOr(ChangeId),
   }),
   Schema.TaggedStruct("snapshot-required", {
     epoch: SyncEpoch,
-    reason: Schema.Literals(["no-cursor", "epoch-changed", "below-log-floor"]),
+    reason: Schema.Literals([
+      "no-cursor",
+      "epoch-changed",
+      "below-log-floor",
+      "revision-too-large",
+    ]),
   }),
 ]);
 export type PullResult = typeof PullResult.Type;
 
-export const SnapshotRequest = Schema.Struct({
-  after: Schema.NullOr(EntityRef),
-  limit: PositiveInt,
-});
+export const SnapshotRequest = Schema.Union([
+  Schema.Struct({
+    after: Schema.Null,
+    position: Schema.optional(SyncCursor),
+    limit: PositiveInt,
+  }),
+  Schema.Struct({ after: EntityRef, position: SyncCursor, limit: PositiveInt }),
+]);
 export type SnapshotRequest = typeof SnapshotRequest.Type;
 
 export const SnapshotPage = Schema.Struct({
   epoch: SyncEpoch,
   revision: AccountRevision,
+  changeId: Schema.NullOr(ChangeId),
   refs: Schema.Array(EntityRef),
   nextAfter: Schema.NullOr(EntityRef),
 });
@@ -889,16 +1001,20 @@ export type HydratedEntity = typeof HydratedEntity.Type;
 
 export const HydrateResult = Schema.Struct({
   revision: AccountRevision,
-  entities: Schema.Array(HydratedEntity),
+  epoch: SyncEpoch,
+  changeId: Schema.NullOr(ChangeId),
+  entities: Schema.Array(Schema.Struct({ changedAt: AccountRevision, entity: HydratedEntity })),
 });
 export type HydrateResult = typeof HydrateResult.Type;
 
 export const BindingView = Schema.Struct({
   accountId: AccountId,
   environmentId: EnvironmentId,
+  bindingId: BindingId,
   enabled: Schema.Boolean,
   epoch: SyncEpoch,
   head: AccountRevision,
+  headChangeId: Schema.NullOr(ChangeId),
 });
 export type BindingView = typeof BindingView.Type;
 
@@ -906,6 +1022,8 @@ export const DistillOffer = Schema.Struct({
   driver: ProviderDriverKind,
   model: TrimmedNonEmptyString,
   enforced: Schema.Array(DistillRestriction),
+  bounds: DistillBounds,
+  qualification: DistillQualification,
 });
 export type DistillOffer = typeof DistillOffer.Type;
 
@@ -921,6 +1039,7 @@ export const ClaimResult = Schema.Union([
     claimEpoch: ClaimEpoch,
     leaseExpiresAt: IsoDateTime,
     inputs: Schema.Array(EvidenceRef),
+    contextRecords: Schema.Array(SharedRecord),
   }),
   Schema.TaggedStruct("nothing-due", {}),
   Schema.TaggedStruct("held-by-other", { runId: DayDreamRunId }),

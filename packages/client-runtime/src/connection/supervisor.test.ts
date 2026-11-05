@@ -1181,6 +1181,8 @@ describe("EnvironmentSupervisor", () => {
       });
       const unused = () => Effect.die("Unexpected relay operation.");
       const relay = ManagedRelay.ManagedRelayClient.of({
+        sharedContextControl: () => Effect.die("unused"),
+        sharedContextQuery: () => Effect.die("unused"),
         relayUrl: "https://relay.example.test",
         listEnvironments: unused,
         listDevices: unused,

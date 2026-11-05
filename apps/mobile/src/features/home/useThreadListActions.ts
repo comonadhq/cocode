@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import * as ThreadUndo from "@cocode/client-runtime/state/thread-undo";
@@ -177,7 +178,7 @@ function confirmThreadDeletion(
 ) {
   if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
   const title = "Delete thread?";
-  const message = `“${thread.title}” will be permanently deleted, including its terminal history.`;
+  const message = `“${thread.title}” will be permanently deleted, including its terminal history.\n${LOCAL_DELETION_NOTICE}`;
   Dialog.confirm({
     title,
     message,

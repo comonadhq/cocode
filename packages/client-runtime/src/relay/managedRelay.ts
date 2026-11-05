@@ -44,6 +44,14 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import type {
+  AccountQuery,
+  AccountQueryResult,
+  ControlReceipt,
+  IdempotencyKey,
+  UserControlCommand,
+} from "@cocode/contracts/sharedContext";
+import { SharedContextRecoveryHoldError } from "@cocode/contracts/sharedContextRelay";
 
 export interface ManagedRelayDpopProofInput {
   readonly method: HttpMethod.HttpMethod;
@@ -113,6 +121,8 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay mobile device unregistration",
   "Relay Live Activity registration",
   "Relay agent activity snapshot",
+  "Shared context control",
+  "Shared context query",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -154,6 +164,43 @@ export class ManagedRelayRequestFailedError extends Schema.TaggedError<ManagedRe
   override get message(): string {
     const message = `Could not ${this.action}.`;
     return this.transportFailed ? `${message} ${NETWORK_BLOCKING_HINT}` : message;
+  }
+}
+
+export const SharedContextAccountFailure = Schema.Literals([
+  "sign-in-required",
+  "relay-unreachable",
+  "recovery-hold",
+  "relay-failed",
+  "unavailable",
+]);
+export type SharedContextAccountFailure = typeof SharedContextAccountFailure.Type;
+
+export class ManagedRelaySharedContextError extends Schema.TaggedError<ManagedRelaySharedContextError>()(
+  "ManagedRelaySharedContextError",
+  {
+    operation: Schema.Literals(["control", "query"]),
+    failure: SharedContextAccountFailure,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    switch (this.failure) {
+      case "sign-in-required":
+        return "Sign in again to use shared context.";
+      case "relay-unreachable":
+        return "Shared context could not connect. Try again.";
+      case "recovery-hold":
+        return "Shared context is paused while account data is checked.";
+      case "relay-failed":
+        return "Shared context could not complete this request. Try again.";
+      case "unavailable":
+        return "Shared context is not available yet. Update CoCode and try again.";
+      default: {
+        const unhandled: never = this.failure;
+        return unhandled;
+      }
+    }
   }
 }
 
@@ -206,6 +253,13 @@ export const ManagedRelayClientError = Schema.Union([
 ]);
 export type ManagedRelayClientError = typeof ManagedRelayClientError.Type;
 
+export const SharedContextAccountClientError = Schema.Union([
+  ManagedRelaySharedContextError,
+  ManagedRelayUrlInvalidError,
+  ManagedRelayRequestTimeoutError,
+]);
+export type SharedContextAccountClientError = typeof SharedContextAccountClientError.Type;
+
 type RelayHttpRequestError =
   | RelayProtectedErrorType
   | HttpClientError.HttpClientError
@@ -255,6 +309,15 @@ export class ManagedRelayClient extends Context.Service<
   ManagedRelayClient,
   {
     readonly relayUrl: string;
+    readonly sharedContextControl: (input: {
+      readonly userAccessToken: string;
+      readonly idempotencyKey: IdempotencyKey;
+      readonly command: UserControlCommand;
+    }) => Effect.Effect<ControlReceipt, SharedContextAccountClientError>;
+    readonly sharedContextQuery: (input: {
+      readonly userAccessToken: string;
+      readonly query: AccountQuery;
+    }) => Effect.Effect<AccountQueryResult, SharedContextAccountClientError>;
     readonly listEnvironments: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
@@ -305,6 +368,26 @@ export class ManagedRelayClient extends Context.Service<
 
 const isRelayProtectedError = Schema.is(RelayProtectedError);
 
+const sharedContextError =
+  (operation: "control" | "query") =>
+  (
+    cause: RelayHttpRequestError | SharedContextRecoveryHoldError,
+  ): ManagedRelaySharedContextError => {
+    const failure =
+      cause._tag === "RelayAuthInvalidError"
+        ? "sign-in-required"
+        : cause._tag === "SharedContextRecoveryHoldError"
+          ? "recovery-hold"
+          : HttpClientError.isHttpClientError(cause)
+            ? cause.response?.status === 404 || cause.response?.status === 501
+              ? "unavailable"
+              : cause.reason._tag === "TransportError"
+                ? "relay-unreachable"
+                : "relay-failed"
+            : "relay-failed";
+    return new ManagedRelaySharedContextError({ operation, failure, cause });
+  };
+
 const TRACEPARENT_TRACE_ID = /^[\da-f]{2}-([\da-f]{32})-[\da-f]{16}-[\da-f]{2}$/i;
 
 function untypedResponseFields(cause: RelayHttpRequestError) {
@@ -346,7 +429,7 @@ function isRejectedDpopAccessToken(error: ManagedRelayClientError): boolean {
 export function timeoutRelayRequest(activity: ManagedRelayRequestActivity) {
   return <A, E, R>(
     effect: Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, E | ManagedRelayClientError, R> =>
+  ): Effect.Effect<A, E | ManagedRelayRequestTimeoutError, R> =>
     effect.pipe(
       Effect.timeoutOption(Duration.millis(MANAGED_RELAY_REQUEST_TIMEOUT_MS)),
       Effect.flatMap(
@@ -420,6 +503,8 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     });
   return ManagedRelayClient.of({
     relayUrl,
+    sharedContextControl: unavailable("clientRuntime.managedRelay.sharedContextControl"),
+    sharedContextQuery: unavailable("clientRuntime.managedRelay.sharedContextQuery"),
     listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
     createEnvironmentLinkChallenge: unavailable(
@@ -719,6 +804,29 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   return ManagedRelayClient.of({
     relayUrl,
+    sharedContextControl: Effect.fn("clientRuntime.managedRelay.sharedContextControl")(
+      function* (input) {
+        return yield* client.sharedContextAccount
+          .control({
+            headers: bearerHeaders(input.userAccessToken),
+            payload: { idempotencyKey: input.idempotencyKey, command: input.command },
+          })
+          .pipe(
+            Effect.mapError(sharedContextError("control")),
+            timeoutRelayRequest("Shared context control"),
+          );
+      },
+    ),
+    sharedContextQuery: Effect.fn("clientRuntime.managedRelay.sharedContextQuery")(
+      function* (input) {
+        return yield* client.sharedContextAccount
+          .query({ headers: bearerHeaders(input.userAccessToken), payload: { query: input.query } })
+          .pipe(
+            Effect.mapError(sharedContextError("query")),
+            timeoutRelayRequest("Shared context query"),
+          );
+      },
+    ),
     listEnvironments: Effect.fnUntraced(function* (input) {
       return yield* client.client
         .listEnvironments({ headers: bearerHeaders(input.clerkToken) })

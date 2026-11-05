@@ -267,13 +267,17 @@ describe("thread action permissions", () => {
   );
 
   it.each(["confirmAndDeleteThread", "confirmAndUnpinThread"] as const)(
-    "%s rechecks after the confirmation",
+    "[control:sc-localdelete-entry-points] %s rechecks after the confirmation",
     async (action) => {
       state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
       const confirmation = deferred<boolean>();
       state.confirm.mockReturnValue(confirmation.promise);
       const result = useThreadActions()[action](target);
       expect(state.confirm).toHaveBeenCalledOnce();
+      if (action === "confirmAndDeleteThread")
+        expect(state.confirm.mock.calls[0]?.[0]).toContain(
+          "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+        );
       state.scopes.get(secondary)!.clear();
       confirmation.resolve(true);
       await result;

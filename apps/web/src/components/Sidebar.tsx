@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@cocode/contracts";
 import type { EnvironmentServerConfig } from "@cocode/client-runtime/connection";
@@ -2334,6 +2335,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             [
               `Delete ${count} thread${count === 1 ? "" : "s"}?`,
               "This permanently clears conversation history for these threads.",
+              LOCAL_DELETION_NOTICE,
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -2698,6 +2700,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   [
                     `Delete thread "${thread.title}"?`,
                     "This permanently clears conversation history for this thread.",
+                    LOCAL_DELETION_NOTICE,
                   ].join("\n"),
                   { variant: "destructive" },
                 ),

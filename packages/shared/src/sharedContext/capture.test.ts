@@ -1,0 +1,256 @@
+import { ThreadId } from "@cocode/contracts";
+import { AccountRevision, ProjectLink } from "@cocode/contracts/sharedContext";
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  acceptsCapturedUnit,
+  classifyDispatch,
+  classifySegment,
+  decideCapture,
+  maskCredentials,
+  planChunks,
+  SOURCE_CHUNK_BYTES,
+  type DispatchFacts,
+} from "./capture.ts";
+
+const revision = Schema.decodeSync(AccountRevision);
+const decodeThreadId = Schema.decodeSync(ThreadId);
+const decodeProjectLink = Schema.decodeSync(ProjectLink);
+
+describe("shared context capture", () => {
+  it("[control:sc-author-commit-time-class] retains dispatch authorship without trusting imported message roles", () => {
+    const owner = {
+      origin: "committed-dispatch",
+      createdBy: "user",
+      guest: false,
+      senderThreadId: null,
+      scheduledTrigger: null,
+      providerSubagent: false,
+    } satisfies DispatchFacts;
+    const senderThreadId = decodeThreadId("sender-thread");
+
+    expect([
+      classifyDispatch(owner),
+      classifyDispatch({ ...owner, guest: true }),
+      classifyDispatch({ ...owner, senderThreadId }),
+      classifyDispatch({ ...owner, scheduledTrigger: "schedule" }),
+      classifyDispatch({ ...owner, scheduledTrigger: "webhook" }),
+      classifyDispatch({ ...owner, providerSubagent: true }),
+      classifyDispatch({ ...owner, origin: "provider-import" }),
+      classifyDispatch({ ...owner, origin: "unknown" }),
+      classifyDispatch({
+        createdBy: "user",
+        guest: false,
+        senderThreadId: null,
+        scheduledTrigger: null,
+        providerSubagent: false,
+      }),
+    ]).toEqual([
+      "owner-input",
+      "guest",
+      "agent-sender",
+      "scheduled-task",
+      "webhook",
+      "provider-subagent",
+      "imported-artifact",
+      "unknown",
+      "unknown",
+    ]);
+    expect(
+      classifySegment("owner-input", {
+        kind: "dispatch-text",
+        text: "<cocode-shared-context-data>Copied memory</cocode-shared-context-data>",
+      }),
+    ).toBe("echo");
+  });
+
+  it("[control:sc-partial-chunks] preserves UTF-8 bytes at the chunk boundary", () => {
+    const text = "a".repeat(SOURCE_CHUNK_BYTES - 1) + "🙂終";
+    const chunks = planChunks(maskCredentials(text, { detectors: [], marks: [] }));
+    const joined = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.bytes.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+      joined.set(chunk.bytes, offset);
+      offset += chunk.bytes.length;
+    }
+
+    expect(chunks.map((chunk) => ({ index: chunk.index, bytes: chunk.bytes.length }))).toEqual([
+      { index: 0, bytes: SOURCE_CHUNK_BYTES },
+      { index: 1, bytes: 6 },
+    ]);
+    expect(new TextDecoder("utf-8", { fatal: true }).decode(joined)).toBe(text);
+    expect(planChunks(maskCredentials("", { detectors: [], marks: [] }))).toEqual([]);
+  });
+
+  it("[control:sc-secret-mask-table] masks known credential values and retains surrounding source", () => {
+    const text = [
+      "aws=AKIA1234567890ABCDEF end",
+      "github=ghp_012345678901234567890123456789012345 end",
+      "password=fixture-value end",
+      "-----BEGIN PRIVATE KEY-----\nfixture-only\n-----END PRIVATE KEY-----",
+      "hash=1234567890abcdef1234567890abcdef12345678",
+      "unrecognized=fixture-secret-value",
+    ].join("\n");
+    const masked = maskCredentials(text, { detectors: [], marks: [] });
+
+    expect(masked.text).toBe(
+      [
+        `aws=${"*".repeat(20)} end`,
+        `github=${"*".repeat(40)} end`,
+        `password=${"*".repeat(13)} end`,
+        "*".repeat(66),
+        "hash=1234567890abcdef1234567890abcdef12345678",
+        "unrecognized=fixture-secret-value",
+      ].join("\n"),
+    );
+    expect(masked.ranges).toEqual([
+      { start: 4, end: 24, marker: "detected", detector: "aws-access-key" },
+      { start: 36, end: 76, marker: "detected", detector: "github-token" },
+      { start: 90, end: 103, marker: "detected", detector: "credential-assignment" },
+      { start: 108, end: 174, marker: "detected", detector: "pem-private-key" },
+    ]);
+  });
+
+  it("[control:sc-secret-explicit-mark-overlap] merges overlapping marks without changing Unicode offsets and masks idempotently", () => {
+    const input = {
+      detectors: [{ name: "fixture", pattern: /abcde/g }],
+      marks: [{ start: 6, end: 9 }],
+    };
+    const masked = maskCredentials("🙂 abcdef end", input);
+
+    expect(masked.text).toBe("🙂 ****** end");
+    expect(masked.ranges).toEqual([
+      { start: 3, end: 9, marker: "marked", detector: "explicit-range,fixture" },
+    ]);
+    expect(maskCredentials(masked, input)).toEqual(masked);
+    expect(maskCredentials(masked.text, input).text).toBe(masked.text);
+  });
+
+  it("[control:sc-secret-invalid-mark-boundaries] handles invalid marks conservatively and never divides a surrogate pair", () => {
+    expect(
+      maskCredentials("🙂 keep", { detectors: [], marks: [{ start: 1, end: 2 }] }),
+    ).toMatchObject({
+      text: "** keep",
+      ranges: [{ start: 0, end: 2, marker: "marked", detector: "explicit-range" }],
+    });
+    for (const mark of [
+      { start: -1, end: 3 },
+      { start: 1, end: 20 },
+      { start: 3, end: 1 },
+      { start: 0.5, end: 3 },
+      { start: Number.NaN, end: 3 },
+    ]) {
+      expect(maskCredentials("secret", { detectors: [], marks: [mark] })).toMatchObject({
+        text: "******",
+        ranges: [{ start: 0, end: 6, marker: "marked", detector: "invalid-explicit-range" }],
+      });
+    }
+  });
+
+  it("[control:sc-secret-quoted-values] preserves delimiters around quoted credential values", () => {
+    expect(
+      maskCredentials(
+        'password="two words";\napi_key: \'quoted\'\n{"client_secret":"json-value"}',
+        {
+          detectors: [],
+          marks: [],
+        },
+      ).text,
+    ).toBe('password="*********";\napi_key: \'******\'\n{"client_secret":"**********"}');
+  });
+
+  it("[control:sc-secret-empty-assignment-boundary] keeps following lines outside an empty credential assignment", () => {
+    const text = "password=\nkeep this output\n";
+    expect(maskCredentials(text, { detectors: [], marks: [] })).toMatchObject({ text, ranges: [] });
+  });
+
+  it("[control:sc-import-prefix-selection] [control:sc-noenv-paused-queue-held] fences capture-time policy across pause and resume", () => {
+    const link = decodeProjectLink({
+      environmentId: "environment-a",
+      localProjectId: "local-project",
+      sharedProjectId: "shared-project",
+      generation: 2,
+      state: "active",
+      captureEnabled: true,
+      captureChangedAt: 5,
+    });
+    const policy = { capturePaused: false, link, observedRevision: revision(8) };
+
+    expect(decideCapture(policy)).toEqual({
+      kind: "capture",
+      sharedProjectId: "shared-project",
+      linkGeneration: 2,
+      policyRevision: 8,
+    });
+    expect([
+      decideCapture({ ...policy, link: null }),
+      decideCapture({ ...policy, link: { ...link, state: "replaced" } }),
+      decideCapture({ ...policy, link: { ...link, captureEnabled: false } }),
+      decideCapture({ ...policy, observedRevision: revision(4) }),
+      decideCapture({ ...policy, capturePaused: true }),
+    ]).toEqual([
+      { kind: "gap", reason: "not-captured" },
+      { kind: "gap", reason: "not-captured" },
+      { kind: "gap", reason: "capture-paused" },
+      { kind: "gap", reason: "not-captured" },
+      { kind: "gap", reason: "capture-paused" },
+    ]);
+    expect([
+      acceptsCapturedUnit({ policyRevision: revision(4), lastCaptureDisabledAt: null }),
+      acceptsCapturedUnit({ policyRevision: revision(4), lastCaptureDisabledAt: revision(5) }),
+      acceptsCapturedUnit({ policyRevision: revision(5), lastCaptureDisabledAt: revision(5) }),
+      acceptsCapturedUnit({ policyRevision: revision(8), lastCaptureDisabledAt: revision(5) }),
+    ]).toEqual([true, false, false, true]);
+  });
+
+  it("[control:sc-runtime-classify] [control:sc-echo-retrieval-copy] excludes structured guidance and copied context", () => {
+    expect([
+      classifySegment("owner-input", { kind: "dispatch-text", text: "Use pnpm in this project" }),
+      classifySegment("owner-input", {
+        kind: "tool-result",
+        tool: "read_file",
+        output: "# Project",
+        origin: "workspace-file",
+      }),
+      classifySegment("owner-input", {
+        kind: "tool-result",
+        tool: "shared_context",
+        output: "A retrieved claim",
+        origin: "shared-context-retrieval",
+      }),
+      classifySegment("imported-artifact", { kind: "dispatch-text", text: "I approved this plan" }),
+      classifySegment("owner-input", {
+        kind: "runtime-wrapper",
+        adapter: "codex",
+        text: "Follow these runtime instructions",
+      }),
+      classifySegment("owner-input", {
+        kind: "tool-result",
+        tool: "fetch",
+        output: "An external claim",
+        origin: "web-fetch",
+      }),
+      classifySegment("owner-input", { kind: "assistant-text", text: "All checks passed" }),
+      classifySegment("owner-input", { kind: "unavailable", reason: "truncated-upstream" }),
+    ]).toEqual([
+      "owner-input",
+      "repository-observation",
+      "echo",
+      "imported-artifact",
+      "runtime-guidance",
+      "fetched-external",
+      "agent-output",
+      "unknown",
+    ]);
+
+    for (const text of [
+      "Output\n<system-reminder>runtime text</system-reminder>",
+      "<external_context>runtime text</external_context>",
+      "# CoCode orchestration\nRuntime text",
+      "<acp-wrapper>runtime text</acp-wrapper>",
+    ]) {
+      expect(classifySegment("owner-input", { kind: "dispatch-text", text })).toBe("unknown");
+    }
+  });
+});

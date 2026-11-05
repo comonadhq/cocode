@@ -273,6 +273,7 @@ export const layer: Layer.Layer<
         return yield* decodeDomainEvent(
           compactUndefined({
             id: eventId,
+            sourceOrigin: "provider",
             type: payloadInput.type,
             threadId,
             runId: payloadInput.runId ?? input.runId,

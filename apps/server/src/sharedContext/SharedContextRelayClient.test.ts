@@ -1,0 +1,268 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import type { EnvironmentId } from "@cocode/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import {
+  CLOUD_LINKED_USER_ID,
+  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+  RELAY_URL_SECRET,
+} from "../cloud/config.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SharedContextRelayClient from "./SharedContextRelayClient.ts";
+
+interface Request {
+  readonly url: string;
+  readonly authorization: string | null;
+  readonly environmentId: EnvironmentId;
+}
+const layerFor = (
+  respond: (
+    request: Request,
+    secrets: ServerSecretStore.ServerSecretStore["Service"],
+  ) => Promise<Response>,
+) => {
+  const dependencies = Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity).pipe(
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-shared-relay-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  const transport = Layer.effect(
+    FetchHttpClient.Fetch,
+    Effect.gen(function* () {
+      const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const environmentId = yield* environment.getEnvironmentId;
+      return Object.assign(
+        (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: Parameters<typeof globalThis.fetch>[1],
+        ) =>
+          respond(
+            {
+              url: String(input),
+              authorization: new Headers(init?.headers).get("authorization"),
+              environmentId,
+            },
+            secrets,
+          ),
+        { preconnect: () => {} },
+      );
+    }),
+  );
+  return SharedContextRelayClient.layer.pipe(
+    Layer.provideMerge(transport),
+    Layer.provideMerge(dependencies),
+  );
+};
+
+it.effect(
+  "reads the current relay credential for each call and trusts the verified binding account [control:sc-binding-request-credential]",
+  () => {
+    const calls: { readonly url: string; readonly authorization: string | null }[] = [];
+    const testLayer = layerFor(({ url, authorization, environmentId }) => {
+      calls.push({ url, authorization });
+      return Promise.resolve(
+        Response.json({
+          accountId: url.startsWith("https://relay-two.example.test")
+            ? "verified-two"
+            : "verified-one",
+          environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 0,
+          headChangeId: null,
+        }),
+      );
+    });
+    return Effect.gen(function* () {
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+      const bytes = (value: string) => new TextEncoder().encode(value);
+      yield* secrets.set(CLOUD_LINKED_USER_ID, bytes("unverified-local-user"));
+      yield* secrets.set(RELAY_URL_SECRET, bytes("https://relay-one.example.test"));
+      yield* secrets.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, bytes("fixture-credential-one"));
+      const first = yield* relay.binding;
+      yield* secrets.set(RELAY_URL_SECRET, bytes("https://relay-two.example.test"));
+      yield* secrets.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, bytes("fixture-credential-two"));
+      const second = yield* relay.binding;
+      expect([first.accountId, second.accountId]).toEqual(["verified-one", "verified-two"]);
+      expect(calls).toEqual([
+        {
+          url: "https://relay-one.example.test/v1/shared-context/environment/binding",
+          authorization: "Bearer fixture-credential-one",
+        },
+        {
+          url: "https://relay-two.example.test/v1/shared-context/environment/binding",
+          authorization: "Bearer fixture-credential-two",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer));
+  },
+);
+
+it.effect(
+  "keeps authority and publication failures distinct without credential-bearing causes [control:sc-switch-typed-relay-failures]",
+  () => {
+    const cases: ReadonlyArray<{ readonly status: number; readonly body: unknown }> = [
+      {
+        status: 403,
+        body: {
+          _tag: "SharedContextBindingRevokedError",
+          code: "binding_revoked",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 403,
+        body: {
+          _tag: "SharedContextRelinkRequiredError",
+          code: "relink_required",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 503,
+        body: {
+          _tag: "SharedContextRecoveryHoldError",
+          code: "recovery_hold",
+          reason: "restore-epoch-unverified",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 409,
+        body: {
+          _tag: "SharedContextNotEnabledError",
+          code: "shared_context_not_enabled",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 409,
+        body: {
+          _tag: "SharedContextSnapshotChangedError",
+          code: "snapshot_changed",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 409,
+        body: {
+          _tag: "SharedContextUploadRejectedError",
+          code: "upload_rejected",
+          reason: "policy",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 409,
+        body: {
+          _tag: "SharedContextUploadRejectedError",
+          code: "upload_rejected",
+          reason: "capacity",
+          traceId: "trace",
+        },
+      },
+      {
+        status: 409,
+        body: {
+          _tag: "SharedContextUploadRejectedError",
+          code: "upload_rejected",
+          reason: "integrity",
+          traceId: "trace",
+        },
+      },
+      { status: 200, body: { malformed: true } },
+    ];
+    let index = 0;
+    const testLayer = layerFor(() => {
+      const current = cases[index++];
+      return current === undefined
+        ? Promise.reject(new Error("Transport failed with Bearer fixture-secret"))
+        : Promise.resolve(Response.json(current.body, { status: current.status }));
+    });
+    return Effect.gen(function* () {
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+      yield* secrets.set(RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test"));
+      yield* secrets.set(
+        RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+        new TextEncoder().encode("fixture-secret"),
+      );
+      const results: { readonly failure: string; readonly causePresent: boolean }[] = [];
+      for (let item = 0; item <= cases.length; item += 1) {
+        const error = yield* relay.binding.pipe(Effect.flip);
+        results.push({ failure: error.failure, causePresent: Object.hasOwn(error, "cause") });
+      }
+      expect(results).toEqual([
+        { failure: "authority-revoked", causePresent: false },
+        { failure: "relink-required", causePresent: false },
+        { failure: "recovery-hold", causePresent: false },
+        { failure: "not-enabled", causePresent: false },
+        { failure: "snapshot-changed", causePresent: false },
+        { failure: "policy", causePresent: false },
+        { failure: "capacity", causePresent: false },
+        { failure: "integrity", causePresent: false },
+        { failure: "protocol-error", causePresent: false },
+        { failure: "relay-unreachable", causePresent: false },
+      ]);
+    }).pipe(Effect.provide(testLayer));
+  },
+);
+
+it.effect(
+  "refuses an old-account response after its local credential changes [control:sc-switch-old-response]",
+  () =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<Request>();
+      const response = Promise.withResolvers<Response>();
+      const testLayer = layerFor((request) => {
+        Queue.offerUnsafe(requests, request);
+        return response.promise;
+      });
+      yield* Effect.gen(function* () {
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+        yield* secrets.set(
+          RELAY_URL_SECRET,
+          new TextEncoder().encode("https://relay.example.test"),
+        );
+        yield* secrets.set(
+          RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+          new TextEncoder().encode("fixture-old-credential"),
+        );
+        const pending = yield* relay.binding.pipe(
+          Effect.match({
+            onSuccess: (binding) => ({ kind: "binding", accountId: binding.accountId }),
+            onFailure: (error) => ({ kind: "error", failure: error.failure }),
+          }),
+          Effect.forkChild,
+        );
+        const received = yield* Queue.take(requests);
+        yield* secrets.set(
+          RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+          new TextEncoder().encode("fixture-new-credential"),
+        );
+        response.resolve(
+          Response.json({
+            accountId: "old-account",
+            environmentId: received.environmentId,
+            bindingId: "old-binding",
+            enabled: true,
+            epoch: 1,
+            head: 0,
+            headChangeId: null,
+          }),
+        );
+        const outcome = yield* Fiber.join(pending);
+        expect(outcome).toEqual({ kind: "error", failure: "connection-changed" });
+      }).pipe(Effect.provide(testLayer));
+    }),
+);

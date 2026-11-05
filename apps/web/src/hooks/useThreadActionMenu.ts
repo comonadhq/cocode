@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
@@ -328,6 +329,7 @@ export function useThreadActionMenu(input: {
                 [
                   `Delete thread "${thread.title}"?`,
                   "This permanently clears conversation history for this thread.",
+                  LOCAL_DELETION_NOTICE,
                 ].join("\n"),
                 { variant: "destructive" },
               ),

@@ -88,10 +88,14 @@ interface ManagedAcpTerminal {
   readonly sessionId: string;
   readonly commandLine: string;
   readonly buffer: OutputBufferState;
-  readonly exit: Deferred.Deferred<EffectAcpSchema.WaitForTerminalExitResponse>;
+  readonly exit: Deferred.Deferred<
+    EffectAcpSchema.WaitForTerminalExitResponse,
+    EffectAcpErrors.AcpRequestError
+  >;
   readonly kill: Effect.Effect<void>;
   readonly dispose: Effect.Effect<void>;
   exitStatus: EffectAcpSchema.TerminalExitStatus | undefined;
+  captureFailure: EffectAcpErrors.AcpRequestError | undefined;
   released: boolean;
 }
 
@@ -121,6 +125,13 @@ export interface AcpClientTerminals {
 }
 
 export interface AcpClientTerminalsOptions {
+  readonly onOutput?: (input: {
+    readonly sessionId: string;
+    readonly terminalId: string;
+    readonly channel: "stdout" | "stderr";
+    readonly chunk: Uint8Array;
+    readonly final: boolean;
+  }) => Effect.Effect<void, EffectAcpErrors.AcpRequestError>;
   /** Devin sends shell source in command, rather than an executable plus args. */
   readonly shellCommands?: boolean | undefined;
   readonly defaultCwd: string;
@@ -265,28 +276,58 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
                 MAX_OUTPUT_BYTE_LIMIT,
               ),
             },
-            exit: yield* Deferred.make<EffectAcpSchema.WaitForTerminalExitResponse>(),
+            exit: yield* Deferred.make<
+              EffectAcpSchema.WaitForTerminalExitResponse,
+              EffectAcpErrors.AcpRequestError
+            >(),
             // The spawner only applies the command's forceKillAfter on scope close;
             // an explicit kill must pass it or a SIGTERM-ignoring command never exits.
             kill: child.kill({ forceKillAfter }).pipe(Effect.ignore),
             dispose: Scope.close(terminalScope, Exit.void).pipe(Effect.ignore),
             exitStatus: undefined,
+            captureFailure: undefined,
             released: false,
           };
           terminals.set(terminalId, record);
 
-          const pump = (stream: typeof child.stdout) =>
+          const pump = (stream: typeof child.stdout, channel: "stdout" | "stderr") =>
             stream.pipe(
               Stream.runForEach((chunk) =>
-                Effect.sync(() => {
+                Effect.gen(function* () {
+                  yield* (
+                    options.onOutput?.({
+                      sessionId: request.sessionId,
+                      terminalId,
+                      channel,
+                      chunk,
+                      final: false,
+                    }) ?? Effect.void
+                  );
                   appendOutput(record.buffer, chunk);
                   enforceTotalOutputLimit();
                 }),
               ),
-              Effect.ignore,
+              Effect.andThen(
+                () =>
+                  options.onOutput?.({
+                    sessionId: request.sessionId,
+                    terminalId,
+                    channel,
+                    chunk: new Uint8Array(0),
+                    final: true,
+                  }) ?? Effect.void,
+              ),
+              Effect.catch((cause) => {
+                const failure = terminalRequestError(
+                  "Could not preserve terminal source output.",
+                  cause,
+                );
+                record.captureFailure = failure;
+                return Deferred.fail(record.exit, failure).pipe(Effect.asVoid);
+              }),
             );
-          const stdoutPump = yield* Effect.forkDetach(pump(child.stdout));
-          const stderrPump = yield* Effect.forkDetach(pump(child.stderr));
+          const stdoutPump = yield* Effect.forkDetach(pump(child.stdout, "stdout"));
+          const stderrPump = yield* Effect.forkDetach(pump(child.stderr, "stderr"));
           yield* Effect.forkDetach(
             child.exitCode.pipe(
               Effect.match({
@@ -314,11 +355,15 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
 
   const output: AcpClientTerminals["output"] = (request) =>
     requireTerminal(request.sessionId, request.terminalId, "terminal/output").pipe(
-      Effect.map((terminal) => ({
-        output: readOutput(terminal.buffer),
-        truncated: terminal.buffer.truncated,
-        ...(terminal.exitStatus === undefined ? {} : { exitStatus: terminal.exitStatus }),
-      })),
+      Effect.flatMap((terminal) =>
+        terminal.captureFailure === undefined
+          ? Effect.succeed({
+              output: readOutput(terminal.buffer),
+              truncated: terminal.buffer.truncated,
+              ...(terminal.exitStatus === undefined ? {} : { exitStatus: terminal.exitStatus }),
+            })
+          : Effect.fail(terminal.captureFailure),
+      ),
     );
 
   const waitForExit: AcpClientTerminals["waitForExit"] = (request) =>
@@ -368,7 +413,10 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
         (terminal) =>
           Effect.sync(() => {
             terminal.released = true;
-          }).pipe(Effect.andThen(terminal.dispose), Effect.andThen(Deferred.await(terminal.exit))),
+          }).pipe(
+            Effect.andThen(terminal.dispose),
+            Effect.andThen(Effect.exit(Deferred.await(terminal.exit))),
+          ),
         { concurrency: "unbounded", discard: true },
       ).pipe(Effect.andThen(Effect.sync(pruneReleasedSnapshots))),
     ),

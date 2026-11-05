@@ -1,15 +1,18 @@
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import {
+  RelayApi,
   RelayAuthInvalidError,
   RelayClientPrincipal,
   RelayInternalError,
 } from "@cocode/contracts/relay";
 import {
   SharedContextEnvironmentPrincipal,
+  SharedContextBindingRevokedError,
+  SharedContextSnapshotChangedError,
+  SharedContextUploadRejectedError,
   SharedContextNotEnabledError,
   SharedContextRecoveryHoldError,
-  SharedContextRelayApi,
 } from "@cocode/contracts/sharedContextRelay";
 
 import * as SharedContextLedger from "./SharedContextLedger.ts";
@@ -54,15 +57,49 @@ const toEnvironmentHttpError = (
   error: SharedContextLedger.LedgerError,
 ): Effect.Effect<
   never,
-  SharedContextNotEnabledError | SharedContextRecoveryHoldError | RelayInternalError
-> =>
-  error._tag === "SharedContextNotEnabled"
-    ? Effect.flatMap(traceId, (id) =>
+  | SharedContextNotEnabledError
+  | SharedContextBindingRevokedError
+  | SharedContextSnapshotChangedError
+  | SharedContextUploadRejectedError
+  | SharedContextRecoveryHoldError
+  | RelayInternalError
+> => {
+  switch (error._tag) {
+    case "SharedContextNotEnabled":
+      return Effect.flatMap(traceId, (id) =>
         Effect.fail(
           new SharedContextNotEnabledError({ code: "shared_context_not_enabled", traceId: id }),
         ),
-      )
-    : toAccountHttpError(error);
+      );
+    case "SharedContextBindingRevoked":
+      return Effect.flatMap(traceId, (id) =>
+        Effect.fail(new SharedContextBindingRevokedError({ code: "binding_revoked", traceId: id })),
+      );
+    case "SharedContextSnapshotChanged":
+      return Effect.flatMap(traceId, (id) =>
+        Effect.fail(
+          new SharedContextSnapshotChangedError({ code: "snapshot_changed", traceId: id }),
+        ),
+      );
+    case "SharedContextUploadRejected":
+      return Effect.flatMap(traceId, (id) =>
+        Effect.fail(
+          new SharedContextUploadRejectedError({
+            code: "upload_rejected",
+            reason: error.reason,
+            traceId: id,
+          }),
+        ),
+      );
+    case "SharedContextRecoveryHold":
+    case "SharedContextLedgerPersistenceError":
+      return toAccountHttpError(error);
+    default: {
+      const unhandled: never = error;
+      return unhandled;
+    }
+  }
+};
 
 const requireControlActor = Effect.gen(function* () {
   const principal = yield* RelayClientPrincipal;
@@ -83,7 +120,7 @@ const requireControlActor = Effect.gen(function* () {
 });
 
 export const layerSharedContextAccountApi = HttpApiBuilder.group(
-  SharedContextRelayApi,
+  RelayApi,
   "sharedContextAccount",
   Effect.fnUntraced(function* (handlers) {
     const ledger = yield* SharedContextLedger.SharedContextLedger;
@@ -106,7 +143,7 @@ export const layerSharedContextAccountApi = HttpApiBuilder.group(
 );
 
 export const layerSharedContextEnvironmentApi = HttpApiBuilder.group(
-  SharedContextRelayApi,
+  RelayApi,
   "sharedContextEnvironment",
   Effect.fnUntraced(function* (handlers) {
     const ledger = yield* SharedContextLedger.SharedContextLedger;

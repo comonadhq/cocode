@@ -54,6 +54,7 @@ import {
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
+import { SharedContextToolkit } from "../../apps/server/src/mcp/toolkits/sharedContext/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
   CLAUDE_PROVIDER,
@@ -362,6 +363,7 @@ export const normalizeToolInput = (name: string, input: unknown) =>
 const cocodeSourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
+  SharedContextToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,

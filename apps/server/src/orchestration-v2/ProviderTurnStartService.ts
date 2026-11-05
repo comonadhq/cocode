@@ -43,6 +43,7 @@ import {
   contextUsageForHandoff,
   historicalMessage,
   latestNativeContextUsage,
+  historyCost,
 } from "@cocode/provider-core/server/handoffBudget";
 import { deliverContextHandoffs, withInlineContext } from "./ContextHandoffDelivery.ts";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -51,11 +52,15 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
+  ContextHandoffBudgetError,
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@cocode/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import * as SharedContext from "../sharedContext/SharedContext.ts";
+import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
+import { utf8ByteLength } from "../sharedContext/brief.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -159,6 +164,8 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const sharedContext = yield* Effect.serviceOption(SharedContext.SharedContext);
+    const mcpSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
     const resolveRecreateBase = Effect.fn("ProviderTurnStartService.resolveRecreateBase")(
@@ -1536,20 +1543,31 @@ export const layer: Layer.Layer<
       });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+          const nativeCommand = compact || goalCommand || /^\s*\/[a-z]/i.test(userText);
+          const contextBudget = yield* budget;
+          let injectedBytes = 0;
+          const injectHistory = session.injectHistory;
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff],
-            deferInline: compact || goalCommand,
+            deferInline: nativeCommand,
             providerThread: runningProviderThread,
-            budget,
+            budget: contextBudget,
             alreadyDeliveredItemIds: deliveredItemIds,
-            ...(session.injectHistory === undefined
+            ...(injectHistory === undefined
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
-                    session.injectHistory!({
+                    injectHistory({
                       providerThread: runningProviderThread,
                       ...history,
-                    }),
+                    }).pipe(
+                      Effect.tap((accepted) =>
+                        Effect.sync(() => {
+                          if (accepted)
+                            injectedBytes = historyCost(history.messages, history.context);
+                        }),
+                      ),
+                    ),
                 }),
             persist: persistHandoff,
           });
@@ -1557,18 +1575,132 @@ export const layer: Layer.Layer<
           const start = compact ? session.compactThread! : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
-            sideChatHandoff === undefined || compact || goalCommand
-              ? ""
-              : sideChatHandoff.summaryText;
-          const context = [delivery.context, sideChatContext, restartNote]
+            sideChatHandoff === undefined || nativeCommand ? "" : sideChatHandoff.summaryText;
+          const existingContext = [delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
+          const reservedBytes =
+            injectedBytes + historyCost([], withInlineContext(existingContext, "")) + 2;
+          const mcp = Option.isNone(mcpSessions)
+            ? undefined
+            : yield* mcpSessions.value.read(projection.thread.id);
+          const retrieval =
+            mcp?.providerSessionId === providerSessionId &&
+            mcp.capabilities?.has("orchestration") === true
+              ? "conditional on an attached, permitted thread MCP session"
+              : "unavailable: no confirmed thread MCP capability";
+          const lastCompaction = projection.turnItems.findLast(
+            (item) =>
+              item.type === "compaction" &&
+              item.providerThreadId === runningProviderThread.id &&
+              item.status === "completed",
+          );
+          const shared = Option.isNone(sharedContext)
+            ? undefined
+            : yield* sharedContext.value.prepareTurnContext({
+                threadId: projection.thread.id,
+                projectId: projection.thread.projectId,
+                driver: session.driver,
+                providerContext: `${providerSessionId}:${runningProviderThread.id}:${runningProviderThread.nativeThreadRef?.nativeId ?? "new"}:${lastCompaction?.id ?? "no-observed-reset"}`,
+                turnKind: nativeCommand ? "native-command" : "ordinary",
+                audience:
+                  projection.thread.guestShare != null &&
+                  Date.parse(projection.thread.guestShare.expiresAt) >
+                    DateTime.toEpochMillis(yield* DateTime.now)
+                    ? { kind: "guest-shared-thread", threadId: projection.thread.id }
+                    : message.scheduledTaskId === undefined
+                      ? { kind: "private-thread", threadId: projection.thread.id }
+                      : {
+                          kind: "webhook-task",
+                          threadId: projection.thread.id,
+                          scheduledTaskId: message.scheduledTaskId,
+                        },
+                branch: projection.thread.branch,
+                explicitWorkScope: null,
+                envelope: {
+                  frame: (body) =>
+                    `<cocode-shared-context-data>\nOn-demand retrieval: ${retrieval}.\nCoCode-managed compaction: ${session.compactThread === undefined ? "unavailable" : "native command available"}.\nObserved resets refresh at the next ordinary turn. Opaque native compaction remains unverified.\n${body}\n</cocode-shared-context-data>`,
+                },
+                maxBytes: Math.min(contextBudget, reservedBytes + 16_000),
+                reservedBytes,
+              });
+          if (!(yield* isCurrentAttemptInStatus("running"))) return;
+          const proposedContext = [
+            existingContext,
+            !nativeCommand && shared?.kind === "deliver" ? shared.text : "",
+          ]
+            .filter((part) => part !== "")
+            .join("\n\n");
+          const fitsShared =
+            !nativeCommand &&
+            shared?.kind === "deliver" &&
+            injectedBytes + utf8ByteLength(withInlineContext(proposedContext, "")) <= contextBudget;
+          if (shared?.kind === "deliver" && !fitsShared && Option.isSome(sharedContext))
+            yield* sharedContext.value.recordDelivery({
+              kind: "budget-refused",
+              deliveryId: shared.deliveryId,
+            });
+          const unavailableReason =
+            shared?.kind === "unavailable"
+              ? shared.reason
+              : shared?.kind === "deliver" && !fitsShared
+                ? "required-metadata-exceeds-budget"
+                : undefined;
+          if (unavailableReason !== undefined) {
+            const updatedAt = yield* DateTime.now;
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+                  type: "turn-item.updated",
+                  threadId: projection.thread.id,
+                  runId: run.id,
+                  providerInstanceId: run.providerInstanceId,
+                  occurredAt: updatedAt,
+                  payload: {
+                    type: "system_notice",
+                    id: idAllocator.derive.runSignalTurnItem({
+                      runId: run.id,
+                      signal: "shared-context-unavailable",
+                    }),
+                    threadId: projection.thread.id,
+                    runId: run.id,
+                    nodeId: rootNode.id,
+                    providerThreadId: runningProviderThread.id,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal:
+                      Math.max(
+                        0,
+                        ...projection.turnItems
+                          .filter((item) => item.runId === run.id)
+                          .map((item) => item.ordinal),
+                      ) + 1,
+                    status: "completed",
+                    title: "Shared context unavailable",
+                    message: `Shared context is unavailable: ${unavailableReason}. This turn has no shared brief.`,
+                    startedAt: updatedAt,
+                    completedAt: updatedAt,
+                    updatedAt,
+                  },
+                },
+              ],
+            });
+          }
+          const context = fitsShared ? proposedContext : existingContext;
+          if (
+            !nativeCommand &&
+            context !== "" &&
+            injectedBytes + utf8ByteLength(withInlineContext(context, "")) > contextBudget
+          )
+            return yield* new ContextHandoffBudgetError();
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           yield* start({
             ...(noteContinuation ? promptedInput : turnInput),
             message: {
               ...turnInput.message,
-              text: goalCommand ? userText : withInlineContext(context, userText),
+              text: nativeCommand ? userText : withInlineContext(context, userText),
             },
           }).pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
@@ -1583,22 +1715,58 @@ export const layer: Layer.Layer<
                   )
                 : Effect.void,
             ),
+            Effect.tapError(() =>
+              shared?.kind === "deliver" && Option.isSome(sharedContext)
+                ? sharedContext.value
+                    .recordDelivery({ kind: "send-refused", deliveryId: shared.deliveryId })
+                    .pipe(
+                      Effect.catchCause(() =>
+                        Effect.logWarning("Failed to record refused shared context delivery", {
+                          runId: run.id,
+                        }),
+                      ),
+                    )
+                : Effect.void,
+            ),
           );
           // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
           const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
-          yield* Effect.forEach(
-            [
-              delivery.delivered,
-              ...(sideChatContext === "" || sideChatHandoff === undefined || nativeThreadId == null
-                ? []
-                : [
-                    persistHandoff({
-                      ...sideChatHandoff,
-                      toProviderThreadId: runningProviderThread.id,
-                      delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
+          const deliveryRecords: ReadonlyArray<
+            Effect.Effect<
+              void,
+              Effect.Error<typeof delivery.delivered> | SharedContext.SharedContextStoreError
+            >
+          > = [
+            delivery.delivered,
+            ...(Option.isNone(sharedContext)
+              ? []
+              : compact
+                ? [
+                    sharedContext.value.recordDelivery({
+                      kind: "provider-reset",
+                      threadId: projection.thread.id,
                     }),
-                  ]),
-            ],
+                  ]
+                : shared?.kind === "deliver" && fitsShared
+                  ? [
+                      sharedContext.value.recordDelivery({
+                        kind: "sent",
+                        deliveryId: shared.deliveryId,
+                      }),
+                    ]
+                  : []),
+            ...(sideChatContext === "" || sideChatHandoff === undefined || nativeThreadId == null
+              ? []
+              : [
+                  persistHandoff({
+                    ...sideChatHandoff,
+                    toProviderThreadId: runningProviderThread.id,
+                    delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
+                  }),
+                ]),
+          ];
+          yield* Effect.forEach(
+            deliveryRecords,
             (record) =>
               record.pipe(
                 Effect.catchCause(() =>
@@ -1628,7 +1796,8 @@ export const layer: Layer.Layer<
         retryHandoff.length === 0 &&
         sideChatHandoff === undefined &&
         restartNote === "" &&
-        !noteContinuation
+        !noteContinuation &&
+        Option.isNone(sharedContext)
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({

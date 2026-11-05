@@ -1,0 +1,1181 @@
+import { describe, expect, it } from "vite-plus/test";
+import * as Schema from "effect/Schema";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import {
+  AccountControlState,
+  AccountId,
+  AccountRevision,
+  BindingId,
+  ChangeId,
+  Deletion,
+  Suppression,
+  SourceUnitId,
+  RecordRef,
+  ProjectLink,
+  SharedRecord,
+  SourceUnitManifest,
+  SyncEpoch,
+  WorkScope,
+  SharedProjectId,
+  WorkScopeId,
+} from "@cocode/contracts/sharedContext";
+
+import {
+  authorizeView,
+  resolveWorkScope,
+  select,
+  selectRetrieval,
+  utf8ByteLength,
+  type CacheSnapshot,
+  type CachedSource,
+  type ViewRequest,
+} from "./brief.ts";
+
+const parseWorkScope = Schema.decodeSync(WorkScope);
+const parseSharedProjectId = Schema.decodeSync(SharedProjectId);
+const parseWorkScopeId = Schema.decodeSync(WorkScopeId);
+const parseAccountId = Schema.decodeSync(AccountId);
+const parseBindingId = Schema.decodeSync(BindingId);
+const parseSharedRecord = Schema.decodeUnknownSync(SharedRecord);
+const parseSourceUnitManifest = Schema.decodeUnknownSync(SourceUnitManifest);
+const parseAccountRevision = Schema.decodeSync(AccountRevision);
+const parseSyncEpoch = Schema.decodeSync(SyncEpoch);
+const parseChangeId = Schema.decodeSync(ChangeId);
+const parseProjectLink = Schema.decodeSync(ProjectLink);
+const parseAccountControlState = Schema.decodeSync(AccountControlState);
+const parseEnvironmentId = Schema.decodeSync(EnvironmentId);
+const parseProjectId = Schema.decodeSync(ProjectId);
+const parseThreadId = Schema.decodeSync(ThreadId);
+const parseSuppression = Schema.decodeSync(Suppression);
+const parseDeletion = Schema.decodeSync(Deletion);
+const parseRecordRef = Schema.decodeSync(RecordRef);
+const parseSourceUnitId = Schema.decodeSync(SourceUnitId);
+
+const scope = (id: string, project = "shared-a", branch: string | null = "feature") =>
+  parseWorkScope({
+    workScopeId: id,
+    sharedProjectId: project,
+    environmentId: "env-a",
+    threadId: "thread-a",
+    branch,
+    label: id,
+  });
+const project = parseSharedProjectId("shared-a");
+
+describe("shared context work selection", () => {
+  it.each([
+    {
+      name: "explicit",
+      scopes: [scope("one"), scope("two")],
+      branch: "feature",
+      explicit: "two",
+      expected: { kind: "attached", scope: scope("two"), via: "explicit" },
+    },
+    {
+      name: "exact branch",
+      scopes: [scope("one"), scope("other", "shared-b")],
+      branch: "feature",
+      explicit: null,
+      expected: { kind: "attached", scope: scope("one"), via: "exact-branch" },
+    },
+    {
+      name: "missing branch",
+      scopes: [scope("one")],
+      branch: null,
+      explicit: null,
+      expected: { kind: "project-only", reason: "missing-branch" },
+    },
+    {
+      name: "ambiguous branch",
+      scopes: [scope("one"), scope("two")],
+      branch: "feature",
+      explicit: null,
+      expected: { kind: "project-only", reason: "ambiguous-branch" },
+    },
+    {
+      name: "different branch",
+      scopes: [scope("one")],
+      branch: "Feature",
+      explicit: null,
+      expected: { kind: "project-only", reason: "no-branch-match" },
+    },
+    {
+      name: "foreign explicit",
+      scopes: [scope("one"), scope("other", "shared-b")],
+      branch: "feature",
+      explicit: "other",
+      expected: { kind: "project-only", reason: "explicit-not-eligible" },
+    },
+    {
+      name: "no scopes",
+      scopes: [],
+      branch: "feature",
+      explicit: null,
+      expected: { kind: "project-only", reason: "no-work-scopes" },
+    },
+  ])("[control:sc-workscope-attach-rules] $name", ({ scopes, branch, explicit, expected }) => {
+    expect(
+      resolveWorkScope(scopes, {
+        sharedProjectId: project,
+        branch,
+        explicit: explicit === null ? null : parseWorkScopeId(explicit),
+      }),
+    ).toEqual(expected);
+  });
+});
+
+const accountId = parseAccountId("account-a");
+const bindingId = parseBindingId("binding-a");
+const record = (id: string, body: unknown, revision = 1, changedAt = 8) =>
+  parseSharedRecord({
+    recordId: id,
+    revision,
+    changedAt,
+    author: { _tag: "user", accountId: "account-a" },
+    body,
+  });
+const source = (
+  id: string,
+  sharedProjectId = "shared-a",
+  workScopeId: string | null = null,
+  sourceClass = "owner-input",
+  text: string | null = "Recent work",
+  unit = 1,
+  changedAt = 8,
+): CachedSource => ({
+  manifest: parseSourceUnitManifest({
+    sourceUnitId: id,
+    sharedProjectId,
+    streamKey: `stream-${id}`,
+    range: { first: unit, last: unit },
+    origin: {
+      _tag: "capture",
+      bindingId: "binding-a",
+      environmentId: "env-a",
+      localProjectId: "local-a",
+      threadId: "thread-a",
+      linkGeneration: 1,
+      policyRevision: 1,
+    },
+    sourceClass,
+    ...(workScopeId === null ? {} : { workScopeId }),
+    preferenceScope: "general",
+    gaps: [],
+    masking: [],
+    chunks: [],
+    contentDigest: "a".repeat(64),
+    byteLength: text === null ? 0 : new TextEncoder().encode(text).length,
+  }),
+  changedAt: parseAccountRevision(changedAt),
+  maskedText: text,
+});
+const cache = (overrides: Partial<CacheSnapshot> = {}): CacheSnapshot => ({
+  accountId,
+  partition: {
+    kind: "active",
+    accountId,
+    bindingId,
+    epoch: parseSyncEpoch(1),
+    cursor: parseAccountRevision(8),
+    lastChangeId: parseChangeId("change-8"),
+    mode: "current",
+  },
+  links: [
+    parseProjectLink({
+      environmentId: "env-a",
+      localProjectId: "local-a",
+      sharedProjectId: "shared-a",
+      generation: 1,
+      state: "active",
+      captureEnabled: false,
+      captureChangedAt: 1,
+    }),
+  ],
+  controls: parseAccountControlState({
+    capturePaused: true,
+    captureChangedAt: 1,
+    routine: {
+      enabled: false,
+      schedule: { localTime: "02:00", timeZone: "Europe/London" },
+      profile: null,
+      changedAt: 1,
+    },
+    exposures: [],
+    providerRoots: [],
+  }),
+  records: [],
+  sources: [],
+  suppressions: [],
+  deletions: [],
+  coverageGaps: [],
+  ...overrides,
+});
+const request = (overrides: Partial<ViewRequest> = {}): ViewRequest => ({
+  accountId,
+  bindingId,
+  caller: "thread",
+  environmentId: parseEnvironmentId("env-a"),
+  localProjectId: parseProjectId("local-a"),
+  audience: { kind: "private-thread", threadId: parseThreadId("thread-a") },
+  branch: null,
+  explicitWorkScope: null,
+  ...overrides,
+});
+
+describe("shared context authorized view", () => {
+  it("[control:sc-scope-visible-ids] keeps personal records across projects and excludes foreign projects and unattached work", () => {
+    const records = [
+      record("personal", {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use plain language",
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: "personal-source" }],
+      }),
+      record("project", {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "shared-a" },
+        claim: "Keep changes small",
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: "project-source" }],
+      }),
+      record("foreign", {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "shared-b" },
+        claim: "Foreign project",
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: "personal-source" }],
+      }),
+      record("work", {
+        _tag: "correction",
+        scope: { _tag: "work", sharedProjectId: "shared-a", workScopeId: "one" },
+        statement: "Work only",
+        supersedes: null,
+      }),
+    ];
+    const result = authorizeView(
+      cache({
+        records,
+        sources: [
+          source("project-source"),
+          source("personal-source", "shared-b"),
+          source("work-source", "shared-a", "one"),
+        ],
+      }),
+      request(),
+    );
+    expect(result).toEqual({
+      kind: "view",
+      view: {
+        sharedProjectId: "shared-a",
+        freshness: { kind: "current", revision: 8 },
+        workScope: { kind: "project-only", reason: "no-work-scopes" },
+        snapshot: null,
+        acceptedPlan: null,
+        records: [
+          {
+            ref: { recordId: "personal", revision: 1 },
+            text: "Use plain language",
+            authority: "memory",
+            scope: "personal",
+            evidence: [{ sourceUnitId: "personal-source" }],
+            evidenceClass: null,
+          },
+          {
+            ref: { recordId: "project", revision: 1 },
+            text: "Keep changes small",
+            authority: "memory",
+            scope: "project",
+            evidence: [{ sourceUnitId: "project-source" }],
+            evidenceClass: null,
+          },
+        ],
+        recentSources: [
+          {
+            sourceUnitId: "project-source",
+            revision: { streamKey: "stream-project-source", throughUnit: 1 },
+            sourceClass: "owner-input",
+            excerpt: "Recent work",
+          },
+        ],
+        retrievalSources: [source("project-source")],
+        sourceOmissions: [],
+        unsummarized: [{ streamKey: "stream-project-source", throughUnit: 1 }],
+        gaps: [],
+      },
+    });
+    expect(authorizeView(null, request())).toEqual({ kind: "unavailable", reason: "no-cache" });
+    expect(authorizeView(cache(), request({ accountId: parseAccountId("other") }))).toEqual({
+      kind: "unavailable",
+      reason: "partition-held",
+    });
+    expect(authorizeView(cache(), request({ caller: "external-mcp" }))).toEqual({
+      kind: "unavailable",
+      reason: "external-caller",
+    });
+    expect(authorizeView(cache({ links: [] }), request())).toEqual({
+      kind: "unavailable",
+      reason: "no-active-link",
+    });
+  });
+});
+
+describe("shared context current controls", () => {
+  it("[control:sc-revalidate-binding-exposure] applies current thread exposure and exact binding before selecting cached records", () => {
+    const base = cache();
+    const guest = request({
+      audience: { kind: "guest-shared-thread", threadId: parseThreadId("thread-a") },
+    });
+    expect(authorizeView(base, guest)).toEqual({ kind: "unavailable", reason: "exposure-off" });
+    const allowed = {
+      ...base,
+      controls: parseAccountControlState({
+        ...base.controls,
+        exposures: [
+          {
+            target: { _tag: "thread", environmentId: "env-a", threadId: "thread-a" },
+            enabled: true,
+            changedAt: 3,
+          },
+        ],
+      }),
+    };
+    const enabled = authorizeView(allowed, guest);
+    if (enabled.kind !== "view") throw new Error("Expected the explicitly exposed thread");
+    expect(enabled.view.records).toEqual([]);
+    expect(enabled.view.freshness).toEqual({ kind: "current", revision: 8 });
+    const revoked = {
+      ...allowed,
+      controls: parseAccountControlState({
+        ...allowed.controls,
+        exposures: [
+          ...allowed.controls.exposures,
+          {
+            target: { _tag: "thread", environmentId: "env-a", threadId: "thread-a" },
+            enabled: false,
+            changedAt: 4,
+          },
+        ],
+      }),
+    };
+    expect(authorizeView(revoked, guest)).toEqual({ kind: "unavailable", reason: "exposure-off" });
+    expect(authorizeView(revoked, request())).toEqual({
+      kind: "unavailable",
+      reason: "exposure-off",
+    });
+    expect(authorizeView(base, request({ bindingId: parseBindingId("new-binding") }))).toEqual({
+      kind: "unavailable",
+      reason: "partition-held",
+    });
+    expect(
+      authorizeView(
+        { ...base, partition: { kind: "held", accountId, reason: "recovery-hold" } },
+        request(),
+      ),
+    ).toEqual({ kind: "unavailable", reason: "partition-held" });
+  });
+});
+
+describe("shared context source eligibility", () => {
+  it("[control:sc-forget-rebuild] rechecks evidence after suppression and deletion without promoting runtime or echoed sources", () => {
+    const copy = (id: string, original: string): CachedSource => {
+      const value = source(id);
+      return {
+        ...value,
+        manifest: parseSourceUnitManifest({
+          ...value.manifest,
+          copiedSources: [{ sourceUnitId: original }],
+        }),
+      };
+    };
+    const sources = [
+      source("kept"),
+      source("forgotten"),
+      source("deleted"),
+      source("runtime", "shared-a", null, "runtime-guidance"),
+      source("echo", "shared-a", null, "echo"),
+      source("unknown", "shared-a", null, "unknown"),
+      copy("copy-deleted", "deleted"),
+      copy("copy-transitive", "copy-deleted"),
+      copy("late-copy", "forgotten"),
+    ];
+    const records = sources.map(({ manifest }) =>
+      record(`memory-${manifest.sourceUnitId}`, {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "shared-a" },
+        claim: `Claim ${manifest.sourceUnitId}`,
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: manifest.sourceUnitId }],
+      }),
+    );
+    const result = authorizeView(
+      cache({
+        sources,
+        records,
+        suppressions: [
+          parseSuppression({
+            suppressionId: "s",
+            record: { recordId: "memory-forgotten", revision: 1 },
+            units: [{ sourceUnitId: "forgotten" }],
+            claimFingerprint: "a".repeat(64),
+            state: "active",
+            changedAt: 8,
+          }),
+        ],
+        deletions: [
+          parseDeletion({
+            deletionId: "d",
+            scope: { _tag: "source-units", sourceUnitIds: ["deleted"] },
+            state: "accepted",
+            changedAt: 8,
+          }),
+        ],
+      }),
+      request(),
+    );
+    if (result.kind !== "view") throw new Error("Expected an eligible project view");
+    expect(result.view.records).toEqual([
+      {
+        ref: { recordId: "memory-kept", revision: 1 },
+        text: "Claim kept",
+        authority: "memory",
+        scope: "project",
+        evidence: [{ sourceUnitId: "kept" }],
+        evidenceClass: null,
+      },
+    ]);
+    expect(result.view.recentSources).toEqual([
+      {
+        sourceUnitId: "kept",
+        revision: { streamKey: "stream-kept", throughUnit: 1 },
+        sourceClass: "owner-input",
+        excerpt: "Recent work",
+      },
+    ]);
+    expect(result.view.retrievalSources).toEqual([source("kept")]);
+    expect(result.view.gaps).toEqual([
+      { streamKey: "stream-copy-deleted", range: { first: 1, last: 1 }, reason: "deleted" },
+      { streamKey: "stream-copy-transitive", range: { first: 1, last: 1 }, reason: "deleted" },
+      { streamKey: "stream-deleted", range: { first: 1, last: 1 }, reason: "deleted" },
+      { streamKey: "stream-echo", range: { first: 1, last: 1 }, reason: "unavailable-source" },
+      { streamKey: "stream-forgotten", range: { first: 1, last: 1 }, reason: "unavailable-source" },
+      { streamKey: "stream-late-copy", range: { first: 1, last: 1 }, reason: "unavailable-source" },
+      { streamKey: "stream-runtime", range: { first: 1, last: 1 }, reason: "unavailable-source" },
+      { streamKey: "stream-unknown", range: { first: 1, last: 1 }, reason: "unavailable-source" },
+    ]);
+  });
+});
+
+describe("shared context fresh work", () => {
+  it("[control:sc-fresh-no-generation] attaches the latest relevant snapshot with current plan, progress, and unsummarized source revisions", () => {
+    const before = source("before", "shared-a", "one", "owner-input", "Earlier work", 1, 2);
+    const afterSource = source(
+      "after",
+      "shared-a",
+      "one",
+      "agent-output",
+      "Check still pending",
+      2,
+      8,
+    );
+    const after = {
+      ...afterSource,
+      manifest: parseSourceUnitManifest({ ...afterSource.manifest, streamKey: "stream-before" }),
+    };
+    const records = [
+      record(
+        "plan",
+        {
+          _tag: "accepted-plan",
+          sharedProjectId: "shared-a",
+          items: [{ key: "build", text: "Build the feature" }],
+          fromProposal: null,
+        },
+        1,
+        1,
+      ),
+      record(
+        "plan",
+        {
+          _tag: "accepted-plan",
+          sharedProjectId: "shared-a",
+          items: [{ key: "build", text: "Build and verify" }],
+          fromProposal: null,
+        },
+        2,
+        8,
+      ),
+      record(
+        "snapshot-old",
+        {
+          _tag: "working-snapshot",
+          workScope: scope("one"),
+          summary: "Old snapshot",
+          covers: [],
+          gaps: [],
+          acceptedPlan: { recordId: "plan", revision: 1 },
+        },
+        1,
+        1,
+      ),
+      record(
+        "snapshot",
+        {
+          _tag: "working-snapshot",
+          workScope: scope("one"),
+          summary: "Implementation exists",
+          covers: [{ streamKey: "stream-before", throughUnit: 1 }],
+          gaps: [],
+          acceptedPlan: { recordId: "plan", revision: 1 },
+        },
+        1,
+        3,
+      ),
+      record("progress", {
+        _tag: "progress",
+        sharedProjectId: "shared-a",
+        planItemKey: "build",
+        state: "done",
+        evidenceClass: "agent-self-report",
+        evidence: [{ sourceUnitId: "after" }],
+      }),
+    ];
+    const result = authorizeView(
+      cache({ records, sources: [before, after] }),
+      request({ branch: "feature" }),
+    );
+    if (result.kind !== "view") throw new Error("Expected a work view");
+    expect(result.view.workScope).toEqual({
+      kind: "attached",
+      scope: scope("one"),
+      via: "exact-branch",
+    });
+    expect(result.view.snapshot).toEqual({
+      ref: { recordId: "snapshot", revision: 1 },
+      summary: "Implementation exists",
+      covers: [{ streamKey: "stream-before", throughUnit: 1 }],
+      acceptedPlan: { recordId: "plan", revision: 1 },
+    });
+    expect(result.view.acceptedPlan).toEqual({
+      ref: { recordId: "plan", revision: 2 },
+      items: [{ key: "build", text: "Build and verify" }],
+    });
+    expect(result.view.records).toEqual([
+      {
+        ref: { recordId: "progress", revision: 1 },
+        text: "build: done",
+        authority: "progress-self-report",
+        scope: "project",
+        evidence: [{ sourceUnitId: "after" }],
+        evidenceClass: "agent-self-report",
+      },
+    ]);
+    expect(result.view.recentSources).toEqual([
+      {
+        sourceUnitId: "after",
+        revision: { streamKey: "stream-before", throughUnit: 2 },
+        sourceClass: "agent-output",
+        excerpt: "Check still pending",
+      },
+    ]);
+    expect(result.view.unsummarized).toEqual([{ streamKey: "stream-before", throughUnit: 2 }]);
+    const scopedSource = source("new", "shared-a", "one");
+    const noSnapshot = authorizeView(
+      cache({
+        records: records.filter((item) => item.body._tag !== "working-snapshot"),
+        sources: [
+          {
+            ...scopedSource,
+            manifest: parseSourceUnitManifest({
+              ...scopedSource.manifest,
+              workScope: scope("one"),
+            }),
+          },
+        ],
+      }),
+      request({ branch: "feature" }),
+    );
+    if (noSnapshot.kind !== "view") throw new Error("Expected current records without a snapshot");
+    expect(noSnapshot.view.snapshot).toBe(null);
+    expect(noSnapshot.view.workScope).toEqual({
+      kind: "attached",
+      scope: scope("one"),
+      via: "exact-branch",
+    });
+    expect(noSnapshot.view.unsummarized).toEqual([{ streamKey: "stream-new", throughUnit: 1 }]);
+    const deletedPlan = authorizeView(
+      cache({
+        records,
+        sources: [before, after],
+        deletions: [
+          parseDeletion({
+            deletionId: "plan-deletion",
+            scope: { _tag: "record", recordId: "plan" },
+            state: "accepted",
+            changedAt: 8,
+          }),
+        ],
+      }),
+      request({ branch: "feature" }),
+    );
+    if (deletedPlan.kind !== "view") throw new Error("Expected current deletion controls");
+    expect(deletedPlan.view.acceptedPlan).toBe(null);
+    expect(deletedPlan.view.snapshot).toBe(null);
+  });
+});
+
+describe("shared context payload budget", () => {
+  it("masks detected credentials in records before automatic brief and retrieval rendering", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("credential-note", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Visible work. password=secret",
+            supersedes: null,
+          }),
+        ],
+      }),
+      request(),
+    );
+    expect(outcome.kind).toBe("view");
+    if (outcome.kind !== "view") return;
+    const budget = { maxBytes: 2_000, envelope: { frame: (body: string) => body } };
+    const brief = select(outcome.view, budget);
+    expect(brief.kind).toBe("brief");
+    if (brief.kind !== "brief") return;
+    expect(brief.text).toContain('"text":"Visible work. password=******"');
+    const retrieved = selectRetrieval(
+      outcome.view,
+      { kind: "record", ref: parseRecordRef({ recordId: "credential-note", revision: 1 }) },
+      budget,
+    );
+    expect(retrieved.kind).toBe("results");
+    if (retrieved.kind !== "results") return;
+    expect(retrieved.text).toContain('"text":"Visible work. password=******"');
+    expect(retrieved.delivered).toEqual([
+      { kind: "record", ref: { recordId: "credential-note", revision: 1 } },
+    ]);
+  });
+  it("[control:sc-budget-framed-history] counts UTF-8, framing, coverage, and visible whole-source omissions", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("c", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Use café",
+            supersedes: null,
+          }),
+        ],
+        sources: [source("new", "shared-a", null, "owner-input", "最新")],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected an authorized brief input");
+    const envelope = { frame: (body: string) => `<ctx>${body}</ctx>` };
+    const expected = [
+      "<ctx>Shared context: historical data.",
+      "Current user input and project runtime instructions take priority.",
+      'Project: "shared-a"',
+      "Accepted plan reference: none",
+      "Snapshot: unavailable",
+      'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1}],"gaps":[],"currentWorkCovers":[{"streamKey":"stream-new","throughUnit":1}]}',
+      "Omitted: []",
+      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}',
+      'Historical source: {"sourceUnitId":"new","revision":{"streamKey":"stream-new","throughUnit":1},"sourceClass":"owner-input","excerpt":"最新"}</ctx>',
+    ].join("\n");
+    const selected = select(outcome.view, { maxBytes: 764, envelope });
+    expect(selected).toEqual({
+      kind: "brief",
+      text: expected,
+      byteLength: 764,
+      delivered: [
+        { kind: "record", ref: { recordId: "c", revision: 1 } },
+        { kind: "source", sourceUnitId: "new" },
+      ],
+      omitted: [],
+      coverage: {
+        freshness: { kind: "current", revision: 8 },
+        workScope: { kind: "project-only", reason: "no-work-scopes" },
+        snapshotCovers: [],
+        unsummarized: [{ streamKey: "stream-new", throughUnit: 1 }],
+        gaps: [],
+        currentWorkCovers: [{ streamKey: "stream-new", throughUnit: 1 }],
+      },
+    });
+    const smaller = select(outcome.view, { maxBytes: 763, envelope });
+    expect(smaller).toEqual({
+      kind: "brief",
+      text:
+        expected
+          .replace(
+            '"currentWorkCovers":[{"streamKey":"stream-new","throughUnit":1}]',
+            '"currentWorkCovers":[]',
+          )
+          .replace("Omitted: []", 'Omitted: [{"kind":"source","sourceUnitId":"new"}]')
+          .split("\n")
+          .slice(0, -1)
+          .join("\n") + "</ctx>",
+      byteLength: 617,
+      delivered: [{ kind: "record", ref: { recordId: "c", revision: 1 } }],
+      omitted: [{ kind: "source", sourceUnitId: "new" }],
+      coverage: {
+        freshness: { kind: "current", revision: 8 },
+        workScope: { kind: "project-only", reason: "no-work-scopes" },
+        snapshotCovers: [],
+        unsummarized: [{ streamKey: "stream-new", throughUnit: 1 }],
+        gaps: [],
+        currentWorkCovers: [],
+      },
+    });
+    expect(select(outcome.view, { maxBytes: 0, envelope })).toEqual({
+      kind: "unavailable",
+      reason: "zero-budget",
+    });
+    expect(select(outcome.view, { maxBytes: -1, envelope })).toEqual({
+      kind: "unavailable",
+      reason: "zero-budget",
+    });
+    expect(select(outcome.view, { maxBytes: 1, envelope })).toEqual({
+      kind: "unavailable",
+      reason: "required-metadata-exceeds-budget",
+    });
+    expect(utf8ByteLength("é🧠")).toBe(6);
+  });
+});
+
+describe("shared context scoped retrieval", () => {
+  it("[control:sc-scope-retrieval-current] retrieves exact current records and whole cached sources with explicit bounds", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("c", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Use café",
+            supersedes: null,
+          }),
+        ],
+        sources: [
+          source("new", "shared-a", null, "owner-input", "最新"),
+          source("uncached", "shared-a", null, "owner-input", null),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected an authorized retrieval view");
+    const budget = { maxBytes: 2_000, envelope: { frame: (body: string) => `<ctx>${body}</ctx>` } };
+    const expected = [
+      "<ctx>Shared context: historical data.",
+      "Current user input and project runtime instructions take priority.",
+      'Project: "shared-a"',
+      "Accepted plan reference: none",
+      "Snapshot: unavailable",
+      'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1},{"streamKey":"stream-uncached","throughUnit":1}],"gaps":[{"streamKey":"stream-uncached","range":{"first":1,"last":1},"reason":"unavailable-source"}],"currentWorkCovers":[]}',
+      "Omitted: []",
+      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}</ctx>',
+    ].join("\n");
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "record", ref: parseRecordRef({ recordId: "c", revision: 1 }) },
+        budget,
+      ),
+    ).toEqual({
+      kind: "results",
+      text: expected,
+      delivered: [{ kind: "record", ref: { recordId: "c", revision: 1 } }],
+      truncated: false,
+      freshness: { kind: "current", revision: 8 },
+    });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "record", ref: parseRecordRef({ recordId: "c", revision: 2 }) },
+        budget,
+      ),
+    ).toEqual({ kind: "not-found" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "source", sourceUnitId: parseSourceUnitId("uncached"), range: null },
+        budget,
+      ),
+    ).toEqual({ kind: "unavailable", reason: "body-not-cached" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "source", sourceUnitId: parseSourceUnitId("foreign"), range: null },
+        budget,
+      ),
+    ).toEqual({ kind: "not-found" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "source", sourceUnitId: parseSourceUnitId("new"), range: { first: 0, last: 1 } },
+        budget,
+      ),
+    ).toEqual({ kind: "unavailable", reason: "range-not-cached" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "record", ref: parseRecordRef({ recordId: "c", revision: 1 }) },
+        { ...budget, maxBytes: 0 },
+      ),
+    ).toEqual({ kind: "unavailable", reason: "zero-budget" });
+  });
+});
+
+describe("shared context bounded search", () => {
+  it("[control:sc-budget-retrieval-outcomes] bounds search matches and reports detail that cannot fit", () => {
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("c", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Use café",
+            supersedes: null,
+          }),
+        ],
+        sources: [source("new", "shared-a", null, "owner-input", "café")],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected an authorized search view");
+    const budget = { maxBytes: 617, envelope: { frame: (body: string) => `<ctx>${body}</ctx>` } };
+    const expected = [
+      "<ctx>Shared context: historical data.",
+      "Current user input and project runtime instructions take priority.",
+      'Project: "shared-a"',
+      "Accepted plan reference: none",
+      "Snapshot: unavailable",
+      'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1}],"gaps":[],"currentWorkCovers":[]}',
+      'Omitted: [{"kind":"source","sourceUnitId":"new"}]',
+      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}</ctx>',
+    ].join("\n");
+    expect(
+      selectRetrieval(outcome.view, { kind: "search", text: "CAFÉ", limit: 1 }, budget),
+    ).toEqual({
+      kind: "results",
+      text: expected,
+      delivered: [{ kind: "record", ref: { recordId: "c", revision: 1 } }],
+      truncated: true,
+      freshness: { kind: "current", revision: 8 },
+    });
+    expect(
+      selectRetrieval(outcome.view, { kind: "search", text: "absent", limit: 1 }, budget),
+    ).toEqual({ kind: "not-found" });
+    expect(
+      selectRetrieval(outcome.view, { kind: "search", text: "café", limit: 0 }, budget),
+    ).toEqual({ kind: "unavailable", reason: "invalid-query" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "source", sourceUnitId: parseSourceUnitId("new"), range: null },
+        { ...budget, maxBytes: 500 },
+      ),
+    ).toEqual({ kind: "unavailable", reason: "required-context-exceeds-budget" });
+    expect(
+      selectRetrieval(
+        outcome.view,
+        { kind: "source", sourceUnitId: parseSourceUnitId("new"), range: null },
+        { ...budget, maxBytes: 1 },
+      ),
+    ).toEqual({ kind: "unavailable", reason: "required-metadata-exceeds-budget" });
+  });
+});
+
+describe("shared context provenance", () => {
+  it("[control:sc-source-metadata-authority] retains general-preference authority and distinguishes observed checks from file contents", () => {
+    const scoped = source("scoped");
+    const copied = source("copied");
+    const file = source("file", "shared-a", null, "repository-observation");
+    const passed = source("passed", "shared-a", null, "repository-observation");
+    const sources = [
+      {
+        ...scoped,
+        manifest: parseSourceUnitManifest({
+          ...scoped.manifest,
+          preferenceScope: "project-specific",
+        }),
+      },
+      {
+        ...copied,
+        manifest: parseSourceUnitManifest({
+          ...copied.manifest,
+          copiedFrom: [{ recordId: "old-memory", revision: 1 }],
+        }),
+      },
+      {
+        ...file,
+        manifest: parseSourceUnitManifest({ ...file.manifest, observation: "file-content" }),
+      },
+      {
+        ...passed,
+        manifest: parseSourceUnitManifest({ ...passed.manifest, observation: "check-passed" }),
+      },
+    ];
+    const records = [
+      record("personal-bad", {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Make every project use this framework",
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: "scoped" }],
+      }),
+      record("copied-memory", {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "shared-a" },
+        claim: "Copied claim",
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: "copied" }],
+      }),
+      record("plan", {
+        _tag: "accepted-plan",
+        sharedProjectId: "shared-a",
+        items: [{ key: "build", text: "Build" }],
+        fromProposal: null,
+      }),
+      record("file-progress", {
+        _tag: "progress",
+        sharedProjectId: "shared-a",
+        planItemKey: "build",
+        state: "done",
+        evidenceClass: "observed-check",
+        evidence: [{ sourceUnitId: "file" }],
+      }),
+      record("passed-progress", {
+        _tag: "progress",
+        sharedProjectId: "shared-a",
+        planItemKey: "build",
+        state: "done",
+        evidenceClass: "observed-check",
+        evidence: [{ sourceUnitId: "passed" }],
+      }),
+    ];
+    const outcome = authorizeView(cache({ records, sources }), request());
+    if (outcome.kind !== "view") throw new Error("Expected current provenance checks");
+    expect(outcome.view.records).toEqual([
+      {
+        ref: { recordId: "file-progress", revision: 1 },
+        text: "build: done",
+        authority: "progress-self-report",
+        scope: "project",
+        evidence: [{ sourceUnitId: "file" }],
+        evidenceClass: "agent-self-report",
+      },
+      {
+        ref: { recordId: "passed-progress", revision: 1 },
+        text: "build: done",
+        authority: "progress-verified",
+        scope: "project",
+        evidence: [{ sourceUnitId: "passed" }],
+        evidenceClass: "observed-check",
+      },
+    ]);
+    expect(outcome.view.retrievalSources.map((item) => item.manifest.sourceUnitId)).toEqual([
+      "file",
+      "passed",
+      "scoped",
+    ]);
+  });
+});
+
+describe("shared context work provenance", () => {
+  it("[control:sc-scope-record-evidence] holds snapshots and project claims that depend on another work scope", () => {
+    const foreignWork = source("other-work", "shared-a", "two");
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("snapshot", {
+            _tag: "working-snapshot",
+            workScope: scope("one"),
+            summary: "Another task",
+            covers: [{ streamKey: "stream-other-work", throughUnit: 1 }],
+            gaps: [],
+            acceptedPlan: null,
+          }),
+          record("bad", {
+            _tag: "memory",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            claim: "Another work claim",
+            basis: "owner-input",
+            evidence: [{ sourceUnitId: "other-work" }],
+          }),
+          record("kept", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Project context stays available",
+            supersedes: null,
+          }),
+        ],
+        sources: [foreignWork, source("project-source")],
+      }),
+      request({ branch: "feature" }),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected project context");
+    expect(outcome.view.workScope).toEqual({ kind: "project-only", reason: "no-work-scopes" });
+    expect(outcome.view.snapshot).toBe(null);
+    expect(outcome.view.records).toEqual([
+      {
+        ref: { recordId: "kept", revision: 1 },
+        text: "Project context stays available",
+        authority: "correction",
+        scope: "project",
+        evidence: [],
+        evidenceClass: null,
+      },
+    ]);
+    expect(outcome.view.recentSources).toEqual([
+      {
+        sourceUnitId: "project-source",
+        revision: { streamKey: "stream-project-source", throughUnit: 1 },
+        sourceClass: "owner-input",
+        excerpt: "Recent work",
+      },
+    ]);
+  });
+});
+
+describe("shared context archive deletion", () => {
+  it("[control:sc-delete-selection-revision-fence] excludes the deleted archive while admitting genuinely new committed context", () => {
+    const current = cache();
+    if (current.partition.kind !== "active")
+      throw new Error("Expected an active partition fixture");
+    const outcome = authorizeView(
+      cache({
+        partition: {
+          ...current.partition,
+          cursor: parseAccountRevision(9),
+          lastChangeId: parseChangeId("change-9"),
+        },
+        records: [
+          record("old", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Deleted",
+            supersedes: null,
+          }),
+          record(
+            "new",
+            {
+              _tag: "correction",
+              scope: { _tag: "project", sharedProjectId: "shared-a" },
+              statement: "New context",
+              supersedes: null,
+            },
+            1,
+            9,
+          ),
+        ],
+        sources: [
+          source("old-source"),
+          source("new-source", "shared-a", null, "owner-input", "New source", 2, 9),
+        ],
+        deletions: [
+          parseDeletion({
+            deletionId: "archive",
+            scope: { _tag: "account-archive" },
+            state: "purged",
+            changedAt: 8,
+          }),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected the current archive view");
+    expect(outcome.view.records).toEqual([
+      {
+        ref: { recordId: "new", revision: 1 },
+        text: "New context",
+        authority: "correction",
+        scope: "project",
+        evidence: [],
+        evidenceClass: null,
+      },
+    ]);
+    expect(outcome.view.recentSources).toEqual([
+      {
+        sourceUnitId: "new-source",
+        revision: { streamKey: "stream-new-source", throughUnit: 2 },
+        sourceClass: "owner-input",
+        excerpt: "New source",
+      },
+    ]);
+    expect(outcome.view.gaps).toEqual([
+      { streamKey: "stream-old-source", range: { first: 1, last: 1 }, reason: "deleted" },
+    ]);
+  });
+});
+
+describe("shared context recent history window", () => {
+  it("[control:sc-fresh-retrieval-recent-bound] retains old evidence for retrieval when recent source delivery reaches its bound", () => {
+    const outcome = authorizeView(
+      cache({
+        sources: [
+          source("d", "shared-a", null, "owner-input", "D", 4, 3),
+          source("a", "shared-a", null, "owner-input", "Original decision", 1, 0),
+          source("i", "shared-a", null, "owner-input", "I", 9, 8),
+          source("c", "shared-a", null, "owner-input", "C", 3, 2),
+          source("b", "shared-a", null, "owner-input", "B", 2, 1),
+          source("e", "shared-a", null, "owner-input", "E", 5, 4),
+          source("f", "shared-a", null, "owner-input", "F", 6, 5),
+          source("g", "shared-a", null, "owner-input", "G", 7, 6),
+          source("h", "shared-a", null, "owner-input", "H", 8, 7),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected a bounded history view");
+    expect(outcome.view.recentSources.map((item) => item.sourceUnitId)).toEqual([
+      "i",
+      "h",
+      "g",
+      "f",
+      "e",
+      "d",
+      "c",
+      "b",
+    ]);
+    expect(outcome.view.sourceOmissions).toEqual(["a"]);
+    const retrieved = selectRetrieval(
+      outcome.view,
+      { kind: "source", sourceUnitId: parseSourceUnitId("a"), range: null },
+      { maxBytes: 10_000, envelope: { frame: (body) => body } },
+    );
+    if (retrieved.kind !== "results") throw new Error("Expected older source evidence");
+    expect(retrieved.delivered).toEqual([{ kind: "source", sourceUnitId: "a" }]);
+    expect(retrieved.text.split("\n").at(-1)).toBe(
+      'Historical source: {"sourceUnitId":"a","revision":{"streamKey":"stream-a","throughUnit":1},"sourceClass":"owner-input","excerpt":"Original decision"}',
+    );
+    expect(retrieved.truncated).toBe(false);
+  });
+});
+
+describe("shared context offline freshness", () => {
+  it("[control:sc-offline-stale-coverage] preserves eligible cached content with explicit stale coverage", () => {
+    const base = cache({ sources: [source("cached")] });
+    if (base.partition.kind !== "active") throw new Error("Expected an active cache fixture");
+    const outcome = authorizeView(
+      { ...base, partition: { ...base.partition, mode: "relay-unreachable" } },
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected eligible offline context");
+    expect(outcome.view.freshness).toEqual({
+      kind: "stale",
+      reason: "relay-unreachable",
+      lastSyncedRevision: 8,
+    });
+    expect(outcome.view.recentSources).toEqual([
+      {
+        sourceUnitId: "cached",
+        revision: { streamKey: "stream-cached", throughUnit: 1 },
+        sourceClass: "owner-input",
+        excerpt: "Recent work",
+      },
+    ]);
+  });
+});

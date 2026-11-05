@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import type {
   StorageCleanupReport,
   StorageCleanupSettings,
@@ -380,6 +381,7 @@ function CleanupSection() {
                       {description}
                     </span>
                   ))}
+              <span className="block">{LOCAL_DELETION_NOTICE}</span>
             </span>
           }
           control={

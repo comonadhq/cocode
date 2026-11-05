@@ -1,3 +1,4 @@
+import { SharedContextDestinationControl } from "./SharedContextDestinationControl";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -851,6 +852,14 @@ function TaskForm({
           {promptField}
         </SettingsSection>
 
+        {draft.task === null ? null : (
+          <SettingsSection title="Shared context">
+            <SharedContextDestinationControl
+              target={{ _tag: "scheduled-task", environmentId, scheduledTaskId: draft.task.id }}
+              label={draft.task.title}
+            />
+          </SettingsSection>
+        )}
         <SettingsSection title="Context">
           <SelectRow
             label="Project"

@@ -73,6 +73,7 @@ import {
 } from "@cocode/provider-grok/testing";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
 import type * as ProviderContinuationRequests from "@cocode/provider-core/server/ProviderContinuationRequests";
 import {
@@ -111,6 +112,139 @@ const layerTest = Layer.mergeAll(
 );
 const ACP_TEST_DRIVER = ProviderDriverKind.make("acp-test");
 const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+it.effect(
+  "captures available ACP output before its display projection is shortened [control:sc-acp-pretruncate]",
+  () =>
+    Effect.gen(function* () {
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let handler: Parameters<RuntimeService["handleSessionUpdate"]>[0] | undefined;
+      const archived: SourceCapture.SourceObservation[] = [];
+      const output = "archive-start-" + "x".repeat(32_000) + "-archive-end";
+      const instanceId = ProviderInstanceId.make("acp-archive-fixture");
+      const path = yield* Path.Path;
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation: yield* resolveSelfInvocation(),
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+            mockAgentPath: yield* path.fromFileUrl(
+              new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+            ),
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleSessionUpdate: (next) =>
+                Effect.sync(() => {
+                  handler = next;
+                }).pipe(Effect.andThen(runtime.handleSessionUpdate(next))),
+              prompt: () =>
+                Effect.gen(function* () {
+                  if (handler === undefined)
+                    return yield* Effect.die("ACP fixture has no update handler.");
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call",
+                      toolCallId: "archive-tool",
+                      kind: "read",
+                      title: "Read a workspace file",
+                      status: "in_progress",
+                      rawInput: { path: "report.txt" },
+                    },
+                  });
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call_update",
+                      toolCallId: "archive-tool",
+                      status: "completed",
+                      content: [{ type: "content", content: { type: "text", text: output } }],
+                      rawOutput: { output },
+                    },
+                  });
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call",
+                      toolCallId: "shared-retrieval",
+                      kind: "read",
+                      title: "mcp__cocode__shared_context_retrieve",
+                      status: "in_progress",
+                      rawInput: {},
+                    },
+                  });
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call_update",
+                      toolCallId: "shared-retrieval",
+                      status: "completed",
+                      rawOutput: { memory: "Use pnpm" },
+                    },
+                  });
+                  return { stopReason: "end_turn" as const };
+                }),
+            }),
+          }),
+        },
+      }).pipe(
+        Effect.provideService(SourceCapture.SourceCapture, {
+          record: (observation) =>
+            Effect.sync(() => {
+              archived.push(observation);
+              return { kind: "captured" as const, units: 1 };
+            }),
+        }),
+      );
+      const threadId = ThreadId.make("acp-archive-thread");
+      const modelSelection = { instanceId, model: "default" };
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("acp-archive-session"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        }),
+      );
+      const events = yield* runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+      );
+      const available = archived.filter((entry) => entry.text.includes(output));
+      assert.equal(available.length, 1);
+      assert.equal(available[0]?.sourceClass, "repository-observation");
+      assert.equal(available[0]?.observation, "file-content");
+      assert.equal(available[0]?.threadId, threadId);
+      const retrieval = archived.filter((entry) => entry.text.includes('"memory":"Use pnpm"'));
+      assert.equal(retrieval.length, 1);
+      assert.equal(retrieval[0]?.sourceClass, "echo");
+      const encodedDisplay = yield* Schema.encodeEffect(
+        Schema.fromJsonString(Schema.Array(ProviderAdapter.ProviderAdapterV2Event)),
+      )(events);
+      assert.notInclude(encodedDisplay, output);
+      assert.include(encodedDisplay, "archive-end");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
 
 describe("acpPerTurnPromptUsage", () => {
   it("maps a per-turn sample straight onto TurnTokenUsage", () => {

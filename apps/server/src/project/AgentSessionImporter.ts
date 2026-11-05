@@ -151,6 +151,7 @@ function messageEvents(input: {
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${input.threadId}:${suffix}`),
       type: "message.updated",
+      sourceOrigin: "provider-import",
       threadId: input.threadId,
       occurredAt: at,
       payload: message,
@@ -158,6 +159,7 @@ function messageEvents(input: {
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${input.threadId}:${suffix}`),
       type: "turn-item.updated",
+      sourceOrigin: "provider-import",
       threadId: input.threadId,
       occurredAt: at,
       payload: turnItem,

@@ -13,7 +13,7 @@ import {
   RelayBearerRequestHeaders,
   RelayClientAuth,
   RelayInternalError,
-} from "./relay.ts";
+} from "./relayAuth.ts";
 import {
   AccountId,
   AccountQueryEnvelope,
@@ -78,6 +78,28 @@ export class SharedContextNotEnabledError extends Schema.TaggedError<SharedConte
   { httpApiStatus: 409 },
 ) {}
 
+export class SharedContextBindingRevokedError extends Schema.TaggedError<SharedContextBindingRevokedError>()(
+  "SharedContextBindingRevokedError",
+  { code: Schema.Literal("binding_revoked"), traceId: TrimmedNonEmptyString },
+  { httpApiStatus: 403 },
+) {}
+
+export class SharedContextSnapshotChangedError extends Schema.TaggedError<SharedContextSnapshotChangedError>()(
+  "SharedContextSnapshotChangedError",
+  { code: Schema.Literal("snapshot_changed"), traceId: TrimmedNonEmptyString },
+  { httpApiStatus: 409 },
+) {}
+
+export class SharedContextUploadRejectedError extends Schema.TaggedError<SharedContextUploadRejectedError>()(
+  "SharedContextUploadRejectedError",
+  {
+    code: Schema.Literal("upload_rejected"),
+    reason: Schema.Literals(["capacity", "integrity", "policy"]),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 409 },
+) {}
+
 export class RelaySharedContextEnvironmentAuth extends HttpApiMiddleware.Service<
   RelaySharedContextEnvironmentAuth,
   { provides: SharedContextEnvironmentPrincipal }
@@ -103,11 +125,14 @@ const EnvironmentErrors = [
   RelayAuthInvalidError,
   SharedContextRelinkRequiredError,
   SharedContextNotEnabledError,
+  SharedContextBindingRevokedError,
+  SharedContextSnapshotChangedError,
+  SharedContextUploadRejectedError,
   SharedContextRecoveryHoldError,
   RelayInternalError,
 ] as const;
 
-const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount")
+export const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount")
   .add(
     HttpApiEndpoint.post("control", "/v1/shared-context/controls", {
       headers: RelayBearerRequestHeaders,
@@ -127,7 +152,7 @@ const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount")
   )
   .middleware(RelayClientAuth);
 
-const SharedContextEnvironmentGroup = HttpApiGroup.make("sharedContextEnvironment")
+export const SharedContextEnvironmentGroup = HttpApiGroup.make("sharedContextEnvironment")
   .add(
     HttpApiEndpoint.get("binding", "/v1/shared-context/environment/binding", {
       success: BindingView,

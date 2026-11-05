@@ -4,16 +4,6 @@
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
   "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
-  // The shared-context type sketch has no importers until its implementation wires it in.
-  "ignore": [
-    "apps/server/src/sharedContext/**",
-    "infra/relay/src/sharedContext/**",
-    "packages/client-runtime/src/sharedContext/**",
-    "packages/shared/src/sharedContext/**",
-    "packages/contracts/src/sharedContext.ts",
-    "packages/contracts/src/sharedContextRelay.ts",
-    "packages/provider-core/src/server/distill.ts",
-  ],
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.

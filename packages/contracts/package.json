@@ -27,6 +27,10 @@
       "types": "./src/sharedContext.ts",
       "import": "./src/sharedContext.ts"
     },
+    "./sharedContextRpc": {
+      "types": "./src/sharedContextRpc.ts",
+      "import": "./src/sharedContextRpc.ts"
+    },
     "./sharedContextRelay": {
       "types": "./src/sharedContextRelay.ts",
       "import": "./src/sharedContextRelay.ts"

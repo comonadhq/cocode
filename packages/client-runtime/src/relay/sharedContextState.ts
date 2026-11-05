@@ -1,0 +1,297 @@
+import {
+  IdempotencyKey,
+  SharedRecordKind,
+  UserControlCommand,
+  type AccountOverview,
+  type AccountQuery,
+  type ImportGrant,
+  type ImportGrantId,
+  type RecordId,
+  type SharedRecord,
+} from "@cocode/contracts/sharedContext";
+import { decodeRelayJwt } from "@cocode/shared/relayJwt";
+import * as Cause from "effect/Cause";
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Atom, type AtomRegistry } from "effect/reactivity";
+import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
+import { ManagedRelayClient } from "./managedRelay.ts";
+import { createRuntimeCommand } from "../state/runtime.ts";
+
+export const DEFAULT_SHARED_CONTEXT_LIMIT_BYTES = 26_214_400;
+
+export class SharedContextSessionError extends Schema.TaggedError<SharedContextSessionError>()(
+  "SharedContextSessionError",
+  {
+    reason: Schema.Literals(["sign-in-required", "session-changed", "unexpected-response"]),
+  },
+) {
+  override get message() {
+    switch (this.reason) {
+      case "sign-in-required":
+        return "Sign in again to use shared context.";
+      case "session-changed":
+        return "Your account changed. Open shared context again.";
+      case "unexpected-response":
+        return "Shared context returned a different result. Refresh and try again.";
+      default: {
+        const unhandled: never = this.reason;
+        return unhandled;
+      }
+    }
+  }
+}
+
+const requireCurrent = (registry: AtomRegistry.AtomRegistry, session: ManagedRelaySession) =>
+  registry.get(managedRelaySessionAtom) === session
+    ? Effect.void
+    : Effect.fail(new SharedContextSessionError({ reason: "session-changed" }));
+
+const userToken = Effect.fn("SharedContextAccount.userToken")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  session: ManagedRelaySession,
+) {
+  yield* requireCurrent(registry, session);
+  const token = yield* session.readClerkToken();
+  if (token === null) return yield* new SharedContextSessionError({ reason: "sign-in-required" });
+  const claims = yield* Effect.try({
+    try: () => decodeRelayJwt(token),
+    catch: () => new SharedContextSessionError({ reason: "sign-in-required" }),
+  });
+  if (
+    claims.sub !== session.accountId ||
+    claims.role !== "authenticated" ||
+    (claims.aud !== "authenticated" &&
+      !(Array.isArray(claims.aud) && claims.aud.includes("authenticated")))
+  )
+    return yield* new SharedContextSessionError({ reason: "sign-in-required" });
+  yield* requireCurrent(registry, session);
+  return token;
+});
+
+export const querySharedContextAccount = Effect.fn("SharedContextAccount.query")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  session: ManagedRelaySession,
+  query: AccountQuery,
+) {
+  const relay = yield* ManagedRelayClient;
+  const userAccessToken = yield* userToken(registry, session);
+  const result = yield* relay.sharedContextQuery({ userAccessToken, query });
+  yield* requireCurrent(registry, session);
+  if (result._tag === "overview" && result.overview.accountId !== session.accountId)
+    return yield* new SharedContextSessionError({ reason: "unexpected-response" });
+  return result;
+});
+
+const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: {
+    readonly session: ManagedRelaySession;
+    readonly command: UserControlCommand;
+    readonly idempotencyKey: IdempotencyKey;
+  },
+) {
+  const relay = yield* ManagedRelayClient;
+  const userAccessToken = yield* userToken(registry, input.session);
+  const receipt = yield* relay.sharedContextControl({
+    userAccessToken,
+    command: input.command,
+    idempotencyKey: input.idempotencyKey,
+  });
+  yield* requireCurrent(registry, input.session);
+  if (receipt.actor !== input.session.accountId)
+    return yield* new SharedContextSessionError({ reason: "unexpected-response" });
+  return receipt;
+});
+
+export interface SharedContextAccountData {
+  readonly overview: AccountOverview;
+  readonly records: ReadonlyArray<SharedRecord>;
+  readonly nextRecords: RecordId | null;
+  readonly importGrants: ReadonlyArray<ImportGrant>;
+  readonly nextImportGrants: ImportGrantId | null;
+}
+
+interface SharedContextSessionView {
+  readonly session: ManagedRelaySession;
+  readonly sessionKey: string;
+  readonly pending: boolean;
+}
+
+export type SharedContextAccountView =
+  | { readonly kind: "signed-out" }
+  | (SharedContextSessionView & { readonly kind: "loading" })
+  | (SharedContextSessionView & { readonly kind: "failed"; readonly message: string })
+  | (SharedContextSessionView & { readonly kind: "disabled" })
+  | (SharedContextSessionView & {
+      readonly kind: "ready";
+      readonly data: SharedContextAccountData;
+      readonly refreshing: boolean;
+    });
+
+const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
+const decodeRequestId = Schema.decodeSync(IdempotencyKey);
+const queryUnexpected = () => new SharedContextSessionError({ reason: "unexpected-response" });
+
+export function createSharedContextAccountManager(
+  runtime: Atom.AtomRuntime<ManagedRelayClient | Crypto.Crypto>,
+) {
+  const sessionKeys = new WeakMap<ManagedRelaySession, string>();
+  const pendingRequests = new WeakMap<ManagedRelaySession, Map<string, IdempotencyKey>>();
+  let sequence = 0;
+  const sessionKey = (session: ManagedRelaySession) => {
+    const existing = sessionKeys.get(session);
+    if (existing !== undefined) return existing;
+    const key = `shared-context-session-${++sequence}`;
+    sessionKeys.set(session, key);
+    return key;
+  };
+  const pendingAtom = Atom.family((_session: ManagedRelaySession) => Atom.make(0));
+  const pageAtom = Atom.family((_session: ManagedRelaySession) => Atom.make<RecordId | null>(null));
+  const importPageAtom = Atom.family((_session: ManagedRelaySession) =>
+    Atom.make<ImportGrantId | null>(null),
+  );
+  const dataAtom = Atom.family((session: ManagedRelaySession) =>
+    runtime
+      .atom((get) => {
+        get(managedRelaySessionAtom);
+        const after = get(pageAtom(session));
+        const importAfter = get(importPageAtom(session));
+        return Effect.gen(function* () {
+          const overview = yield* querySharedContextAccount(get.registry, session, {
+            _tag: "overview",
+          });
+          if (overview._tag === "not-enabled") return null;
+          if (overview._tag !== "overview") return yield* queryUnexpected();
+          const [records, imports] = yield* Effect.all(
+            [
+              querySharedContextAccount(get.registry, session, {
+                _tag: "records",
+                sharedProjectId: null,
+                kinds: SharedRecordKind.literals,
+                after,
+                limit: 50,
+              }),
+              querySharedContextAccount(get.registry, session, {
+                _tag: "import-grants",
+                environmentId: null,
+                after: importAfter,
+                limit: 50,
+              }),
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (records._tag !== "records" || imports._tag !== "import-grants")
+            return yield* queryUnexpected();
+          return {
+            overview: overview.overview,
+            records: records.records,
+            nextRecords: records.next,
+            importGrants: imports.grants,
+            nextImportGrants: imports.next,
+          } satisfies SharedContextAccountData;
+        });
+      })
+      .pipe(Atom.setIdleTTL(0)),
+  );
+  const viewAtom = Atom.make((get): SharedContextAccountView => {
+    const session = get(managedRelaySessionAtom);
+    if (session === null) return { kind: "signed-out" };
+    const base = {
+      session,
+      sessionKey: sessionKey(session),
+      pending: get(pendingAtom(session)) > 0,
+    };
+    const result = get(dataAtom(session));
+    switch (result._tag) {
+      case "Initial":
+        return { ...base, kind: "loading" };
+      case "Failure": {
+        const error = Cause.squash(result.cause);
+        return {
+          ...base,
+          kind: "failed",
+          message:
+            error instanceof Error ? error.message : "Could not load shared context. Try again.",
+        };
+      }
+      case "Success":
+        return result.value === null
+          ? { ...base, kind: "disabled" }
+          : { ...base, kind: "ready", data: result.value, refreshing: result.waiting };
+      default: {
+        const unhandled: never = result;
+        return unhandled;
+      }
+    }
+  });
+  const control = createRuntimeCommand(runtime, {
+    label: "shared-context:account-control",
+    concurrency: {
+      mode: "serial",
+      key: (input: {
+        readonly session: ManagedRelaySession;
+        readonly command: UserControlCommand;
+      }) => sessionKey(input.session),
+    },
+    execute: Effect.fn("SharedContextAccount.submit")(function* (input, registry) {
+      yield* requireCurrent(registry, input.session);
+      const key = encodeCommand(input.command);
+      const requests = pendingRequests.get(input.session) ?? new Map<string, IdempotencyKey>();
+      pendingRequests.set(input.session, requests);
+      let idempotencyKey = requests.get(key);
+      if (idempotencyKey === undefined) {
+        const crypto = yield* Crypto.Crypto;
+        idempotencyKey = decodeRequestId(yield* crypto.randomUUIDv4());
+        requests.set(key, idempotencyKey);
+      }
+      const busy = pendingAtom(input.session);
+      registry.set(busy, registry.get(busy) + 1);
+      return yield* controlSharedContextAccount(registry, { ...input, idempotencyKey }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            requests.delete(key);
+            registry.refresh(dataAtom(input.session));
+          }),
+        ),
+        Effect.onExit(() =>
+          Effect.sync(() => registry.set(busy, Math.max(0, registry.get(busy) - 1))),
+        ),
+      );
+    }),
+  });
+  const query = createRuntimeCommand(runtime, {
+    label: "shared-context:account-query",
+    execute: (
+      input: { readonly session: ManagedRelaySession; readonly query: AccountQuery },
+      registry,
+    ) => querySharedContextAccount(registry, input.session, input.query),
+  });
+  return {
+    viewAtom,
+    control,
+    query,
+    refresh(registry: AtomRegistry.AtomRegistry) {
+      const session = registry.get(managedRelaySessionAtom);
+      if (session !== null) registry.refresh(dataAtom(session));
+    },
+    importsPage(
+      registry: AtomRegistry.AtomRegistry,
+      session: ManagedRelaySession,
+      after: ImportGrantId | null,
+    ) {
+      if (registry.get(managedRelaySessionAtom) === session)
+        registry.set(importPageAtom(session), after);
+    },
+    recordsPage(
+      registry: AtomRegistry.AtomRegistry,
+      session: ManagedRelaySession,
+      after: RecordId | null,
+    ) {
+      if (registry.get(managedRelaySessionAtom) === session) registry.set(pageAtom(session), after);
+    },
+  };
+}
+
+export type SharedContextAccountManager = ReturnType<typeof createSharedContextAccountManager>;

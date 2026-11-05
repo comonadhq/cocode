@@ -15,6 +15,12 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.sharedContextStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.sharedContextPreviewImport]: AuthSettingsWriteScope,
+  [WS_METHODS.sharedContextPreviewText]: AuthSettingsWriteScope,
+  [WS_METHODS.sharedContextEnqueueImport]: AuthSettingsWriteScope,
+  [WS_METHODS.sharedContextLocalDeletionEffect]: AuthSettingsWriteScope,
+  [WS_METHODS.sharedContextRemoveHeldPartition]: AuthSettingsWriteScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

@@ -527,10 +527,6 @@
       "types": "./src/sharedContext/authority.ts",
       "import": "./src/sharedContext/authority.ts"
     },
-    "./sharedContext/brief": {
-      "types": "./src/sharedContext/brief.ts",
-      "import": "./src/sharedContext/brief.ts"
-    },
     "./sharedContext/capture": {
       "types": "./src/sharedContext/capture.ts",
       "import": "./src/sharedContext/capture.ts"
@@ -538,10 +534,6 @@
     "./sharedContext/importArtifacts": {
       "types": "./src/sharedContext/importArtifacts.ts",
       "import": "./src/sharedContext/importArtifacts.ts"
-    },
-    "./sharedContext/sync": {
-      "types": "./src/sharedContext/sync.ts",
-      "import": "./src/sharedContext/sync.ts"
     },
     "./sharedContext/routine": {
       "types": "./src/sharedContext/routine.ts",

@@ -34,6 +34,7 @@ import {
   ChatGptHandoffState,
 } from "./providerSetup.ts";
 import * as Schema from "effect/Schema";
+import * as SharedContextRpc from "./sharedContextRpc.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
@@ -524,6 +525,12 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverPrepareTriage: "server.prepareTriage",
+  sharedContextStatus: "sharedContext.status",
+  sharedContextPreviewImport: "sharedContext.previewImport",
+  sharedContextPreviewText: "sharedContext.previewText",
+  sharedContextEnqueueImport: "sharedContext.enqueueImport",
+  sharedContextLocalDeletionEffect: "sharedContext.localDeletionEffect",
+  sharedContextRemoveHeldPartition: "sharedContext.removeHeldPartition",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -942,6 +949,47 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
 });
+
+const SharedContextRpcError = Schema.Union([
+  SharedContextRpc.SharedContextEnvironmentError,
+  EnvironmentAuthorizationError,
+]);
+const WsSharedContextStatusRpc = Rpc.make(WS_METHODS.sharedContextStatus, {
+  payload: SharedContextRpc.SharedContextStatusInput,
+  success: SharedContextRpc.SharedContextStatusResult,
+  error: SharedContextRpcError,
+});
+const WsSharedContextPreviewImportRpc = Rpc.make(WS_METHODS.sharedContextPreviewImport, {
+  payload: SharedContextRpc.SharedContextPreviewInput,
+  success: SharedContextRpc.SharedContextPreviewResult,
+  error: SharedContextRpcError,
+});
+const WsSharedContextPreviewTextRpc = Rpc.make(WS_METHODS.sharedContextPreviewText, {
+  payload: SharedContextRpc.SharedContextPreviewTextInput,
+  success: SharedContextRpc.SharedContextPreviewTextResult,
+  error: SharedContextRpcError,
+});
+const WsSharedContextEnqueueImportRpc = Rpc.make(WS_METHODS.sharedContextEnqueueImport, {
+  payload: SharedContextRpc.SharedContextEnqueueImportInput,
+  success: SharedContextRpc.SharedContextEnqueueImportResult,
+  error: SharedContextRpcError,
+});
+const WsSharedContextLocalDeletionEffectRpc = Rpc.make(
+  WS_METHODS.sharedContextLocalDeletionEffect,
+  {
+    payload: SharedContextRpc.SharedContextLocalDeletionInput,
+    success: SharedContextRpc.SharedContextLocalDeletionResult,
+    error: SharedContextRpcError,
+  },
+);
+const WsSharedContextRemoveHeldPartitionRpc = Rpc.make(
+  WS_METHODS.sharedContextRemoveHeldPartition,
+  {
+    payload: SharedContextRpc.SharedContextRemoveHeldInput,
+    success: Schema.Void,
+    error: SharedContextRpcError,
+  },
+);
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
   payload: UsageSummaryInput,
@@ -1976,6 +2024,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerPrepareTriageRpc,
+  WsSharedContextStatusRpc,
+  WsSharedContextPreviewImportRpc,
+  WsSharedContextPreviewTextRpc,
+  WsSharedContextEnqueueImportRpc,
+  WsSharedContextLocalDeletionEffectRpc,
+  WsSharedContextRemoveHeldPartitionRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

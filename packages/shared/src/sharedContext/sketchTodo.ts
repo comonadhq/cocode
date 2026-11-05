@@ -1,3 +1,0 @@
-export const notImplemented = (name: string): never => {
-  throw new Error(`${name} is not implemented in the shared-context sketch`);
-};

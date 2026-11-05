@@ -78,3 +78,30 @@ See [composer context references](./composer-context-references.md) for the cont
 **Triage role**: An issue's preparation or implementation category, represented by a configured tracker label.
 
 **Decision map**: A tracker issue that groups questions that must be resolved before execution can begin.
+
+## Shared context
+
+**Shared project**: An account-owned work identity that connects explicitly confirmed environment-local projects.
+
+**Shared context binding**: The exact account grant that authorizes one environment to access shared context.
+The binding includes a generation that separates revoked access from later access.
+
+**Source unit**: An identifiable range of captured or selected source content, with its origin, revision, import generation, and coverage.
+
+**Memory record**: A retained claim with supporting source units and an explicit personal, shared-project, or work scope.
+
+**User correction**: An authorized user statement that supersedes a memory claim within its declared scope.
+
+**Accepted plan**: The current goals and planned work that an authorized user accepted at an exact proposal revision.
+
+**Working snapshot**: A derived account, shared-project, and work view that identifies the source revisions it covers.
+
+**Import preview**: The immutable reviewed view of discovered source artifacts, their selected roots, revisions, ranges, and proposed targets.
+
+**Shared brief**: Bounded historical context selected for an eligible destination turn, with source references and coverage outcomes.
+
+**Day dream**: An explicitly enabled routine that consolidates eligible shared sources into checked memories, progress, snapshots, or proposals.
+
+**Publication claim**: Temporary shared authority that permits one eligible environment to submit a routine result at its current generation.
+
+**Publication receipt**: The durable result that binds one logical publication to its effects and per-input outcomes.

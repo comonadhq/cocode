@@ -1,17 +1,39 @@
 import * as Context from "effect/Context";
+import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
+import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { ProjectId, ProviderDriverKind, ThreadId } from "@cocode/contracts";
 import type {
+  SharedContextStatusResult,
+  SharedContextPreviewEntry,
+  SharedContextPreviewResult,
+  SharedContextEnqueueImportResult,
+  SharedContextPreviewTextResult,
+  SharedContextLocalDeletionResult,
+} from "@cocode/contracts/sharedContextRpc";
+import type {
   AccountId,
   AccountRevision,
-  ControlRequestId,
-  ImportPreviewId,
+  ImportGrantId,
+  ArtifactKey,
+  UnitRange,
   ProviderRootId,
   SharedProjectId,
   UserControlCommand,
   WorkScopeId,
+} from "@cocode/contracts/sharedContext";
+import {
+  IdempotencyKey,
+  ControlRequestId,
+  ImportPreviewId,
+  ImportGeneration,
+  ContentDigest,
+  SourceStreamKey,
+  type SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
 import type {
   BriefAudience,
@@ -20,23 +42,31 @@ import type {
   RetrievalQuery,
   RetrievalResult,
   SelectedBrief,
-} from "@cocode/shared/sharedContext/brief";
-import type { DiscoveryOutcome, PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
-import type { PartitionHoldReason, PartitionMode } from "@cocode/shared/sharedContext/sync";
+} from "./brief.ts";
+import { authorizeView, select, selectRetrieval } from "./brief.ts";
+import type { PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
+import { bindGrant } from "@cocode/shared/sharedContext/importArtifacts";
+import {
+  CREDENTIAL_DETECTION_LIMITS,
+  maskCredentials,
+  planChunks,
+} from "@cocode/shared/sharedContext/capture";
+import type { PartitionHoldReason, PartitionMode } from "./sync.ts";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
-
-export class SharedContextStoreError extends Schema.TaggedError<SharedContextStoreError>()(
-  "SharedContextStoreError",
-  {
-    operation: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Shared-context local state failed during '${this.operation}'.`;
-  }
-}
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as DistillRunner from "./DistillRunner.ts";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
+import * as Store from "./SharedContextStore.ts";
+import { syncOnce, recordRelayFailure } from "./SharedContextWorkers.ts";
+import * as Relay from "./SharedContextRelayClient.ts";
+import { DeliveryId, SharedContextStoreError } from "./SharedContextTypes.ts";
+import type { RelayCallFailure } from "./SharedContextRelayClient.ts";
+import * as Scanner from "./imports/ProviderArtifactScanner.ts";
+import type { ProviderArtifactScannerError } from "./imports/ProviderArtifactScanner.ts";
+export { DeliveryId, SharedContextStoreError } from "./SharedContextTypes.ts";
 
 export type SharedContextAvailability =
   | { readonly kind: "signed-out" }
@@ -49,25 +79,7 @@ export type SharedContextAvailability =
       readonly lastSyncedRevision: AccountRevision | null;
     };
 
-export interface ProjectSharedContextStatus {
-  readonly projectId: ProjectId;
-  readonly availability: SharedContextAvailability;
-  readonly link:
-    | { readonly kind: "unlinked" }
-    | {
-        readonly kind: "linked";
-        readonly sharedProjectId: SharedProjectId;
-        readonly captureEnabled: boolean;
-      };
-  readonly uploads: {
-    readonly pending: number;
-    readonly held: ReadonlyArray<{ readonly reason: string; readonly count: number }>;
-    readonly rejected: number;
-  };
-}
-
-export const DeliveryId = Schema.String.pipe(Schema.brand("SharedContextDeliveryId"));
-export type DeliveryId = typeof DeliveryId.Type;
+export type ProjectSharedContextStatus = SharedContextStatusResult;
 
 export interface TurnContextRequest {
   readonly threadId: ThreadId;
@@ -79,9 +91,10 @@ export interface TurnContextRequest {
   readonly explicitWorkScope: WorkScopeId | null;
   readonly envelope: EnvelopeSpec;
   readonly maxBytes: number;
+  readonly reservedBytes?: number;
+  readonly providerContext?: string;
 }
 
-/** What turn start does with shared context. Only `deliver` puts text into the provider payload. */
 export type TurnContextDecision =
   | {
       readonly kind: "deliver";
@@ -100,12 +113,14 @@ export type TurnContextDecision =
       readonly reason:
         | Extract<SelectedBrief, { kind: "unavailable" }>["reason"]
         | "no-cache"
-        | "partition-held";
+        | "partition-held"
+        | "provider-unsupported";
     };
 
 export type DeliveryEvent =
   | { readonly kind: "sent"; readonly deliveryId: DeliveryId }
   | { readonly kind: "send-refused"; readonly deliveryId: DeliveryId }
+  | { readonly kind: "budget-refused"; readonly deliveryId: DeliveryId }
   | { readonly kind: "provider-reset"; readonly threadId: ThreadId };
 
 export type RetrievalOutcome =
@@ -121,33 +136,35 @@ export type RetrievalOutcome =
 
 export type ProposalOutcome =
   | { readonly kind: "pending-user-decision"; readonly requestId: ControlRequestId }
-  | { readonly kind: "queued-until-online" }
+  | {
+      readonly kind: "unavailable";
+      readonly reason:
+        | RelayCallFailure
+        | "partition-held"
+        | "not-linked"
+        | "exposure-off"
+        | "no-cache";
+    }
   | {
       readonly kind: "unavailable-for-caller";
       readonly reason: "external-client" | "peer-link" | "no-thread";
     };
 
-export interface ImportPreviewView {
-  readonly previewId: ImportPreviewId;
-  readonly rootId: ProviderRootId;
-  readonly entries: ReadonlyArray<PreviewEntry>;
-  readonly outcomes: ReadonlyArray<DiscoveryOutcome>;
-}
+export type ImportPreviewEntry = SharedContextPreviewEntry;
+export type ImportPreviewView = Extract<SharedContextPreviewResult, { readonly kind: "preview" }>;
+export type ImportUnavailableReason =
+  | RelayCallFailure
+  | ProviderArtifactScannerError["reason"]
+  | "not-linked"
+  | "partition-held"
+  | "no-cache"
+  | "root-not-granted";
+export type ImportPreviewOutcome = SharedContextPreviewResult;
+export type SelectedImportOutcome = SharedContextEnqueueImportResult;
+export type ImportPreviewTextOutcome = SharedContextPreviewTextResult;
 
-export type LocalDeletionDisclosure =
-  | { readonly kind: "no-shared-history" }
-  | {
-      readonly kind: "shared-history-retained";
-      readonly sharedProjectId: SharedProjectId;
-      readonly sourceUnits: number;
-      readonly deletionControl: "account-controls";
-    };
+export type LocalDeletionDisclosure = SharedContextLocalDeletionResult;
 
-/**
- * Environment-side shared context. It captures committed work, synchronizes the account cache,
- * prepares turn briefs, serves thread retrieval and imports reviewed previews.
- * It never applies a protected control: agents can only open a user request.
- */
 export class SharedContext extends Context.Service<
   SharedContext,
   {
@@ -168,7 +185,19 @@ export class SharedContext extends Context.Service<
     ) => Effect.Effect<ProposalOutcome, SharedContextStoreError>;
     readonly previewImport: (input: {
       readonly rootId: ProviderRootId;
-    }) => Effect.Effect<ImportPreviewView, SharedContextStoreError>;
+      readonly projectId: ProjectId;
+      readonly continuation?: string | undefined;
+    }) => Effect.Effect<ImportPreviewOutcome, SharedContextStoreError>;
+    readonly enqueueImport: (input: {
+      readonly previewId: ImportPreviewId;
+      readonly importGrantId: ImportGrantId;
+    }) => Effect.Effect<SelectedImportOutcome, SharedContextStoreError>;
+    readonly previewText: (input: {
+      readonly previewId: ImportPreviewId;
+      readonly artifactKey: ArtifactKey;
+      readonly offset: number;
+      readonly maxBytes: number;
+    }) => Effect.Effect<ImportPreviewTextOutcome, SharedContextStoreError>;
     readonly localDeletionEffect: (
       target:
         | { readonly kind: "thread"; readonly threadId: ThreadId }
@@ -180,36 +209,828 @@ export class SharedContext extends Context.Service<
   }
 >()("cocode/sharedContext/SharedContext") {}
 
-const todo = (operation: string) =>
-  Effect.die(new Error(`SharedContext.${operation} is not implemented`));
-
-const make = Effect.sync(() =>
-  SharedContext.of({
-    status: Effect.fn("SharedContext.status")(function* (_input) {
-      return yield* todo("status");
+const contextKeyFor = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      driver: Schema.String,
+      providerContext: Schema.NullOr(Schema.String),
+      branch: Schema.NullOr(Schema.String),
+      scope: Schema.NullOr(Schema.String),
     }),
-    prepareTurnContext: Effect.fn("SharedContext.prepareTurnContext")(function* (_request) {
-      return yield* todo("prepareTurnContext");
-    }),
-    recordDelivery: Effect.fn("SharedContext.recordDelivery")(function* (_event) {
-      return yield* todo("recordDelivery");
-    }),
-    retrieve: Effect.fn("SharedContext.retrieve")(function* (_scope, _query) {
-      return yield* todo("retrieve");
-    }),
-    propose: Effect.fn("SharedContext.propose")(function* (_scope, _command) {
-      return yield* todo("propose");
-    }),
-    previewImport: Effect.fn("SharedContext.previewImport")(function* (_input) {
-      return yield* todo("previewImport");
-    }),
-    localDeletionEffect: Effect.fn("SharedContext.localDeletionEffect")(function* (_target) {
-      return yield* todo("localDeletionEffect");
-    }),
-    removeHeldPartition: Effect.fn("SharedContext.removeHeldPartition")(function* (_input) {
-      return yield* todo("removeHeldPartition");
-    }),
-  }),
+  ),
 );
+const sameDelivered = (
+  left: ReadonlyArray<DeliveredRef>,
+  right: ReadonlyArray<DeliveredRef>,
+): boolean =>
+  left.length === right.length &&
+  left.every((ref, index) => {
+    const other = right[index];
+    return ref.kind === "record"
+      ? other?.kind === "record" &&
+          ref.ref.recordId === other.ref.recordId &&
+          ref.ref.revision === other.ref.revision
+      : other?.kind === "source" && ref.sourceUnitId === other.sourceUnitId;
+  });
+
+const IMPORT_PREVIEW_RESPONSE_MAX_BYTES = 131_072;
+const encodePreviewResponse = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const pageMaskedText = (text: string, offset: number, maxBytes: number) => {
+  const bytes = new TextEncoder().encode(text);
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset > bytes.length ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes <= 0 ||
+    maxBytes > 65_536
+  )
+    return null;
+  const continuation = (index: number) => {
+    const byte = bytes[index];
+    return byte !== undefined && (byte & 0xc0) === 0x80;
+  };
+  if (continuation(offset)) return null;
+  let end = Math.min(bytes.length, offset + maxBytes);
+  while (end > offset && continuation(end)) end -= 1;
+  if (end === offset && offset !== bytes.length) return null;
+  return {
+    maskedText: new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(offset, end)),
+    nextOffset: end === bytes.length ? null : end,
+    maskedByteLength: bytes.length,
+  };
+};
+const previewRanges = (entry: PreviewEntry): ReadonlyArray<UnitRange> => {
+  switch (entry.parsed.kind) {
+    case "memory":
+      return entry.parsed.entries.map((item) => item.range);
+    case "plan":
+      return entry.parsed.sections.map((item) => item.range);
+    case "transcript":
+      return entry.parsed.turns.map((item) => item.range);
+    case "project-reference":
+      return [
+        {
+          first: 0,
+          last: Math.max(
+            0,
+            entry.reviewedText.split("\n").length - (entry.reviewedText.endsWith("\n") ? 2 : 1),
+          ),
+        },
+      ];
+    case "unsupported":
+      return [];
+    default: {
+      const unhandled: never = entry.parsed;
+      return unhandled;
+    }
+  }
+};
+
+const make = Effect.gen(function* () {
+  const store = yield* Store.SharedContextStore;
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const crypto = yield* Crypto.Crypto;
+  const relay = yield* Relay.SharedContextRelayClient;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const scanner = yield* Scanner.ProviderArtifactScanner;
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const runner = yield* Effect.serviceOption(DistillRunner.DistillRunner);
+  const capture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+  const services = yield* Effect.context<Effect.Services<typeof syncOnce>>();
+  const synchronize = syncOnce.pipe(Effect.provide(services));
+  const newDeliveryId = crypto.randomBytes(24).pipe(
+    Effect.map((bytes) => DeliveryId.make(`shared-context:${Hex.encode(bytes)}`)),
+    Effect.mapError((cause) => new SharedContextStoreError({ operation: "deliveryId", cause })),
+  );
+  const principal = Effect.fn("SharedContext.threadPrincipal")(function* (
+    scope: McpInvocationScope,
+  ) {
+    if (scope.client !== undefined)
+      return {
+        kind: "unavailable-for-caller",
+        reason: scope.client.linked === true ? "peer-link" : "external-client",
+      } as const;
+    if (
+      scope.thread === undefined ||
+      !scope.capabilities.has("orchestration") ||
+      scope.environmentId !== (yield* identity.getEnvironmentId)
+    )
+      return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
+    const projection = yield* projections
+      .getThreadProjection(scope.thread.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextStoreError({ operation: "threadPrincipal", cause }),
+        ),
+      );
+    const host = projection.providerThreads.find(
+      (candidate) =>
+        candidate.providerSessionId === scope.thread?.providerSessionId &&
+        candidate.providerInstanceId === scope.thread?.providerInstanceId &&
+        candidate.appThreadId === scope.thread?.threadId &&
+        candidate.status !== "closed" &&
+        candidate.status !== "archived" &&
+        candidate.status !== "error",
+    );
+    if (
+      projection.thread.deletedAt !== null ||
+      projection.thread.archivedAt !== null ||
+      host === undefined
+    )
+      return { kind: "unavailable-for-caller", reason: "no-thread" } as const;
+    const now = yield* DateTime.now;
+    const share = projection.thread.guestShare;
+    const run = [...projection.runs]
+      .filter(
+        (candidate) =>
+          candidate.providerThreadId === host.id &&
+          (candidate.status === "running" ||
+            candidate.status === "waiting" ||
+            candidate.status === "starting"),
+      )
+      .sort((left, right) => right.ordinal - left.ordinal)[0];
+    const message =
+      run === undefined
+        ? undefined
+        : projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    const audience: BriefAudience =
+      share !== undefined &&
+      share !== null &&
+      Date.parse(share.expiresAt) > DateTime.toEpochMillis(now)
+        ? { kind: "guest-shared-thread", threadId: projection.thread.id }
+        : message?.scheduledTaskId !== undefined
+          ? {
+              kind: "webhook-task",
+              threadId: projection.thread.id,
+              scheduledTaskId: message.scheduledTaskId,
+            }
+          : { kind: "private-thread", threadId: projection.thread.id };
+    return { kind: "principal", projection, driver: host.driver, audience } as const;
+  });
+  const importContext = Effect.fn("SharedContext.importContext")(function* (
+    requireOnline: boolean,
+  ) {
+    yield* synchronize;
+    const active = (yield* store.readPartitions).filter((state) => state.kind === "active");
+    const partition = active.length === 1 ? active[0] : undefined;
+    if (partition === undefined || partition.kind !== "active")
+      return { kind: "unavailable", reason: "partition-held" } as const;
+    if (requireOnline && partition.mode === "relay-unreachable")
+      return { kind: "unavailable", reason: "relay-unreachable" } as const;
+    const cache = yield* store.cacheSnapshot({
+      accountId: partition.accountId,
+      sharedProjectId: null,
+    });
+    if (cache === null || partition.cursor === null)
+      return { kind: "unavailable", reason: "no-cache" } as const;
+    return {
+      kind: "ready",
+      partition,
+      cache,
+      atRevision: partition.cursor,
+      environmentId: yield* identity.getEnvironmentId,
+    } as const;
+  });
+  return SharedContext.of({
+    status: Effect.fn("SharedContext.status")(function* (input) {
+      yield* synchronize;
+      const states = yield* store.readPartitions;
+      const active = states.filter((state) => state.kind === "active");
+      const partition = active.length === 1 ? active[0] : states[0];
+      const availability: SharedContextAvailability =
+        partition === undefined
+          ? { kind: "signed-out" }
+          : partition.kind === "held"
+            ? { kind: "held", accountId: partition.accountId, reason: partition.reason }
+            : {
+                kind: "active",
+                accountId: partition.accountId,
+                mode: partition.mode,
+                lastSyncedRevision: partition.cursor,
+              };
+      const cache =
+        partition === undefined
+          ? null
+          : yield* store.cacheSnapshot({ accountId: partition.accountId, sharedProjectId: null });
+      const environmentId = yield* identity.getEnvironmentId;
+      const link = cache?.links.find(
+        (candidate) =>
+          candidate.localProjectId === input.projectId &&
+          candidate.environmentId === environmentId &&
+          candidate.state === "active",
+      );
+      const localProjects = Option.isNone(projects)
+        ? []
+        : (yield* projects.value
+            .listShells()
+            .pipe(
+              Effect.mapError(
+                (cause) => new SharedContextStoreError({ operation: "localProjects", cause }),
+              ),
+            )).map((project) => ({ localProjectId: project.id, name: project.title }));
+      const profile = cache?.controls.routine.profile;
+      const offer =
+        Option.isNone(runner) || profile == null
+          ? null
+          : (yield* runner.value.offerFor(profile)).offer;
+      return {
+        projectId: input.projectId,
+        availability,
+        localProjects,
+        distillOffers: offer === null ? [] : [offer],
+        link:
+          link === undefined
+            ? { kind: "unlinked" }
+            : {
+                kind: "linked",
+                sharedProjectId: link.sharedProjectId,
+                captureEnabled: link.captureEnabled && cache?.controls.capturePaused === false,
+              },
+        uploads:
+          partition === undefined
+            ? { pending: 0, held: [], rejected: 0 }
+            : yield* store.uploadSummary({
+                accountId: partition.accountId,
+                sharedProjectId: link?.sharedProjectId ?? null,
+              }),
+      };
+    }),
+    prepareTurnContext: Effect.fn("SharedContext.prepareTurnContext")(function* (request) {
+      yield* synchronize;
+      const partitions = yield* store.readPartitions;
+      const active = partitions.filter((state) => state.kind === "active");
+      const partition = active.length === 1 ? active[0] : partitions[0];
+      if (partition === undefined) return { kind: "none", reason: "signed-out" };
+      const deliveryId = yield* newDeliveryId;
+      const contextKey = contextKeyFor({
+        driver: request.driver,
+        providerContext: request.providerContext ?? null,
+        branch: request.branch,
+        scope: request.explicitWorkScope,
+      });
+      const save = (
+        state: Store.DeliveryState,
+        delivered: ReadonlyArray<DeliveredRef>,
+        atRevision: AccountRevision | null,
+      ) =>
+        store.writeDelivery({
+          accountId: partition.accountId,
+          deliveryId,
+          threadId: request.threadId,
+          state,
+          delivered,
+          atRevision,
+          contextKey: contextKey,
+        });
+      if (partition.kind === "held" || active.length !== 1) {
+        yield* save("unavailable", [], null);
+        return { kind: "unavailable", deliveryId, reason: "partition-held" };
+      }
+      const cache = yield* store.cacheSnapshot({
+        accountId: partition.accountId,
+        sharedProjectId: null,
+      });
+      const view = authorizeView(cache, {
+        accountId: partition.accountId,
+        bindingId: partition.bindingId,
+        caller: "thread",
+        environmentId: yield* identity.getEnvironmentId,
+        localProjectId: request.projectId,
+        audience: request.audience,
+        branch: request.branch,
+        explicitWorkScope: request.explicitWorkScope,
+      });
+      if (view.kind === "unavailable") {
+        switch (view.reason) {
+          case "no-active-link":
+            return { kind: "none", reason: "not-linked" };
+          case "exposure-off":
+            return { kind: "none", reason: "exposure-off" };
+          case "no-cache":
+          case "partition-held":
+            yield* save("unavailable", [], partition.cursor);
+            return { kind: "unavailable", deliveryId, reason: view.reason };
+          case "external-caller":
+            return { kind: "none", reason: "exposure-off" };
+          default: {
+            const unhandled: never = view.reason;
+            return unhandled;
+          }
+        }
+      }
+      if (
+        !["claudeAgent", "codex", "cursor", "grok", "opencode", "antigravity"].includes(
+          request.driver,
+        )
+      ) {
+        yield* save("unavailable", [], partition.cursor);
+        return { kind: "unavailable", deliveryId, reason: "provider-unsupported" };
+      }
+      if (request.turnKind === "native-command") {
+        yield* save("pending", [], null);
+        return { kind: "defer", deliveryId, reason: "native-command" };
+      }
+      const selected = select(view.view, {
+        envelope: {
+          frame: (body) =>
+            request.envelope.frame(
+              `<cocode-shared-context-receipt delivery-id="${deliveryId}">\n${body}\n</cocode-shared-context-receipt>`,
+            ),
+        },
+        maxBytes: request.maxBytes - (request.reservedBytes ?? 0),
+      });
+      if (selected.kind === "unavailable") {
+        yield* save("unavailable", [], partition.cursor);
+        return { kind: "unavailable", deliveryId, reason: selected.reason };
+      }
+      const previous = yield* store.readDelivery({
+        accountId: partition.accountId,
+        threadId: request.threadId,
+      });
+      if (
+        previous?.state === "delivered" &&
+        previous.atRevision === partition.cursor &&
+        previous.contextKey === contextKey &&
+        sameDelivered(previous.delivered, selected.delivered)
+      )
+        return { kind: "none", reason: "already-delivered" };
+      yield* save("selected", selected.delivered, partition.cursor);
+      return { kind: "deliver", deliveryId, text: selected.text, delivered: selected.delivered };
+    }),
+    recordDelivery: Effect.fn("SharedContext.recordDelivery")(function* (event) {
+      for (const partition of yield* store.readPartitions) {
+        const record = yield* store.readDelivery(
+          event.kind === "provider-reset"
+            ? { accountId: partition.accountId, threadId: event.threadId }
+            : { accountId: partition.accountId, deliveryId: event.deliveryId },
+        );
+        if (record === null) continue;
+        yield* store.writeDelivery({
+          ...record,
+          state:
+            event.kind === "sent"
+              ? "delivered"
+              : event.kind === "provider-reset"
+                ? "stale"
+                : event.kind === "budget-refused"
+                  ? "unavailable"
+                  : "pending",
+        });
+      }
+    }),
+    retrieve: Effect.fn("SharedContext.retrieve")(function* (scope, query) {
+      const caller = yield* principal(scope);
+      if (caller.kind === "unavailable-for-caller") return caller;
+      yield* synchronize;
+      const active = (yield* store.readPartitions).filter((state) => state.kind === "active");
+      const partition = active.length === 1 ? active[0] : undefined;
+      if (partition === undefined || partition.kind !== "active")
+        return { kind: "context-unavailable", reason: "partition-held" };
+      const cache = yield* store.cacheSnapshot({
+        accountId: partition.accountId,
+        sharedProjectId: null,
+      });
+      const view = authorizeView(cache, {
+        accountId: partition.accountId,
+        bindingId: partition.bindingId,
+        environmentId: scope.environmentId,
+        localProjectId: caller.projection.thread.projectId,
+        caller: "thread",
+        audience: caller.audience,
+        branch: caller.projection.thread.branch,
+        explicitWorkScope: null,
+      });
+      if (view.kind === "unavailable")
+        return {
+          kind: "context-unavailable",
+          reason:
+            view.reason === "no-active-link"
+              ? "not-linked"
+              : view.reason === "external-caller"
+                ? "exposure-off"
+                : view.reason,
+        };
+      const deliveryId = yield* newDeliveryId;
+      const result = selectRetrieval(view.view, query, {
+        maxBytes: 16_000,
+        envelope: {
+          frame: (body) =>
+            `<cocode-shared-context-data>\n<cocode-shared-context-receipt delivery-id="${deliveryId}">\n${body}\n</cocode-shared-context-receipt>\n</cocode-shared-context-data>`,
+        },
+      });
+      if (result.kind === "results") {
+        if (Option.isSome(capture))
+          yield* capture.value
+            .record({
+              threadId: caller.projection.thread.id,
+              driver: caller.driver,
+              sourceKey: `shared-context-retrieval:${scope.requestNamespace}:${deliveryId}`,
+              ordinal: 0,
+              text: result.text,
+              sourceClass: "echo",
+              copiedFrom: result.delivered.flatMap((ref) =>
+                ref.kind === "record" ? [ref.ref] : [],
+              ),
+              copiedSources: result.delivered.flatMap((ref) =>
+                ref.kind === "source" ? [{ sourceUnitId: ref.sourceUnitId }] : [],
+              ),
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) => new SharedContextStoreError({ operation: "retrievalProvenance", cause }),
+              ),
+            );
+        yield* store.writeDelivery({
+          accountId: partition.accountId,
+          deliveryId,
+          threadId: caller.projection.thread.id,
+          state: "delivered",
+          delivered: result.delivered,
+          atRevision: partition.cursor,
+          contextKey: "retrieval",
+        });
+      }
+      return result;
+    }),
+    propose: Effect.fn("SharedContext.propose")(
+      function* (scope, command) {
+        const caller = yield* principal(scope);
+        if (caller.kind === "unavailable-for-caller") return caller;
+        yield* synchronize;
+        const active = (yield* store.readPartitions).filter((state) => state.kind === "active");
+        const partition = active.length === 1 ? active[0] : undefined;
+        if (partition === undefined || partition.kind !== "active")
+          return { kind: "unavailable", reason: "partition-held" } as const;
+        if (partition.mode === "relay-unreachable")
+          return { kind: "unavailable", reason: "relay-unreachable" } as const;
+        const cache = yield* store.cacheSnapshot({
+          accountId: partition.accountId,
+          sharedProjectId: null,
+        });
+        const view = authorizeView(cache, {
+          accountId: partition.accountId,
+          bindingId: partition.bindingId,
+          caller: "thread",
+          environmentId: scope.environmentId,
+          localProjectId: caller.projection.thread.projectId,
+          audience: caller.audience,
+          branch: caller.projection.thread.branch,
+          explicitWorkScope: null,
+        });
+        if (view.kind === "unavailable")
+          return {
+            kind: "unavailable",
+            reason:
+              view.reason === "no-active-link"
+                ? "not-linked"
+                : view.reason === "external-caller"
+                  ? "exposure-off"
+                  : view.reason,
+          } as const;
+        const stamp = yield* relay.connection;
+        if (stamp === null) return { kind: "unavailable", reason: "connection-changed" } as const;
+        const receipt = yield* relay.publish(
+          {
+            idempotencyKey: IdempotencyKey.make(yield* newDeliveryId),
+            batch: {
+              _tag: "propose-control",
+              proposer: {
+                _tag: "thread-agent",
+                threadId: caller.projection.thread.id,
+                driver: caller.driver,
+              },
+              command,
+            },
+          },
+          stamp,
+        );
+        const item = receipt.items[0];
+        if (
+          receipt.items.length === 1 &&
+          item?.index === 0 &&
+          (item.result._tag === "proposal" || item.result._tag === "duplicate") &&
+          item.result.ref._tag === "control-request"
+        )
+          return {
+            kind: "pending-user-decision",
+            requestId: ControlRequestId.make(item.result.ref.requestId),
+          } as const;
+        return { kind: "unavailable", reason: "protocol-error" } as const;
+      },
+      Effect.catchTags({
+        SharedContextRelayCallError: (error) =>
+          recordRelayFailure(error.failure).pipe(
+            Effect.provide(services),
+            Effect.as({ kind: "unavailable", reason: error.failure } as const),
+          ),
+      }),
+    ),
+    previewImport: Effect.fn("SharedContext.previewImport")(
+      function* (input) {
+        const context = yield* importContext(true);
+        if (context.kind === "unavailable") return context;
+        const root = context.cache.controls.providerRoots.find(
+          (candidate) =>
+            candidate.rootId === input.rootId &&
+            candidate.environmentId === context.environmentId &&
+            candidate.state === "active",
+        );
+        if (root === undefined) return { kind: "unavailable", reason: "root-not-granted" } as const;
+        const link = context.cache.links.find(
+          (candidate) =>
+            candidate.environmentId === context.environmentId &&
+            candidate.localProjectId === input.projectId &&
+            candidate.state === "active",
+        );
+        if (link === undefined) return { kind: "unavailable", reason: "not-linked" } as const;
+        const stamp = yield* relay.connection;
+        if (stamp === null) return { kind: "unavailable", reason: "connection-changed" } as const;
+        const scanBinding = {
+          accountId: context.partition.accountId,
+          bindingId: context.partition.bindingId,
+          environmentId: context.environmentId,
+        };
+        const discovery = yield* scanner.discover({
+          binding: scanBinding,
+          root,
+          ...(input.continuation === undefined ? {} : { continuation: input.continuation }),
+        });
+        const generation = ImportGeneration.make(
+          1 +
+            Math.max(
+              0,
+              ...(context.cache.importGrants ?? [])
+                .filter(
+                  (grant) =>
+                    grant.rootId === root.rootId && grant.environmentId === context.environmentId,
+                )
+                .map((grant) => grant.generation),
+            ),
+        );
+        const previewId = ImportPreviewId.make(yield* newDeliveryId);
+        const preview = yield* scanner.buildPreview({
+          binding: scanBinding,
+          root,
+          discovery,
+          previewId,
+          sharedProjectId: link.sharedProjectId,
+          generation,
+        });
+        if ((yield* relay.connection) !== stamp)
+          return yield* new Relay.SharedContextRelayCallError({
+            operation: "previewImport",
+            failure: "connection-changed",
+          });
+        yield* store.savePreview(preview.stored);
+        let response: ImportPreviewView = {
+          kind: "preview",
+          previewId,
+          rootId: root.rootId,
+          atRevision: context.atRevision,
+          entries: [],
+          outcomes: [],
+          coverage: preview.coverage,
+          continuation: preview.continuation,
+          limitations: [...CREDENTIAL_DETECTION_LIMITS, ...preview.limitations],
+          volume: preview.volume,
+          omittedEntries: preview.stored.entries.length,
+          omittedOutcomes: preview.outcomes.length,
+          responseMaxBytes: IMPORT_PREVIEW_RESPONSE_MAX_BYTES,
+        };
+        const fits = (value: ImportPreviewView) =>
+          new TextEncoder().encode(encodePreviewResponse(value)).length <=
+          IMPORT_PREVIEW_RESPONSE_MAX_BYTES;
+        if (!fits(response)) return { kind: "unavailable", reason: "capacity" } as const;
+        for (const entry of preview.stored.entries) {
+          const masked = maskCredentials(entry.reviewedText, { detectors: [], marks: [] });
+          const page = pageMaskedText(masked.text, 0, 1_024);
+          if (page === null) continue;
+          const { reviewedText: _reviewedText, parsed: _parsed, ...metadata } = entry;
+          const next: ImportPreviewView = {
+            ...response,
+            entries: [
+              ...response.entries,
+              {
+                ...metadata,
+                reviewedMaskedText: page.maskedText,
+                textComplete: page.nextOffset === null,
+                maskedByteLength: page.maskedByteLength,
+                nextTextOffset: page.nextOffset,
+                masking: masked.ranges,
+                sourceKind: entry.parsed.kind,
+                ranges: previewRanges(entry),
+              },
+            ],
+            omittedEntries: response.omittedEntries - 1,
+          };
+          if (fits(next)) response = next;
+        }
+        for (const outcome of preview.outcomes) {
+          const next = {
+            ...response,
+            outcomes: [...response.outcomes, outcome],
+            omittedOutcomes: response.omittedOutcomes - 1,
+          };
+          if (fits(next)) response = next;
+        }
+        if (response.omittedEntries > 0 || response.omittedOutcomes > 0)
+          response = { ...response, coverage: "partial" };
+        return response;
+      },
+      Effect.catchTags({
+        ProviderArtifactScannerError: (error) =>
+          Effect.succeed({ kind: "unavailable", reason: error.reason } as const),
+        SharedContextRelayCallError: (error) =>
+          recordRelayFailure(error.failure).pipe(
+            Effect.provide(services),
+            Effect.as({ kind: "unavailable", reason: error.failure } as const),
+          ),
+      }),
+    ),
+    enqueueImport: Effect.fn("SharedContext.enqueueImport")(function* (input) {
+      const context = yield* importContext(true);
+      if (context.kind === "unavailable") return context;
+      const grant = context.cache.importGrants?.find(
+        (candidate) =>
+          candidate.importGrantId === input.importGrantId &&
+          candidate.previewId === input.previewId &&
+          candidate.bindingId === context.partition.bindingId &&
+          candidate.environmentId === context.environmentId &&
+          candidate.grantedBy === context.partition.accountId &&
+          candidate.state !== "revoked",
+      );
+      if (grant === undefined)
+        return { kind: "unavailable", reason: "grant-not-authorized" } as const;
+      if (
+        !context.cache.controls.providerRoots.some(
+          (root) =>
+            root.rootId === grant.rootId &&
+            root.environmentId === context.environmentId &&
+            root.state === "active",
+        )
+      )
+        return { kind: "unavailable", reason: "root-not-granted" } as const;
+      if (
+        !context.cache.links.some(
+          (link) =>
+            link.sharedProjectId === grant.sharedProjectId &&
+            link.environmentId === context.environmentId &&
+            link.state === "active",
+        )
+      )
+        return { kind: "unavailable", reason: "not-linked" } as const;
+      const preview = yield* store.loadPreview({
+        accountId: context.partition.accountId,
+        previewId: input.previewId,
+      });
+      if (preview === null)
+        return {
+          kind: "new-preview-required",
+          artifactKeys: grant.selections.map((selection) => selection.artifactKey),
+        } as const;
+      const bound = bindGrant(preview.entries, grant);
+      if (bound.kind === "new-preview-required") return bound;
+      const digest = (bytes: Uint8Array) =>
+        crypto.digest("SHA-256", bytes).pipe(
+          Effect.map((hash) => ContentDigest.make(Hex.encode(hash))),
+          Effect.mapError(
+            (cause) => new SharedContextStoreError({ operation: "importDigest", cause }),
+          ),
+        );
+      const units: Store.CapturedUnit[] = [];
+      for (const unit of bound.units) {
+        const body = maskCredentials(unit.text, { detectors: [], marks: [] });
+        const bytes = new TextEncoder().encode(body.text);
+        const chunks = yield* Effect.forEach(planChunks(body), (chunk) =>
+          Effect.map(digest(chunk.bytes), (digest) => ({
+            index: chunk.index,
+            digest,
+            byteLength: chunk.bytes.length,
+          })),
+        );
+        const manifest: SourceUnitManifest = {
+          sourceUnitId: unit.sourceUnitId,
+          sharedProjectId: grant.sharedProjectId,
+          streamKey: SourceStreamKey.make(
+            `${grant.environmentId}:${grant.rootId}:${unit.artifactKey}:${grant.generation}:${unit.revision}`,
+          ),
+          range: unit.range,
+          origin: {
+            _tag: "import",
+            environmentId: context.environmentId,
+            importGrantId: grant.importGrantId,
+            previewId: grant.previewId,
+            artifactRevision: unit.revision,
+            sourceFingerprint: unit.fingerprint,
+            importGeneration: grant.generation,
+            rootId: grant.rootId,
+            artifactKey: unit.artifactKey,
+          },
+          sourceClass: "imported-artifact",
+          gaps: [],
+          masking: body.ranges,
+          chunks,
+          contentDigest: yield* digest(bytes),
+          byteLength: bytes.length,
+        };
+        units.push({ accountId: context.partition.accountId, manifest, body });
+      }
+      yield* store.commitCapture({ throughSequence: null, units, gaps: [] });
+      return { kind: "queued", units: units.length } as const;
+    }),
+    previewText: Effect.fn("SharedContext.previewText")(function* (input) {
+      const context = yield* importContext(false);
+      if (context.kind === "unavailable") return context;
+      const preview = yield* store.loadPreview({
+        accountId: context.partition.accountId,
+        previewId: input.previewId,
+      });
+      const entry = preview?.entries.find(
+        (candidate) =>
+          candidate.artifact.artifactKey === input.artifactKey &&
+          candidate.accountId === context.partition.accountId &&
+          candidate.bindingId === context.partition.bindingId &&
+          candidate.environmentId === context.environmentId,
+      );
+      if (entry === undefined)
+        return { kind: "unavailable", reason: "new-preview-required" } as const;
+      if (
+        !context.cache.controls.providerRoots.some(
+          (root) =>
+            root.rootId === entry.artifact.rootId &&
+            root.environmentId === context.environmentId &&
+            root.state === "active",
+        )
+      )
+        return { kind: "unavailable", reason: "root-not-granted" } as const;
+      if (
+        !context.cache.links.some(
+          (link) =>
+            link.sharedProjectId === entry.sharedProjectId &&
+            link.environmentId === context.environmentId &&
+            link.state === "active",
+        )
+      )
+        return { kind: "unavailable", reason: "not-linked" } as const;
+      const page = pageMaskedText(
+        maskCredentials(entry.reviewedText, { detectors: [], marks: [] }).text,
+        input.offset,
+        input.maxBytes,
+      );
+      return page === null
+        ? ({ kind: "unavailable", reason: "invalid-text-range" } as const)
+        : ({
+            kind: "text",
+            previewId: input.previewId,
+            artifactKey: input.artifactKey,
+            fingerprint: entry.fingerprint,
+            offsetUnit: "masked-utf8-bytes",
+            offset: input.offset,
+            ...page,
+          } as const);
+    }),
+    localDeletionEffect: Effect.fn("SharedContext.localDeletionEffect")(function* (target) {
+      const retained = new Map<SharedProjectId, Set<string>>();
+      for (const partition of yield* store.readPartitions) {
+        const history = yield* store.retainedHistory({ accountId: partition.accountId });
+        for (const source of history.sources) {
+          const origin = source.origin;
+          const applies =
+            target.kind === "thread"
+              ? origin._tag === "capture" && origin.threadId === target.threadId
+              : origin._tag === "capture"
+                ? origin.localProjectId === target.projectId
+                : history.links.some(
+                    (link) =>
+                      link.localProjectId === target.projectId &&
+                      link.sharedProjectId === source.sharedProjectId,
+                  );
+          if (!applies) continue;
+          const units = retained.get(source.sharedProjectId) ?? new Set<string>();
+          units.add(`${partition.accountId}:${source.sourceUnitId}`);
+          retained.set(source.sharedProjectId, units);
+        }
+      }
+      const projects = [...retained]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([sharedProjectId, units]) => ({ sharedProjectId, sourceUnits: units.size }));
+      return projects.length === 0
+        ? { kind: "no-shared-history" }
+        : { kind: "shared-history-retained", projects, deletionControl: "account-controls" };
+    }),
+    removeHeldPartition: Effect.fn("SharedContext.removeHeldPartition")(function* (input) {
+      const partition = (yield* store.readPartitions).find(
+        (state) => state.accountId === input.accountId,
+      );
+      if (partition?.kind === "active")
+        return yield* new SharedContextStoreError({
+          operation: "removeHeldPartition",
+          cause: "Active account data cannot be removed through held-account cleanup.",
+        });
+      yield* store.dropPartition(input.accountId);
+    }),
+  });
+});
 
 export const layer = Layer.effect(SharedContext, make);

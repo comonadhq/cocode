@@ -36,6 +36,11 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import {
+  classifyCommittedSource,
+  stampCaptureHeader,
+} from "../sharedContext/SharedContextCapturePolicy.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -231,6 +236,7 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const identity = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironmentIdentity);
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
     const liveEventsByType = new Map<
       OrchestrationV2DomainEvent["type"],
@@ -449,6 +455,42 @@ const layerBase: Layer.Layer<
         yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
           concurrency: 1,
         });
+        const activeCapture = Option.isSome(identity)
+          ? yield* sql`SELECT account_id FROM shared_context_partitions WHERE json_extract(state_json, '$.kind') = 'active' LIMIT 1`
+          : [];
+        if (Option.isSome(identity) && activeCapture.length > 0) {
+          for (const stored of storedEvents) {
+            const sourceClass = classifyCommittedSource(stored.event);
+            if (sourceClass === null) continue;
+            const thread = yield* projectionStore.getThread(stored.event.threadId).pipe(
+              Effect.catchTags({
+                ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+              }),
+            );
+            if (thread === null) continue;
+            yield* stampCaptureHeader({
+              sequence: stored.sequence,
+              projectId: thread.projectId,
+              threadId: thread.id,
+              sourceClass:
+                thread.lineage.relationshipToParent === "subagent"
+                  ? "provider-subagent"
+                  : sourceClass,
+              hostScope: { branch: thread.branch, label: thread.title },
+              observation:
+                stored.event.type === "checkpoint.captured"
+                  ? "repository-state"
+                  : stored.event.type === "turn-item.updated" &&
+                      (stored.event.payload.type === "file_change" ||
+                        stored.event.payload.type === "file_search")
+                    ? "file-content"
+                    : "unknown",
+            }).pipe(
+              Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, identity.value),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+          }
+        }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
           const now = DateTime.formatIso(yield* DateTime.now);
