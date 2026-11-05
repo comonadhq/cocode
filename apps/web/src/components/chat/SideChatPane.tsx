@@ -113,6 +113,11 @@ export default function SideChatPane(props: {
     });
     setDeleting(false);
     if (result._tag === "Success") {
+      toastManager.add({
+        type: "success",
+        title: "Side chat deleted locally",
+        description: LOCAL_DELETION_NOTICE,
+      });
       useRightPanelStore.getState().closeSurface(parentRef, `side-chat:${threadId}`);
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);

@@ -537,10 +537,20 @@ describe("thread action undo", () => {
   });
 
   // regression: #21401 restore archive and thread action undo
-  it("refreshes the archive after archiving on a settlement-capable server", async () => {
-    await useThreadListActions().archiveThread(makeThread());
+  it("[control:sc-localdelete-mobile-archive] discloses shared retention without an archive confirmation", async () => {
+    expect(await useThreadListActions().archiveThread(makeThread())).toBe(true);
     expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
     expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+    expect(state.dialogs).toEqual([]);
+    const notice = readThreadUndoNotice();
+    expect(notice).toMatchObject({
+      action: "Archived",
+      description:
+        "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.",
+    });
+    if (notice === null) throw new Error("Archive result notice is missing");
+    await notice.undo();
+    expect(state.requests.map(({ action }) => action)).toEqual(["archive", "unarchive"]);
   });
 });
 

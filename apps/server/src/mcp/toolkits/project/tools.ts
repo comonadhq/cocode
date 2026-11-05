@@ -36,6 +36,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { LocalSharedHistoryOutcome } from "../localSharedHistory.ts";
 
 const shared = {
   success: Project,
@@ -102,6 +103,7 @@ const ProjectDeleteTool = Tool.make("cocode_project_delete", {
     projectId: ProjectId,
     force: Schema.optionalKey(Schema.Boolean),
   }),
+  success: Schema.Struct({ ...Project.fields, sharedHistory: LocalSharedHistoryOutcome }),
   dependencies: [...shared.dependencies, ProjectCloneTracker.ProjectCloneTracker],
 }).annotate(Tool.Destructive, true);
 const ProjectCloneTool = Tool.make("cocode_project_clone", {

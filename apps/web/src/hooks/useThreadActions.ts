@@ -1,4 +1,4 @@
-import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
+import { LOCAL_ARCHIVE_NOTICE, LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
@@ -264,6 +264,16 @@ function threadOperationFailure(target: ScopedThreadRef) {
       );
 }
 
+function showLocalThreadDeletionNotice() {
+  toastManager.add(
+    stackedThreadToast({
+      type: "success",
+      title: "Thread deleted locally",
+      description: LOCAL_DELETION_NOTICE,
+    }),
+  );
+}
+
 export function useThreadActions() {
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
@@ -409,6 +419,13 @@ export function useThreadActions() {
       undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
       failureTitle: "Failed to undo archive",
     });
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: "Thread archived",
+        description: LOCAL_ARCHIVE_NOTICE,
+      }),
+    );
 
     if (shouldNavigateToDraft && router.state.location.href === requestingRouteHref) {
       const navigationResult = await settlePromise(() =>
@@ -436,6 +453,7 @@ export function useThreadActions() {
         input: { threadId: target.threadId },
       });
       if (result._tag === "Success") {
+        showLocalThreadDeletionNotice();
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
         refreshArchivedThreadsForEnvironment(target.environmentId);
         clearThreadPreviewState(target);
@@ -553,6 +571,7 @@ export function useThreadActions() {
     if (deleteResult._tag === "Failure") {
       return deleteResult;
     }
+    showLocalThreadDeletionNotice();
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);

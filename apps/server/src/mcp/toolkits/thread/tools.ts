@@ -28,6 +28,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { LocalSharedHistoryOutcome } from "../localSharedHistory.ts";
 
 const ThreadOrganizeTool = Tool.make("cocode_thread_organize", {
   description:
@@ -49,7 +50,10 @@ const ThreadOrganizeTool = Tool.make("cocode_thread_organize", {
     snoozedUntil: Schema.optional(IsoDateTime),
   }),
   success: Schema.Union([
-    OrchestrationV2DispatchCommandResult,
+    Schema.Struct({
+      ...OrchestrationV2DispatchCommandResult.fields,
+      sharedHistory: Schema.optional(LocalSharedHistoryOutcome),
+    }),
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
   ]),
   failure: OrchestratorMcpFailure,

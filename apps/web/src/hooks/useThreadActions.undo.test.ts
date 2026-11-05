@@ -189,7 +189,7 @@ describe("unpin Undo", () => {
 });
 
 describe("archive Undo", () => {
-  it("unarchives and returns to the thread when archiving left it", async () => {
+  it("[control:sc-localdelete-web-archive] discloses shared retention and can restore the archived thread", async () => {
     const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     router.state.matches[0]!.params = {
       environmentId: target.environmentId,
@@ -198,7 +198,13 @@ describe("archive Undo", () => {
     const actions = useThreadActions();
     await actions.archiveThread(target);
     expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
-    expect(add).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledExactlyOnceWith({
+      type: "success",
+      title: "Thread archived",
+      description:
+        "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.",
+      data: { actionLayout: "stacked-end" },
+    });
     await currentUndo()();
     expect(commands.unarchive).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
@@ -354,13 +360,26 @@ describe("archive and delete Undo expiry", () => {
   });
 
   it.each([true, false])(
-    "expires the Archived Undo when deleting with shell loaded: %s",
+    "[control:sc-localdelete-web-result] discloses shared retention when deleting with shell loaded: %s",
     async (loaded) => {
+      const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
       const actions = useThreadActions();
       await actions.archiveThread(target);
+      add.mockClear();
       const staleUndo = currentUndo();
       shellLoaded.current = loaded;
       await actions.deleteThread(target);
+      expect(commands.delete).toHaveBeenCalledExactlyOnceWith({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId },
+      });
+      expect(add).toHaveBeenCalledExactlyOnceWith({
+        type: "success",
+        title: "Thread deleted locally",
+        description:
+          "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+        data: { actionLayout: "stacked-end" },
+      });
       expect(useThreadUndoNotice.getState().notice).toBeNull();
       await staleUndo();
       expect(commands.unarchive).not.toHaveBeenCalled();
