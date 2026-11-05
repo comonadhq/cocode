@@ -64,6 +64,7 @@ The configuration is [.astack/models/AgentSkillsSetup.cfg](../../.astack/models/
 The [.astack/agent-skills-controls.json](../../.astack/agent-skills-controls.json) matrix links the criterion to the document control.
 
 Run `node .astack/validate-agent-skills.mjs` to compare actual documents with the selected contract data.
+The CI lint job invokes the document control for every run.
 The control examines each GitHub command's repository and each domain target's existence.
 Run `astack check proof .astack/agent-skills-proof.json` for current formal evidence.
 The model's negative control maps the agent role to the human label.

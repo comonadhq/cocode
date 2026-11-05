@@ -40,6 +40,12 @@ function resolveAgentSkills(instructions, documents) {
 }
 
 const root = new URL("../", import.meta.url);
+const controlCommand = "node " + new URL(import.meta.url).pathname.slice(root.pathname.length);
+const workflow = NodeFS.readFileSync(new URL(".github/workflows/ci.yml", root), "utf8");
+NodeAssert.ok(
+  [...workflow.matchAll(/^\s+run:\s+(.+)$/gm)].some(([, command]) => command === controlCommand),
+  "CI must run the agent skills control",
+);
 const modelConfig = NodeFS.readFileSync(
   new URL("models/AgentSkillsSetup.cfg", import.meta.url),
   "utf8",
