@@ -164,7 +164,11 @@ export class SharedContextSnapshotChanged extends Schema.TaggedError<SharedConte
 ) {}
 export class SharedContextUploadRejected extends Schema.TaggedError<SharedContextUploadRejected>()(
   "SharedContextUploadRejected",
-  { accountId: AccountId, reason: Schema.Literals(["capacity", "integrity", "policy"]) },
+  {
+    accountId: AccountId,
+    reason: Schema.Literals(["capacity", "integrity", "policy"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
 
 export type AccountLedgerError = SharedContextRecoveryHold | SharedContextLedgerPersistenceError;
@@ -937,7 +941,7 @@ const make = Effect.gen(function* () {
       return yield* new SharedContextUploadRejected({ accountId, reason: "integrity" });
     const text = yield* Effect.try({
       try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-      catch: () => new SharedContextUploadRejected({ accountId, reason: "integrity" }),
+      catch: (cause) => new SharedContextUploadRejected({ accountId, reason: "integrity", cause }),
     });
     if (masked(text) !== text)
       return yield* new SharedContextUploadRejected({ accountId, reason: "integrity" });

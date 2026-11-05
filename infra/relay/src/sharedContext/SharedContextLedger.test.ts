@@ -324,7 +324,7 @@ const setupCapture = Effect.fn("SharedContextLedgerTest.setupCapture")(function*
 });
 
 it.effect(
-  "retains checked source bytes and fences paused queues [control:sc-noenv-stale-pause-queue] [control:sc-partial-manifest-integrity]",
+  "retains checked source bytes and fences paused queues [control:sc-noenv-stale-pause-queue] [control:sc-partial-manifest-integrity] [control:sc-upload-failure-cause]",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("source");
@@ -447,6 +447,28 @@ it.effect(
           sourceUnitId: invalidManifest.sourceUnitId,
         }),
       ).toEqual({ _tag: "not-found" });
+      const invalidBytes = new Uint8Array([0xff]);
+      const invalidDigest = Hex.encode(sha256(invalidBytes));
+      const invalidText = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "invalid-utf8",
+        byteLength: invalidBytes.length,
+        contentDigest: invalidDigest,
+        chunks: [{ index: 0, byteLength: invalidBytes.length, digest: invalidDigest }],
+      });
+      const encodingFailure = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          manifest: invalidText,
+          index: 0,
+          digest: invalidText.contentDigest,
+          base64: Base64.encode(invalidBytes),
+        }),
+      );
+      expect(encodingFailure).toMatchObject({
+        _tag: "SharedContextUploadRejected",
+        reason: "integrity",
+        cause: expect.any(TypeError),
+      });
       const queued = sourceManifest({
         ...f.manifest,
         sourceUnitId: "queued",
