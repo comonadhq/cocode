@@ -489,7 +489,8 @@ const make = Effect.gen(function* () {
             ? Effect.fail(new Distill.DistillUnavailableError({ reason: "output-too-large" }))
             : decodeOutput(maskCredentials(text, { detectors: [], marks: [] }).text).pipe(
                 Effect.mapError(
-                  () => new Distill.DistillUnavailableError({ reason: "invalid-output" }),
+                  (cause) =>
+                    new Distill.DistillUnavailableError({ reason: "invalid-output", cause }),
                 ),
               ),
         ),
@@ -508,7 +509,7 @@ const make = Effect.gen(function* () {
                 claimFingerprint: decodeDigest(Hex.encode(hash)),
               })),
               Effect.mapError(
-                () => new Distill.DistillUnavailableError({ reason: "process-failed" }),
+                (cause) => new Distill.DistillUnavailableError({ reason: "process-failed", cause }),
               ),
             ),
           ),

@@ -14,6 +14,7 @@ export const DISTILL_RUNTIME_INSTRUCTIONS = "Return JSON proposals only.";
 export class DistillUnavailableError extends Schema.TaggedError<DistillUnavailableError>()(
   "DistillUnavailableError",
   {
+    cause: Schema.optional(Schema.Defect()),
     reason: Schema.Literals([
       "model-unavailable",
       "restriction-unverifiable",
@@ -106,7 +107,7 @@ export const runDistillProcess = Effect.fn("DistillProcess.run")(function* (
             if (retain)
               output += yield* Effect.try({
                 try: () => decoder.decode(chunk, { stream: true }),
-                catch: () => new DistillUnavailableError({ reason: "invalid-output" }),
+                catch: (cause) => new DistillUnavailableError({ reason: "invalid-output", cause }),
               });
           }),
         ),
@@ -120,13 +121,14 @@ export const runDistillProcess = Effect.fn("DistillProcess.run")(function* (
       output +
       (yield* Effect.try({
         try: () => decoder.decode(),
-        catch: () => new DistillUnavailableError({ reason: "invalid-output" }),
+        catch: (cause) => new DistillUnavailableError({ reason: "invalid-output", cause }),
       }))
     );
   }).pipe(
     Effect.scoped,
     Effect.catchTags({
-      PlatformError: () => Effect.fail(new DistillUnavailableError({ reason: "process-failed" })),
+      PlatformError: (cause) =>
+        Effect.fail(new DistillUnavailableError({ reason: "process-failed", cause })),
     }),
     Effect.timeoutOrElse({
       duration: request.limits.timeoutMs,

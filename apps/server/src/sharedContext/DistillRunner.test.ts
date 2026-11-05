@@ -361,7 +361,7 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
-    "[control:sc-runner-config-authority] disables absent configuration and rejects configuration that supplies qualification authority",
+    "[control:sc-runner-config-authority] [control:sc-runner-failure-cause] disables absent configuration and preserves invalid configuration causes",
     () =>
       Effect.gen(function* () {
         const resolve = Effect.gen(function* () {
@@ -391,9 +391,8 @@ describe("DistillRunner", () => {
             Effect.flip,
           );
           expect(error.reason).toBe("restriction-unverifiable");
-          expect(JSON.stringify(error)).toBe(
-            '{"_tag":"DistillUnavailableError","reason":"restriction-unverifiable"}',
-          );
+          expect(error).toMatchObject({ cause: { _tag: "SchemaError" } });
+          expect(error.message).not.toContain(raw);
         }
       }).pipe(Effect.provide(NodeServices.layer)),
   );

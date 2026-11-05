@@ -108,7 +108,7 @@ it.effect(
 );
 
 it.effect(
-  "keeps authority and publication failures distinct without credential-bearing causes [control:sc-switch-typed-relay-failures]",
+  "keeps typed failures and their causes with safe public messages [control:sc-switch-typed-relay-failures] [control:sc-relay-failure-cause]",
   () => {
     const cases: ReadonlyArray<{ readonly status: number; readonly body: unknown }> = [
       {
@@ -200,18 +200,23 @@ it.effect(
       for (let item = 0; item <= cases.length; item += 1) {
         const error = yield* relay.binding.pipe(Effect.flip);
         results.push({ failure: error.failure, causePresent: Object.hasOwn(error, "cause") });
+        expect(error.message).not.toContain("fixture-secret");
+        if (item === 0)
+          expect(error).toMatchObject({
+            cause: { _tag: "SharedContextBindingRevokedError", traceId: "trace" },
+          });
       }
       expect(results).toEqual([
-        { failure: "authority-revoked", causePresent: false },
-        { failure: "relink-required", causePresent: false },
-        { failure: "recovery-hold", causePresent: false },
-        { failure: "not-enabled", causePresent: false },
-        { failure: "snapshot-changed", causePresent: false },
-        { failure: "policy", causePresent: false },
-        { failure: "capacity", causePresent: false },
-        { failure: "integrity", causePresent: false },
-        { failure: "protocol-error", causePresent: false },
-        { failure: "relay-unreachable", causePresent: false },
+        { failure: "authority-revoked", causePresent: true },
+        { failure: "relink-required", causePresent: true },
+        { failure: "recovery-hold", causePresent: true },
+        { failure: "not-enabled", causePresent: true },
+        { failure: "snapshot-changed", causePresent: true },
+        { failure: "policy", causePresent: true },
+        { failure: "capacity", causePresent: true },
+        { failure: "integrity", causePresent: true },
+        { failure: "protocol-error", causePresent: true },
+        { failure: "relay-unreachable", causePresent: true },
       ]);
     }).pipe(Effect.provide(testLayer));
   },

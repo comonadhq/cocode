@@ -71,6 +71,7 @@ export class SharedContextRelayCallError extends Schema.TaggedError<SharedContex
   {
     operation: Schema.String,
     failure: RelayCallFailure,
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -198,7 +199,7 @@ const make = Effect.gen(function* () {
       secrets.get(CLOUD_LINK_REVOKED),
     ]).pipe(
       Effect.mapError(
-        () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+        (cause) => new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
       ),
     );
     if (Option.isSome(revoked) && new TextDecoder().decode(revoked.value) === "true")
@@ -215,31 +216,33 @@ const make = Effect.gen(function* () {
         url: new TextDecoder("utf-8", { fatal: true }).decode(url.value),
         credential: new TextDecoder("utf-8", { fatal: true }).decode(credential.value),
       }),
-      catch: () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+      catch: (cause) =>
+        new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
     });
     const parsed = yield* decodeConnection({
       ...raw,
       environmentId: yield* environment.getEnvironmentId,
     }).pipe(
       Effect.mapError(
-        () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+        (cause) => new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
       ),
     );
     const encoded = yield* encodeConnection(parsed).pipe(
       Effect.mapError(
-        () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+        (cause) => new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
       ),
     );
     const digest = yield* crypto
       .digest("SHA-256", new TextEncoder().encode(encoded))
       .pipe(
         Effect.mapError(
-          () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+          (cause) =>
+            new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
         ),
       );
     const stamp = yield* decodeStamp(Hex.encode(digest)).pipe(
       Effect.mapError(
-        () => new SharedContextRelayCallError({ operation, failure: "protocol-error" }),
+        (cause) => new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
       ),
     );
     return { ...parsed, stamp };
@@ -263,14 +266,22 @@ const make = Effect.gen(function* () {
     const outcome = yield* call(client.sharedContextEnvironment).pipe(
       Effect.match({
         onSuccess: (value) => ({ kind: "success" as const, value }),
-        onFailure: (cause) => ({ kind: "failure" as const, failure: classifyFailure(cause) }),
+        onFailure: (cause) => ({
+          kind: "failure" as const,
+          failure: classifyFailure(cause),
+          cause,
+        }),
       }),
     );
     const current = yield* readConnection(operation);
     if (current === null || current.stamp !== connection.stamp)
       return yield* new SharedContextRelayCallError({ operation, failure: "connection-changed" });
     if (outcome.kind === "failure")
-      return yield* new SharedContextRelayCallError({ operation, failure: outcome.failure });
+      return yield* new SharedContextRelayCallError({
+        operation,
+        failure: outcome.failure,
+        cause: outcome.cause,
+      });
     return outcome.value;
   });
   return SharedContextRelayClient.of({

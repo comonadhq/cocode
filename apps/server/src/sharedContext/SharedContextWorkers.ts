@@ -470,10 +470,11 @@ export const uploadOnce: Effect.Effect<
         const expected = item.manifest.chunks[chunk.index];
         const digest = yield* crypto.digest("SHA-256", chunk.bytes).pipe(
           Effect.mapError(
-            () =>
+            (cause) =>
               new SharedContextRelayClient.SharedContextRelayCallError({
                 operation: "uploadOnce",
                 failure: "integrity",
+                cause,
               }),
           ),
         );
@@ -502,28 +503,31 @@ export const uploadOnce: Effect.Effect<
     const items = selected.map((item) => item.manifest);
     const identity = yield* encodeUploadIdentity({ bindingId: binding.bindingId, items }).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "uploadOnce",
             failure: "protocol-error",
+            cause,
           }),
       ),
     );
     const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(identity)).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "uploadOnce",
             failure: "protocol-error",
+            cause,
           }),
       ),
     );
     const idempotencyKey = yield* decodeUploadKey(`shared-upload:${Hex.encode(digest)}`).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "uploadOnce",
             failure: "protocol-error",
+            cause,
           }),
       ),
     );

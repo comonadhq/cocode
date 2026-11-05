@@ -54,7 +54,7 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
 ) {
   const config = yield* decodeConfig(input).pipe(
     Effect.mapError(
-      () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+      (cause) => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable", cause }),
     ),
   );
   const platform = yield* HostProcess.Platform;
@@ -65,7 +65,8 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const endpoint = yield* Effect.try({
     try: () => new URL(config.baseUrl),
-    catch: () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+    catch: (cause) =>
+      new Distill.DistillUnavailableError({ reason: "restriction-unverifiable", cause }),
   });
   if (
     !path.isAbsolute(config.binaryPath) ||
@@ -81,7 +82,9 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
   const binaryPath = yield* fs
     .realPath(config.binaryPath)
     .pipe(
-      Effect.mapError(() => new Distill.DistillUnavailableError({ reason: "model-unavailable" })),
+      Effect.mapError(
+        (cause) => new Distill.DistillUnavailableError({ reason: "model-unavailable", cause }),
+      ),
     );
   const exactModel = `cocode-local/${config.modelId}`;
   const lock = yield* Semaphore.make(1);
@@ -201,8 +204,8 @@ export const makePiDistillDriver = Effect.fn("PiDistillDriver.make")(function* (
     },
     Effect.scoped,
     Effect.catchTags({
-      PlatformError: () =>
-        Effect.fail(new Distill.DistillUnavailableError({ reason: "process-failed" })),
+      PlatformError: (cause) =>
+        Effect.fail(new Distill.DistillUnavailableError({ reason: "process-failed", cause })),
     }),
   );
 
@@ -241,14 +244,16 @@ export const layer = Layer.effect(
     const configured = yield* Config.String("COCODE_SHARED_CONTEXT_DISTILL_PI").pipe(
       Config.option,
       Effect.mapError(
-        () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+        (cause) =>
+          new Distill.DistillUnavailableError({ reason: "restriction-unverifiable", cause }),
       ),
     );
     const driver = Option.isNone(configured)
       ? null
       : yield* decodeOperatorConfig(configured.value).pipe(
           Effect.mapError(
-            () => new Distill.DistillUnavailableError({ reason: "restriction-unverifiable" }),
+            (cause) =>
+              new Distill.DistillUnavailableError({ reason: "restriction-unverifiable", cause }),
           ),
           Effect.flatMap(makePiDistillDriver),
         );
