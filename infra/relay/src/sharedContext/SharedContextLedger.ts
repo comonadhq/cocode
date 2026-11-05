@@ -3099,11 +3099,12 @@ const make = Effect.gen(function* () {
     yield* write.changed({ _tag: "run", runId: run.runId });
     return items;
   });
-  const workScopesFor = Effect.fn("relay.shared_context.work_scopes")(function* (
+  const selectWorkScopes = (
     accountId: AccountId,
     sharedProjectId: Sc.SharedProjectId,
-  ) {
-    const facts = yield* sourceFacts(accountId);
+    facts: Effect.Success<ReturnType<typeof sourceFacts>>,
+    records: Effect.Success<ReturnType<typeof allRecords>>,
+  ): ReadonlyArray<Sc.WorkScope> => {
     const available = facts.sources.filter((source) => {
       const fact = facts.facts.get(source.manifest.sourceUnitId);
       return (
@@ -3133,7 +3134,7 @@ const make = Effect.gen(function* () {
     );
     const eligible = new Set(sources.map((source) => source.manifest.sourceUnitId));
     const scopes = new Map<Sc.WorkScopeId, Sc.WorkScope>();
-    for (const item of [...(yield* allRecords(accountId))].sort(
+    for (const item of [...records].sort(
       (left, right) => right.record.changedAt - left.record.changedAt,
     )) {
       const record = item.record;
@@ -3179,6 +3180,14 @@ const make = Effect.gen(function* () {
     return [...scopes.values()].sort((left, right) =>
       left.workScopeId < right.workScopeId ? -1 : left.workScopeId > right.workScopeId ? 1 : 0,
     );
+  };
+  const workScopesFor = Effect.fn("relay.shared_context.work_scopes")(function* (
+    accountId: AccountId,
+    sharedProjectId: Sc.SharedProjectId,
+  ) {
+    const facts = yield* sourceFacts(accountId);
+    const records = yield* allRecords(accountId);
+    return selectWorkScopes(accountId, sharedProjectId, facts, records);
   });
 
   const sanitizedCommand = (command: Sc.UserControlCommand): Sc.UserControlCommand => {
