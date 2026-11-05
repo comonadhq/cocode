@@ -34,14 +34,9 @@
       "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": ".astack/validate-agent-skills.mjs",
+      "path": "scripts/agent-skills.test.ts",
       "obligation": "AGENT-SKILLS-CONFIG",
       "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
-    },
-    {
-      "path": ".github/workflows/ci.yml",
-      "obligation": "AGENT-SKILLS-CONFIG",
-      "modelRefs": ["Resolve", "RoutesPreserved"]
     },
     {
       "path": "docs/internals/glossary.md",
@@ -52,13 +47,23 @@
       "path": ".astack/proof.json",
       "obligation": "AGENT-SKILLS-CONFIG",
       "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+    },
+    {
+      "path": ".astack/validate-agent-skills.mjs",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Resolve", "RoutesPreserved"]
     }
   ],
   "domain": {
     "context": "Agent skills",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": ".astack/validate-agent-skills.mjs",
+      "path": "scripts/agent-skills.test.ts",
       "symbol": "configuration"
     },
     "terms": ["Agent skills configuration", "Triage role", "Decision map"],
@@ -92,14 +97,14 @@
       {
         "name": "InstalledSetupDocuments",
         "link": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "documents"
         }
       },
       {
         "name": "ResolvedAgentSkills",
         "link": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "configuration"
         }
       }
@@ -110,7 +115,7 @@
         "from": "InstalledSetupDocuments",
         "to": "ResolvedAgentSkills",
         "link": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "resolveAgentSkills"
         },
         "effects": []
@@ -160,7 +165,7 @@
         "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
       }
     ],
-    "typedWitness": ".astack/validate-agent-skills.mjs"
+    "typedWitness": "scripts/agent-skills.test.ts"
   },
   "abstraction": {
     "hides": "Extraction of the Agent skills block, tracker commands, triage role rows, and domain document references.",
@@ -183,21 +188,21 @@
     "relation": [
       {
         "concrete": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "documents"
         },
         "modelAction": "Install"
       },
       {
         "concrete": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "pointers"
         },
         "modelAction": "Wire"
       },
       {
         "concrete": {
-          "path": ".astack/validate-agent-skills.mjs",
+          "path": "scripts/agent-skills.test.ts",
           "symbol": "resolveAgentSkills"
         },
         "modelAction": "Resolve"

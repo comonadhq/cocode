@@ -43,14 +43,14 @@ Its output contains repository, pointer, triage, Wayfinder, domain, and PR polic
 The artifact carrier preserves this selected configuration.
 The transformation has no filesystem effects.
 
-The command reads files before interpretation and examines domain targets afterwards.
+The test reads files before interpretation and examines domain targets afterwards.
 Equality compares repository strings, document sets, role mappings, domain sets, and the PR flag.
 This change declares one interpretation arrow without custom composition, functor, or monad operations.
 No identity or associativity witness is required for an undeclared composition operator.
 
 #### Implementation correspondence
 
-The validator's `documents` map corresponds to `Install`.
+The test's `documents` map corresponds to `Install`.
 The instruction block's pointers correspond to `Wire`.
 `resolveAgentSkills` corresponds to `Resolve`.
 The resulting `configuration` owns the interpreted values for this control.
@@ -66,8 +66,8 @@ The model is [.astack/models/AgentSkillsSetup.tla](../../.astack/models/AgentSki
 The configuration is [.astack/models/AgentSkillsSetup.cfg](../../.astack/models/AgentSkillsSetup.cfg).
 The [.astack/agent-skills-controls.json](../../.astack/agent-skills-controls.json) matrix links the criterion to the document control.
 
-Run `node .astack/validate-agent-skills.mjs` to compare actual documents with the selected contract data.
-The CI lint job invokes the document control for every run.
+Run `vp test run scripts/agent-skills.test.ts` to compare actual documents with the selected contract data.
+The existing CI test job runs this control with the scripts package tests.
 The control examines each GitHub command's repository and each domain target's existence.
 Run `astack check proof` for current formal evidence.
 The model's negative control maps the agent role to the human label.
