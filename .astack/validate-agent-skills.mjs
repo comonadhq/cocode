@@ -6,7 +6,6 @@ function resolveAgentSkills(instructions, documents) {
   NodeAssert.ok(block?.[1], "AGENTS.md must contain its Agent skills block");
   const pointers = new Set(
     [...block[1].matchAll(/\x60(docs\/agents\/[^\x60]+\.md)\x60/g)].map((match) => {
-      NodeAssert.ok(match[1]);
       return match[1];
     }),
   );
@@ -21,20 +20,17 @@ function resolveAgentSkills(instructions, documents) {
   const commands = [...tracker.matchAll(/\x60(gh [^\x60]+)\x60/g)];
   NodeAssert.ok(commands.length > 0, "The tracker must provide GitHub commands");
   for (const command of commands) {
-    NodeAssert.ok(command[1]);
     NodeAssert.equal(command[1].match(/--repo\s+(\S+)/)?.[1], repository);
   }
   const rows = [
     ...triage.matchAll(/^\|\s*\x60([^\x60]+)\x60\s*\|\s*\x60([^\x60]+)\x60\s*\|/gm),
   ].map((match) => {
-    NodeAssert.ok(match[1] && match[2]);
     return [match[1], match[2]];
   });
   const labels = new Map(rows);
   NodeAssert.equal(labels.size, rows.length, "Each triage role must have one row");
   const domainPaths = new Set(
     [...domain.matchAll(/\x60(docs\/(?:internals|adr)\/[^\x60]*)\x60/g)].map((match) => {
-      NodeAssert.ok(match[1]);
       return match[1];
     }),
   );
@@ -50,7 +46,6 @@ const modelConfig = NodeFS.readFileSync(
 );
 const expected = Object.fromEntries(
   [...modelConfig.matchAll(/^  (\w+) = (.+)$/gm)].map((match) => {
-    NodeAssert.ok(match[1] && match[2]);
     const value = match[2];
     return [match[1], JSON.parse(value.startsWith("{") ? "[" + value.slice(1, -1) + "]" : value)];
   }),
