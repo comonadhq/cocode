@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md"],
+  "tests": [".astack/validate-agent-skills.mjs"],
+  "links": [
+    {
+      "criterion": "AGENT-SKILLS-CONFIG",
+      "controls": ["AGENT-SKILLS-CONFIG"]
+    }
+  ],
+  "exemptions": []
+}
