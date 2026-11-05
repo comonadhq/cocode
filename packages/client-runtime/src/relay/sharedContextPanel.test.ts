@@ -3,10 +3,12 @@ import {
   AccountQueryResult,
   ControlRequest,
   DistillOffer,
+  SharedRecord,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { buildSections, previewResult, type PanelContext } from "./sharedContextPanel.ts";
+import * as Panel from "./sharedContextPanel.ts";
+import type { PanelContext } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const overview = Schema.decodeSync(AccountOverview)({
@@ -56,6 +58,8 @@ const request = Schema.decodeSync(ControlRequest)({
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
 const decodeOffer = Schema.decodeSync(DistillOffer);
+const decodeOverview = Schema.decodeSync(AccountOverview);
+const decodeRecord = Schema.decodeSync(SharedRecord);
 
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
@@ -68,7 +72,7 @@ describe("shared context account controls", () => {
         digest: "a".repeat(64),
       },
     });
-    expect(previewResult(result, data, request).confirm).toMatchObject({
+    expect(Panel.previewResult(result, data, request).confirm).toMatchObject({
       kind: "control",
       command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
     });
@@ -81,8 +85,8 @@ describe("shared context account controls", () => {
         digest: "b".repeat(64),
       },
     });
-    expect(previewResult(changed, data, request).confirm).toBeNull();
-    expect(previewResult(changed, data).confirm).toMatchObject({
+    expect(Panel.previewResult(changed, data, request).confirm).toBeNull();
+    expect(Panel.previewResult(changed, data).confirm).toMatchObject({
       kind: "control",
       command: { _tag: "delete-scope", previewDigest: "b".repeat(64) },
     });
@@ -109,7 +113,7 @@ describe("shared context account controls", () => {
       qualification: { catalogEntry: "synthetic-test-only", evidenceDigest: "c".repeat(64) },
     });
     const withOffer = { ...context, offers: [offer] };
-    const first = buildSections(data, withOffer).find((section) => section.key === "routine");
+    const first = Panel.buildSections(data, withOffer).find((section) => section.key === "routine");
     expect(first?.actions.map((action) => action.label)).toEqual(["Schedule and model", "Run now"]);
     const selected = {
       ...data,
@@ -129,7 +133,9 @@ describe("shared context account controls", () => {
         },
       },
     };
-    const current = buildSections(selected, withOffer).find((section) => section.key === "routine");
+    const current = Panel.buildSections(selected, withOffer).find(
+      (section) => section.key === "routine",
+    );
     expect(current?.actions.find((action) => action.label === "Enable day dream")).toMatchObject({
       kind: "control",
       command: {
@@ -137,7 +143,7 @@ describe("shared context account controls", () => {
         profile: { model: "local-test", qualification: offer.qualification },
       },
     });
-    const unavailable = buildSections(selected, {
+    const unavailable = Panel.buildSections(selected, {
       ...context,
       offers: [{ ...offer, model: "other-model" }],
     }).find((section) => section.key === "routine");
@@ -145,5 +151,121 @@ describe("shared context account controls", () => {
       "Schedule and model",
       "Run now",
     ]);
+  });
+  it("[control:sc-workscope-client-selection] offers bounded project choices for a checkout and preserves the selected link generation", () => {
+    const current = decodeOverview({
+      ...overview,
+      sharedProjects: [{ sharedProjectId: "project-a", name: "Shared work", changedAt: 1 }],
+      links: [
+        {
+          environmentId: "env-a",
+          localProjectId: "checkout-a",
+          sharedProjectId: "project-a",
+          generation: 2,
+          state: "active",
+          captureEnabled: false,
+          captureChangedAt: 1,
+        },
+      ],
+    });
+    const link = current.links[0];
+    if (link === undefined) throw new Error("Current link fixture is missing");
+    const snapshots = [
+      { id: "work-a", project: "project-a" },
+      { id: "work-b", project: "project-a" },
+      { id: "other-work", project: "other-project" },
+    ].map((item) =>
+      decodeRecord({
+        recordId: item.id,
+        revision: 1,
+        changedAt: 1,
+        author: { _tag: "routine", runId: "synthetic-run", claimEpoch: 1 },
+        body: {
+          _tag: "working-snapshot",
+          workScope: {
+            workScopeId: item.id,
+            sharedProjectId: item.project,
+            environmentId: "env-a",
+            threadId: null,
+            branch: "main",
+            label: item.id,
+          },
+          summary: item.id,
+          covers: [],
+          gaps: [],
+          acceptedPlan: null,
+        },
+      }),
+    );
+    const linked = { ...data, overview: current, records: snapshots };
+    const rows = Panel.buildSections(linked, context).find(
+      (section) => section.key === "projects",
+    )?.rows;
+    const row = rows?.find((item) => item.actions.some((action) => action.kind === "work-scope"));
+    expect(row?.actions.find((action) => action.kind === "work-scope")).toEqual({
+      kind: "work-scope",
+      label: "Choose work scope",
+      link,
+      after: null,
+    });
+    const selectedOverview = decodeOverview({
+      ...current,
+      controls: {
+        ...current.controls,
+        workScopeSelections: [
+          {
+            environmentId: link.environmentId,
+            localProjectId: link.localProjectId,
+            sharedProjectId: link.sharedProjectId,
+            linkGeneration: link.generation,
+            workScopeId: "work-b",
+            changedAt: 1,
+          },
+        ],
+      },
+    });
+    const offPage = { ...linked, overview: selectedOverview, records: [] };
+    const offPageRows = Panel.buildSections(offPage, context).find(
+      (section) => section.key === "projects",
+    )?.rows;
+    const offPageRow = offPageRows?.find((item) =>
+      item.actions.some((action) => action.kind === "work-scope"),
+    );
+    expect(offPageRow?.detail).toBe("Capture off\nSelected task");
+    expect(
+      offPageRow?.actions.find((action) => action.label === "Clear work selection"),
+    ).toMatchObject({
+      kind: "control",
+      command: { _tag: "set-work-scope", expectedGeneration: 2, workScopeId: null },
+    });
+    const visibleRows = Panel.buildSections({ ...offPage, records: snapshots }, context).find(
+      (section) => section.key === "projects",
+    )?.rows;
+    expect(
+      visibleRows?.find((item) => item.actions.some((action) => action.kind === "work-scope"))
+        ?.detail,
+    ).toBe("Capture off\nSelected work: work-b");
+    const form = Panel.workScopeForm(linked, link, snapshots);
+    expect(form.fields[0]?.choices?.map((item) => item.label)).toEqual([
+      "Automatic exact-branch matching",
+      "work-a · main",
+      "work-b · main",
+    ]);
+    const selected = Panel.buildControl(form, { workScope: '"work-b"' });
+    expect(selected).toMatchObject({
+      _tag: "Success",
+      success: {
+        _tag: "set-work-scope",
+        environmentId: "env-a",
+        localProjectId: "checkout-a",
+        expectedGeneration: 2,
+        workScopeId: "work-b",
+      },
+    });
+    expect(Panel.buildControl(form, { workScope: "null" })).toMatchObject({
+      _tag: "Success",
+      success: { _tag: "set-work-scope", workScopeId: null },
+    });
+    expect(Panel.buildControl(form, { workScope: '"other-work"' })._tag).toBe("Failure");
   });
 });

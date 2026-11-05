@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { ProjectId, ProviderDriverKind, ThreadId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ProviderDriverKind, ThreadId } from "@cocode/contracts";
 import type {
   SharedContextStatusResult,
   SharedContextPreviewEntry,
@@ -37,6 +37,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import type {
   BriefAudience,
+  CacheSnapshot,
   DeliveredRef,
   EnvelopeSpec,
   RetrievalQuery,
@@ -208,6 +209,31 @@ export class SharedContext extends Context.Service<
     }) => Effect.Effect<void, SharedContextStoreError>;
   }
 >()("cocode/sharedContext/SharedContext") {}
+
+function selectedWorkScope(
+  cache: CacheSnapshot | null,
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  explicit: WorkScopeId | null,
+): WorkScopeId | null {
+  if (explicit !== null || cache === null) return explicit;
+  const link = cache.links.find(
+    (item) =>
+      item.environmentId === environmentId &&
+      item.localProjectId === projectId &&
+      item.state === "active",
+  );
+  if (link === undefined) return null;
+  return (
+    cache.controls.workScopeSelections?.find(
+      (item) =>
+        item.environmentId === environmentId &&
+        item.localProjectId === projectId &&
+        item.sharedProjectId === link.sharedProjectId &&
+        item.linkGeneration === link.generation,
+    )?.workScopeId ?? null
+  );
+}
 
 const contextKeyFor = Schema.encodeSync(
   Schema.fromJsonString(
@@ -459,11 +485,22 @@ const make = Effect.gen(function* () {
       const partition = active.length === 1 ? active[0] : partitions[0];
       if (partition === undefined) return { kind: "none", reason: "signed-out" };
       const deliveryId = yield* newDeliveryId;
+      const environmentId = yield* identity.getEnvironmentId;
+      const cache =
+        partition.kind === "active" && active.length === 1
+          ? yield* store.cacheSnapshot({ accountId: partition.accountId, sharedProjectId: null })
+          : null;
+      const explicitWorkScope = selectedWorkScope(
+        cache,
+        environmentId,
+        request.projectId,
+        request.explicitWorkScope,
+      );
       const contextKey = contextKeyFor({
         driver: request.driver,
         providerContext: request.providerContext ?? null,
         branch: request.branch,
-        scope: request.explicitWorkScope,
+        scope: explicitWorkScope,
       });
       const save = (
         state: Store.DeliveryState,
@@ -483,19 +520,15 @@ const make = Effect.gen(function* () {
         yield* save("unavailable", [], null);
         return { kind: "unavailable", deliveryId, reason: "partition-held" };
       }
-      const cache = yield* store.cacheSnapshot({
-        accountId: partition.accountId,
-        sharedProjectId: null,
-      });
       const view = authorizeView(cache, {
         accountId: partition.accountId,
         bindingId: partition.bindingId,
         caller: "thread",
-        environmentId: yield* identity.getEnvironmentId,
+        environmentId,
         localProjectId: request.projectId,
         audience: request.audience,
         branch: request.branch,
-        explicitWorkScope: request.explicitWorkScope,
+        explicitWorkScope,
       });
       if (view.kind === "unavailable") {
         switch (view.reason) {
@@ -595,7 +628,12 @@ const make = Effect.gen(function* () {
         caller: "thread",
         audience: caller.audience,
         branch: caller.projection.thread.branch,
-        explicitWorkScope: null,
+        explicitWorkScope: selectedWorkScope(
+          cache,
+          scope.environmentId,
+          caller.projection.thread.projectId,
+          null,
+        ),
       });
       if (view.kind === "unavailable")
         return {

@@ -94,8 +94,10 @@ export function withStatus(
       project,
     ]),
   );
-  for (const project of status.localProjects)
-    projects.set(encode([environmentId, project.localProjectId]), { ...project, environmentId });
+  for (const project of status.localProjects) {
+    const key = encode([environmentId, project.localProjectId]);
+    projects.set(key, { ...projects.get(key), ...project, environmentId });
+  }
   return {
     ...context,
     projects: [...projects.values()],

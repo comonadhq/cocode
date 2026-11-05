@@ -24,6 +24,7 @@ import {
   ProviderRootId,
   SourceUnitManifest,
   RecordId,
+  RecordRevision,
   DistillProfile,
   DistillOffer,
 } from "@cocode/contracts/sharedContext";
@@ -61,6 +62,7 @@ const environmentId = EnvironmentId.make("service-environment");
 const projectId = ProjectId.make("service-project");
 const threadId = ThreadId.make("service-thread");
 const revision = Schema.decodeSync(AccountRevision);
+const recordRevision = Schema.decodeSync(RecordRevision);
 const decodeDistillProfile = Schema.decodeSync(DistillProfile);
 const decodeDistillOffer = Schema.decodeSync(DistillOffer);
 const epoch = Schema.decodeSync(SyncEpoch)(1);
@@ -826,6 +828,137 @@ it.effect(
         ),
       ),
     );
+  },
+);
+
+it.effect(
+  "uses the user's checkout selection for turns and retrieval without merging ambiguous work [control:sc-workscope-service-selection]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const cache = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      if (cache === null) throw new Error("Expected current cache");
+      const scopes = ["work-a", "work-b"].map((id) =>
+        entity({
+          _tag: "record",
+          record: {
+            recordId: id,
+            revision: 1,
+            changedAt: 2,
+            author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+            body: {
+              _tag: "working-snapshot",
+              workScope: {
+                workScopeId: id,
+                sharedProjectId: "service-shared-project",
+                environmentId,
+                threadId: null,
+                branch: "main",
+                label: id,
+              },
+              summary: `Snapshot ${id}`,
+              covers: [],
+              gaps: [],
+              acceptedPlan: null,
+            },
+          },
+        }),
+      );
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(2), changeId: currentBinding.headChangeId },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: scopes.map((value) => {
+          if (value._tag !== "record") throw new Error("Expected work snapshot fixture");
+          return {
+            key: entityKey({ _tag: "record", recordId: value.record.recordId }),
+            changedAt: revision(2),
+            entity: value,
+          };
+        }),
+      });
+      const ordinary = { ...request, branch: "main" };
+      const ambiguous = yield* service.prepareTurnContext(ordinary);
+      if (ambiguous.kind !== "deliver") throw new Error("Expected project context");
+      expect(ambiguous.text).toContain("ambiguous-branch");
+      expect(ambiguous.delivered).toEqual([
+        { kind: "record", ref: { recordId: "service-correction", revision: 1 } },
+      ]);
+      const change = Effect.fn("SharedContextSelectionTest.change")(function* (
+        next: number,
+        workScopeId: string | null,
+        generation = 1,
+      ) {
+        const changeId = ChangeId.make(`service-change-${next}`);
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: revision(next), changeId },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(next),
+              entity: entity({
+                _tag: "controls",
+                controls: {
+                  ...cache.controls,
+                  workScopeSelections: [
+                    {
+                      environmentId,
+                      localProjectId: projectId,
+                      sharedProjectId: "service-shared-project",
+                      linkGeneration: generation,
+                      workScopeId,
+                      changedAt: next,
+                    },
+                  ],
+                },
+              }),
+            },
+          ],
+        });
+        currentBinding = { ...binding, head: revision(next), headChangeId: changeId };
+      });
+      yield* change(3, "work-b");
+      const chosen = yield* service.prepareTurnContext(ordinary);
+      if (chosen.kind !== "deliver") throw new Error("Expected selected work context");
+      expect(chosen.text).toContain('"via":"explicit"');
+      expect(chosen.text).toContain("Snapshot work-b");
+      expect(chosen.text).not.toContain("Snapshot work-a");
+      const scope: McpInvocationScope = {
+        environmentId,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+        requestNamespace: "work-selection",
+        client: undefined,
+        thread: {
+          threadId,
+          providerSessionId: "service-provider-session",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const result = yield* service.retrieve(scope, {
+        kind: "record",
+        ref: { recordId: RecordId.make("work-b"), revision: recordRevision(1) },
+      });
+      expect(result.kind).toBe("results");
+      if (result.kind === "results") expect(result.text).toContain("Snapshot work-b");
+      yield* change(4, null);
+      const cleared = yield* service.prepareTurnContext(ordinary);
+      if (cleared.kind !== "deliver") throw new Error("Expected project-only context after clear");
+      expect(cleared.text).toContain("ambiguous-branch");
+      expect(cleared.delivered).toEqual(ambiguous.delivered);
+      yield* change(5, "work-b", 2);
+      const stale = yield* service.prepareTurnContext(ordinary);
+      if (stale.kind !== "deliver") throw new Error("Expected project-only context after relink");
+      expect(stale.delivered).toEqual(ambiguous.delivered);
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
   },
 );
 

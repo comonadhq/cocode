@@ -30,6 +30,7 @@ const testLayer = SharedContextLedger.layer.pipe(
 );
 
 const control = Schema.decodeSync(ControlEnvelope);
+const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
@@ -1834,4 +1835,119 @@ it.effect(
         },
       ]);
     }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "stores user work selection only for its current linked project and permits clear [control:sc-workscope-account-selection]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("work-selection");
+      const db = yield* RelayDb.RelayDb;
+      const other = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "other-project",
+          command: { _tag: "create-shared-project", name: "Other work" },
+        }),
+      );
+      if (other.outcome._tag !== "applied") throw new Error("Expected another project");
+      const otherProject = other.outcome.refs.find((ref) => ref._tag === "shared-project");
+      if (otherProject?._tag !== "shared-project")
+        throw new Error("Other project reference is missing");
+      const scopes = [
+        { id: "selected-work", project: f.projectId },
+        { id: "other-work", project: otherProject.sharedProjectId },
+      ];
+      for (const scope of scopes) {
+        const snapshot = decodeRecord({
+          recordId: scope.id,
+          revision: 1,
+          changedAt: 1,
+          author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+          body: {
+            _tag: "working-snapshot",
+            workScope: {
+              workScopeId: scope.id,
+              sharedProjectId: scope.project,
+              environmentId: f.env.environmentId,
+              threadId: null,
+              branch: "main",
+              label: scope.id,
+            },
+            summary: scope.id,
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+        });
+        yield* db.insert(Tables.relayScRecords).values({
+          accountId: f.actor.accountId,
+          recordId: snapshot.recordId,
+          kind: snapshot.body._tag,
+          revision: snapshot.revision,
+          sharedProjectId: scope.project,
+          body: snapshot.body,
+          author: snapshot.author,
+          state: "active",
+          changedAt: snapshot.changedAt,
+        });
+      }
+      const command = {
+        _tag: "set-work-scope",
+        environmentId: f.env.environmentId,
+        localProjectId: "local",
+        expectedGeneration: 1,
+        workScopeId: "selected-work",
+      } satisfies typeof Sc.UserControlCommand.Encoded;
+      const rejected = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "wrong-project",
+          command: { ...command, workScopeId: "other-work" },
+        }),
+      );
+      expect(rejected.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+      const selected = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "select-work", command }),
+      );
+      expect(selected.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (overview._tag !== "overview") throw new Error("Expected current controls");
+      expect(overview.overview.controls.workScopeSelections).toEqual([
+        {
+          environmentId: f.env.environmentId,
+          localProjectId: "local",
+          sharedProjectId: f.projectId,
+          linkGeneration: 1,
+          workScopeId: "selected-work",
+          changedAt: selected.accountRevision,
+        },
+      ]);
+      const stale = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "stale-generation",
+          command: { ...command, expectedGeneration: 2 },
+        }),
+      );
+      expect(stale.outcome).toEqual({ _tag: "rejected", reason: "link-conflict" });
+      const cleared = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "clear-work", command: { ...command, workScopeId: null } }),
+      );
+      expect(cleared.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const after = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (after._tag !== "overview") throw new Error("Expected cleared controls");
+      expect(after.overview.controls.workScopeSelections).toEqual([
+        {
+          environmentId: f.env.environmentId,
+          localProjectId: "local",
+          sharedProjectId: f.projectId,
+          linkGeneration: 1,
+          workScopeId: null,
+          changedAt: cleared.accountRevision,
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
 );

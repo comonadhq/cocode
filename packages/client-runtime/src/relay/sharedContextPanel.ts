@@ -10,6 +10,8 @@ import {
   type DistillProfile,
   type ExposureTarget,
   type ProviderRootGrant,
+  type ProjectLink,
+  type RecordId,
   type RecordRef,
   type RecordScope,
   type SharedRecord,
@@ -34,6 +36,7 @@ export interface PanelField {
   readonly required?: boolean;
 }
 export interface PanelForm {
+  readonly key?: string;
   readonly title: string;
   readonly description: string;
   readonly submitLabel: string;
@@ -57,7 +60,13 @@ export type PanelAction =
       readonly query: AccountQuery;
       readonly request?: ControlRequest;
     }
-  | { readonly kind: "scan"; readonly label: string; readonly root: ProviderRootGrant };
+  | { readonly kind: "scan"; readonly label: string; readonly root: ProviderRootGrant }
+  | {
+      readonly kind: "work-scope";
+      readonly label: string;
+      readonly link: ProjectLink;
+      readonly after: RecordId | null;
+    };
 export interface PanelRow {
   readonly key: string;
   readonly title: string;
@@ -81,6 +90,7 @@ export interface PanelContext {
     readonly environmentId: EnvironmentId;
     readonly localProjectId: ProjectId;
     readonly name: string;
+    readonly path?: string;
   }>;
   readonly exposures: ReadonlyArray<{ readonly label: string; readonly target: ExposureTarget }>;
   readonly offers: ReadonlyArray<DistillOffer>;
@@ -186,6 +196,7 @@ const controlNames: Readonly<Record<UserControlCommand["_tag"], string>> = {
   "set-storage-limit": "Change archive limit",
   "create-shared-project": "Create shared project",
   "confirm-project-link": "Link project",
+  "set-work-scope": "Choose work scope",
   "unlink-project": "Unlink project",
   "set-capture": "Change capture",
   "correct-memory": "Save correction",
@@ -225,6 +236,28 @@ function describeControl(
       return `Create shared project: ${command.name}`;
     case "confirm-project-link":
       return `Link ${context.projects.find((item) => item.environmentId === command.environmentId && item.localProjectId === command.localProjectId)?.name ?? "the selected local project"} on ${environment(command.environmentId)} to ${project(command.sharedProjectId)}.`;
+    case "set-work-scope": {
+      const link = data.overview.links.find(
+        (item) =>
+          item.state === "active" &&
+          item.environmentId === command.environmentId &&
+          item.localProjectId === command.localProjectId &&
+          item.generation === command.expectedGeneration,
+      );
+      const snapshot = data.records.find(
+        (item) =>
+          item.body._tag === "working-snapshot" &&
+          item.body.workScope.sharedProjectId === link?.sharedProjectId &&
+          item.body.workScope.workScopeId === command.workScopeId,
+      );
+      const label =
+        snapshot?.body._tag === "working-snapshot"
+          ? snapshot.body.workScope.label
+          : "Selected task";
+      return command.workScopeId === null
+        ? "Clear the selected task and restore automatic exact-branch matching for this checkout."
+        : `Select ${label} for the selected checkout on ${environment(command.environmentId)}.`;
+    }
     case "unlink-project":
       return `Unlink the selected project on ${environment(command.environmentId)}. New capture and brief delivery stop.`;
     case "set-capture":
@@ -326,6 +359,7 @@ function requestActions(
     case "set-storage-limit":
     case "create-shared-project":
     case "confirm-project-link":
+    case "set-work-scope":
     case "unlink-project":
     case "set-capture":
     case "correct-memory":
@@ -381,6 +415,78 @@ export function receiptMessage(receipt: ControlReceipt): string {
       return unhandled;
     }
   }
+}
+
+function currentWorkSelection(data: SharedContextAccountData, link: ProjectLink) {
+  return (
+    data.overview.controls.workScopeSelections?.find(
+      (item) =>
+        item.environmentId === link.environmentId &&
+        item.localProjectId === link.localProjectId &&
+        item.sharedProjectId === link.sharedProjectId &&
+        item.linkGeneration === link.generation,
+    ) ?? null
+  );
+}
+
+export function workScopeForm(
+  data: SharedContextAccountData,
+  link: ProjectLink,
+  records: ReadonlyArray<SharedRecord>,
+): PanelForm {
+  const scopes = new Map<
+    string,
+    Extract<SharedRecord["body"], { readonly _tag: "working-snapshot" }>["workScope"]
+  >();
+  for (const record of [...records].sort((left, right) => right.changedAt - left.changedAt)) {
+    const body = record.body;
+    if (
+      body._tag === "working-snapshot" &&
+      body.workScope.sharedProjectId === link.sharedProjectId &&
+      record.author._tag !== "import" &&
+      !scopes.has(body.workScope.workScopeId)
+    )
+      scopes.set(body.workScope.workScopeId, body.workScope);
+  }
+  const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
+  const choices = [
+    { value: "null", label: "Automatic exact-branch matching" },
+    ...[...scopes.values()].map((scope) => ({
+      value: json(scope.workScopeId),
+      label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
+    })),
+  ];
+  return {
+    key: json([
+      link.environmentId,
+      link.localProjectId,
+      link.generation,
+      records.map((record) => [record.recordId, record.revision]),
+    ]),
+    title: "Choose work scope",
+    description:
+      "This choice applies only to this checkout. Automatic matching needs one exact branch match. Missing or ambiguous branches keep project context.",
+    submitLabel: "Save work selection",
+    fields: [
+      choice(
+        "workScope",
+        "Work scope",
+        choices,
+        choices.some((item) => item.value === json(selected)) ? json(selected) : "",
+      ),
+    ],
+    command: (values) => ({
+      _tag: "set-work-scope",
+      environmentId: link.environmentId,
+      localProjectId: link.localProjectId,
+      expectedGeneration: link.generation,
+      workScopeId:
+        values.workScope === "null"
+          ? null
+          : [...scopes.values()].find((scope) => json(scope.workScopeId) === values.workScope)
+              ?.workScopeId,
+    }),
+  };
 }
 
 export function buildSections(
@@ -723,43 +829,75 @@ export function buildSections(
             ),
           ],
         })),
-        ...overview.links.map((link): PanelRow => ({
-          key: json([link.environmentId, link.localProjectId]),
-          title: `${projectName(link.sharedProjectId)} · ${environmentName(link.environmentId)}`,
-          detail:
-            link.state === "active"
-              ? link.captureEnabled
-                ? "Capture on"
-                : "Capture off"
-              : "Unlinked",
-          actions:
-            link.state === "active"
-              ? [
-                  control(
-                    link.captureEnabled ? "Pause project capture" : "Enable project capture",
-                    {
-                      _tag: "set-capture",
-                      target: {
-                        _tag: "link",
+        ...overview.links.map((link): PanelRow => {
+          const local = context.projects.find(
+            (item) =>
+              item.environmentId === link.environmentId &&
+              item.localProjectId === link.localProjectId,
+          );
+          const selected = currentWorkSelection(data, link);
+          const snapshot = data.records.find(
+            (item) =>
+              item.body._tag === "working-snapshot" &&
+              item.body.workScope.sharedProjectId === link.sharedProjectId &&
+              item.body.workScope.workScopeId === selected?.workScopeId,
+          );
+          const workLabel =
+            snapshot?.body._tag === "working-snapshot"
+              ? `Selected work: ${snapshot.body.workScope.label}`
+              : "Selected task";
+          return {
+            key: json([link.environmentId, link.localProjectId]),
+            title: `${local?.name ?? "Linked checkout"} · ${projectName(link.sharedProjectId)} · ${environmentName(link.environmentId)}`,
+            detail:
+              link.state === "active"
+                ? `${local?.path === undefined ? "" : `${local.path}\n`}${link.captureEnabled ? "Capture on" : "Capture off"}\n${selected?.workScopeId == null ? "Work scope: automatic exact-branch matching" : workLabel}`
+                : "Unlinked",
+            actions:
+              link.state === "active"
+                ? [
+                    { kind: "work-scope", label: "Choose work scope", link, after: null },
+                    ...(selected?.workScopeId == null
+                      ? []
+                      : [
+                          control(
+                            "Clear work selection",
+                            {
+                              _tag: "set-work-scope",
+                              environmentId: link.environmentId,
+                              localProjectId: link.localProjectId,
+                              expectedGeneration: link.generation,
+                              workScopeId: null,
+                            },
+                            "Clear this task choice? Automatic matching will attach only one exact branch match. Missing or ambiguous branches keep project context.",
+                          ),
+                        ]),
+                    control(
+                      link.captureEnabled ? "Pause project capture" : "Enable project capture",
+                      {
+                        _tag: "set-capture",
+                        target: {
+                          _tag: "link",
+                          environmentId: link.environmentId,
+                          localProjectId: link.localProjectId,
+                        },
+                        enabled: !link.captureEnabled,
+                      },
+                    ),
+                    control(
+                      "Unlink",
+                      {
+                        _tag: "unlink-project",
                         environmentId: link.environmentId,
                         localProjectId: link.localProjectId,
+                        expectedGeneration: link.generation,
                       },
-                      enabled: !link.captureEnabled,
-                    },
-                  ),
-                  control(
-                    "Unlink",
-                    {
-                      _tag: "unlink-project",
-                      environmentId: link.environmentId,
-                      localProjectId: link.localProjectId,
-                      expectedGeneration: link.generation,
-                    },
-                    "Unlink this project? New capture and brief delivery stop. Retained history stays until you delete it.",
-                  ),
-                ]
-              : [],
-        })),
+                      "Unlink this project? New capture and brief delivery stop. Retained history stays until you delete it.",
+                    ),
+                  ]
+                : [],
+          };
+        }),
       ],
     },
     {

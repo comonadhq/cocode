@@ -441,12 +441,23 @@ export const ExposureGrant = Schema.Struct({
 });
 export type ExposureGrant = typeof ExposureGrant.Type;
 
+export const WorkScopeSelection = Schema.Struct({
+  environmentId: EnvironmentId,
+  localProjectId: ProjectId,
+  sharedProjectId: SharedProjectId,
+  linkGeneration: LinkGeneration,
+  workScopeId: Schema.NullOr(WorkScopeId),
+  changedAt: AccountRevision,
+});
+export type WorkScopeSelection = typeof WorkScopeSelection.Type;
+
 export const AccountControlState = Schema.Struct({
   capturePaused: Schema.Boolean,
   captureChangedAt: AccountRevision,
   routine: RoutineSettings,
   exposures: Schema.Array(ExposureGrant),
   providerRoots: Schema.Array(ProviderRootGrant),
+  workScopeSelections: Schema.optional(Schema.Array(WorkScopeSelection)),
 });
 export type AccountControlState = typeof AccountControlState.Type;
 
@@ -590,6 +601,12 @@ export const UserControlCommand = Schema.Union([
     localProjectId: ProjectId,
     sharedProjectId: SharedProjectId,
     expectedGeneration: Schema.NullOr(LinkGeneration),
+  }),
+  Schema.TaggedStruct("set-work-scope", {
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+    expectedGeneration: LinkGeneration,
+    workScopeId: Schema.NullOr(WorkScopeId),
   }),
   Schema.TaggedStruct("unlink-project", {
     environmentId: EnvironmentId,

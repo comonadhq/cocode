@@ -40,7 +40,11 @@ import {
 } from "./SharedContextEnvironmentControls";
 
 type Work =
-  | { readonly kind: "form"; readonly form: SharedContextPanel.PanelForm }
+  | {
+      readonly kind: "form";
+      readonly form: SharedContextPanel.PanelForm;
+      readonly more?: SharedContextPanel.PanelAction;
+    }
   | { readonly kind: "scan"; readonly root: ProviderRootGrant }
   | {
       readonly kind: "preview";
@@ -82,6 +86,7 @@ export function SharedContextSettings() {
       environmentId: project.environmentId,
       localProjectId: project.id,
       name: project.title,
+      path: project.workspaceRoot,
     })),
     exposures: threads.map((thread) => ({
       label: `${thread.title || "Untitled thread"} · ${names.get(thread.environmentId) ?? "Environment"}`,
@@ -212,6 +217,35 @@ function AccountControls({
       case "scan":
         setWork({ kind: "scan", root: action.root });
         return;
+      case "work-scope": {
+        if (data === null) return;
+        setReading(true);
+        const result = await query({
+          session: view.session,
+          query: {
+            _tag: "records",
+            sharedProjectId: action.link.sharedProjectId,
+            kinds: ["working-snapshot"],
+            after: action.after,
+            limit: 50,
+          },
+        });
+        setReading(false);
+        if (result._tag === "Failure") {
+          setMessage(failureMessage(squashAtomCommandFailure(result)));
+          return;
+        }
+        if (result.value._tag !== "records") {
+          setMessage("Work choices are unavailable. Refresh and try again.");
+          return;
+        }
+        setWork({
+          kind: "form",
+          form: SharedContextPanel.workScopeForm(data, action.link, result.value.records),
+          ...(result.value.next === null ? {} : { more: { ...action, after: result.value.next } }),
+        });
+        return;
+      }
       case "forget":
       case "delete":
       case "query": {
@@ -259,12 +293,26 @@ function AccountControls({
             Back
           </Button>
           {work.kind === "form" ? (
-            <AccountForm
-              key={work.form.title}
-              form={work.form}
-              pending={pending}
-              onSubmit={(command) => void save(command)}
-            />
+            <>
+              <AccountForm
+                key={work.form.key ?? work.form.title}
+                form={work.form}
+                pending={pending}
+                onSubmit={(command) => void save(command)}
+              />
+              {work.more === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => {
+                    if (work.more !== undefined) void act(work.more);
+                  }}
+                >
+                  Next work choices
+                </Button>
+              )}
+            </>
           ) : work.kind === "scan" ? (
             data === null ? (
               <p>Refresh the account before reviewing imports.</p>

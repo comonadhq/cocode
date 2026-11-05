@@ -51,6 +51,7 @@ import * as DistillQualifications from "./DistillQualifications.ts";
 
 const decodeAuthorityEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
+const decodeScWorkScopeSelection = Schema.decodeEffect(Sc.WorkScopeSelection);
 const decodeScAccountOverview = Schema.decodeEffect(Sc.AccountOverview);
 const decodeScAccountRevision = Schema.decodeEffect(Sc.AccountRevision);
 const decodeScBindingId = Schema.decodeEffect(Sc.BindingId);
@@ -3085,6 +3086,7 @@ const make = Effect.gen(function* () {
       case "enable-shared-context":
       case "set-storage-limit":
       case "confirm-project-link":
+      case "set-work-scope":
       case "unlink-project":
       case "set-capture":
       case "forget-memory":
@@ -3446,6 +3448,59 @@ const make = Effect.gen(function* () {
         }
         yield* supersede(write, target.record.recordId);
         return { _tag: "applied", refs };
+      }
+      case "set-work-scope": {
+        if (existing === null) return { _tag: "rejected", reason: "not-enabled" };
+        if ((yield* ownedEnvironment(actor.accountId, command.environmentId)) === undefined)
+          return { _tag: "rejected", reason: "unknown-environment" };
+        const link = (yield* projectLinks(actor.accountId)).find(
+          (item) =>
+            item.environmentId === command.environmentId &&
+            item.localProjectId === command.localProjectId &&
+            item.state === "active" &&
+            item.generation === command.expectedGeneration,
+        );
+        if (link === undefined) return { _tag: "rejected", reason: "link-conflict" };
+        if (command.workScopeId !== null) {
+          const target = (yield* allRecords(actor.accountId)).find(
+            (item) =>
+              item.state === "active" &&
+              item.record.author._tag !== "import" &&
+              item.record.body._tag === "working-snapshot" &&
+              item.record.body.workScope.sharedProjectId === link.sharedProjectId &&
+              item.record.body.workScope.workScopeId === command.workScopeId,
+          );
+          if (target?.record.body._tag !== "working-snapshot")
+            return { _tag: "rejected", reason: "not-found" };
+        }
+        const selection = yield* decodeScWorkScopeSelection({
+          environmentId: command.environmentId,
+          localProjectId: command.localProjectId,
+          sharedProjectId: link.sharedProjectId,
+          linkGeneration: link.generation,
+          workScopeId: command.workScopeId,
+          changedAt: write.revision,
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "parse-work-scope-selection",
+                cause,
+              }),
+          ),
+        );
+        yield* saveControls(write, {
+          ...existing,
+          workScopeSelections: [
+            ...(existing.workScopeSelections ?? []).filter(
+              (item) =>
+                item.environmentId !== command.environmentId ||
+                item.localProjectId !== command.localProjectId,
+            ),
+            selection,
+          ],
+        });
+        return { _tag: "applied", refs: [{ _tag: "controls" }] };
       }
       case "set-exposure": {
         if (existing === null) return { _tag: "rejected", reason: "not-enabled" };
