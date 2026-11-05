@@ -132,7 +132,6 @@ export type SharedContextAccountView =
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
-const queryUnexpected = () => new SharedContextSessionError({ reason: "unexpected-response" });
 
 export function createSharedContextAccountManager(
   runtime: Atom.AtomRuntime<ManagedRelayClient | Crypto.Crypto>,
@@ -163,7 +162,8 @@ export function createSharedContextAccountManager(
             _tag: "overview",
           });
           if (overview._tag === "not-enabled") return null;
-          if (overview._tag !== "overview") return yield* queryUnexpected();
+          if (overview._tag !== "overview")
+            return yield* new SharedContextSessionError({ reason: "unexpected-response" });
           const [records, imports] = yield* Effect.all(
             [
               querySharedContextAccount(get.registry, session, {
@@ -183,7 +183,7 @@ export function createSharedContextAccountManager(
             { concurrency: "unbounded" },
           );
           if (records._tag !== "records" || imports._tag !== "import-grants")
-            return yield* queryUnexpected();
+            return yield* new SharedContextSessionError({ reason: "unexpected-response" });
           return {
             overview: overview.overview,
             records: records.records,

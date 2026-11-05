@@ -258,8 +258,6 @@ const make = Effect.gen(function* () {
   const transactions = yield* RelayDb.RelayTransactions;
   const crypto = yield* Crypto.Crypto;
   const qualifications = yield* DistillQualifications.DistillQualifications;
-  const failed = (operation: string, cause: unknown) =>
-    new SharedContextLedgerPersistenceError({ operation, cause });
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -290,7 +288,10 @@ const make = Effect.gen(function* () {
             )
             .pipe(
               Effect.flatMap(clockRows),
-              Effect.mapError((cause) => failed("read-clock", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "read-clock", cause }),
+              ),
             );
           const relayNowIso = clock[0].now;
           yield* db
@@ -301,21 +302,41 @@ const make = Effect.gen(function* () {
               updatedAt: relayNowIso,
             })
             .onConflictDoNothing()
-            .pipe(Effect.mapError((cause) => failed("ensure-head", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "ensure-head", cause }),
+              ),
+            );
           const rows = yield* db
             .select()
             .from(Tables.relayScAccountHeads)
             .where(eq(Tables.relayScAccountHeads.accountId, input.accountId))
             .limit(1)
             .for("update")
-            .pipe(Effect.mapError((cause) => failed("lock-head", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "lock-head", cause }),
+              ),
+            );
           const stored = rows[0];
-          if (stored === undefined) return yield* failed("lock-head", "head missing");
+          if (stored === undefined)
+            return yield* new SharedContextLedgerPersistenceError({
+              operation: "lock-head",
+              cause: "head missing",
+            });
           const head = yield* decodeHead(stored).pipe(
-            Effect.mapError((cause) => failed("parse-head", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-head", cause }),
+            ),
           );
           const revision = yield* decodeScAccountRevision(head.revision + 1).pipe(
-            Effect.mapError((cause) => failed("next-revision", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "next-revision", cause }),
+            ),
           );
           const lockedClock = yield* db.$client
             .unsafe(
@@ -323,7 +344,13 @@ const make = Effect.gen(function* () {
             )
             .pipe(
               Effect.flatMap(clockRows),
-              Effect.mapError((cause) => failed("read-locked-clock", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-locked-clock",
+                    cause,
+                  }),
+              ),
             );
           const changed = new Map<string, EntityRef>();
           let skipCommit = false;
@@ -343,7 +370,10 @@ const make = Effect.gen(function* () {
           if (skipCommit) return result;
           const changeId = yield* crypto.randomUUIDv4().pipe(
             Effect.flatMap(decodeScChangeId),
-            Effect.mapError((cause) => failed("change-identity", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "change-identity", cause }),
+            ),
           );
           const references: ReadonlyArray<EntityRef> =
             changed.size === 0 ? [{ _tag: "controls" }] : [...changed.values()];
@@ -359,18 +389,30 @@ const make = Effect.gen(function* () {
                 ref,
               })),
             )
-            .pipe(Effect.mapError((cause) => failed("append-changes", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "append-changes", cause }),
+              ),
+            );
           yield* db
             .update(Tables.relayScAccountHeads)
             .set({ revision, headChangeId: changeId, updatedAt: lockedClock[0].now })
             .where(eq(Tables.relayScAccountHeads.accountId, input.accountId))
-            .pipe(Effect.mapError((cause) => failed("advance-head", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "advance-head", cause }),
+              ),
+            );
           return result;
         }),
       )
       .pipe(
         Effect.mapError((cause) =>
-          SqlError.isSqlError(cause) ? failed("commit-account", cause) : cause,
+          SqlError.isSqlError(cause)
+            ? new SharedContextLedgerPersistenceError({ operation: "commit-account", cause })
+            : cause,
         ),
       );
 
@@ -383,12 +425,19 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScAccountControls)
       .where(eq(Tables.relayScAccountControls.accountId, accountId))
       .limit(1)
-      .pipe(Effect.mapError((cause) => failed("read-controls", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-controls", cause }),
+        ),
+      );
     const row = rows[0];
     return row === undefined
       ? null
       : yield* decodeControls(row.controls).pipe(
-          Effect.mapError((cause) => failed("parse-controls", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-controls", cause }),
+          ),
         );
   });
   const saveControls = Effect.fn("relay.shared_context.save_controls")(function* (
@@ -397,7 +446,9 @@ const make = Effect.gen(function* () {
     disabled = false,
   ) {
     const encoded = yield* encodeControls(controls).pipe(
-      Effect.mapError((cause) => failed("encode-controls", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "encode-controls", cause }),
+      ),
     );
     yield* db
       .update(Tables.relayScAccountControls)
@@ -407,7 +458,12 @@ const make = Effect.gen(function* () {
         ...(disabled ? { lastCaptureDisabledAt: write.revision } : {}),
       })
       .where(eq(Tables.relayScAccountControls.accountId, write.accountId))
-      .pipe(Effect.mapError((cause) => failed("write-controls", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "write-controls", cause }),
+        ),
+      );
     yield* write.changed({ _tag: "controls" });
   });
   const ownedEnvironment = Effect.fn("relay.shared_context.owned_environment")(function* (
@@ -425,7 +481,12 @@ const make = Effect.gen(function* () {
         ),
       )
       .limit(1)
-      .pipe(Effect.mapError((cause) => failed("read-environment-link", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-environment-link", cause }),
+        ),
+      );
     return rows[0];
   });
   const projectLinks = Effect.fn("relay.shared_context.project_links")(function* (
@@ -435,10 +496,20 @@ const make = Effect.gen(function* () {
       .select()
       .from(Tables.relayScProjectLinks)
       .where(eq(Tables.relayScProjectLinks.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("read-project-links", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-project-links", cause }),
+        ),
+      );
     return yield* decodeScProjectLinkArray(
       rows.map((row) => ({ ...row, captureChangedAt: row.changedAt })),
-    ).pipe(Effect.mapError((cause) => failed("parse-project-links", cause)));
+    ).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "parse-project-links", cause }),
+      ),
+    );
   });
   const readHead = Effect.fn("relay.shared_context.read_head")(function* (accountId: AccountId) {
     const rows = yield* db
@@ -446,10 +517,18 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScAccountHeads)
       .where(eq(Tables.relayScAccountHeads.accountId, accountId))
       .limit(1)
-      .pipe(Effect.mapError((cause) => failed("read-head", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-head", cause }),
+        ),
+      );
     const row = rows[0];
     if (row === undefined) return null;
-    return yield* decodeHead(row).pipe(Effect.mapError((cause) => failed("parse-head", cause)));
+    return yield* decodeHead(row).pipe(
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-head", cause }),
+      ),
+    );
   });
   const liveEnvironment = Effect.fn("relay.shared_context.live_environment")(function* (
     env: BoundEnvironment,
@@ -468,7 +547,12 @@ const make = Effect.gen(function* () {
       )
       .limit(1)
       .for("share")
-      .pipe(Effect.mapError((cause) => failed("read-live-credential", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-live-credential", cause }),
+        ),
+      );
     const link = yield* ownedEnvironment(env.accountId, env.environmentId);
     if (
       credentials.length !== 1 ||
@@ -486,7 +570,10 @@ const make = Effect.gen(function* () {
         reason: head.recoveryHold,
       });
     const bindingId = yield* decodeScBindingId(env.credentialId).pipe(
-      Effect.mapError((cause) => failed("binding-identity", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "binding-identity", cause }),
+      ),
     );
     return { controls, head, bindingId };
   });
@@ -496,11 +583,17 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScSources)
       .where(eq(Tables.relayScSources.accountId, accountId))
       .orderBy(Tables.relayScSources.sourceUnitId)
-      .pipe(Effect.mapError((cause) => failed("read-sources", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-sources", cause }),
+        ),
+      );
     return yield* Effect.forEach(rows, (row) =>
       decodeScSourceUnitManifest(row.manifest).pipe(
         Effect.map((manifest) => ({ ...row, manifest })),
-        Effect.mapError((cause) => failed("parse-source", cause)),
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-source", cause }),
+        ),
       ),
     );
   });
@@ -518,11 +611,17 @@ const make = Effect.gen(function* () {
         ),
       )
       .limit(1)
-      .pipe(Effect.mapError((cause) => failed("read-source", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-source", cause }),
+        ),
+      );
     const row = rows[0];
     if (row === undefined) return undefined;
     const manifest = yield* decodeScSourceUnitManifest(row.manifest).pipe(
-      Effect.mapError((cause) => failed("parse-source", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-source", cause }),
+      ),
     );
     return { ...row, manifest };
   });
@@ -532,9 +631,17 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScUsage)
       .where(eq(Tables.relayScUsage.accountId, accountId))
       .limit(1)
-      .pipe(Effect.mapError((cause) => failed("read-usage", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-usage", cause }),
+        ),
+      );
     const usage = rows[0];
-    if (usage === undefined) return yield* failed("read-usage", "enabled account has no usage row");
+    if (usage === undefined)
+      return yield* new SharedContextLedgerPersistenceError({
+        operation: "read-usage",
+        cause: "enabled account has no usage row",
+      });
     return usage;
   });
   const decodeCaptureFence = Schema.decodeEffect(
@@ -549,7 +656,13 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<Sc.PublicationRejection | null, LedgerError> {
     const live = yield* liveEnvironment(env);
     const encodedManifest = yield* encodeScSourceUnitManifest(manifest).pipe(
-      Effect.mapError((cause) => failed("validate-manifest-masking", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({
+            operation: "validate-manifest-masking",
+            cause,
+          }),
+      ),
     );
     const metadata = stableStringify(encodedManifest);
     if (masked(metadata) !== metadata) return "integrity-mismatch";
@@ -576,7 +689,12 @@ const make = Effect.gen(function* () {
           ),
         )
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-copy-tombstone", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-copy-tombstone", cause }),
+          ),
+        );
       if (rows[0]?.state === "deleted") return "deleted-source";
     }
     for (const copy of manifest.copiedSources ?? []) {
@@ -587,10 +705,18 @@ const make = Effect.gen(function* () {
       .select()
       .from(Tables.relayScDeletions)
       .where(eq(Tables.relayScDeletions.accountId, env.accountId))
-      .pipe(Effect.mapError((cause) => failed("read-upload-deletions", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-upload-deletions", cause }),
+        ),
+      );
     for (const row of deletions) {
       const deletion = yield* decodeScDeletion(row).pipe(
-        Effect.mapError((cause) => failed("parse-upload-deletion", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-upload-deletion", cause }),
+        ),
       );
       const scope = deletion.scope;
       if (scope._tag === "source-units" && scope.sourceUnitIds.includes(manifest.sourceUnitId))
@@ -620,7 +746,12 @@ const make = Effect.gen(function* () {
       .select()
       .from(Tables.relayScUnitTombstones)
       .where(eq(Tables.relayScUnitTombstones.accountId, env.accountId))
-      .pipe(Effect.mapError((cause) => failed("read-source-tombstones", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-source-tombstones", cause }),
+        ),
+      );
     const generation = manifest.origin._tag === "import" ? manifest.origin.importGeneration : 0;
     if (
       tombstones.some(
@@ -653,7 +784,12 @@ const make = Effect.gen(function* () {
         .from(Tables.relayScAccountControls)
         .where(eq(Tables.relayScAccountControls.accountId, env.accountId))
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-capture-fence", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-capture-fence", cause }),
+          ),
+        );
       const storedLinks = yield* db
         .select()
         .from(Tables.relayScProjectLinks)
@@ -665,11 +801,21 @@ const make = Effect.gen(function* () {
           ),
         )
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-link-fence", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-link-fence", cause }),
+          ),
+        );
       const fence = yield* decodeCaptureFence({
         account: storedControls[0]?.lastCaptureDisabledAt ?? null,
         link: storedLinks[0]?.lastCaptureDisabledAt ?? null,
-      }).pipe(Effect.mapError((cause) => failed("parse-capture-fence", cause)));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-capture-fence", cause }),
+        ),
+      );
       if (
         origin.policyRevision > live.head.revision ||
         live.controls.capturePaused ||
@@ -696,13 +842,23 @@ const make = Effect.gen(function* () {
           ),
         )
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-import-grant", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-import-grant", cause }),
+          ),
+        );
       const row = rows[0];
       if (row === undefined) return "grant-mismatch";
       const grant = yield* decodeScImportGrant({
         ...row,
         grantedBy: env.accountId,
-      }).pipe(Effect.mapError((cause) => failed("parse-import-grant", cause)));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-import-grant", cause }),
+        ),
+      );
       if (
         grant.bindingId !== live.bindingId ||
         grant.environmentId !== env.environmentId ||
@@ -738,7 +894,12 @@ const make = Effect.gen(function* () {
         ),
       )
       .orderBy(Tables.relayScStagedChunks.chunkIndex)
-      .pipe(Effect.mapError((cause) => failed("read-source-chunks", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-source-chunks", cause }),
+        ),
+      );
   });
   const checkedSourceText = Effect.fn("relay.shared_context.checked_source_text")(function* (
     accountId: AccountId,
@@ -747,7 +908,10 @@ const make = Effect.gen(function* () {
   ) {
     const digest = yield* crypto.digest("SHA-256", bytes).pipe(
       Effect.map(Hex.encode),
-      Effect.mapError((cause) => failed("source-integrity", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "source-integrity", cause }),
+      ),
     );
     if (bytes.byteLength !== manifest.byteLength || digest !== manifest.contentDigest)
       return yield* new SharedContextUploadRejected({ accountId, reason: "integrity" });
@@ -778,7 +942,10 @@ const make = Effect.gen(function* () {
         return null;
       const digest = yield* crypto.digest("SHA-256", chunk.body).pipe(
         Effect.map(Hex.encode),
-        Effect.mapError((cause) => failed("chunk-integrity", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "chunk-integrity", cause }),
+        ),
       );
       if (digest !== expected.digest) return null;
       bytes.set(chunk.body, offset);
@@ -803,7 +970,9 @@ const make = Effect.gen(function* () {
     if (usage.limitBytes === null || usage.storedBytes + usage.stagedBytes > usage.limitBytes)
       return { _tag: "held", reason: "capacity" };
     const encoded = yield* encodeScSourceUnitManifest(manifest).pipe(
-      Effect.mapError((cause) => failed("encode-source", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "encode-source", cause }),
+      ),
     );
     yield* db
       .insert(Tables.relayScSources)
@@ -824,7 +993,12 @@ const make = Effect.gen(function* () {
         target: [Tables.relayScSources.accountId, Tables.relayScSources.sourceUnitId],
         set: { state: "published", publishedAt: write.revision },
       })
-      .pipe(Effect.mapError((cause) => failed("publish-source", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "publish-source", cause }),
+        ),
+      );
     yield* db
       .update(Tables.relayScUsage)
       .set({
@@ -832,7 +1006,12 @@ const make = Effect.gen(function* () {
         stagedBytes: usage.stagedBytes - manifest.byteLength,
       })
       .where(eq(Tables.relayScUsage.accountId, env.accountId))
-      .pipe(Effect.mapError((cause) => failed("settle-source-capacity", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "settle-source-capacity", cause }),
+        ),
+      );
     const ref: Sc.EntityRef = { _tag: "source", sourceUnitId: manifest.sourceUnitId };
     yield* write.changed(ref);
     return { _tag: "published", ref };
@@ -844,13 +1023,20 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScRecords)
       .where(eq(Tables.relayScRecords.accountId, accountId))
       .orderBy(Tables.relayScRecords.recordId)
-      .pipe(Effect.mapError((cause) => failed("read-records", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-records", cause }),
+        ),
+      );
     return yield* Effect.forEach(
       rows.filter((row) => row.body !== null),
       (row) =>
         decodeUnknownScSharedRecord(row).pipe(
           Effect.map((record) => ({ record, state: row.state, fingerprint: row.claimFingerprint })),
-          Effect.mapError((cause) => failed("parse-record", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+          ),
         ),
     );
   });
@@ -894,7 +1080,9 @@ const make = Effect.gen(function* () {
     return yield* crypto.digest("SHA-256", new TextEncoder().encode(stableStringify(value))).pipe(
       Effect.map(Hex.encode),
       Effect.flatMap(decodeScContentDigest),
-      Effect.mapError((cause) => failed("digest-value", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
+      ),
     );
   });
   const deletionSelection = Effect.fn("relay.shared_context.deletion_selection")(function* (
@@ -1018,10 +1206,15 @@ const make = Effect.gen(function* () {
     const selection = yield* deletionSelection(write.accountId, scope);
     const id = yield* crypto.randomUUIDv4().pipe(
       Effect.flatMap(decodeScDeletionId),
-      Effect.mapError((cause) => failed("deletion-identity", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "deletion-identity", cause }),
+      ),
     );
     const encodedScope = yield* encodeScDeletionScope(scope).pipe(
-      Effect.mapError((cause) => failed("encode-deletion", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "encode-deletion", cause }),
+      ),
     );
     yield* db
       .insert(Tables.relayScDeletions)
@@ -1032,7 +1225,12 @@ const make = Effect.gen(function* () {
         state: "active-store-removed",
         changedAt: write.revision,
       })
-      .pipe(Effect.mapError((cause) => failed("record-deletion", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "record-deletion", cause }),
+        ),
+      );
     const usage = yield* usageFor(write.accountId);
     let removedStored = 0;
     let removedStaged = 0;
@@ -1050,7 +1248,12 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScStagedChunks.sourceUnitId, source.manifest.sourceUnitId),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("purge-source-body", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "purge-source-body", cause }),
+          ),
+        );
       yield* db
         .update(Tables.relayScSources)
         .set({ state: "deleted", deletedAt: write.revision })
@@ -1060,7 +1263,12 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScSources.sourceUnitId, source.manifest.sourceUnitId),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("tombstone-source", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "tombstone-source", cause }),
+          ),
+        );
       yield* db
         .insert(Tables.relayScUnitTombstones)
         .values({
@@ -1073,7 +1281,12 @@ const make = Effect.gen(function* () {
           deletionId: id,
         })
         .onConflictDoNothing()
-        .pipe(Effect.mapError((cause) => failed("tombstone-range", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "tombstone-range", cause }),
+          ),
+        );
       yield* write.changed({ _tag: "source", sourceUnitId: source.manifest.sourceUnitId });
       const cancelledInputs = yield* db
         .update(Tables.relayScRunInputs)
@@ -1086,10 +1299,19 @@ const make = Effect.gen(function* () {
           ),
         )
         .returning()
-        .pipe(Effect.mapError((cause) => failed("cancel-deleted-input", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "cancel-deleted-input", cause }),
+          ),
+        );
       for (const runId of new Set(cancelledInputs.map((input) => input.runId))) {
         const runRow = (yield* runsFor(write.accountId)).find((run) => run.runId === runId);
-        if (runRow === undefined) return yield* failed("cancel-deleted-input", "run missing");
+        if (runRow === undefined)
+          return yield* new SharedContextLedgerPersistenceError({
+            operation: "cancel-deleted-input",
+            cause: "run missing",
+          });
         const run = yield* runView(write.accountId, runRow);
         const remaining = (yield* runInputsFor(write.accountId, run.runId)).filter(
           (input) => input.outcome === null,
@@ -1114,7 +1336,12 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScRuns.runId, run.runId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("cancel-deleted-run", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "cancel-deleted-run", cause }),
+            ),
+          );
         yield* write.changed({ _tag: "run", runId: run.runId });
       }
     }
@@ -1130,7 +1357,12 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScRecords.recordId, record.recordId),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("purge-record-body", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "purge-record-body", cause }),
+          ),
+        );
       yield* db
         .delete(Tables.relayScRecordEvidence)
         .where(
@@ -1139,7 +1371,15 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScRecordEvidence.recordId, record.recordId),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("purge-record-evidence", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "purge-record-evidence",
+                cause,
+              }),
+          ),
+        );
       yield* write.changed({ _tag: "record", recordId: record.recordId });
     }
     yield* db
@@ -1149,7 +1389,15 @@ const make = Effect.gen(function* () {
         stagedBytes: usage.stagedBytes - removedStaged,
       })
       .where(eq(Tables.relayScUsage.accountId, write.accountId))
-      .pipe(Effect.mapError((cause) => failed("release-deleted-capacity", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({
+              operation: "release-deleted-capacity",
+              cause,
+            }),
+        ),
+      );
     for (const item of selection.records) {
       const { record } = item;
       if (selection.recordIds.has(record.recordId)) continue;
@@ -1180,7 +1428,13 @@ const make = Effect.gen(function* () {
         item.fingerprint === null
           ? undefined
           : yield* decodeScContentDigest(item.fingerprint).pipe(
-              Effect.mapError((cause) => failed("parse-retained-fingerprint", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-retained-fingerprint",
+                    cause,
+                  }),
+              ),
             );
       const ref = yield* storeRecord(write, {
         body,
@@ -1190,7 +1444,10 @@ const make = Effect.gen(function* () {
         ...(fingerprint === undefined ? {} : { fingerprint }),
       });
       if (ref === null)
-        return yield* failed("retain-independent-evidence", "reduced evidence exceeded capacity");
+        return yield* new SharedContextLedgerPersistenceError({
+          operation: "retain-independent-evidence",
+          cause: "reduced evidence exceeded capacity",
+        });
       if (item.state === "superseded") yield* supersede(write, record.recordId);
     }
     if (scope._tag === "shared-project") {
@@ -1203,7 +1460,12 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScSharedProjects.sharedProjectId, scope.sharedProjectId),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("delete-project", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "delete-project", cause }),
+          ),
+        );
       const links = yield* projectLinks(write.accountId);
       for (const link of links.filter((link) => link.sharedProjectId === scope.sharedProjectId)) {
         yield* db
@@ -1221,7 +1483,15 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScProjectLinks.localProjectId, link.localProjectId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("delete-project-link", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "delete-project-link",
+                  cause,
+                }),
+            ),
+          );
         yield* write.changed({
           _tag: "link",
           environmentId: link.environmentId,
@@ -1243,10 +1513,21 @@ const make = Effect.gen(function* () {
               ),
         )
         .returning()
-        .pipe(Effect.mapError((cause) => failed("revoke-deleted-imports", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "revoke-deleted-imports",
+                cause,
+              }),
+          ),
+        );
       for (const grant of revokedGrants) {
         const importGrantId = yield* decodeScImportGrantId(grant.importGrantId).pipe(
-          Effect.mapError((cause) => failed("parse-deleted-import", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-deleted-import", cause }),
+          ),
         );
         yield* write.changed({ _tag: "import-grant", importGrantId });
       }
@@ -1268,7 +1549,12 @@ const make = Effect.gen(function* () {
         ),
       )
       .orderBy(Tables.relayScRunInputs.sourceUnitId)
-      .pipe(Effect.mapError((cause) => failed("read-run-inputs", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-run-inputs", cause }),
+        ),
+      );
     return yield* decodeScDayDreamRun({
       ...row,
       inputCount: inputs.length,
@@ -1283,7 +1569,11 @@ const make = Effect.gen(function* () {
               },
             ],
       ),
-    }).pipe(Effect.mapError((cause) => failed("parse-run", cause)));
+    }).pipe(
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-run", cause }),
+      ),
+    );
   });
   const parseStoredSuppression = Effect.fn("relay.shared_context.parse_suppression")(
     function* (row: typeof Tables.relayScSuppressions.$inferSelect) {
@@ -1294,7 +1584,9 @@ const make = Effect.gen(function* () {
         units: unitIds.map((sourceUnitId) => ({ sourceUnitId })),
       });
     },
-    Effect.mapError((cause) => failed("parse-suppression", cause)),
+    Effect.mapError(
+      (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-suppression", cause }),
+    ),
   );
   const suppressionsFor = Effect.fn("relay.shared_context.suppressions")(function* (
     accountId: AccountId,
@@ -1304,7 +1596,12 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScSuppressions)
       .where(eq(Tables.relayScSuppressions.accountId, accountId))
       .orderBy(Tables.relayScSuppressions.suppressionId)
-      .pipe(Effect.mapError((cause) => failed("read-suppressions", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-suppressions", cause }),
+        ),
+      );
     return yield* Effect.forEach(rows, parseStoredSuppression);
   });
   const runsFor = Effect.fn("relay.shared_context.runs")(function* (accountId: AccountId) {
@@ -1313,7 +1610,11 @@ const make = Effect.gen(function* () {
       .from(Tables.relayScRuns)
       .where(eq(Tables.relayScRuns.accountId, accountId))
       .orderBy(Tables.relayScRuns.runId)
-      .pipe(Effect.mapError((cause) => failed("read-runs", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-runs", cause }),
+        ),
+      );
   });
   const runInputsFor = Effect.fn("relay.shared_context.run_inputs")(function* (
     accountId: AccountId,
@@ -1329,7 +1630,12 @@ const make = Effect.gen(function* () {
         ),
       )
       .orderBy(Tables.relayScRunInputs.sourceUnitId)
-      .pipe(Effect.mapError((cause) => failed("read-run-inputs", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-run-inputs", cause }),
+        ),
+      );
   });
   const profileCheck = (profile: Sc.DistillProfile, offer?: Sc.DistillOffer) =>
     Routine.checkProfile(profile, {
@@ -1377,7 +1683,12 @@ const make = Effect.gen(function* () {
         sourceClass: (manifest.copiedSources?.length ?? 0) > 0 ? "echo" : manifest.sourceClass,
         publishedAt: source.publishedAt ?? 0,
         eligibility,
-      }).pipe(Effect.mapError((cause) => failed("parse-source-fact", cause)));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-source-fact", cause }),
+        ),
+      );
       facts.set(fact.sourceUnitId, fact);
     }
     return { sources, facts, writableProjects, suppressions };
@@ -1390,7 +1701,12 @@ const make = Effect.gen(function* () {
       .select()
       .from(Tables.relayScRunInputs)
       .where(eq(Tables.relayScRunInputs.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("read-completed-inputs", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "read-completed-inputs", cause }),
+        ),
+      );
     const done = new Set(
       completed
         .filter(
@@ -1423,7 +1739,9 @@ const make = Effect.gen(function* () {
             : "no-eligible-environment";
     const runId = yield* crypto.randomUUIDv4().pipe(
       Effect.flatMap(decodeScDayDreamRunId),
-      Effect.mapError((cause) => failed("run-identity", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "run-identity", cause }),
+      ),
     );
     const rows = yield* db
       .insert(Tables.relayScRuns)
@@ -1436,14 +1754,27 @@ const make = Effect.gen(function* () {
         changedAt: write.revision,
       })
       .returning()
-      .pipe(Effect.mapError((cause) => failed("create-run", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "create-run", cause }),
+        ),
+      );
     const row = rows[0];
-    if (row === undefined) return yield* failed("create-run", "run missing");
+    if (row === undefined)
+      return yield* new SharedContextLedgerPersistenceError({
+        operation: "create-run",
+        cause: "run missing",
+      });
     if (inputs.length > 0)
       yield* db
         .insert(Tables.relayScRunInputs)
         .values(inputs.map((sourceUnitId) => ({ accountId: write.accountId, runId, sourceUnitId })))
-        .pipe(Effect.mapError((cause) => failed("select-run-inputs", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "select-run-inputs", cause }),
+          ),
+        );
     yield* write.changed({ _tag: "run", runId });
     return yield* runView(write.accountId, row);
   });
@@ -1459,14 +1790,23 @@ const make = Effect.gen(function* () {
       if (run.state._tag === "claimed" || run.state._tag === "pending") {
         const unitIds = yield* decodeScSourceUnitIdArray(
           (yield* runInputsFor(write.accountId, run.runId)).map((input) => input.sourceUnitId),
-        ).pipe(Effect.mapError((cause) => failed("parse-active-inputs", cause)));
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-active-inputs", cause }),
+          ),
+        );
         active.push({ ...run, inputs: new Set(unitIds) });
       }
     }
     const plan = Routine.joinOrStart(active, { purpose, inputs: new Set(inputs) });
     if (plan.kind === "start") return yield* createPendingRun(write, purpose, dueKey, inputs);
     const row = (yield* runsFor(write.accountId)).find((item) => item.runId === plan.runId);
-    if (row === undefined) return yield* failed("join-run", "run missing");
+    if (row === undefined)
+      return yield* new SharedContextLedgerPersistenceError({
+        operation: "join-run",
+        cause: "run missing",
+      });
     yield* db
       .update(Tables.relayScRuns)
       .set({ joinedRequests: row.joinedRequests + 1, changedAt: write.revision })
@@ -1476,7 +1816,11 @@ const make = Effect.gen(function* () {
           eq(Tables.relayScRuns.runId, row.runId),
         ),
       )
-      .pipe(Effect.mapError((cause) => failed("join-run", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "join-run", cause }),
+        ),
+      );
     yield* write.changed({ _tag: "run", runId: plan.runId });
     const alreadyPending = new Set(active.flatMap((run) => [...run.inputs]));
     const followUp = (plan.followUpInputs ?? []).filter((id) => !alreadyPending.has(id));
@@ -1491,7 +1835,12 @@ const make = Effect.gen(function* () {
           })),
         )
         .onConflictDoNothing()
-        .pipe(Effect.mapError((cause) => failed("extend-pending-run", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "extend-pending-run", cause }),
+          ),
+        );
     } else if (followUp.length > 0) yield* createPendingRun(write, purpose, dueKey, followUp);
     return yield* runView(write.accountId, { ...row, joinedRequests: row.joinedRequests + 1 });
   });
@@ -1522,19 +1871,33 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-record", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-record", cause }),
+            ),
+          );
         const row = rows[0];
         if (row === undefined) return missing();
         if (row.state !== "active" || row.body === null)
           return missing(
             yield* decodeScAccountRevision(row.changedAt).pipe(
-              Effect.mapError((cause) => failed("record-tombstone-revision", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "record-tombstone-revision",
+                    cause,
+                  }),
+              ),
             ),
           );
         return {
           _tag: "record",
           record: yield* decodeUnknownScSharedRecord(row).pipe(
-            Effect.mapError((cause) => failed("parse-record", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+            ),
           ),
         };
       }
@@ -1544,7 +1907,13 @@ const make = Effect.gen(function* () {
         if (source.state === "deleted")
           return missing(
             yield* decodeScAccountRevision(source.deletedAt ?? revision).pipe(
-              Effect.mapError((cause) => failed("source-tombstone-revision", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "source-tombstone-revision",
+                    cause,
+                  }),
+              ),
             ),
           );
         const maskedText =
@@ -1552,7 +1921,12 @@ const make = Effect.gen(function* () {
             ? yield* bodyFor(accountId, source.manifest).pipe(
                 Effect.catchTags({
                   SharedContextUploadRejected: (cause) =>
-                    Effect.fail(failed("hydrate-source-integrity", cause)),
+                    Effect.fail(
+                      new SharedContextLedgerPersistenceError({
+                        operation: "hydrate-source-integrity",
+                        cause,
+                      }),
+                    ),
                 }),
               )
             : null;
@@ -1569,19 +1943,33 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-project", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-project", cause }),
+            ),
+          );
         const row = rows[0];
         if (row === undefined) return missing();
         if (row.deletedAt !== null)
           return missing(
             yield* decodeScAccountRevision(row.deletedAt).pipe(
-              Effect.mapError((cause) => failed("project-tombstone-revision", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "project-tombstone-revision",
+                    cause,
+                  }),
+              ),
             ),
           );
         return {
           _tag: "shared-project",
           project: yield* decodeScSharedProject(row).pipe(
-            Effect.mapError((cause) => failed("parse-project", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-project", cause }),
+            ),
           ),
         };
       }
@@ -1603,13 +1991,21 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-deletion", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-deletion", cause }),
+            ),
+          );
         return rows[0] === undefined
           ? missing()
           : {
               _tag: "deletion",
               deletion: yield* decodeScDeletion(rows[0]).pipe(
-                Effect.mapError((cause) => failed("parse-deletion", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "parse-deletion", cause }),
+                ),
               ),
             };
       }
@@ -1624,7 +2020,15 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-suppression", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "hydrate-suppression",
+                  cause,
+                }),
+            ),
+          );
         const row = rows[0];
         if (row === undefined) return missing();
         return {
@@ -1643,7 +2047,12 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-import", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-import", cause }),
+            ),
+          );
         return rows[0] === undefined
           ? missing()
           : {
@@ -1651,7 +2060,12 @@ const make = Effect.gen(function* () {
               grant: yield* decodeScImportGrant({
                 ...rows[0],
                 grantedBy: accountId,
-              }).pipe(Effect.mapError((cause) => failed("parse-import", cause))),
+              }).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "parse-import", cause }),
+                ),
+              ),
             };
       }
       case "control-request": {
@@ -1665,13 +2079,24 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-request", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-request", cause }),
+            ),
+          );
         return rows[0] === undefined
           ? missing()
           : {
               _tag: "control-request",
               request: yield* decodeScControlRequest(rows[0]).pipe(
-                Effect.mapError((cause) => failed("parse-control-request", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "parse-control-request",
+                      cause,
+                    }),
+                ),
               ),
             };
       }
@@ -1686,7 +2111,12 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("hydrate-run", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "hydrate-run", cause }),
+            ),
+          );
         return rows[0] === undefined
           ? missing()
           : { _tag: "run", run: yield* runView(accountId, rows[0]) };
@@ -1725,9 +2155,20 @@ const make = Effect.gen(function* () {
           .from(Tables.relayScAccountControls)
           .where(eq(Tables.relayScAccountControls.accountId, accountId))
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("controls-mutation", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "controls-mutation", cause }),
+            ),
+          );
         const [mutation] = yield* decodeMutation(rows).pipe(
-          Effect.mapError((cause) => failed("parse-controls-mutation", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "parse-controls-mutation",
+                cause,
+              }),
+          ),
         );
         return { changedAt: mutation.changedAt, entity };
       }
@@ -1742,9 +2183,20 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("source-mutation", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "source-mutation", cause }),
+            ),
+          );
         const [mutation] = yield* decodeMutation(rows).pipe(
-          Effect.mapError((cause) => failed("parse-source-mutation", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "parse-source-mutation",
+                cause,
+              }),
+          ),
         );
         return { changedAt: mutation.changedAt, entity };
       }
@@ -1759,9 +2211,17 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("run-mutation", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "run-mutation", cause }),
+            ),
+          );
         const [mutation] = yield* decodeMutation(rows).pipe(
-          Effect.mapError((cause) => failed("parse-run-mutation", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-run-mutation", cause }),
+          ),
         );
         return { changedAt: mutation.changedAt, entity };
       }
@@ -1776,9 +2236,20 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("import-mutation", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "import-mutation", cause }),
+            ),
+          );
         const [mutation] = yield* decodeMutation(rows).pipe(
-          Effect.mapError((cause) => failed("parse-import-mutation", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "parse-import-mutation",
+                cause,
+              }),
+          ),
         );
         return { changedAt: mutation.changedAt, entity };
       }
@@ -1796,39 +2267,73 @@ const make = Effect.gen(function* () {
       .select({ recordId: Tables.relayScRecords.recordId })
       .from(Tables.relayScRecords)
       .where(eq(Tables.relayScRecords.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-records", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-records", cause }),
+        ),
+      );
     const sources = yield* allSources(accountId);
     const projects = yield* db
       .select()
       .from(Tables.relayScSharedProjects)
       .where(eq(Tables.relayScSharedProjects.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-projects", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-projects", cause }),
+        ),
+      );
     const links = yield* projectLinks(accountId);
     const suppressions = yield* db
       .select()
       .from(Tables.relayScSuppressions)
       .where(eq(Tables.relayScSuppressions.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-suppressions", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-suppressions", cause }),
+        ),
+      );
     const deletions = yield* db
       .select()
       .from(Tables.relayScDeletions)
       .where(eq(Tables.relayScDeletions.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-deletions", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-deletions", cause }),
+        ),
+      );
     const grants = yield* db
       .select()
       .from(Tables.relayScImportGrants)
       .where(eq(Tables.relayScImportGrants.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-grants", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-grants", cause }),
+        ),
+      );
     const requests = yield* db
       .select()
       .from(Tables.relayScControlRequests)
       .where(eq(Tables.relayScControlRequests.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-requests", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "snapshot-requests", cause }),
+        ),
+      );
     const runs = yield* db
       .select()
       .from(Tables.relayScRuns)
       .where(eq(Tables.relayScRuns.accountId, accountId))
-      .pipe(Effect.mapError((cause) => failed("snapshot-runs", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "snapshot-runs", cause }),
+        ),
+      );
     return yield* decodeUnknownScEntityRefArray([
       { _tag: "controls" },
       ...records.map((row) => ({ _tag: "record", recordId: row.recordId })),
@@ -1856,7 +2361,10 @@ const make = Effect.gen(function* () {
               : 0,
         ),
       ),
-      Effect.mapError((cause) => failed("parse-snapshot-refs", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "parse-snapshot-refs", cause }),
+      ),
     );
   });
 
@@ -1893,7 +2401,10 @@ const make = Effect.gen(function* () {
   ) {
     const body = sanitizedBody(input.body);
     const encoded = yield* encodeScSharedRecordBody(body).pipe(
-      Effect.mapError((cause) => failed("encode-record-body", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "encode-record-body", cause }),
+      ),
     );
     const byteLength = new TextEncoder().encode(stableStringify(encoded)).byteLength;
     const previousBytes =
@@ -1911,13 +2422,21 @@ const make = Effect.gen(function* () {
       input.previous?.recordId ??
       (yield* crypto.randomUUIDv4().pipe(
         Effect.flatMap(decodeScRecordId),
-        Effect.mapError((cause) => failed("record-identity", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "record-identity", cause }),
+        ),
       ));
     const revision = yield* decodeScRecordRevision((input.previous?.revision ?? 0) + 1).pipe(
-      Effect.mapError((cause) => failed("record-revision", cause)),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "record-revision", cause }),
+      ),
     );
     const author = yield* encodeScRecordAuthor(input.author).pipe(
-      Effect.mapError((cause) => failed("encode-record-author", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "encode-record-author", cause }),
+      ),
     );
     const values = {
       kind: body._tag,
@@ -1936,7 +2455,11 @@ const make = Effect.gen(function* () {
         target: [Tables.relayScRecords.accountId, Tables.relayScRecords.recordId],
         set: values,
       })
-      .pipe(Effect.mapError((cause) => failed("write-record", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "write-record", cause }),
+        ),
+      );
     yield* db
       .delete(Tables.relayScRecordEvidence)
       .where(
@@ -1945,7 +2468,15 @@ const make = Effect.gen(function* () {
           eq(Tables.relayScRecordEvidence.recordId, recordId),
         ),
       )
-      .pipe(Effect.mapError((cause) => failed("replace-record-evidence", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({
+              operation: "replace-record-evidence",
+              cause,
+            }),
+        ),
+      );
     const sources = [...new Set(input.evidence.map((ref) => ref.sourceUnitId))];
     if (sources.length > 0)
       yield* db
@@ -1953,12 +2484,25 @@ const make = Effect.gen(function* () {
         .values(
           sources.map((sourceUnitId) => ({ accountId: write.accountId, recordId, sourceUnitId })),
         )
-        .pipe(Effect.mapError((cause) => failed("write-record-evidence", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "write-record-evidence",
+                cause,
+              }),
+          ),
+        );
     yield* db
       .update(Tables.relayScUsage)
       .set({ storedBytes: usage.storedBytes + byteLength - previousBytes })
       .where(eq(Tables.relayScUsage.accountId, write.accountId))
-      .pipe(Effect.mapError((cause) => failed("record-capacity", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "record-capacity", cause }),
+        ),
+      );
     yield* write.changed({ _tag: "record", recordId });
     return { recordId, revision };
   });
@@ -1975,7 +2519,12 @@ const make = Effect.gen(function* () {
           eq(Tables.relayScRecords.recordId, recordId),
         ),
       )
-      .pipe(Effect.mapError((cause) => failed("supersede-record", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "supersede-record", cause }),
+        ),
+      );
     yield* write.changed({ _tag: "record", recordId });
   });
   const forgetPreview = Effect.fn("relay.shared_context.forget_preview")(function* (
@@ -2127,7 +2676,13 @@ const make = Effect.gen(function* () {
       return rejected("integrity-mismatch");
     const inputs = yield* runInputsFor(write.accountId, run.runId);
     const planBaseline = yield* decodeClaimPlanRefs(row.claimPlanRefs).pipe(
-      Effect.mapError((cause) => failed("parse-claim-plan-baseline", cause)),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({
+            operation: "parse-claim-plan-baseline",
+            cause,
+          }),
+      ),
     );
     const known = new Set(inputs.map((input) => input.sourceUnitId));
     const outcomeIds = new Set(batch.outcomes.map((outcome) => outcome.input.sourceUnitId));
@@ -2280,7 +2835,10 @@ const make = Effect.gen(function* () {
           continue;
         }
         const canonicalScope = yield* decodeUnknownScWorkScope(expected).pipe(
-          Effect.mapError((cause) => failed("parse-work-scope", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-work-scope", cause }),
+          ),
         );
         candidate = { ...candidate, workScope: canonicalScope };
       }
@@ -2457,7 +3015,11 @@ const make = Effect.gen(function* () {
       const offered = batch.outcomes.find(
         (outcome) => outcome.input.sourceUnitId === input.sourceUnitId,
       );
-      if (offered === undefined) return yield* failed("record-run-outcome", "outcome missing");
+      if (offered === undefined)
+        return yield* new SharedContextLedgerPersistenceError({
+          operation: "record-run-outcome",
+          cause: "outcome missing",
+        });
       const fact = facts.facts.get(offered.input.sourceUnitId);
       const outcome: Sc.InputOutcome =
         fact?.eligibility === "deleted"
@@ -2482,7 +3044,12 @@ const make = Effect.gen(function* () {
             isNull(Tables.relayScRunInputs.outcome),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("record-run-outcome", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "record-run-outcome", cause }),
+          ),
+        );
     }
     yield* db
       .update(Tables.relayScRuns)
@@ -2499,7 +3066,11 @@ const make = Effect.gen(function* () {
           eq(Tables.relayScRuns.runId, run.runId),
         ),
       )
-      .pipe(Effect.mapError((cause) => failed("publish-run", cause)));
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "publish-run", cause }),
+        ),
+      );
     yield* write.changed({ _tag: "run", runId: run.runId });
     return items;
   });
@@ -2555,20 +3126,38 @@ const make = Effect.gen(function* () {
           },
           exposures: [],
           providerRoots: [],
-        }).pipe(Effect.mapError((cause) => failed("initial-controls", cause)));
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "initial-controls", cause }),
+          ),
+        );
         const controls = yield* encodeControls(initial).pipe(
-          Effect.mapError((cause) => failed("encode-controls", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "encode-controls", cause }),
+          ),
         );
         yield* db
           .insert(Tables.relayScAccountControls)
           .values({ accountId: actor.accountId, controls, changedAt: write.revision })
           .onConflictDoNothing()
-          .pipe(Effect.mapError((cause) => failed("enable-controls", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "enable-controls", cause }),
+            ),
+          );
         yield* db
           .insert(Tables.relayScUsage)
           .values({ accountId: actor.accountId, limitBytes: command.limitBytes })
           .onConflictDoNothing()
-          .pipe(Effect.mapError((cause) => failed("enable-capacity", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "enable-capacity", cause }),
+            ),
+          );
         yield* write.changed({ _tag: "controls" });
         return { _tag: "applied", refs: [{ _tag: "controls" }] };
       }
@@ -2639,7 +3228,15 @@ const make = Effect.gen(function* () {
                   isNull(Tables.relayScRunInputs.outcome),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("disable-run-inputs", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "disable-run-inputs",
+                      cause,
+                    }),
+                ),
+              );
             yield* db
               .update(Tables.relayScRuns)
               .set({
@@ -2655,7 +3252,12 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScRuns.runId, run.runId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("disable-run", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "disable-run", cause }),
+                ),
+              );
             yield* write.changed({ _tag: "run", runId: run.runId });
           }
         }
@@ -2681,7 +3283,10 @@ const make = Effect.gen(function* () {
         );
         const suppressionId = yield* crypto.randomUUIDv4().pipe(
           Effect.flatMap(decodeScSuppressionId),
-          Effect.mapError((cause) => failed("suppression-identity", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "suppression-identity", cause }),
+          ),
         );
         yield* db
           .insert(Tables.relayScSuppressions)
@@ -2695,7 +3300,12 @@ const make = Effect.gen(function* () {
             state: "active",
             changedAt: write.revision,
           })
-          .pipe(Effect.mapError((cause) => failed("suppress-memory", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "suppress-memory", cause }),
+            ),
+          );
         yield* write.changed({ _tag: "suppression", suppressionId });
         return { _tag: "applied", refs: [{ _tag: "suppression", suppressionId }] };
       }
@@ -2728,7 +3338,15 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScSuppressions.suppressionId, command.suppressionId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("reverse-suppression", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "reverse-suppression",
+                  cause,
+                }),
+            ),
+          );
         yield* write.changed({ _tag: "suppression", suppressionId: command.suppressionId });
         return {
           _tag: "applied",
@@ -2856,7 +3474,10 @@ const make = Effect.gen(function* () {
           previous?.rootId ??
           (yield* crypto.randomUUIDv4().pipe(
             Effect.flatMap(decodeScProviderRootId),
-            Effect.mapError((cause) => failed("root-identity", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "root-identity", cause }),
+            ),
           ));
         const root: Sc.ProviderRootGrant = {
           rootId,
@@ -2882,7 +3503,15 @@ const make = Effect.gen(function* () {
                 eq(Tables.relayScImportGrants.rootId, rootId),
               ),
             )
-            .pipe(Effect.mapError((cause) => failed("read-root-imports", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-root-imports",
+                    cause,
+                  }),
+              ),
+            );
           for (const grant of grants) {
             yield* db
               .update(Tables.relayScImportGrants)
@@ -2893,11 +3522,25 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScImportGrants.importGrantId, grant.importGrantId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("revoke-root-import", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "revoke-root-import",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({
               _tag: "import-grant",
               importGrantId: yield* decodeScImportGrantId(grant.importGrantId).pipe(
-                Effect.mapError((cause) => failed("parse-import-identity", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "parse-import-identity",
+                      cause,
+                    }),
+                ),
               ),
             });
           }
@@ -2941,7 +3584,15 @@ const make = Effect.gen(function* () {
             ),
           )
           .for("share")
-          .pipe(Effect.mapError((cause) => failed("read-import-binding", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "read-import-binding",
+                  cause,
+                }),
+            ),
+          );
         const credential = credentials[0];
         if (credentials.length !== 1 || credential === undefined)
           return { _tag: "rejected", reason: "unknown-environment" };
@@ -2954,16 +3605,38 @@ const make = Effect.gen(function* () {
           .select()
           .from(Tables.relayScImportGrants)
           .where(eq(Tables.relayScImportGrants.accountId, write.accountId))
-          .pipe(Effect.mapError((cause) => failed("read-import-generations", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "read-import-generations",
+                  cause,
+                }),
+            ),
+          );
         const generation = yield* decodeScImportGeneration(
           Math.max(0, ...existingGrants.map((grant) => grant.generation)) + 1,
-        ).pipe(Effect.mapError((cause) => failed("next-import-generation", cause)));
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "next-import-generation",
+                cause,
+              }),
+          ),
+        );
         const importGrantId = yield* crypto.randomUUIDv4().pipe(
           Effect.flatMap(decodeScImportGrantId),
-          Effect.mapError((cause) => failed("import-identity", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "import-identity", cause }),
+          ),
         );
         const bindingId = yield* decodeScBindingId(credential.credentialId).pipe(
-          Effect.mapError((cause) => failed("import-binding", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "import-binding", cause }),
+          ),
         );
         const encoded = yield* encodeScImportGrant({
           importGrantId,
@@ -2976,11 +3649,21 @@ const make = Effect.gen(function* () {
           generation,
           state: "authorized",
           grantedBy: actor.accountId,
-        }).pipe(Effect.mapError((cause) => failed("encode-import-grant", cause)));
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "encode-import-grant", cause }),
+          ),
+        );
         yield* db
           .insert(Tables.relayScImportGrants)
           .values({ accountId: write.accountId, ...encoded, changedAt: write.revision })
-          .pipe(Effect.mapError((cause) => failed("authorize-import", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "authorize-import", cause }),
+            ),
+          );
         const ref: Sc.EntityRef = { _tag: "import-grant", importGrantId };
         yield* write.changed(ref);
         return { _tag: "applied", refs: [ref] };
@@ -2996,12 +3679,26 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("read-control-request", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "read-control-request",
+                  cause,
+                }),
+            ),
+          );
         const row = rows[0];
         if (row === undefined || row.state !== "pending")
           return { _tag: "rejected", reason: "stale-revision" };
         const request = yield* decodeScControlRequest(row).pipe(
-          Effect.mapError((cause) => failed("parse-control-request", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "parse-control-request",
+                cause,
+              }),
+          ),
         );
         yield* db
           .update(Tables.relayScControlRequests)
@@ -3015,7 +3712,15 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScControlRequests.requestId, command.requestId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("resolve-control-request", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "resolve-control-request",
+                  cause,
+                }),
+            ),
+          );
         yield* write.changed({ _tag: "control-request", requestId: command.requestId });
         if (command.decision === "accept")
           return yield* applyControl(actor, request.command, write);
@@ -3031,13 +3736,21 @@ const make = Effect.gen(function* () {
           .update(Tables.relayScUsage)
           .set({ limitBytes: command.limitBytes })
           .where(eq(Tables.relayScUsage.accountId, actor.accountId))
-          .pipe(Effect.mapError((cause) => failed("set-capacity", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "set-capacity", cause }),
+            ),
+          );
         yield* write.changed({ _tag: "controls" });
         return { _tag: "applied", refs: [{ _tag: "controls" }] };
       case "create-shared-project": {
         const id = yield* crypto.randomUUIDv4().pipe(
           Effect.flatMap(decodeScSharedProjectId),
-          Effect.mapError((cause) => failed("project-identity", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "project-identity", cause }),
+          ),
         );
         yield* db
           .insert(Tables.relayScSharedProjects)
@@ -3047,7 +3760,12 @@ const make = Effect.gen(function* () {
             name: masked(command.name),
             changedAt: write.revision,
           })
-          .pipe(Effect.mapError((cause) => failed("create-project", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "create-project", cause }),
+            ),
+          );
         const ref: Sc.EntityRef = { _tag: "shared-project", sharedProjectId: id };
         yield* write.changed(ref);
         return { _tag: "applied", refs: [ref] };
@@ -3066,7 +3784,12 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("read-project", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "read-project", cause }),
+            ),
+          );
         if (projects.length === 0) return { _tag: "rejected", reason: "not-found" };
         const links = yield* projectLinks(actor.accountId);
         const previous = links.find(
@@ -3106,7 +3829,15 @@ const make = Effect.gen(function* () {
             ],
             set: next,
           })
-          .pipe(Effect.mapError((cause) => failed("confirm-project-link", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "confirm-project-link",
+                  cause,
+                }),
+            ),
+          );
         const ref: Sc.EntityRef = {
           _tag: "link",
           environmentId: command.environmentId,
@@ -3139,7 +3870,12 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScProjectLinks.localProjectId, command.localProjectId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("unlink-project", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "unlink-project", cause }),
+            ),
+          );
         yield* db
           .update(Tables.relayScImportGrants)
           .set({ state: "revoked", changedAt: write.revision })
@@ -3150,7 +3886,15 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScImportGrants.sharedProjectId, previous.sharedProjectId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("revoke-project-imports", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "revoke-project-imports",
+                  cause,
+                }),
+            ),
+          );
         const ref: Sc.EntityRef = {
           _tag: "link",
           environmentId: command.environmentId,
@@ -3194,7 +3938,12 @@ const make = Effect.gen(function* () {
               eq(Tables.relayScProjectLinks.localProjectId, target.localProjectId),
             ),
           )
-          .pipe(Effect.mapError((cause) => failed("set-link-capture", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "set-link-capture", cause }),
+            ),
+          );
         const ref: Sc.EntityRef = {
           _tag: "link",
           environmentId: target.environmentId,
@@ -3213,13 +3962,19 @@ const make = Effect.gen(function* () {
   return SharedContextLedger.of({
     control: Effect.fn("relay.shared_context.control")(function* (actor, envelope) {
       const encoded = yield* encodeScControlEnvelope(envelope).pipe(
-        Effect.mapError((cause) => failed("encode-control", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "encode-control", cause }),
+        ),
       );
       const requestDigest = yield* crypto
         .digest("SHA-256", new TextEncoder().encode(stableStringify(encoded)))
         .pipe(
           Effect.map(Hex.encode),
-          Effect.mapError((cause) => failed("digest-control", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "digest-control", cause }),
+          ),
         );
       return yield* withAccountWrite({ accountId: actor.accountId, idempotency: null }, (write) =>
         Effect.gen(function* () {
@@ -3239,16 +3994,36 @@ const make = Effect.gen(function* () {
               ),
             )
             .limit(1)
-            .pipe(Effect.mapError((cause) => failed("read-control-receipt", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-control-receipt",
+                    cause,
+                  }),
+              ),
+            );
           const saved = receipts[0];
           if (saved !== undefined) {
             write.skipCommit();
             const storedReceipt = yield* decodeStoredReceipt(saved.receipt).pipe(
-              Effect.mapError((cause) => failed("parse-control-receipt", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-control-receipt",
+                    cause,
+                  }),
+              ),
             );
             if (saved.requestDigest !== requestDigest || storedReceipt.kind !== "control") {
               const revision = yield* decodeScAccountRevision(write.revision - 1).pipe(
-                Effect.mapError((cause) => failed("receipt-revision", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "receipt-revision",
+                      cause,
+                    }),
+                ),
               );
               return {
                 actor: actor.accountId,
@@ -3265,7 +4040,13 @@ const make = Effect.gen(function* () {
             outcome,
           };
           const wireReceipt = yield* encodeControlReceipt(receipt).pipe(
-            Effect.mapError((cause) => failed("encode-control-receipt", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "encode-control-receipt",
+                  cause,
+                }),
+            ),
           );
           yield* db
             .insert(Tables.relayScReceipts)
@@ -3276,7 +4057,15 @@ const make = Effect.gen(function* () {
               receipt: { kind: "control", receipt: wireReceipt },
               accountRevision: write.revision,
             })
-            .pipe(Effect.mapError((cause) => failed("write-control-receipt", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "write-control-receipt",
+                    cause,
+                  }),
+              ),
+            );
           return receipt;
         }),
       );
@@ -3301,13 +4090,24 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("query-record", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "query-record", cause }),
+            ),
+          );
         const row = rows[0];
         if (row === undefined || row.body === null) return { _tag: "not-found" };
         return {
           _tag: "record",
           record: yield* decodeUnknownScSharedRecord(row).pipe(
-            Effect.mapError((cause) => failed("parse-queried-record", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "parse-queried-record",
+                  cause,
+                }),
+            ),
           ),
         };
       }
@@ -3323,7 +4123,11 @@ const make = Effect.gen(function* () {
             ),
           )
           .limit(1)
-          .pipe(Effect.mapError((cause) => failed("query-run", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) => new SharedContextLedgerPersistenceError({ operation: "query-run", cause }),
+            ),
+          );
         return rows[0] === undefined
           ? { _tag: "not-found" }
           : { _tag: "run", run: yield* runView(actor.accountId, rows[0]) };
@@ -3350,10 +4154,23 @@ const make = Effect.gen(function* () {
           )
           .orderBy(Tables.relayScImportGrants.importGrantId)
           .limit(limit + 1)
-          .pipe(Effect.mapError((cause) => failed("query-import-grants", cause)));
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "query-import-grants",
+                  cause,
+                }),
+            ),
+          );
         const grants = yield* decodeScImportGrantArray(
           rows.slice(0, limit).map((row) => ({ ...row, grantedBy: actor.accountId })),
-        ).pipe(Effect.mapError((cause) => failed("parse-import-grants", cause)));
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-import-grants", cause }),
+          ),
+        );
         return {
           _tag: "import-grants",
           grants,
@@ -3394,7 +4211,10 @@ const make = Effect.gen(function* () {
         if (source === undefined || source.state !== "published") return { _tag: "not-found" };
         const text = yield* bodyFor(actor.accountId, source.manifest).pipe(
           Effect.catchTags({
-            SharedContextUploadRejected: (cause) => Effect.fail(failed("read-source-body", cause)),
+            SharedContextUploadRejected: (cause) =>
+              Effect.fail(
+                new SharedContextLedgerPersistenceError({ operation: "read-source-body", cause }),
+              ),
           }),
         );
         return text === null
@@ -3415,31 +4235,53 @@ const make = Effect.gen(function* () {
         .from(Tables.relayScAccountHeads)
         .where(eq(Tables.relayScAccountHeads.accountId, actor.accountId))
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-head", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-head", cause }),
+          ),
+        );
       const storedHead = rows[0];
       if (storedHead === undefined) return { _tag: "not-enabled" };
       const head = yield* decodeHead(storedHead).pipe(
-        Effect.mapError((cause) => failed("parse-head", cause)),
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-head", cause }),
+        ),
       );
       const rowsControls = yield* db
         .select()
         .from(Tables.relayScAccountControls)
         .where(eq(Tables.relayScAccountControls.accountId, actor.accountId))
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-controls", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-controls", cause }),
+          ),
+        );
       const storedControls = rowsControls[0];
       if (storedControls === undefined) return { _tag: "not-enabled" };
       const controls = yield* decodeControls(storedControls.controls).pipe(
-        Effect.mapError((cause) => failed("parse-controls", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-controls", cause }),
+        ),
       );
       const usage = yield* db
         .select()
         .from(Tables.relayScUsage)
         .where(eq(Tables.relayScUsage.accountId, actor.accountId))
         .limit(1)
-        .pipe(Effect.mapError((cause) => failed("read-usage", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-usage", cause }),
+          ),
+        );
       const measured = usage[0];
-      if (measured === undefined) return yield* failed("read-usage", "usage missing");
+      if (measured === undefined)
+        return yield* new SharedContextLedgerPersistenceError({
+          operation: "read-usage",
+          cause: "usage missing",
+        });
       const storedProjects = yield* db
         .select()
         .from(Tables.relayScSharedProjects)
@@ -3449,9 +4291,17 @@ const make = Effect.gen(function* () {
             isNull(Tables.relayScSharedProjects.deletedAt),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("read-projects", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-projects", cause }),
+          ),
+        );
       const sharedProjects = yield* decodeScSharedProjectArray(storedProjects).pipe(
-        Effect.mapError((cause) => failed("parse-projects", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-projects", cause }),
+        ),
       );
       const links = yield* projectLinks(actor.accountId);
       const pendingRows = yield* db
@@ -3463,9 +4313,20 @@ const make = Effect.gen(function* () {
             eq(Tables.relayScControlRequests.state, "pending"),
           ),
         )
-        .pipe(Effect.mapError((cause) => failed("read-pending-requests", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "read-pending-requests",
+                cause,
+              }),
+          ),
+        );
       const pendingRequests = yield* decodeScControlRequestArray(pendingRows).pipe(
-        Effect.mapError((cause) => failed("parse-pending-requests", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-pending-requests", cause }),
+        ),
       );
       const suppressions = yield* suppressionsFor(actor.accountId);
       const deletionRows = yield* db
@@ -3473,9 +4334,17 @@ const make = Effect.gen(function* () {
         .from(Tables.relayScDeletions)
         .where(eq(Tables.relayScDeletions.accountId, actor.accountId))
         .orderBy(Tables.relayScDeletions.deletionId)
-        .pipe(Effect.mapError((cause) => failed("read-deletions", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "read-deletions", cause }),
+          ),
+        );
       const deletions = yield* decodeScDeletionArray(deletionRows).pipe(
-        Effect.mapError((cause) => failed("parse-deletions", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-deletions", cause }),
+        ),
       );
       const runs = yield* Effect.forEach(yield* runsFor(actor.accountId), (row) =>
         runView(actor.accountId, row),
@@ -3485,12 +4354,28 @@ const make = Effect.gen(function* () {
         .from(Legacy.relayEnvironmentLinks)
         .where(eq(Legacy.relayEnvironmentLinks.userId, actor.accountId))
         .orderBy(Legacy.relayEnvironmentLinks.environmentId)
-        .pipe(Effect.mapError((cause) => failed("read-account-environments", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "read-account-environments",
+                cause,
+              }),
+          ),
+        );
       const credentialRows = yield* db
         .select()
         .from(Legacy.relayEnvironmentCredentials)
         .where(eq(Legacy.relayEnvironmentCredentials.userId, actor.accountId))
-        .pipe(Effect.mapError((cause) => failed("read-account-bindings", cause)));
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "read-account-bindings",
+                cause,
+              }),
+          ),
+        );
       const environments = yield* decodeUnknownScEnvironmentBindingViewArray(
         environmentRows.map((row) => ({
           environmentId: row.environmentId,
@@ -3507,7 +4392,15 @@ const make = Effect.gen(function* () {
                 : "relink-required",
           lastSyncedRevision: null,
         })),
-      ).pipe(Effect.mapError((cause) => failed("parse-account-environments", cause)));
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({
+              operation: "parse-account-environments",
+              cause,
+            }),
+        ),
+      );
       const overview = yield* decodeScAccountOverview({
         accountId: actor.accountId,
         revision: head.revision,
@@ -3533,7 +4426,12 @@ const make = Effect.gen(function* () {
                 ? "near-limit"
                 : "ok",
         },
-      }).pipe(Effect.mapError((cause) => failed("parse-overview", cause)));
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-overview", cause }),
+        ),
+      );
       return { _tag: "overview", overview };
     }),
     binding: Effect.fn("relay.shared_context.binding")(function* (env) {
@@ -3554,7 +4452,10 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.catchTags({
-            SqlError: (cause) => Effect.fail(failed("read-binding", cause)),
+            SqlError: (cause) =>
+              Effect.fail(
+                new SharedContextLedgerPersistenceError({ operation: "read-binding", cause }),
+              ),
           }),
         );
     }),
@@ -3583,7 +4484,10 @@ const make = Effect.gen(function* () {
           const bytes = decoded.success;
           const digest = yield* crypto.digest("SHA-256", bytes).pipe(
             Effect.map(Hex.encode),
-            Effect.mapError((cause) => failed("stage-integrity", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "stage-integrity", cause }),
+            ),
           );
           const partial = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
           if (digest !== chunk.digest || masked(partial) !== partial)
@@ -3637,7 +4541,10 @@ const make = Effect.gen(function* () {
             yield* checkedSourceText(env.accountId, manifest, whole);
           }
           const encoded = yield* encodeScSourceUnitManifest(manifest).pipe(
-            Effect.mapError((cause) => failed("encode-source", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "encode-source", cause }),
+            ),
           );
           yield* db
             .insert(Tables.relayScSources)
@@ -3655,7 +4562,15 @@ const make = Effect.gen(function* () {
               publishedAt: null,
             })
             .onConflictDoNothing()
-            .pipe(Effect.mapError((cause) => failed("stage-source-header", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "stage-source-header",
+                    cause,
+                  }),
+              ),
+            );
           yield* db
             .insert(Tables.relayScStagedChunks)
             .values({
@@ -3668,25 +4583,44 @@ const make = Effect.gen(function* () {
               credentialId: env.credentialId,
               stagedAt: write.relayNowIso,
             })
-            .pipe(Effect.mapError((cause) => failed("stage-source-chunk", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "stage-source-chunk",
+                    cause,
+                  }),
+              ),
+            );
           yield* db
             .update(Tables.relayScUsage)
             .set({ stagedBytes: usage.stagedBytes + bytes.byteLength })
             .where(eq(Tables.relayScUsage.accountId, env.accountId))
-            .pipe(Effect.mapError((cause) => failed("stage-capacity", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "stage-capacity", cause }),
+              ),
+            );
           return true;
         }),
       );
     }),
     publish: Effect.fn("relay.shared_context.publish")(function* (env, envelope) {
       const wire = yield* encodeScPublicationEnvelope(envelope).pipe(
-        Effect.mapError((cause) => failed("encode-publication", cause)),
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "encode-publication", cause }),
+        ),
       );
       const requestDigest = yield* crypto
         .digest("SHA-256", new TextEncoder().encode(stableStringify(wire)))
         .pipe(
           Effect.map(Hex.encode),
-          Effect.mapError((cause) => failed("digest-publication", cause)),
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "digest-publication", cause }),
+          ),
         );
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* () {
@@ -3701,18 +4635,38 @@ const make = Effect.gen(function* () {
               ),
             )
             .limit(1)
-            .pipe(Effect.mapError((cause) => failed("read-publication-receipt", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-publication-receipt",
+                    cause,
+                  }),
+              ),
+            );
           const saved = rows[0];
           let previous: Sc.PublicationReceipt | null = null;
           if (saved !== undefined) {
             const storedReceipt = yield* decodeStoredReceipt(saved.receipt).pipe(
-              Effect.mapError((cause) => failed("parse-publication-receipt", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-publication-receipt",
+                    cause,
+                  }),
+              ),
             );
             if (saved.requestDigest !== requestDigest || storedReceipt.kind !== "publication") {
               write.skipCommit();
               return {
                 accountRevision: yield* decodeScAccountRevision(write.revision - 1).pipe(
-                  Effect.mapError((cause) => failed("receipt-revision", cause)),
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "receipt-revision",
+                        cause,
+                      }),
+                  ),
                 ),
                 replayed: true,
                 items: [{ index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } }],
@@ -3732,13 +4686,33 @@ const make = Effect.gen(function* () {
             case "propose-control": {
               const requestId = yield* crypto.randomUUIDv4().pipe(
                 Effect.flatMap(decodeScControlRequestId),
-                Effect.mapError((cause) => failed("request-identity", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "request-identity",
+                      cause,
+                    }),
+                ),
               );
               const command = yield* encodeScUserControlCommand(
                 sanitizedCommand(envelope.batch.command),
-              ).pipe(Effect.mapError((cause) => failed("encode-proposed-control", cause)));
+              ).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "encode-proposed-control",
+                      cause,
+                    }),
+                ),
+              );
               const proposer = yield* encodeScAgentProposer(envelope.batch.proposer).pipe(
-                Effect.mapError((cause) => failed("encode-proposer", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "encode-proposer",
+                      cause,
+                    }),
+                ),
               );
               yield* db
                 .insert(Tables.relayScControlRequests)
@@ -3751,7 +4725,15 @@ const make = Effect.gen(function* () {
                   state: "pending",
                   changedAt: write.revision,
                 })
-                .pipe(Effect.mapError((cause) => failed("propose-control", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "propose-control",
+                        cause,
+                      }),
+                  ),
+                );
               const ref: Sc.EntityRef = { _tag: "control-request", requestId };
               yield* write.changed(ref);
               items.push({ index: 0, result: { _tag: "proposal", ref } });
@@ -3783,13 +4765,29 @@ const make = Effect.gen(function* () {
                     ),
                   )
                   .limit(1)
-                  .pipe(Effect.mapError((cause) => failed("read-import-completion", cause)));
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "read-import-completion",
+                          cause,
+                        }),
+                    ),
+                  );
                 const row = rows[0];
                 if (row !== undefined && row.state === "authorized") {
                   const grant = yield* decodeScImportGrant({
                     ...row,
                     grantedBy: env.accountId,
-                  }).pipe(Effect.mapError((cause) => failed("parse-import-completion", cause)));
+                  }).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "parse-import-completion",
+                          cause,
+                        }),
+                    ),
+                  );
                   const sources = (yield* allSources(env.accountId)).filter(
                     (source) =>
                       source.state === "published" &&
@@ -3817,7 +4815,15 @@ const make = Effect.gen(function* () {
                           eq(Tables.relayScImportGrants.importGrantId, grant.importGrantId),
                         ),
                       )
-                      .pipe(Effect.mapError((cause) => failed("complete-import-grant", cause)));
+                      .pipe(
+                        Effect.mapError(
+                          (cause) =>
+                            new SharedContextLedgerPersistenceError({
+                              operation: "complete-import-grant",
+                              cause,
+                            }),
+                        ),
+                      );
                     yield* write.changed({
                       _tag: "import-grant",
                       importGrantId: grant.importGrantId,
@@ -3837,7 +4843,13 @@ const make = Effect.gen(function* () {
             items,
           };
           const encoded = yield* encodeScPublicationReceipt(receipt).pipe(
-            Effect.mapError((cause) => failed("encode-publication-receipt", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "encode-publication-receipt",
+                  cause,
+                }),
+            ),
           );
           yield* db
             .insert(Tables.relayScReceipts)
@@ -3855,7 +4867,15 @@ const make = Effect.gen(function* () {
                 accountRevision: write.revision,
               },
             })
-            .pipe(Effect.mapError((cause) => failed("write-publication-receipt", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "write-publication-receipt",
+                    cause,
+                  }),
+              ),
+            );
           return receipt;
         }),
       );
@@ -3881,7 +4901,12 @@ const make = Effect.gen(function* () {
               .from(Tables.relayScChanges)
               .where(eq(Tables.relayScChanges.accountId, env.accountId))
               .orderBy(Tables.relayScChanges.revision, Tables.relayScChanges.seq)
-              .pipe(Effect.mapError((cause) => failed("pull-changes", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "pull-changes", cause }),
+                ),
+              );
             const witness =
               cursor.revision === 0
                 ? null
@@ -3905,16 +4930,31 @@ const make = Effect.gen(function* () {
               return { _tag: "snapshot-required", epoch: head.epoch, reason: "revision-too-large" };
             const last = selected.at(-1);
             const entries = yield* decodeScChangeEntryArray(selected).pipe(
-              Effect.mapError((cause) => failed("parse-change-entries", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-change-entries",
+                    cause,
+                  }),
+              ),
             );
             const through = yield* decodeScAccountRevision(last?.revision ?? cursor.revision).pipe(
-              Effect.mapError((cause) => failed("parse-through", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "parse-through", cause }),
+              ),
             );
             const throughChangeId =
               last === undefined
                 ? cursor.changeId
                 : yield* decodeScChangeId(last.changeId).pipe(
-                    Effect.mapError((cause) => failed("parse-through-identity", cause)),
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "parse-through-identity",
+                          cause,
+                        }),
+                    ),
                   );
             return {
               _tag: "changes",
@@ -3929,7 +4969,10 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.catchTags({
-            SqlError: (cause) => Effect.fail(failed("pull-transaction", cause)),
+            SqlError: (cause) =>
+              Effect.fail(
+                new SharedContextLedgerPersistenceError({ operation: "pull-transaction", cause }),
+              ),
           }),
         );
     }),
@@ -3966,7 +5009,13 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.catchTags({
-            SqlError: (cause) => Effect.fail(failed("snapshot-transaction", cause)),
+            SqlError: (cause) =>
+              Effect.fail(
+                new SharedContextLedgerPersistenceError({
+                  operation: "snapshot-transaction",
+                  cause,
+                }),
+              ),
           }),
         );
     }),
@@ -3974,9 +5023,15 @@ const make = Effect.gen(function* () {
       return yield* transactions
         .withTransaction(
           Effect.gen(function* () {
-            yield* db.$client
-              .unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-              .pipe(Effect.mapError((cause) => failed("hydrate-isolation", cause)));
+            yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ").pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "hydrate-isolation",
+                    cause,
+                  }),
+              ),
+            );
             const { head } = yield* liveEnvironment(env);
             const entities: Sc.HydrateResult["entities"][number][] = [];
             let remainingBytes =
@@ -4000,7 +5055,13 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.catchTags({
-            SqlError: (cause) => Effect.fail(failed("hydrate-transaction", cause)),
+            SqlError: (cause) =>
+              Effect.fail(
+                new SharedContextLedgerPersistenceError({
+                  operation: "hydrate-transaction",
+                  cause,
+                }),
+              ),
           }),
         );
     }),
@@ -4049,9 +5110,23 @@ const make = Effect.gen(function* () {
               (yield* runInputsFor(env.accountId, run.runId))
                 .filter((input) => input.outcome === null)
                 .map((input) => ({ sourceUnitId: input.sourceUnitId })),
-            ).pipe(Effect.mapError((cause) => failed("parse-held-inputs", cause)));
+            ).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-held-inputs",
+                    cause,
+                  }),
+              ),
+            );
             const baseline = yield* decodeClaimPlanRefs(row.claimPlanRefs).pipe(
-              Effect.mapError((cause) => failed("parse-held-plan-baseline", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-held-plan-baseline",
+                    cause,
+                  }),
+              ),
             );
             const plans = yield* acceptedPlansFor(
               env.accountId,
@@ -4072,7 +5147,15 @@ const make = Effect.gen(function* () {
             .select({ lastDueKey: Tables.relayScAccountControls.lastNightlyDueKey })
             .from(Tables.relayScAccountControls)
             .where(eq(Tables.relayScAccountControls.accountId, env.accountId))
-            .pipe(Effect.mapError((cause) => failed("read-schedule-witness", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-schedule-witness",
+                    cause,
+                  }),
+              ),
+            );
           const due = Routine.nightlyDue(live.controls.routine.schedule, {
             nowEpochMs: now,
             lastDueKey: scheduleRows[0]?.lastDueKey ?? null,
@@ -4084,7 +5167,15 @@ const make = Effect.gen(function* () {
               .update(Tables.relayScAccountControls)
               .set({ lastNightlyDueKey: due.dueKey, changedAt: write.revision })
               .where(eq(Tables.relayScAccountControls.accountId, env.accountId))
-              .pipe(Effect.mapError((cause) => failed("record-schedule-witness", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "record-schedule-witness",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({ _tag: "controls" });
             runs = yield* runsFor(env.accountId);
             scheduled = true;
@@ -4129,7 +5220,15 @@ const make = Effect.gen(function* () {
                   })),
                 )
                 .onConflictDoNothing()
-                .pipe(Effect.mapError((cause) => failed("attach-late-inputs", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "attach-late-inputs",
+                        cause,
+                      }),
+                  ),
+                );
               yield* db
                 .update(Tables.relayScRuns)
                 .set({ changedAt: write.revision })
@@ -4139,7 +5238,15 @@ const make = Effect.gen(function* () {
                     eq(Tables.relayScRuns.runId, run.runId),
                   ),
                 )
-                .pipe(Effect.mapError((cause) => failed("refresh-pending-run", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "refresh-pending-run",
+                        cause,
+                      }),
+                  ),
+                );
               yield* write.changed({ _tag: "run", runId: run.runId });
               scheduled = true;
             }
@@ -4157,7 +5264,13 @@ const make = Effect.gen(function* () {
             if (checked.has(input.sourceUnitId)) continue;
             const source = facts.sources.find((item) => item.sourceUnitId === input.sourceUnitId);
             const id = yield* decodeScSourceUnitId(input.sourceUnitId).pipe(
-              Effect.mapError((cause) => failed("parse-claim-input", cause)),
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "parse-claim-input",
+                    cause,
+                  }),
+              ),
             );
             const fact = facts.facts.get(id);
             let reason: Sc.InputOutcome["reason"];
@@ -4193,7 +5306,15 @@ const make = Effect.gen(function* () {
                     isNull(Tables.relayScRunInputs.outcome),
                   ),
                 )
-                .pipe(Effect.mapError((cause) => failed("skip-ineligible-input", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "skip-ineligible-input",
+                        cause,
+                      }),
+                  ),
+                );
               changed = true;
               checked.add(id);
               continue;
@@ -4257,7 +5378,15 @@ const make = Effect.gen(function* () {
                       eq(Tables.relayScRunInputs.sourceUnitId, member.sourceUnitId),
                     ),
                   )
-                  .pipe(Effect.mapError((cause) => failed("bound-run-input", cause)));
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "bound-run-input",
+                          cause,
+                        }),
+                    ),
+                  );
               changed = true;
               continue;
             }
@@ -4294,7 +5423,15 @@ const make = Effect.gen(function* () {
                     eq(Tables.relayScRuns.runId, run.runId),
                   ),
                 )
-                .pipe(Effect.mapError((cause) => failed("record-unclaimed-outcomes", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "record-unclaimed-outcomes",
+                        cause,
+                      }),
+                  ),
+                );
               yield* write.changed({ _tag: "run", runId: run.runId });
             } else if (!scheduled) write.skipCommit();
             return { _tag: "nothing-due" };
@@ -4317,10 +5454,21 @@ const make = Effect.gen(function* () {
                     isNull(Tables.relayScRunInputs.outcome),
                   ),
                 )
-                .pipe(Effect.mapError((cause) => failed("defer-run-input", cause)));
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "defer-run-input",
+                        cause,
+                      }),
+                  ),
+                );
           }
           const claimEpoch = yield* decodeScClaimEpoch(row.claimEpoch + 1).pipe(
-            Effect.mapError((cause) => failed("claim-epoch", cause)),
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "claim-epoch", cause }),
+            ),
           );
           const leaseExpiresAt = DateTime.formatIso(
             DateTime.makeUnsafe(now + profile.bounds.timeoutMs),
@@ -4350,9 +5498,18 @@ const make = Effect.gen(function* () {
               ),
             )
             .returning()
-            .pipe(Effect.mapError((cause) => failed("claim-run", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "claim-run", cause }),
+              ),
+            );
           const claimedRow = updated[0];
-          if (claimedRow === undefined) return yield* failed("claim-run", "run missing");
+          if (claimedRow === undefined)
+            return yield* new SharedContextLedgerPersistenceError({
+              operation: "claim-run",
+              cause: "run missing",
+            });
           const claimed = yield* runView(env.accountId, claimedRow);
           yield* write.changed({ _tag: "run", runId: run.runId });
           return {
@@ -4420,7 +5577,12 @@ const make = Effect.gen(function* () {
                 eq(Tables.relayScRuns.runId, run.runId),
               ),
             )
-            .pipe(Effect.mapError((cause) => failed("renew-claim", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "renew-claim", cause }),
+              ),
+            );
           yield* write.changed({ _tag: "run", runId: run.runId });
           return { _tag: "renewed", leaseExpiresAt };
         }),
@@ -4452,7 +5614,15 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScProjectLinks.localProjectId, link.localProjectId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("revoke-shared-link", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "revoke-shared-link",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({
               _tag: "link",
               environmentId: input.environmentId,
@@ -4468,7 +5638,15 @@ const make = Effect.gen(function* () {
                 eq(Tables.relayScImportGrants.environmentId, input.environmentId),
               ),
             )
-            .pipe(Effect.mapError((cause) => failed("read-revoked-imports", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-revoked-imports",
+                    cause,
+                  }),
+              ),
+            );
           for (const grant of grants) {
             yield* db
               .update(Tables.relayScImportGrants)
@@ -4479,11 +5657,25 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScImportGrants.importGrantId, grant.importGrantId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("revoke-shared-import", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "revoke-shared-import",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({
               _tag: "import-grant",
               importGrantId: yield* decodeScImportGrantId(grant.importGrantId).pipe(
-                Effect.mapError((cause) => failed("parse-revoked-import", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "parse-revoked-import",
+                      cause,
+                    }),
+                ),
               ),
             });
           }
@@ -4504,7 +5696,15 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScStagedChunks.sourceUnitId, source.manifest.sourceUnitId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("purge-revoked-upload", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "purge-revoked-upload",
+                      cause,
+                    }),
+                ),
+              );
             yield* db
               .update(Tables.relayScSources)
               .set({ state: "deleted", deletedAt: write.revision })
@@ -4514,7 +5714,15 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScSources.sourceUnitId, source.manifest.sourceUnitId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("revoke-upload-header", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "revoke-upload-header",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({ _tag: "source", sourceUnitId: source.manifest.sourceUnitId });
           }
           if (removedBytes > 0) {
@@ -4523,7 +5731,15 @@ const make = Effect.gen(function* () {
               .update(Tables.relayScUsage)
               .set({ stagedBytes: usage.stagedBytes - removedBytes })
               .where(eq(Tables.relayScUsage.accountId, input.accountId))
-              .pipe(Effect.mapError((cause) => failed("release-revoked-capacity", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "release-revoked-capacity",
+                      cause,
+                    }),
+                ),
+              );
           }
           const runs = yield* db
             .select()
@@ -4534,7 +5750,15 @@ const make = Effect.gen(function* () {
                 eq(Tables.relayScRuns.claimEnvironmentId, input.environmentId),
               ),
             )
-            .pipe(Effect.mapError((cause) => failed("read-revoked-claims", cause)));
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "read-revoked-claims",
+                    cause,
+                  }),
+              ),
+            );
           for (const run of runs.filter((run) => run.state._tag === "claimed")) {
             const pending = yield* db
               .select()
@@ -4546,7 +5770,15 @@ const make = Effect.gen(function* () {
                   isNull(Tables.relayScRunInputs.outcome),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("read-revoked-inputs", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "read-revoked-inputs",
+                      cause,
+                    }),
+                ),
+              );
             yield* db
               .update(Tables.relayScRunInputs)
               .set({ outcome: "cancelled", outcomeReason: "link-revoked" })
@@ -4557,7 +5789,15 @@ const make = Effect.gen(function* () {
                   isNull(Tables.relayScRunInputs.outcome),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("cancel-revoked-inputs", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "cancel-revoked-inputs",
+                      cause,
+                    }),
+                ),
+              );
             yield* db
               .update(Tables.relayScRuns)
               .set({
@@ -4574,11 +5814,25 @@ const make = Effect.gen(function* () {
                   eq(Tables.relayScRuns.runId, run.runId),
                 ),
               )
-              .pipe(Effect.mapError((cause) => failed("fence-revoked-claim", cause)));
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "fence-revoked-claim",
+                      cause,
+                    }),
+                ),
+              );
             yield* write.changed({
               _tag: "run",
               runId: yield* decodeScDayDreamRunId(run.runId).pipe(
-                Effect.mapError((cause) => failed("parse-revoked-run", cause)),
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "parse-revoked-run",
+                      cause,
+                    }),
+                ),
               ),
             });
           }

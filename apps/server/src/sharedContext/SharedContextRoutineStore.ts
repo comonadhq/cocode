@@ -53,8 +53,6 @@ const decodeWritten = Schema.decodeUnknownEffect(
 );
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const failure = (operation: string) => (cause: unknown) =>
-    new SharedContextStoreError({ operation, cause });
   return SharedContextRoutineStore.of({
     read: Effect.fn("SharedContextRoutineStore.read")(
       function* (accountId) {
@@ -69,7 +67,7 @@ const make = Effect.gen(function* () {
           });
         return journal;
       },
-      Effect.mapError(failure("readRoutine")),
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "readRoutine", cause })),
     ),
     controls: Effect.fn("SharedContextRoutineStore.controls")(
       function* (accountId) {
@@ -79,7 +77,9 @@ const make = Effect.gen(function* () {
         const entity = rows[0]?.entity_json;
         return entity?._tag === "controls" ? entity.controls : null;
       },
-      Effect.mapError(failure("routineControls")),
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "routineControls", cause }),
+      ),
     ),
     begin: Effect.fn("SharedContextRoutineStore.begin")(
       function* (journal) {
@@ -88,7 +88,7 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO shared_context_routine_journal (account_id, journal_json) VALUES (${journal.accountId}, ${json}) ON CONFLICT (account_id) DO NOTHING RETURNING account_id`;
         return rows.length === 1;
       },
-      Effect.mapError(failure("beginRoutine")),
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "beginRoutine", cause })),
     ),
     complete: Effect.fn("SharedContextRoutineStore.complete")(
       function* (journal) {
@@ -106,13 +106,15 @@ const make = Effect.gen(function* () {
         );
         return rows.length === 1;
       },
-      Effect.mapError(failure("completeRoutine")),
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "completeRoutine", cause }),
+      ),
     ),
     clear: Effect.fn("SharedContextRoutineStore.clear")(
       function* (journal) {
         yield* sql`DELETE FROM shared_context_routine_journal WHERE account_id = ${journal.accountId} AND json_extract(journal_json, '$.bindingId') = ${journal.bindingId} AND json_extract(journal_json, '$.runId') = ${journal.runId} AND json_extract(journal_json, '$.claimEpoch') = ${journal.claimEpoch}`;
       },
-      Effect.mapError(failure("clearRoutine")),
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "clearRoutine", cause })),
     ),
   });
 });
