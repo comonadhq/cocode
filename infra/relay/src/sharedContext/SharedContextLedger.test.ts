@@ -20,6 +20,8 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as DistillQualifications from "./DistillQualifications.ts";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
+import * as Tables from "./schema.ts";
+import { eq, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
@@ -38,7 +40,7 @@ const decodeStoredChunks = Schema.decodeUnknownEffect(
 
 describe("shared-context account ledger", () => {
   it.effect(
-    "retains one account control and receipt across a lost-response retry [control:sc-control-idempotence]",
+    "retains one account control and parses receipts before replay [control:sc-control-idempotence] [control:sc-db-receipt-before-use]",
     () =>
       Effect.gen(function* () {
         const ledger = yield* SharedContextLedger.SharedContextLedger;
@@ -81,6 +83,14 @@ describe("shared-context account ledger", () => {
           routineEnabled: false,
           usage: { storedBytes: 0, limitBytes: 26214400, state: "ok" },
         });
+        const db = yield* RelayDb.RelayDb;
+        yield* db
+          .update(Tables.relayScReceipts)
+          .set({ receipt: sql`'null'::jsonb` })
+          .where(eq(Tables.relayScReceipts.accountId, actor.accountId));
+        expect((yield* Effect.flip(ledger.control(actor, command)))._tag).toBe(
+          "SharedContextLedgerPersistenceError",
+        );
       }).pipe(Effect.provide(testLayer)),
   );
 });
@@ -854,7 +864,7 @@ const qualifiedLayer = SharedContextLedger.layer.pipe(
 );
 
 it.effect(
-  "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection]",
+  "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection] [control:sc-db-suppression-before-use]",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("routine");
@@ -1105,6 +1115,17 @@ it.effect(
         units: suppressedUnits,
         state: "active",
       });
+      yield* db
+        .update(Tables.relayScSuppressions)
+        .set({ unitIds: sql`'null'::jsonb` })
+        .where(eq(Tables.relayScSuppressions.suppressionId, suppression.suppressionId));
+      expect((yield* Effect.flip(f.ledger.query(f.actor, { _tag: "overview" })))._tag).toBe(
+        "SharedContextLedgerPersistenceError",
+      );
+      yield* db
+        .update(Tables.relayScSuppressions)
+        .set({ unitIds: suppressedUnits.map((unit) => unit.sourceUnitId) })
+        .where(eq(Tables.relayScSuppressions.suppressionId, suppression.suppressionId));
       yield* f.ledger.control(
         f.actor,
         control({

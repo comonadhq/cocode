@@ -58,7 +58,12 @@ const decodeScChangeEntryArray = Schema.decodeEffect(Schema.Array(Sc.ChangeEntry
 const decodeScChangeId = Schema.decodeEffect(Sc.ChangeId);
 const decodeScClaimEpoch = Schema.decodeEffect(Sc.ClaimEpoch);
 const decodeScContentDigest = Schema.decodeEffect(Sc.ContentDigest);
-const decodeScControlReceipt = Schema.decodeEffect(Sc.ControlReceipt);
+const decodeStoredReceipt = Schema.decodeUnknownEffect(
+  Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("control"), receipt: Sc.ControlReceipt }),
+    Schema.Struct({ kind: Schema.Literal("publication"), receipt: Sc.PublicationReceipt }),
+  ]),
+);
 const decodeScControlRequest = Schema.decodeEffect(Sc.ControlRequest);
 const decodeScControlRequestArray = Schema.decodeEffect(Schema.Array(Sc.ControlRequest));
 const decodeScControlRequestId = Schema.decodeEffect(Sc.ControlRequestId);
@@ -74,7 +79,6 @@ const decodeScImportGrantArray = Schema.decodeEffect(Schema.Array(Sc.ImportGrant
 const decodeScImportGrantId = Schema.decodeEffect(Sc.ImportGrantId);
 const decodeScProjectLinkArray = Schema.decodeEffect(Schema.Array(Sc.ProjectLink));
 const decodeScProviderRootId = Schema.decodeEffect(Sc.ProviderRootId);
-const decodeScPublicationReceipt = Schema.decodeEffect(Sc.PublicationReceipt);
 const decodeScRecordId = Schema.decodeEffect(Sc.RecordId);
 const decodeScRecordRevision = Schema.decodeEffect(Sc.RecordRevision);
 const decodeScSharedProject = Schema.decodeEffect(Sc.SharedProject);
@@ -84,7 +88,6 @@ const decodeScSourceUnitId = Schema.decodeEffect(Sc.SourceUnitId);
 const decodeScSourceUnitIdArray = Schema.decodeEffect(Schema.Array(Sc.SourceUnitId));
 const decodeScSourceUnitManifest = Schema.decodeEffect(Sc.SourceUnitManifest);
 const decodeScSuppression = Schema.decodeEffect(Sc.Suppression);
-const decodeScSuppressionArray = Schema.decodeEffect(Schema.Array(Sc.Suppression));
 const decodeScSuppressionId = Schema.decodeEffect(Sc.SuppressionId);
 const decodeUnknownScEntityRefArray = Schema.decodeUnknownEffect(Schema.Array(Sc.EntityRef));
 const decodeUnknownScSharedRecord = Schema.decodeUnknownEffect(Sc.SharedRecord);
@@ -271,7 +274,6 @@ const make = Effect.gen(function* () {
   });
   const decodeHead = Schema.decodeEffect(Head);
   const decodeControls = decodeScAccountControlState;
-  const decodeControlReceipt = decodeScControlReceipt;
   const encodeControlReceipt = encodeScControlReceipt;
   const encodeControls = encodeScAccountControlState;
   const clockRows = Schema.decodeUnknownEffect(
@@ -1283,6 +1285,17 @@ const make = Effect.gen(function* () {
       ),
     }).pipe(Effect.mapError((cause) => failed("parse-run", cause)));
   });
+  const parseStoredSuppression = Effect.fn("relay.shared_context.parse_suppression")(
+    function* (row: typeof Tables.relayScSuppressions.$inferSelect) {
+      const unitIds = yield* decodeScSourceUnitIdArray(row.unitIds);
+      return yield* decodeScSuppression({
+        ...row,
+        record: { recordId: row.recordId, revision: row.recordRevision },
+        units: unitIds.map((sourceUnitId) => ({ sourceUnitId })),
+      });
+    },
+    Effect.mapError((cause) => failed("parse-suppression", cause)),
+  );
   const suppressionsFor = Effect.fn("relay.shared_context.suppressions")(function* (
     accountId: AccountId,
   ) {
@@ -1292,13 +1305,7 @@ const make = Effect.gen(function* () {
       .where(eq(Tables.relayScSuppressions.accountId, accountId))
       .orderBy(Tables.relayScSuppressions.suppressionId)
       .pipe(Effect.mapError((cause) => failed("read-suppressions", cause)));
-    return yield* decodeScSuppressionArray(
-      rows.map((row) => ({
-        ...row,
-        record: { recordId: row.recordId, revision: row.recordRevision },
-        units: row.unitIds.map((sourceUnitId) => ({ sourceUnitId })),
-      })),
-    ).pipe(Effect.mapError((cause) => failed("parse-suppressions", cause)));
+    return yield* Effect.forEach(rows, parseStoredSuppression);
   });
   const runsFor = Effect.fn("relay.shared_context.runs")(function* (accountId: AccountId) {
     return yield* db
@@ -1622,11 +1629,7 @@ const make = Effect.gen(function* () {
         if (row === undefined) return missing();
         return {
           _tag: "suppression",
-          suppression: yield* decodeScSuppression({
-            ...row,
-            record: { recordId: row.recordId, revision: row.recordRevision },
-            units: row.unitIds.map((sourceUnitId) => ({ sourceUnitId })),
-          }).pipe(Effect.mapError((cause) => failed("parse-suppression", cause))),
+          suppression: yield* parseStoredSuppression(row),
         };
       }
       case "import-grant": {
@@ -3240,7 +3243,10 @@ const make = Effect.gen(function* () {
           const saved = receipts[0];
           if (saved !== undefined) {
             write.skipCommit();
-            if (saved.requestDigest !== requestDigest || saved.receipt.kind !== "control") {
+            const storedReceipt = yield* decodeStoredReceipt(saved.receipt).pipe(
+              Effect.mapError((cause) => failed("parse-control-receipt", cause)),
+            );
+            if (saved.requestDigest !== requestDigest || storedReceipt.kind !== "control") {
               const revision = yield* decodeScAccountRevision(write.revision - 1).pipe(
                 Effect.mapError((cause) => failed("receipt-revision", cause)),
               );
@@ -3250,9 +3256,7 @@ const make = Effect.gen(function* () {
                 outcome: { _tag: "rejected", reason: "idempotency-conflict" },
               } satisfies Sc.ControlReceipt;
             }
-            return yield* decodeControlReceipt(saved.receipt.receipt).pipe(
-              Effect.mapError((cause) => failed("parse-control-receipt", cause)),
-            );
+            return storedReceipt.receipt;
           }
           const outcome = yield* applyControl(actor, envelope.command, write);
           const receipt: Sc.ControlReceipt = {
@@ -3549,7 +3553,9 @@ const make = Effect.gen(function* () {
           }),
         )
         .pipe(
-          Effect.catchTags({ SqlError: (cause) => Effect.fail(failed("read-binding", cause)) }),
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(failed("read-binding", cause)),
+          }),
         );
     }),
     stageChunk: Effect.fn("relay.shared_context.stage_chunk")(function* (env, chunk) {
@@ -3699,7 +3705,10 @@ const make = Effect.gen(function* () {
           const saved = rows[0];
           let previous: Sc.PublicationReceipt | null = null;
           if (saved !== undefined) {
-            if (saved.requestDigest !== requestDigest || saved.receipt.kind !== "publication") {
+            const storedReceipt = yield* decodeStoredReceipt(saved.receipt).pipe(
+              Effect.mapError((cause) => failed("parse-publication-receipt", cause)),
+            );
+            if (saved.requestDigest !== requestDigest || storedReceipt.kind !== "publication") {
               write.skipCommit();
               return {
                 accountRevision: yield* decodeScAccountRevision(write.revision - 1).pipe(
@@ -3709,9 +3718,7 @@ const make = Effect.gen(function* () {
                 items: [{ index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } }],
               } satisfies Sc.PublicationReceipt;
             }
-            previous = yield* decodeScPublicationReceipt(saved.receipt.receipt).pipe(
-              Effect.mapError((cause) => failed("parse-publication-receipt", cause)),
-            );
+            previous = storedReceipt.receipt;
             if (!previous.items.some((item) => item.result._tag === "held")) {
               write.skipCommit();
               return { ...previous, replayed: true };
@@ -3921,7 +3928,9 @@ const make = Effect.gen(function* () {
           }),
         )
         .pipe(
-          Effect.catchTags({ SqlError: (cause) => Effect.fail(failed("pull-transaction", cause)) }),
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(failed("pull-transaction", cause)),
+          }),
         );
     }),
     snapshot: Effect.fn("relay.shared_context.snapshot")(function* (env, request) {
