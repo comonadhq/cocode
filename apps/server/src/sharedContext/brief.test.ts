@@ -1041,6 +1041,58 @@ describe("shared context work provenance", () => {
 });
 
 describe("shared context archive deletion", () => {
+  it("[control:sc-recapture-thread-delivery] retains thread deletion gaps while admitting activity under a newer capture policy", () => {
+    const old = source("old-capture", "shared-a", null, "owner-input", "Old source", 0, 8);
+    const queued = source("queued-capture", "shared-a", null, "owner-input", "Stale queue", 0, 11);
+    const later = source("later-capture", "shared-a", null, "owner-input", "Later activity", 0, 11);
+    const fresh = {
+      ...later,
+      manifest: parseSourceUnitManifest({
+        ...later.manifest,
+        origin: { ...later.manifest.origin, policyRevision: 10 },
+      }),
+    };
+    const current = cache();
+    if (current.partition.kind !== "active") throw new Error("Expected active recapture fixture");
+    const partition = {
+      ...current.partition,
+      cursor: parseAccountRevision(11),
+      lastChangeId: parseChangeId("change-11"),
+    };
+    const positive = authorizeView(cache({ partition, sources: [fresh] }), request());
+    if (positive.kind !== "view") throw new Error("Expected the positive source view");
+    expect(positive.view.recentSources.map((item) => item.sourceUnitId)).toEqual(["later-capture"]);
+    const outcome = authorizeView(
+      cache({
+        partition,
+        sources: [old, queued, fresh],
+        deletions: [
+          parseDeletion({
+            deletionId: "thread-history",
+            changedAt: 9,
+            state: "purged",
+            scope: {
+              _tag: "thread-history",
+              environmentId: "env-a",
+              threadId: "thread-a",
+              throughUnit: null,
+            },
+          }),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected current thread controls");
+    expect(outcome.view.recentSources).toEqual(positive.view.recentSources);
+    expect(outcome.view.retrievalSources.map((item) => item.manifest.sourceUnitId)).toEqual([
+      "later-capture",
+    ]);
+    expect(outcome.view.gaps).toEqual([
+      { streamKey: "stream-old-capture", range: { first: 0, last: 0 }, reason: "deleted" },
+      { streamKey: "stream-queued-capture", range: { first: 0, last: 0 }, reason: "deleted" },
+    ]);
+  });
+
   it("[control:sc-delete-selection-revision-fence] excludes the deleted archive while admitting genuinely new committed context", () => {
     const current = cache();
     if (current.partition.kind !== "active")

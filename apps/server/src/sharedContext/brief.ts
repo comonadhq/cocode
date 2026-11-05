@@ -219,6 +219,7 @@ const sourceBlockReason = (
           origin._tag === "capture" &&
           origin.environmentId === scope.environmentId &&
           origin.threadId === scope.threadId &&
+          (source.changedAt <= deletion.changedAt || origin.policyRevision <= deletion.changedAt) &&
           (scope.throughUnit === null || source.manifest.range.first <= scope.throughUnit)
         )
           return "deleted";
