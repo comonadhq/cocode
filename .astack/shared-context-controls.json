@@ -303,7 +303,9 @@
         "sc-scope-snapshot-publication",
         "sc-workscope-account-selection",
         "sc-workscope-service-selection",
-        "sc-workscope-client-selection"
+        "sc-workscope-client-selection",
+        "sc-workscope-source-discovery",
+        "sc-workscope-source-selection"
       ]
     },
     {
@@ -381,7 +383,8 @@
       "controls": [
         "sc-partial-chunks",
         "sc-noenv-stale-pause-queue",
-        "sc-partial-manifest-integrity"
+        "sc-partial-manifest-integrity",
+        "sc-upload-failure-cause"
       ]
     },
     {
@@ -456,7 +459,9 @@
         "sc-publication-plan-baseline",
         "sc-claim-postgres-fence",
         "sc-relink-queue-target",
-        "sc-noenv-stale-pause-queue"
+        "sc-noenv-stale-pause-queue",
+        "sc-db-run-state-disable",
+        "sc-db-run-state-revoke"
       ]
     },
     {
@@ -549,7 +554,8 @@
         "sc-delete-selection-revision-fence",
         "sc-delete-offline-resurrection",
         "sc-capture-policy-time",
-        "sc-purgelog-reference-only"
+        "sc-purgelog-reference-only",
+        "sc-recapture-thread-delivery"
       ]
     },
     {
