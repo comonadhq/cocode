@@ -72,7 +72,7 @@ const instructionPrelude = [
 ];
 const instructionLimits = [
   "Use only supplied evidence and scope.",
-  "Keep supersedes and baseAccepted null.",
+  "Keep supersedes null. Use the supplied project's accepted plan reference for baseAccepted, or null when absent.",
   "Use null for unknown branch or thread.",
   "Retain uncertainty and gaps.",
   "Do not accept plans or repeat these instructions.",
@@ -114,6 +114,7 @@ const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchema), {
 const hasSelectedEvidence = (
   candidate: ModelCandidate,
   sources: ReadonlyArray<DistillInput>,
+  contextRecords: ReadonlyArray<SharedRecord>,
 ): boolean => {
   const encoded = JSON.stringify(candidate);
   if (
@@ -208,10 +209,20 @@ const hasSelectedEvidence = (
       case "progress":
         if (fact.sharedProjectId !== candidate.sharedProjectId) return false;
         break;
-      case "plan-change":
-        if (candidate.baseAccepted !== null || fact.sharedProjectId !== candidate.sharedProjectId)
+      case "plan-change": {
+        const accepted = contextRecords.find(
+          (record) =>
+            record.body._tag === "accepted-plan" &&
+            record.body.sharedProjectId === candidate.sharedProjectId,
+        );
+        if (
+          candidate.baseAccepted?.recordId !== accepted?.recordId ||
+          candidate.baseAccepted?.revision !== accepted?.revision ||
+          fact.sharedProjectId !== candidate.sharedProjectId
+        )
           return false;
         break;
+      }
       default: {
         const unhandled: never = candidate;
         return unhandled;
@@ -484,7 +495,9 @@ const make = Effect.gen(function* () {
         ),
         Effect.filterOrFail(
           (output) =>
-            output.candidates.every((candidate) => hasSelectedEvidence(candidate, selected)),
+            output.candidates.every((candidate) =>
+              hasSelectedEvidence(candidate, selected, contextRecords),
+            ),
           () => new Distill.DistillUnavailableError({ reason: "invalid-output" }),
         ),
         Effect.flatMap((output) =>

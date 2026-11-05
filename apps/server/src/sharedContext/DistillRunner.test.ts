@@ -219,13 +219,23 @@ describe("DistillRunner", () => {
     },
   );
   it.effect(
-    "[control:sc-runner-plan-context] supplies accepted plan context within the total input budget",
+    "[control:sc-runner-plan-context] [control:sc-plan-runner-baseline] proposes changes against the supplied accepted plan within the input budget",
     () => {
       const requests: DistillRequest[] = [];
       const fixture = fixtureLayer((request) =>
         Effect.sync(() => {
           requests.push(request);
-          return '{"candidates":[]}';
+          return JSON.stringify({
+            candidates: [
+              {
+                _tag: "plan-change",
+                sharedProjectId: "project-a",
+                baseAccepted: { recordId: "accepted-a", revision: 2 },
+                items: [{ key: "review", text: "Review the library" }],
+                evidence: [{ sourceUnitId: "source-a" }],
+              },
+            ],
+          });
         }),
       );
       const accepted = decodeSharedRecord({
@@ -242,13 +252,26 @@ describe("DistillRunner", () => {
       });
       return Effect.gen(function* () {
         const runner = yield* DistillRunner.DistillRunner;
-        yield* runner.distill({
+        const proposed = yield* runner.distill({
           profile,
           inputs: [source("source-a")],
           contextRecords: [accepted],
         });
+        expect(proposed.failure).toBeNull();
+        expect(proposed.candidates.map((entry) => entry.candidate)).toEqual([
+          {
+            _tag: "plan-change",
+            sharedProjectId: "project-a",
+            baseAccepted: { recordId: "accepted-a", revision: 2 },
+            items: [{ key: "review", text: "Review the library" }],
+            evidence: [{ sourceUnitId: "source-a" }],
+          },
+        ]);
         expect(requests[0]?.prompt).toContain('"recordId":"accepted-a"');
         expect(requests[0]?.prompt).toContain("Compile the library");
+        expect((yield* runner.distill({ profile, inputs: [source("source-a")] })).failure).toBe(
+          "invalid-output",
+        );
         const large = yield* decodeSharedRecordEffect({
           ...accepted,
           body: {
@@ -264,7 +287,7 @@ describe("DistillRunner", () => {
         expect(result.outcomes).toEqual([
           { input: { sourceUnitId: "source-a" }, outcome: "ineligible", reason: "budget" },
         ]);
-        expect(requests).toHaveLength(1);
+        expect(requests).toHaveLength(2);
       }).pipe(Effect.provide(fixture.layer));
     },
   );
