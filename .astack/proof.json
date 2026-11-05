@@ -1,241 +1,246 @@
 {
   "version": 1,
-  "change": "Preserve questionnaire option descriptions across client presentations",
-  "base": "d4a6558099d267bb196b540eaf64b9fde38d5918",
+  "change": "Configure the approved GitHub tracker, triage labels, and domain document routes",
+  "base": "bfb92c06cd0d209ae0a39ba3d72d85da5d11d65a",
   "scope": [
     {
-      "path": "packages/shared/src/questionRound.ts",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["Project", "OptionDescriptionsPreserved"]
+      "path": "AGENTS.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Wire", "RoutesPreserved"]
     },
     {
-      "path": "packages/shared/src/questionRound.test.ts",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["OptionDescriptionsPreserved"]
+      "path": "docs/agents/*.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "apps/web/src/components/chat/QuestionRoundSheet.tsx",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["RenderWeb", "VisibleDescriptionsPreserved"]
+      "path": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "apps/web/src/components/chat/QuestionRoundSheet.browser.test.tsx",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["VisibleDescriptionsPreserved"]
+      "path": "docs/adr/README.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/threads/QuestionRoundCard.tsx",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["RenderMobile", "VisibleDescriptionsPreserved"]
+      "path": ".astack/agent-skills-*.json",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+    },
+    {
+      "path": ".astack/models/AgentSkillsSetup.*",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
+    },
+    {
+      "path": ".astack/validate-agent-skills.mjs",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Resolve", "RoutesPreserved", "RoleNamesPreserved"]
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["Resolve", "RoutesPreserved"]
     },
     {
       "path": "docs/internals/glossary.md",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["OptionDescriptionsPreserved"]
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "docs/adr/*",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["OptionDescriptionsPreserved"]
-    },
-    {
-      "path": ".astack/**",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["OptionDescriptionsPreserved", "VisibleDescriptionsPreserved"]
-    },
-    {
-      "path": "packages/client-runtime/src/state/threadRequests.test.ts",
-      "obligation": "QUESTIONNAIRE-DESCRIPTION",
-      "modelRefs": ["OptionDescriptionsPreserved"]
+      "path": ".astack/proof.json",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     }
   ],
   "domain": {
-    "context": "Questionnaires",
+    "context": "Agent skills",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "packages/shared/src/questionRound.ts",
-      "symbol": "QuestionRound"
+      "path": ".astack/validate-agent-skills.mjs",
+      "symbol": "configuration"
     },
-    "terms": ["Questionnaire", "Questionnaire option", "Text question round"],
+    "terms": ["Agent skills configuration", "Triage role", "Decision map"],
     "invariants": [
       {
-        "name": "Structured choices preserve option wording and identity",
-        "modelRef": "OptionDescriptionsPreserved"
+        "name": "Installed routes preserve the selected tracker and domain destinations",
+        "modelRef": "RoutesPreserved"
       },
       {
-        "name": "Both client presentations retain the projected explanation",
-        "modelRef": "VisibleDescriptionsPreserved"
+        "name": "Configured triage and Wayfinder labels retain their approved names",
+        "modelRef": "RoleNamesPreserved"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0001-questionnaire-identities-and-wording.md",
+        "file": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
         "decision": "D1"
       }
     ],
     "controls": {
-      "matrix": ".astack/questionnaire-description-controls.json",
-      "criteria": ["QUESTIONNAIRE-DESCRIPTION"]
+      "matrix": ".astack/agent-skills-controls.json",
+      "criteria": ["AGENT-SKILLS-CONFIG"]
     }
   },
   "category": {
     "carrier": {
-      "kind": "pure"
+      "kind": "artifact",
+      "contract": "The installed instructions preserve the selected repository, document routes, triage role identities, domain destinations, and PR request policy."
     },
     "objects": [
       {
-        "name": "StoredQuestionsAndDefaults",
+        "name": "InstalledSetupDocuments",
         "link": {
-          "path": "packages/contracts/src/orchestrationV2.ts",
-          "symbol": "OrchestrationV2UserInputQuestion"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "documents"
         }
       },
       {
-        "name": "QuestionRoundOrNull",
+        "name": "ResolvedAgentSkills",
         "link": {
-          "path": "packages/shared/src/questionRound.ts",
-          "symbol": "QuestionRound"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "configuration"
         }
       }
     ],
     "arrows": [
       {
-        "name": "projectQuestionnaire",
-        "from": "StoredQuestionsAndDefaults",
-        "to": "QuestionRoundOrNull",
+        "name": "resolveAgentSkills",
+        "from": "InstalledSetupDocuments",
+        "to": "ResolvedAgentSkills",
         "link": {
-          "path": "packages/shared/src/questionRound.ts",
-          "symbol": "questionRoundFromRequest"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "resolveAgentSkills"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Structural equality of ordered question and option fields, preserving meaningful descriptions and submitted option identities.",
+    "equality": "Extensional equality of the repository, document sets, role map, Wayfinder labels, domain destinations, PR flag, and default decision record.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "This contract declares one changed arrow and no composition operator or composite."
+        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "This contract declares one changed arrow and no composition operator or composite."
+        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "This contract declares one changed arrow and no composition operator or composite."
+        "reason": "The contract declares one document interpretation arrow and no identity or composition operator."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The conversion is not a generic map over a type constructor."
+        "reason": "The document interpretation declares no generic map over a type constructor."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The conversion is not a generic map over a type constructor."
+        "reason": "The document interpretation declares no generic map over a type constructor."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The carrier is a pure domain projection, not Result or Promise<Result>."
+        "reason": "The carrier preserves artifacts and declares no Result or Promise<Result> operations."
       }
     ],
-    "typedWitness": "packages/shared/src/questionRound.test.ts"
+    "typedWitness": ".astack/validate-agent-skills.mjs"
   },
   "abstraction": {
-    "hides": "The interpretation of stored option labels, fallback descriptions, and server-assigned values as client choice data.",
+    "hides": "Extraction of the Agent skills block, tracker commands, triage role rows, and domain document references.",
     "callersKnow": [
-      "Request identity is separate from option wording.",
-      "The view model contains a label and an optional meaningful description."
+      "Tracker operations target the approved repository.",
+      "Triage roles retain their approved label names.",
+      "Domain exploration reaches the existing glossary and ADR layout."
     ],
-    "deletionTest": "Deleting the projection would duplicate stored-option interpretation in the web and mobile renderers.",
+    "deletionTest": "Deleting this control would remove executable checks that the instruction routes and role mapping match the selected contract data.",
     "alternatives": [
       {
-        "name": "Join descriptions into labels",
-        "rejectedBecause": "This mixes explanation with the existing choice label and its compact preview."
+        "name": "Rely on Markdown formatting alone",
+        "rejectedBecause": "Formatting cannot detect a tracker command pointed at a different repository or a changed role mapping."
       },
       {
-        "name": "Use text-round parsing",
-        "rejectedBecause": "Its first-sentence rule discards the structured explanation."
+        "name": "Adopt root domain filenames",
+        "rejectedBecause": "The repository already names its glossary and ADR layout."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "packages/shared/src/questionRound.ts",
-          "symbol": "questionRoundRequestQuestions"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "documents"
         },
-        "modelAction": "Store"
+        "modelAction": "Install"
       },
       {
         "concrete": {
-          "path": "packages/shared/src/questionRound.ts",
-          "symbol": "questionRoundFromRequest"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "pointers"
         },
-        "modelAction": "Project"
+        "modelAction": "Wire"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/chat/QuestionRoundSheet.tsx",
-          "symbol": "QuestionRoundSheet"
+          "path": ".astack/validate-agent-skills.mjs",
+          "symbol": "resolveAgentSkills"
         },
-        "modelAction": "RenderWeb"
-      },
-      {
-        "concrete": {
-          "path": "apps/mobile/src/features/threads/QuestionRoundCard.tsx",
-          "symbol": "QuestionRoundCard"
-        },
-        "modelAction": "RenderMobile"
+        "modelAction": "Resolve"
       }
     ],
     "omitted": [
-      "Request lifetimes and transport.",
-      "CSS, fonts, accessibility engines, and native view layout."
+      "GitHub permissions and API delivery.",
+      "Agent compliance and concurrent edits to the source documents.",
+      "CI scheduling and authorization."
     ]
   },
   "model": {
-    "module": ".astack/models/QuestionnaireDescriptions.tla",
-    "config": ".astack/models/QuestionnaireDescriptions.cfg",
+    "module": ".astack/models/AgentSkillsSetup.tla",
+    "config": ".astack/models/AgentSkillsSetup.cfg",
     "dependencies": [],
     "bounds": [
-      "One question and two option identities.",
-      "Two possible labels.",
-      "Absent, repeated-label, one-sentence, and multiline description values."
+      "One selected repository.",
+      "Three instruction document routes.",
+      "Five default triage roles.",
+      "Three existing domain destinations.",
+      "One disabled PR request flag.",
+      "Five approved Wayfinder label names.",
+      "One default decision-record section."
     ],
     "fairness": [],
-    "invariants": ["OptionDescriptionsPreserved", "VisibleDescriptionsPreserved"],
+    "invariants": ["RoutesPreserved", "RoleNamesPreserved"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/QuestionnaireDescriptions.tla",
-    "action": "Project",
-    "original": "IF stored[id].description = stored[id].label\n                           THEN \"\" ELSE stored[id].description",
-    "replacement": "\"\"",
-    "defect": "The projection discards every meaningful description, matching the reported defect.",
+    "file": ".astack/models/AgentSkillsSetup.tla",
+    "action": "Resolve",
+    "original": "labels' = [role \\in Roles |-> role]",
+    "replacement": "labels' = [role \\in Roles |-> IF role = \"ready-for-agent\" THEN \"ready-for-human\" ELSE role]",
+    "defect": "The installed role map sends agent-ready work to the human label.",
     "expect": {
       "kind": "invariant",
-      "name": "OptionDescriptionsPreserved"
+      "name": "RoleNamesPreserved"
     }
   },
   "limits": [
-    "The proof applies to this repair from the immutable prior PR head, not earlier implementation commits.",
-    "The model establishes bounded data-preservation claims under already-valid questionnaire inputs.",
-    "Implementation tests and typechecks establish separate correspondence. The model does not prove actual pixels or native accessibility.",
-    "Provider, cancellation, restart, and old-client compatibility claims remain outside this model."
+    "This proof covers the selected setup data and document-routing procedure at its fixed base.",
+    "The model checks readiness safety without proving eventual setup completion or concurrent filesystem behavior.",
+    "The executable document control checks actual files. A separate live readback checks GitHub label existence.",
+    "The contract does not prove that an agent follows the instructions or that external tracker operations succeed."
   ]
 }

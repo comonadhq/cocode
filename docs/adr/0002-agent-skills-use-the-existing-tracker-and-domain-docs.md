@@ -69,7 +69,7 @@ The [.astack/agent-skills-controls.json](../../.astack/agent-skills-controls.jso
 Run `node .astack/validate-agent-skills.mjs` to compare actual documents with the selected contract data.
 The CI lint job invokes the document control for every run.
 The control examines each GitHub command's repository and each domain target's existence.
-Run `astack check proof .astack/agent-skills-proof.json` for current formal evidence.
+Run `astack check proof` for current formal evidence.
 The model's negative control maps the agent role to the human label.
 
 That change must violate `RoleNamesPreserved`.
@@ -90,4 +90,4 @@ Maintainer review covers the operational guidance.
 
 Agent instructions have explicit routes for tracker, triage, and domain work.
 A tracker migration must update those routes and the selected contract data together.
-The setup control remains separate from application behavior and the existing questionnaire proof.
+The setup control remains separate from application behavior and the existing questionnaire models.
