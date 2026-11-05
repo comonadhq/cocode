@@ -7,7 +7,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
-import type { EnvironmentId } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "@cocode/contracts";
 import type { RelayClientPrincipal } from "@cocode/contracts/relay";
 import {
   AccountId,
@@ -93,7 +98,21 @@ const decodeScSuppressionId = Schema.decodeEffect(Sc.SuppressionId);
 const decodeUnknownScEntityRefArray = Schema.decodeUnknownEffect(Schema.Array(Sc.EntityRef));
 const decodeUnknownScSharedRecord = Schema.decodeUnknownEffect(Sc.SharedRecord);
 const decodeUnknownScWorkScope = Schema.decodeUnknownEffect(Sc.WorkScope);
-const decodeClaimPlanRefs = Schema.decodeEffect(Schema.Array(Tables.ClaimPlanRef));
+const PersistedRun = Schema.Struct({
+  accountId: Sc.AccountId,
+  runId: Sc.DayDreamRun.fields.runId,
+  purpose: Sc.DayDreamRun.fields.purpose,
+  dueKey: Sc.DayDreamRun.fields.dueKey,
+  state: Sc.DayDreamRun.fields.state,
+  joinedRequests: Sc.DayDreamRun.fields.joinedRequests,
+  claimEnvironmentId: Schema.NullOr(EnvironmentId),
+  claimCredentialId: Schema.NullOr(TrimmedNonEmptyString),
+  claimEpoch: NonNegativeInt,
+  claimPlanRefs: Schema.Array(Tables.ClaimPlanRef),
+  leaseExpiresAt: Schema.NullOr(IsoDateTime),
+  changedAt: Sc.AccountRevision,
+});
+const decodePersistedRun = Schema.decodeUnknownEffect(PersistedRun);
 const decodeUnknownScEnvironmentBindingViewArray = Schema.decodeUnknownEffect(
   Schema.Array(Sc.EnvironmentBindingView),
 );
@@ -1536,9 +1555,15 @@ const make = Effect.gen(function* () {
     yield* write.changed({ _tag: "deletion", deletionId: id });
     return { _tag: "deletion-accepted", deletionId: id, state: "active-store-removed" };
   });
+  const parseStoredRun = Effect.fn("relay.shared_context.parse_run")(
+    (row: unknown) => decodePersistedRun(row),
+    Effect.mapError(
+      (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-run", cause }),
+    ),
+  );
   const runView = Effect.fn("relay.shared_context.run_view")(function* (
     accountId: AccountId,
-    row: typeof Tables.relayScRuns.$inferSelect,
+    row: typeof PersistedRun.Type,
   ) {
     const inputs = yield* db
       .select()
@@ -1606,7 +1631,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(rows, parseStoredSuppression);
   });
   const runsFor = Effect.fn("relay.shared_context.runs")(function* (accountId: AccountId) {
-    return yield* db
+    const rows = yield* db
       .select()
       .from(Tables.relayScRuns)
       .where(eq(Tables.relayScRuns.accountId, accountId))
@@ -1616,6 +1641,7 @@ const make = Effect.gen(function* () {
           (cause) => new SharedContextLedgerPersistenceError({ operation: "read-runs", cause }),
         ),
       );
+    return yield* Effect.forEach(rows, parseStoredRun);
   });
   const runInputsFor = Effect.fn("relay.shared_context.run_inputs")(function* (
     accountId: AccountId,
@@ -1759,6 +1785,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(
           (cause) => new SharedContextLedgerPersistenceError({ operation: "create-run", cause }),
         ),
+        Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
       );
     const row = rows[0];
     if (row === undefined)
@@ -2117,6 +2144,7 @@ const make = Effect.gen(function* () {
               (cause) =>
                 new SharedContextLedgerPersistenceError({ operation: "hydrate-run", cause }),
             ),
+            Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
           );
         return rows[0] === undefined
           ? missing()
@@ -2327,7 +2355,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const runs = yield* db
-      .select()
+      .select({ runId: Tables.relayScRuns.runId })
       .from(Tables.relayScRuns)
       .where(eq(Tables.relayScRuns.accountId, accountId))
       .pipe(
@@ -2676,15 +2704,7 @@ const make = Effect.gen(function* () {
     )
       return rejected("integrity-mismatch");
     const inputs = yield* runInputsFor(write.accountId, run.runId);
-    const planBaseline = yield* decodeClaimPlanRefs(row.claimPlanRefs).pipe(
-      Effect.mapError(
-        (cause) =>
-          new SharedContextLedgerPersistenceError({
-            operation: "parse-claim-plan-baseline",
-            cause,
-          }),
-      ),
-    );
+    const planBaseline = row.claimPlanRefs;
     const known = new Set(inputs.map((input) => input.sourceUnitId));
     const outcomeIds = new Set(batch.outcomes.map((outcome) => outcome.input.sourceUnitId));
     if (
@@ -4182,6 +4202,7 @@ const make = Effect.gen(function* () {
             Effect.mapError(
               (cause) => new SharedContextLedgerPersistenceError({ operation: "query-run", cause }),
             ),
+            Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
           );
         return rows[0] === undefined
           ? { _tag: "not-found" }
@@ -5174,15 +5195,7 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
-            const baseline = yield* decodeClaimPlanRefs(row.claimPlanRefs).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new SharedContextLedgerPersistenceError({
-                    operation: "parse-held-plan-baseline",
-                    cause,
-                  }),
-              ),
-            );
+            const baseline = row.claimPlanRefs;
             const plans = yield* acceptedPlansFor(
               env.accountId,
               new Set(baseline.map((entry) => entry.sharedProjectId)),
@@ -5558,6 +5571,7 @@ const make = Effect.gen(function* () {
                 (cause) =>
                   new SharedContextLedgerPersistenceError({ operation: "claim-run", cause }),
               ),
+              Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
             );
           const claimedRow = updated[0];
           if (claimedRow === undefined)
@@ -5814,7 +5828,8 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
-          for (const run of runs.filter((run) => run.state._tag === "claimed")) {
+          const parsedRuns = yield* Effect.forEach(runs, parseStoredRun);
+          for (const run of parsedRuns.filter((run) => run.state._tag === "claimed")) {
             const pending = yield* db
               .select()
               .from(Tables.relayScRunInputs)

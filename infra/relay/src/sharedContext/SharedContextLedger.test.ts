@@ -864,6 +864,119 @@ const qualifiedLayer = SharedContextLedger.layer.pipe(
   ),
 );
 
+const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
+  name: string,
+) {
+  const fixture = yield* setupCapture(name);
+  yield* fixture.ledger.stageChunk(fixture.env, fixture.chunk);
+  yield* fixture.ledger.publish(
+    fixture.env,
+    publication({
+      idempotencyKey: "source",
+      batch: { _tag: "captured", items: [fixture.manifest] },
+    }),
+  );
+  yield* fixture.ledger.control(
+    fixture.actor,
+    control({
+      idempotencyKey: "routine",
+      command: {
+        _tag: "set-routine",
+        enabled: true,
+        schedule: { localTime: "02:00", timeZone: "UTC" },
+        profile: fixtureProfile,
+      },
+    }),
+  );
+  yield* fixture.ledger.control(
+    fixture.actor,
+    control({
+      idempotencyKey: "run",
+      command: { _tag: "request-run-now", purpose: "day-dream" },
+    }),
+  );
+  const claim = yield* fixture.ledger.claim(fixture.env, claimRequest);
+  if (claim._tag !== "claimed") throw new Error("Expected one qualified claimed input");
+  return { ...fixture, claim };
+});
+
+it.effect.each([
+  {
+    action: "disable",
+    name: "[control:sc-db-run-state-disable] rejects malformed stored run state before disabling routines",
+  },
+  {
+    action: "revoke",
+    name: "[control:sc-db-run-state-revoke] rejects malformed stored run state before revoking environments",
+  },
+] as const)("$name", ({ action }) =>
+  Effect.gen(function* () {
+    const db = yield* RelayDb.RelayDb;
+    for (const malformed of [false, true]) {
+      const f = yield* setupClaimedRun(`parse-run-${action}-${malformed ? "null" : "valid"}`);
+      const before = yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId });
+      if (malformed) {
+        yield* db
+          .update(Tables.relayScRuns)
+          .set({ state: sql`'null'::jsonb` })
+          .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      }
+      const operation =
+        action === "disable"
+          ? f.ledger.control(
+              f.actor,
+              control({
+                idempotencyKey: "disable",
+                command: {
+                  _tag: "set-routine",
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "UTC" },
+                  profile: fixtureProfile,
+                },
+              }),
+            )
+          : f.ledger.revokeEnvironment({
+              accountId: f.actor.accountId,
+              environmentId: f.env.environmentId,
+            });
+      if (malformed) {
+        const failure = yield* Effect.flip(operation);
+        expect(failure._tag).toBe("SharedContextLedgerPersistenceError");
+        if (failure._tag !== "SharedContextLedgerPersistenceError")
+          throw new Error("Expected stored run parsing failure");
+        expect(failure.operation).toBe("parse-run");
+        yield* db
+          .update(Tables.relayScRuns)
+          .set({ state: f.claim.run.state })
+          .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+        expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId })).toEqual(
+          before,
+        );
+        const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+        if (overview._tag !== "overview") throw new Error("Expected preserved account state");
+        expect({
+          enabled: overview.overview.controls.routine.enabled,
+          links: overview.overview.links.map((link) => link.state),
+        }).toEqual({ enabled: true, links: ["active"] });
+      } else {
+        yield* operation;
+        const result = yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId });
+        if (result._tag !== "run") throw new Error("Expected cancelled valid run");
+        expect({ state: result.run.state, outcomes: result.run.inputOutcomes }).toEqual({
+          state: { _tag: "cancelled", remainingInputs: 1 },
+          outcomes: [
+            {
+              input: { sourceUnitId: f.manifest.sourceUnitId },
+              outcome: "cancelled",
+              reason: action === "disable" ? "disabled" : "link-revoked",
+            },
+          ],
+        });
+      }
+    }
+  }).pipe(Effect.provide(qualifiedLayer)),
+);
+
 it.effect(
   "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection] [control:sc-db-suppression-before-use]",
   () =>
