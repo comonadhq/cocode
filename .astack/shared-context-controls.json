@@ -110,7 +110,8 @@
         "sc-acp-pretruncate",
         "sc-terminal-pretruncate",
         "sc-terminal-capture-failure",
-        "sc-codex-pretruncate-multifile"
+        "sc-codex-pretruncate-multifile",
+        "int-capture-persisted-after-batch"
       ]
     },
     {
@@ -284,7 +285,8 @@
         "sc-brief-session-and-switch",
         "sc-brief-service-delivery",
         "sc-fresh-no-generation",
-        "sc-scope-retrieval-current"
+        "sc-scope-retrieval-current",
+        "int-fresh-shared-context"
       ]
     },
     {
@@ -292,7 +294,8 @@
       "controls": [
         "sc-fresh-no-generation",
         "sc-fresh-retrieval-recent-bound",
-        "sc-fresh-live-capture"
+        "sc-fresh-live-capture",
+        "int-fresh-shared-context"
       ]
     },
     {
@@ -358,7 +361,8 @@
         "sc-binding-observation-order",
         "sc-cursor-commit-order",
         "sc-cursor-store-atomic-apply",
-        "sc-cursor-atomic-apply"
+        "sc-cursor-atomic-apply",
+        "int-capture-persisted-after-batch"
       ]
     },
     {

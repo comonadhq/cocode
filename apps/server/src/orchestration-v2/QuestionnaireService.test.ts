@@ -21,7 +21,7 @@ import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 import * as Deferred from "effect/Deferred";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
-import { McpServer, Toolkit } from "effect/ai";
+import { Toolkit } from "effect/ai";
 
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -338,256 +338,261 @@ it.layer(layer)("waiting questionnaire service", (it) => {
   );
 });
 
-it.live("returns the committed answer over the authenticated MCP HTTP call", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { orchestrator, service, caller } = yield* makeCaller("http");
-      const { threadId } = caller;
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`${threadId}:start`),
-        threadId,
-        messageId: MessageId.make(`${threadId}:message`),
-        text: "Wait for a decision.",
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-        dispatchMode: { type: "start_immediately" },
-      });
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const toolkit = Toolkit.make(OrchestratorToolkit.tools.ask_questions);
-      const registration = McpHttpServer.toolkitRegistration(
-        toolkit,
-        McpToolAccess.toLayer(toolkit, { ask_questions: OrchestratorHandlers.askQuestions }),
-      ).pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(Layer.succeed(QuestionnaireService.QuestionnaireService, service)),
-        Layer.provide(Layer.succeed(ThreadManagement.ThreadManagementService, threads)),
-      );
-      const scope: McpInvocationContext.McpThreadInvocationScope = {
-        environmentId: EnvironmentId.make("questionnaire-test-environment"),
-        requestNamespace: caller.credentialId,
-        thread: {
+it.live(
+  "returns committed answers and cancels only the owning MCP call [control:int-questionnaire-cancellation-owner]",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { orchestrator, service, caller } = yield* makeCaller("http");
+        const { threadId } = caller;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:start`),
           threadId,
-          providerSessionId: caller.credentialId,
-          providerInstanceId: caller.providerInstanceId,
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration"]),
-        issuedAt: 1,
-      };
-      const transport = Layer.merge(registration, McpHttpServer.layerMcpTransport).pipe(
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) =>
-              Effect.succeed(token === "questionnaire-test-token" ? scope : undefined),
-          }),
-        ),
-      );
-      yield* HttpRouter.serve(transport, { disableListenLog: true, disableLogger: true }).pipe(
-        Layer.build,
-      );
-      const http = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.mapRequest(HttpClientRequest.bearerToken("questionnaire-test-token")),
-      );
-      const initialize = Effect.fn("questionnaireTest.initialize")(function* () {
-        const initialized = yield* http.post("/mcp", {
-          headers: { accept: "application/json, text/event-stream" },
-          body: HttpBody.text(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "initialize",
-              params: {
-                protocolVersion: "2025-06-18",
-                capabilities: {},
-                clientInfo: { name: "questionnaire-test", version: "1" },
-              },
-            }),
-            "application/json",
-          ),
+          messageId: MessageId.make(`${threadId}:message`),
+          text: "Wait for a decision.",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
         });
-        const sessionId = initialized.headers["mcp-session-id"];
-        if (sessionId === undefined)
-          return yield* Effect.die("MCP initialization returned no session.");
-        assert.equal(initialized.status, 200);
-        yield* initialized.text;
-        return sessionId;
-      });
-      const sessionId = yield* initialize();
-      const post = Effect.fn("questionnaireTest.postMcp")(function* (
-        payload: Readonly<Record<string, unknown>>,
-        targetSessionId = sessionId,
-      ) {
-        const response = yield* http.post("/mcp", {
-          headers: {
-            accept: "application/json, text/event-stream",
-            "mcp-session-id": targetSessionId,
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const toolkit = Toolkit.make(OrchestratorToolkit.tools.ask_questions);
+        const registration = McpHttpServer.toolkitRegistration(
+          toolkit,
+          McpToolAccess.toLayer(toolkit, { ask_questions: OrchestratorHandlers.askQuestions }),
+        ).pipe(
+          Layer.provide(Layer.succeed(QuestionnaireService.QuestionnaireService, service)),
+          Layer.provide(Layer.succeed(ThreadManagement.ThreadManagementService, threads)),
+        );
+        const scope: McpInvocationContext.McpThreadInvocationScope = {
+          environmentId: EnvironmentId.make("questionnaire-test-environment"),
+          requestNamespace: caller.credentialId,
+          thread: {
+            threadId,
+            providerSessionId: caller.credentialId,
+            providerInstanceId: caller.providerInstanceId,
           },
-          body: HttpBody.text(JSON.stringify(payload), "application/json"),
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        const transport = McpHttpServer.layerMcpTransport(registration).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) =>
+                Effect.succeed(token === "questionnaire-test-token" ? scope : undefined),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(transport, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const http = (yield* HttpClient.HttpClient).pipe(
+          HttpClient.mapRequest(HttpClientRequest.bearerToken("questionnaire-test-token")),
+        );
+        const initialize = Effect.fn("questionnaireTest.initialize")(function* () {
+          const initialized = yield* http.post("/mcp", {
+            headers: { accept: "application/json, text/event-stream" },
+            body: HttpBody.text(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                  protocolVersion: "2025-06-18",
+                  capabilities: {},
+                  clientInfo: { name: "questionnaire-test", version: "1" },
+                },
+              }),
+              "application/json",
+            ),
+          });
+          const sessionId = initialized.headers["mcp-session-id"];
+          if (sessionId === undefined)
+            return yield* Effect.die("MCP initialization returned no session.");
+          assert.equal(initialized.status, 200);
+          yield* initialized.text;
+          return sessionId;
         });
-        return yield* response.text;
-      });
-      const beforeAsk = yield* orchestrator.getThreadEventSequence(threadId);
-      const call = yield* post({
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: { name: "ask_questions", arguments: input },
-      }).pipe(Effect.forkChild({ startImmediately: true }));
-      const question = yield* Effect.raceFirst(
-        nextRequest(threadId, beforeAsk),
-        Fiber.join(call).pipe(
-          Effect.flatMap((response) =>
-            Effect.die(`MCP call returned before opening its question: ${response}`),
+        const sessionId = yield* initialize();
+        const post = Effect.fn("questionnaireTest.postMcp")(function* (
+          payload: Readonly<Record<string, unknown>>,
+          targetSessionId = sessionId,
+        ) {
+          const response = yield* http.post("/mcp", {
+            headers: {
+              accept: "application/json, text/event-stream",
+              "mcp-session-id": targetSessionId,
+            },
+            body: HttpBody.text(JSON.stringify(payload), "application/json"),
+          });
+          return yield* response.text;
+        });
+        const beforeAsk = yield* orchestrator.getThreadEventSequence(threadId);
+        const call = yield* post({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "ask_questions", arguments: input },
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        const question = yield* Effect.raceFirst(
+          nextRequest(threadId, beforeAsk),
+          Fiber.join(call).pipe(
+            Effect.flatMap((response) =>
+              Effect.die(`MCP call returned before opening its question: ${response}`),
+            ),
           ),
-        ),
-      );
-      yield* orchestrator.dispatch({
-        type: "runtime-request.respond",
-        commandId: CommandId.make(`${question.id}:http-answer`),
-        threadId,
-        requestId: question.id,
-        questionnaireAnswer: {
-          answers: { Q1: { kind: "own", text: "a" } },
-          defaultsAccepted: true,
-        },
-      });
-      const responseText = yield* Fiber.join(call);
-      assert.deepEqual(
-        (yield* decodeQuestionnaireRpc(rpcBody(responseText))).result.structuredContent,
-        {
-          status: "answered",
+        );
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${question.id}:http-answer`),
+          threadId,
           requestId: question.id,
-          answers: [
-            { questionId: "Q1", question: "Which scope?", answer: { kind: "own", text: "a" } },
-          ],
-          acceptedDefaults: ["Keep the draft."],
-        },
-      );
-      const cancelledCall = yield* post({
-        jsonrpc: "2.0",
-        id: 3,
-        method: "tools/call",
-        params: { name: "ask_questions", arguments: input },
-      }).pipe(Effect.forkChild({ startImmediately: true }));
-      const cancelledRequest = yield* Effect.raceFirst(
-        nextRequest(threadId, question.sequence),
-        Fiber.join(cancelledCall).pipe(
-          Effect.flatMap((response) =>
-            Effect.die(`A new call adopted a prior answer: ${response}`),
-          ),
-        ),
-      );
-      assert.notEqual(cancelledRequest.id, question.id);
-      const otherSession = yield* initialize();
-      assert.notEqual(otherSession, sessionId);
-      const otherCall = yield* post(
-        {
+          questionnaireAnswer: {
+            answers: { Q1: { kind: "own", text: "a" } },
+            defaultsAccepted: true,
+          },
+        });
+        const responseText = yield* Fiber.join(call);
+        assert.deepEqual(
+          (yield* decodeQuestionnaireRpc(rpcBody(responseText))).result.structuredContent,
+          {
+            status: "answered",
+            requestId: question.id,
+            answers: [
+              { questionId: "Q1", question: "Which scope?", answer: { kind: "own", text: "a" } },
+            ],
+            acceptedDefaults: ["Keep the draft."],
+          },
+        );
+        const cancelledCall = yield* post({
           jsonrpc: "2.0",
           id: 3,
           method: "tools/call",
           params: { name: "ask_questions", arguments: input },
-        },
-        otherSession,
-      ).pipe(Effect.forkChild({ startImmediately: true }));
-      const otherRequest = yield* Effect.raceFirst(
-        nextRequest(threadId, cancelledRequest.sequence),
-        Fiber.join(otherCall).pipe(
-          Effect.flatMap((response) =>
-            Effect.die(`MCP sessions shared a request binding: ${response}`),
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        const cancelledRequest = yield* Effect.raceFirst(
+          nextRequest(threadId, question.sequence),
+          Fiber.join(cancelledCall).pipe(
+            Effect.flatMap((response) =>
+              Effect.die(`A new call adopted a prior answer: ${response}`),
+            ),
           ),
-        ),
-      );
-      assert.notEqual(otherRequest.id, cancelledRequest.id);
-      yield* post(
-        { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 3 } },
-        otherSession,
-      );
-      yield* orchestrator
-        .streamStoredEventsFrom({ threadId, afterSequence: otherRequest.sequence })
-        .pipe(
-          Stream.filter(
-            (stored) =>
-              stored.event.type === "runtime-request.updated" &&
-              stored.event.payload.id === otherRequest.id &&
-              stored.event.payload.status === "cancelled",
-          ),
-          Stream.runHead,
         );
-      yield* Fiber.interrupt(otherCall);
-      assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
-          (request) => request.id === cancelledRequest.id,
-        )?.status,
-        "pending",
-      );
-      yield* post({
-        jsonrpc: "2.0",
-        method: "notifications/cancelled",
-        params: { requestId: 3, reason: "Stop this question." },
-      });
-      yield* orchestrator
-        .streamStoredEventsFrom({ threadId, afterSequence: cancelledRequest.sequence })
-        .pipe(
-          Stream.filter(
-            (stored) =>
-              stored.event.type === "runtime-request.updated" &&
-              stored.event.payload.id === cancelledRequest.id &&
-              stored.event.payload.status === "cancelled",
+        assert.notEqual(cancelledRequest.id, question.id);
+        const otherSession = yield* initialize();
+        assert.notEqual(otherSession, sessionId);
+        const otherCall = yield* post(
+          {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: { name: "ask_questions", arguments: input },
+          },
+          otherSession,
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        const otherRequest = yield* Effect.raceFirst(
+          nextRequest(threadId, cancelledRequest.sequence),
+          Fiber.join(otherCall).pipe(
+            Effect.flatMap((response) =>
+              Effect.die(`MCP sessions shared a request binding: ${response}`),
+            ),
           ),
-          Stream.runHead,
         );
-      yield* Fiber.interrupt(cancelledCall);
-      const history = yield* orchestrator.getThreadProjection(threadId);
-      assert.equal(
-        history.runtimeRequests.find((request) => request.id === question.id)?.status,
-        "resolved",
-      );
-      assert.equal(
-        history.runtimeRequests.find((request) => request.id === cancelledRequest.id)
-          ?.questionnaireAnswer,
-        undefined,
-      );
-      const beforeDrop = yield* orchestrator.getThreadEventSequence(threadId);
-      const droppedCall = yield* post({
-        jsonrpc: "2.0",
-        id: 4,
-        method: "tools/call",
-        params: { name: "ask_questions", arguments: input },
-      }).pipe(Effect.forkChild({ startImmediately: true }));
-      const droppedRequest = yield* Effect.raceFirst(
-        nextRequest(threadId, beforeDrop),
-        Fiber.join(droppedCall).pipe(
-          Effect.flatMap((response) =>
-            Effect.die(`The call returned before its socket was dropped: ${response}`),
-          ),
-        ),
-      );
-      yield* Fiber.interrupt(droppedCall);
-      const ping: unknown = JSON.parse(
-        rpcBody(yield* post({ jsonrpc: "2.0", id: 5, method: "ping" })),
-      );
-      assert.deepEqual(ping, { jsonrpc: "2.0", id: 5, result: {} });
-      assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
-          (request) => request.id === droppedRequest.id,
-        )?.status,
-        "pending",
-      );
-      yield* post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 4 } });
-      yield* orchestrator
-        .streamStoredEventsFrom({ threadId, afterSequence: droppedRequest.sequence })
-        .pipe(
-          Stream.filter(
-            (stored) =>
-              stored.event.type === "runtime-request.updated" &&
-              stored.event.payload.id === droppedRequest.id &&
-              stored.event.payload.status === "cancelled",
-          ),
-          Stream.runHead,
+        assert.notEqual(otherRequest.id, cancelledRequest.id);
+        yield* post(
+          { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 3 } },
+          otherSession,
         );
-    }),
-  ).pipe(Effect.provide(Layer.merge(layer, NodeHttpServer.layerTest))),
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, afterSequence: otherRequest.sequence })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "runtime-request.updated" &&
+                stored.event.payload.id === otherRequest.id &&
+                stored.event.payload.status === "cancelled",
+            ),
+            Stream.runHead,
+          );
+        yield* Fiber.interrupt(otherCall);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (request) => request.id === cancelledRequest.id,
+          )?.status,
+          "pending",
+        );
+        yield* post({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: 3, reason: "Stop this question." },
+        });
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, afterSequence: cancelledRequest.sequence })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "runtime-request.updated" &&
+                stored.event.payload.id === cancelledRequest.id &&
+                stored.event.payload.status === "cancelled",
+            ),
+            Stream.runHead,
+          );
+        yield* Fiber.interrupt(cancelledCall);
+        const history = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(
+          history.runtimeRequests.find((request) => request.id === question.id)?.status,
+          "resolved",
+        );
+        assert.equal(
+          history.runtimeRequests.find((request) => request.id === cancelledRequest.id)
+            ?.questionnaireAnswer,
+          undefined,
+        );
+        const beforeDrop = yield* orchestrator.getThreadEventSequence(threadId);
+        const droppedCall = yield* post({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "ask_questions", arguments: input },
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        const droppedRequest = yield* Effect.raceFirst(
+          nextRequest(threadId, beforeDrop),
+          Fiber.join(droppedCall).pipe(
+            Effect.flatMap((response) =>
+              Effect.die(`The call returned before its socket was dropped: ${response}`),
+            ),
+          ),
+        );
+        yield* Fiber.interrupt(droppedCall);
+        const ping: unknown = JSON.parse(
+          rpcBody(yield* post({ jsonrpc: "2.0", id: 5, method: "ping" })),
+        );
+        assert.deepEqual(ping, { jsonrpc: "2.0", id: 5, result: {} });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+            (request) => request.id === droppedRequest.id,
+          )?.status,
+          "pending",
+        );
+        yield* post({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: 4 },
+        });
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, afterSequence: droppedRequest.sequence })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "runtime-request.updated" &&
+                stored.event.payload.id === droppedRequest.id &&
+                stored.event.payload.status === "cancelled",
+            ),
+            Stream.runHead,
+          );
+      }),
+    ).pipe(Effect.provide(Layer.merge(layer, NodeHttpServer.layerTest))),
 );

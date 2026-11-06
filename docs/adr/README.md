@@ -5,3 +5,4 @@
 | [0001](./0001-questionnaire-identities-and-wording.md)                    | Questionnaire identities stay separate from option wording | Accepted |
 | [0002](./0002-agent-skills-use-the-existing-tracker-and-domain-docs.md)   | Agent skills use the existing tracker and domain documents | Accepted |
 | [0003](./0003-shared-context-uses-account-authority-through-the-relay.md) | Shared context uses account authority through the relay    | Accepted |
+| [0004](./0004-upstream-integration-preserves-fork-contracts.md)           | The upstream integration preserves fork contracts          | Accepted |

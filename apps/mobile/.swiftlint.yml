@@ -1,10 +1,10 @@
 included:
   - ios/CoCode
   - modules/cocode-composer-editor/ios
-  - modules/cocode-highlights/ios
   - modules/cocode-native-controls/ios
   - modules/cocode-terminal/ios
   - modules/cocode-review-diff/ios
+  - modules/cocode-voice-transcription/ios
 
 excluded:
   - ios/Pods

@@ -9,7 +9,9 @@ import {
   ThreadId,
   EventId,
   MessageId,
+  TurnItemId,
   OrchestrationV2AppThread,
+  OrchestrationV2DomainEventJson,
 } from "@cocode/contracts";
 import {
   AccountId,
@@ -26,11 +28,13 @@ import {
 import { assemble, decide } from "@cocode/shared/sharedContext/authority";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Result from "effect/Result";
 import * as DateTime from "effect/DateTime";
+import * as Stream from "effect/Stream";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
@@ -52,6 +56,9 @@ const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const receiptRef = Schema.decodeSync(RecordRef)({ recordId: "old-memory", revision: 1 });
 const decodeCandidate = Schema.decodeUnknownSync(ModelCandidate);
+const decodeCapturedEvent = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2DomainEventJson),
+);
 const testLayer = Layer.mergeAll(
   SharedContextStore.layer,
   EventStore.layer,
@@ -187,10 +194,10 @@ it.effect(
 );
 
 it.effect(
-  "commits source headers with events and never promotes provider-copied user roles [control:sc-source-committed-header]",
+  "commits source headers with events and captures original batched output [control:sc-source-committed-header] [control:int-capture-persisted-after-batch]",
   () =>
     Effect.gen(function* () {
-      yield* initialize;
+      const store = yield* initialize;
       const sink = yield* EventSink.EventSinkV2;
       const events = yield* EventStore.EventStoreV2;
       const sql = yield* SqlClient.SqlClient;
@@ -260,13 +267,84 @@ it.effect(
       expect(ownerHeader?.sourceClass).toBe("owner-input");
       expect(ownerHeader?.workScope?.branch).toBe("feature/host");
       expect((yield* readCaptureHeader(native.sequence))?.sourceClass).toBe("imported-artifact");
+      const output = "complete command output\n" + "x".repeat(65_536) + "\n尾";
+      const wireRead = yield* sink
+        .stream({
+          afterSequence: native.sequence,
+          eventType: "turn-item.updated",
+          bounded: true,
+        })
+        .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+      const [stored] = yield* sink.withProviderBatch(
+        sink.write({
+          events: [
+            {
+              id: EventId.make("batched-command-output"),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                type: "command_execution",
+                id: TurnItemId.make("batched-command-output"),
+                threadId,
+                runId: null,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "completed",
+                title: "Command",
+                input: "read source",
+                output,
+                exitCode: 0,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        }),
+      );
+      const [wire] = yield* Fiber.join(wireRead);
+      if (
+        stored === undefined ||
+        wire?.event.type !== "turn-item.updated" ||
+        wire.event.payload.type !== "command_execution"
+      )
+        throw new Error("Expected persisted and projected command output.");
+      expect(wire.event.payload.output).toBeUndefined();
+      expect(wire.event.payload.outputOmitted).toBe(true);
+      expect(yield* captureOnce).toEqual({
+        kind: "captured",
+        throughSequence: stored.sequence,
+        units: 3,
+      });
+      const pending = yield* store.pendingUploads({
+        accountId,
+        limit: 10,
+      });
+      const archived = pending.find(
+        (unit) => unit.manifest.sourceClass === "repository-observation",
+      );
+      if (archived === undefined) throw new Error("Expected captured command output.");
+      const captured = yield* decodeCapturedEvent(
+        new TextDecoder().decode(
+          Uint8Array.from(archived.chunks.flatMap((chunk) => [...chunk.bytes])),
+        ),
+      );
+      if (captured.type !== "turn-item.updated" || captured.payload.type !== "command_execution")
+        throw new Error("Expected the original captured command event.");
+      expect(captured.payload.output).toBe(output);
+      expect(yield* store.captureCursor).toBe(stored.sequence);
       const before = yield* events.latestSequence();
       yield* sql`CREATE TEMP TRIGGER reject_capture_header BEFORE INSERT ON shared_context_capture_headers BEGIN SELECT RAISE(ABORT, 'capture fixture'); END`;
       const failed = yield* Effect.flip(sink.write({ events: [message("rolled-back-source")] }));
       expect(failed._tag).toBe("EventSinkWriteError");
       expect(yield* events.latestSequence()).toBe(before);
       expect(yield* readCaptureHeader(before + 1)).toBeNull();
-    }).pipe(Effect.provide(testLayer)),
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
 );
 
 it.effect(

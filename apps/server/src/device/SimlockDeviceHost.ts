@@ -11,6 +11,7 @@ import {
   DeviceOperationError,
   type DevicePlatform,
   type DevicePlatformAvailability,
+  type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
@@ -28,8 +29,10 @@ import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } fr
 import * as HostProcess from "@cocode/shared/HostProcess";
 import type { NodeRuntimeUnavailableError } from "@cocode/shared/nodeRuntime";
 
+import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { writeAgentDeviceConfig } from "./AgentDeviceTarget.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 
@@ -75,6 +78,7 @@ interface Lease {
   readonly dir: string;
   readonly configPath: string;
   readonly installDirectory: string;
+  readonly token: string;
 }
 
 const catalogId = (platform: DevicePlatform, model: string) => `simlock:${platform}:${model}`;
@@ -106,22 +110,22 @@ export const machineSimlockToken = (environment: NodeJS.ProcessEnv) => {
   return URL.canParse(gatewayUrl) ? { gatewayUrl, agentToken } : null;
 };
 
-/**
- * The saved token, else this machine's agent-device token; each only for the gateway it belongs to,
- * so a URL being edited never receives either.
- */
-export const resolveSimlockToken = (
+export const resolveSimlockToken = Effect.fn("SimlockDeviceHost.resolveToken")(function* (
+  secrets: SecretResolver.SecretResolver["Service"],
   gatewayUrl: string,
-  saved: { readonly gatewayUrl: string; readonly agentToken: string } | undefined,
+  saved: { readonly gatewayUrl: string; readonly agentToken: SettingsSecretValue } | undefined,
   environment: NodeJS.ProcessEnv,
-) => {
+) {
   if (saved?.agentToken && sameOrigin(saved.gatewayUrl, gatewayUrl))
-    return { agentToken: saved.agentToken, source: "settings" as const };
+    return {
+      agentToken: yield* requireSettingsSecret(secrets, saved.agentToken),
+      source: "settings" as const,
+    };
   const machine = machineSimlockToken(environment);
   return machine && sameOrigin(machine.gatewayUrl, gatewayUrl)
     ? { agentToken: machine.agentToken, source: "env" as const }
     : null;
-};
+});
 
 /** What went wrong talking to a gateway, without the gateway's own text. */
 export const describeGatewayFailure = (cause: unknown, gatewayUrl: string, tokenOwner: string) => {
@@ -181,9 +185,9 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   const server = yield* ServerConfig.ServerConfig;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const environment = yield* HostProcess.Environment;
+  const secrets = yield* SecretResolver.SecretResolver;
   const hostId = config.id;
   const gateway = config.gatewayUrl.replace(/\/$/, "");
-  const agentToken = resolveSimlockToken(config.gatewayUrl, config, environment)?.agentToken ?? "";
   const agentDeviceUrl = `${gateway}/v1/agent-device`;
   const hostDir = path.join(server.stateDir, "device", "simlock", hostId);
   const leases = new Map<string, Lease>();
@@ -209,7 +213,17 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       ...(cause === undefined ? {} : { cause }),
     });
 
+  const currentToken = resolveSimlockToken(secrets, config.gatewayUrl, config, environment).pipe(
+    Effect.mapError((error) => unavailable(error.message, error)),
+    Effect.flatMap((token) =>
+      token
+        ? Effect.succeed(token.agentToken)
+        : Effect.fail(unavailable(`Add an agent token for ${config.label} in Settings.`)),
+    ),
+  );
+
   const request = (
+    agentToken: string,
     method: "GET" | "POST" | "DELETE",
     route: string,
     body?: Readonly<Record<string, unknown>>,
@@ -284,10 +298,8 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   const fetchCatalog = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (catalog && now - catalog.at < CATALOG_TTL_MS) return catalog.devices;
-    if (!agentToken) {
-      return yield* unavailable(`Add an agent token for ${config.label} in Settings.`);
-    }
-    const decoded = yield* request("GET", "/v1/catalog").pipe(
+    const agentToken = yield* currentToken;
+    const decoded = yield* request(agentToken, "GET", "/v1/catalog").pipe(
       Effect.flatMap(decodeCatalog),
       Effect.mapError((cause) =>
         unavailable(describeGatewayFailure(cause, gateway, config.label), cause),
@@ -357,7 +369,9 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   /** Ends the lease through its session, or over HTTP when the session is gone. */
   const release = Effect.fn("SimlockDeviceHost.release")(function* (lease: Lease) {
     yield* agentDevice(lease, ["close"]).pipe(
-      Effect.catch(() => request("DELETE", `/v1/leases/${encodeURIComponent(lease.leaseId)}`)),
+      Effect.catch(() =>
+        request(lease.token, "DELETE", `/v1/leases/${encodeURIComponent(lease.leaseId)}`),
+      ),
       Effect.tapError((cause) =>
         Effect.logWarning("Could not release Simlock lease", { leaseId: lease.leaseId, cause }),
       ),
@@ -376,6 +390,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       yield* Effect.sleep(Duration.millis(Math.min(left, Duration.toMillis(RENEW_INTERVAL))));
       if ((yield* Clock.currentTimeMillis) >= deadline) break;
       const renewed = yield* request(
+        lease.token,
         "POST",
         `/v1/leases/${encodeURIComponent(lease.leaseId)}/renew`,
         { ttlMs: LEASE_TTL_MS },
@@ -429,6 +444,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     const session = `cocode-${suffix}`;
     const dir = path.join(hostDir, suffix);
     const configPath = path.join(dir, "agent-device.json");
+    const agentToken = yield* currentToken;
     yield* writeAgentDeviceConfig(configPath, {
       baseUrl: agentDeviceUrl,
       token: agentToken,
@@ -465,6 +481,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
         dir,
         configPath,
         installDirectory,
+        token: agentToken,
       };
       if (stops !== stopsAtOpen)
         return yield* unavailable("Device support stopped while the device was opening.");
@@ -557,7 +574,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
         onSome: (lease) =>
           Effect.succeed({
             baseUrl: agentDeviceUrl,
-            token: agentToken,
+            token: lease.token,
             agentDeviceId: null,
             session: lease.session,
             stateDir: lease.dir,
@@ -588,7 +605,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       if (!lease) return null;
       return {
         url: `${gateway}/v1/leases/${encodeURIComponent(lease.leaseId)}/${stream ? "stream" : "input"}`,
-        headers: { authorization: `Bearer ${agentToken}` },
+        headers: { authorization: `Bearer ${lease.token}` },
         protocols: [],
       };
     });

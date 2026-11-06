@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { type AuthSessionId, EnvironmentId } from "@cocode/contracts";
 import {
   RelayMcpClientsPublishProofPayload,
@@ -23,7 +24,7 @@ import {
   RELAY_ISSUER_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
-import { getOrCreateEnvironmentKeyPairFromSecretStore } from "../cloud/environmentKeys.ts";
+import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -41,9 +42,6 @@ interface Publication {
 
 const decodePublishRequest = Schema.decodeUnknownSync(
   Schema.fromJsonString(RelayMcpClientsPublishRequest),
-);
-const decodeProof = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(RelayMcpClientsPublishProofPayload),
 );
 
 const relayFetch = (publications: Queue.Queue<Publication>): typeof globalThis.fetch =>
@@ -93,6 +91,7 @@ const layerMirror = <E, R>(secrets: Layer.Layer<ServerSecretStore.ServerSecretSt
   McpClientMirror.layer.pipe(
     Layer.provideMerge(McpClients.layer),
     Layer.provideMerge(EnvironmentAuth.layer),
+    Layer.provideMerge(EnvironmentKeys.layer),
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provideMerge(secrets),
     Layer.provide(ServerEnvironment.layerIdentity),
@@ -158,19 +157,16 @@ const takeSnapshot = Effect.fn("test.takeSnapshot")(function* (
     url: `${RELAY_URL}/v1/environments/${ENVIRONMENT_ID}/mcp-clients`,
     authorization: "Bearer environment-credential",
   });
-  const { publicKey } = yield* getOrCreateEnvironmentKeyPairFromSecretStore(
+  const { publicKey } = yield* EnvironmentKeys.getOrCreateEnvironmentKeyPairFromSecretStore(
     yield* ServerSecretStore.ServerSecretStore,
   );
-  const now = yield* DateTime.now;
-  const claims = yield* verifyRelayJwt({
+  const proof = yield* verifyRelayJwt(Schema.toCodecJson(RelayMcpClientsPublishProofPayload), {
     publicKey,
     token: publication.proof,
     typ: RELAY_MCP_CLIENTS_PUBLISH_TYP,
     issuer: `cocode-env:${ENVIRONMENT_ID}`,
     audience: RELAY_URL,
-    nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
   });
-  const proof = yield* decodeProof(claims);
   expect({ sub: proof.sub, environmentId: proof.environmentId }).toEqual({
     sub: ENVIRONMENT_ID,
     environmentId: ENVIRONMENT_ID,
@@ -178,7 +174,7 @@ const takeSnapshot = Effect.fn("test.takeSnapshot")(function* (
   return proof.snapshot;
 });
 
-it.layer(NodeServices.layer)("McpClientMirror.layer", (it) => {
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("McpClientMirror.layer", (it) => {
   it.effect("publishes at start and again each hour when nothing changed", () =>
     withRelay(ServerSecretStore.layer, (publications) =>
       Effect.gen(function* () {

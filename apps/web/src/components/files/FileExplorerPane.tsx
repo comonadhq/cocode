@@ -12,15 +12,26 @@ const FILE_CONTENT_MIN_WIDTH = 256;
 export function FileExplorerPane({
   resizable,
   children,
+  storageKey = "cocode.fileExplorerWidth",
+  defaultWidth = 256,
+  defaultWidthFraction,
+  minWidth = MIN_WIDTH,
+  resizeLabel = "Resize file explorer",
 }: {
   resizable: boolean;
   children: ReactNode;
+  storageKey?: string;
+  defaultWidth?: number;
+  defaultWidthFraction?: number;
+  minWidth?: number;
+  resizeLabel?: string;
 }) {
   const [maxWidth, setMaxWidth] = useState(MAX_WIDTH);
+  const [responsiveDefaultWidth, setResponsiveDefaultWidth] = useState(defaultWidth);
   const { width, setWidth, handlers } = useResizableWidth({
-    storageKey: "cocode.fileExplorerWidth",
-    defaultWidth: 256,
-    minWidth: MIN_WIDTH,
+    storageKey,
+    defaultWidth: responsiveDefaultWidth,
+    minWidth,
     maxWidth,
     edge: "left",
   });
@@ -30,10 +41,18 @@ export function FileExplorerPane({
       ref={(host) => {
         const row = host?.parentElement;
         if (!row || !resizable) return;
-        const measure = () =>
-          setMaxWidth(
-            Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, row.clientWidth - FILE_CONTENT_MIN_WIDTH)),
+        const measure = () => {
+          const initialWidth = Math.max(
+            minWidth,
+            Math.min(defaultWidth, row.clientWidth * (defaultWidthFraction ?? 1)),
           );
+          const availableWidth = Math.max(
+            row.clientWidth - FILE_CONTENT_MIN_WIDTH,
+            defaultWidthFraction === undefined ? minWidth : initialWidth,
+          );
+          setMaxWidth(Math.max(minWidth, Math.min(MAX_WIDTH, availableWidth)));
+          setResponsiveDefaultWidth(initialWidth);
+        };
         measure();
         return observeResize(row, measure);
       }}
@@ -54,10 +73,10 @@ export function FileExplorerPane({
       {resizable ? (
         <RightPanelResizeHandle
           handlers={handlers}
-          label="Resize file explorer"
+          label={resizeLabel}
           tabIndex={0}
           aria-valuenow={width}
-          aria-valuemin={MIN_WIDTH}
+          aria-valuemin={minWidth}
           aria-valuemax={maxWidth}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -70,7 +89,7 @@ export function FileExplorerPane({
                 nextWidth = width - 16;
                 break;
               case "Home":
-                nextWidth = MIN_WIDTH;
+                nextWidth = minWidth;
                 break;
               case "End":
                 nextWidth = maxWidth;

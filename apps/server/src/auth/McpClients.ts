@@ -38,7 +38,7 @@ import {
 } from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
-import { signPayload, timingSafeEqualBase64Url } from "./utils.ts";
+import * as PayloadSigner from "./PayloadSigner.ts";
 
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 const MCP_OAUTH_GRANT_TTL = Duration.days(90);
@@ -169,23 +169,24 @@ const make = Effect.gen(function* () {
   );
   const lastUseWrites = yield* Ref.make(new Map<AuthSessionId, number>());
 
-  const signRefresh = (domain: string, payload: string) =>
-    signPayload(`${domain}.${payload}`, refreshSigningKey);
-  const refreshClientId = (clientId: string) => signRefresh("mcp-refresh-client", clientId);
-  const signRefreshToken = (claims: RefreshTokenClaims) => {
+  const refreshSigner = yield* PayloadSigner.fromSecret(refreshSigningKey);
+  const refreshClientId = (clientId: string) =>
+    refreshSigner.sign(`mcp-refresh-client.${clientId}`);
+  const signRefreshToken = Effect.fn("McpClients.signRefreshToken")(function* (
+    claims: RefreshTokenClaims,
+  ) {
     const body = encodeRefreshTokenPayload(claims);
-    return Redacted.make(
-      `${MCP_REFRESH_TOKEN_PREFIX}${body}.${signRefresh("mcp-refresh-token", body)}`,
-    );
-  };
-  const parseRefreshToken = (token: string): Option.Option<RefreshTokenClaims> => {
+    const signature = yield* refreshSigner.sign(`mcp-refresh-token.${body}`);
+    return Redacted.make(`${MCP_REFRESH_TOKEN_PREFIX}${body}.${signature}`);
+  });
+  const parseRefreshToken = Effect.fn("McpClients.parseRefreshToken")(function* (token: string) {
     if (!token.startsWith(MCP_REFRESH_TOKEN_PREFIX)) return Option.none();
     const [body, signature, extra] = token.slice(MCP_REFRESH_TOKEN_PREFIX.length).split(".");
     if (!body || !signature || extra !== undefined) return Option.none();
-    return timingSafeEqualBase64Url(signature, signRefresh("mcp-refresh-token", body))
+    return (yield* refreshSigner.verify(`mcp-refresh-token.${body}`, signature))
       ? decodeRefreshTokenPayload(body)
       : Option.none();
-  };
+  });
 
   const issue = (input: {
     readonly label: string;
@@ -300,10 +301,10 @@ const make = Effect.gen(function* () {
         expiresAt: issued.tokenExpiresAt,
         refreshToken: refreshable
           ? Option.some(
-              signRefreshToken({
+              yield* signRefreshToken({
                 sid: issued.sessionId,
                 gen: 0,
-                cid: refreshClientId(clientId),
+                cid: yield* refreshClientId(clientId),
                 exp: issued.expiresAt.epochMilliseconds,
               }),
             )
@@ -316,10 +317,11 @@ const make = Effect.gen(function* () {
     function* ({ refreshToken, clientId }) {
       const invalid = (reason: McpRefreshTokenInvalidError["reason"]) =>
         new McpRefreshTokenInvalidError({ reason });
-      const parsed = parseRefreshToken(Redacted.value(refreshToken));
+      const parsed = yield* parseRefreshToken(Redacted.value(refreshToken));
       if (Option.isNone(parsed)) return yield* invalid("malformed");
       const claims = parsed.value;
-      if (claims.cid !== refreshClientId(clientId)) return yield* invalid("another-client");
+      if (claims.cid !== (yield* refreshClientId(clientId)))
+        return yield* invalid("another-client");
       const now = yield* DateTime.now;
       if (claims.exp <= now.epochMilliseconds) return yield* invalid("expired");
       const failIssue = Effect.mapError(
@@ -378,7 +380,7 @@ const make = Effect.gen(function* () {
         token: reissued.token,
         issuedAt: reissued.issuedAt,
         expiresAt: reissued.expiresAt,
-        refreshToken: signRefreshToken({ ...claims, gen: generation }),
+        refreshToken: yield* signRefreshToken({ ...claims, gen: generation }),
       } satisfies RefreshedMcpGrant;
     },
   );

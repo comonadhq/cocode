@@ -1,7 +1,8 @@
 import * as NodeBuffer from "node:buffer";
 
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -280,7 +281,8 @@ const sourceCopyClosure = (
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const qualifications = yield* DistillQualifications.DistillQualifications;
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
@@ -392,7 +394,7 @@ const make = Effect.gen(function* () {
             },
           });
           if (skipCommit) return result;
-          const changeId = yield* crypto.randomUUIDv4().pipe(
+          const changeId = yield* random.uuidV4().pipe(
             Effect.flatMap(decodeScChangeId),
             Effect.mapError(
               (cause) =>
@@ -933,7 +935,7 @@ const make = Effect.gen(function* () {
     manifest: Sc.SourceUnitManifest,
     bytes: Uint8Array,
   ) {
-    const digest = yield* crypto.digest("SHA-256", bytes).pipe(
+    const digest = yield* digests.digest(Digest.sha256, bytes).pipe(
       Effect.map(Hex.encode),
       Effect.mapError(
         (cause) =>
@@ -967,7 +969,7 @@ const make = Effect.gen(function* () {
         offset + chunk.body.byteLength > bytes.byteLength
       )
         return null;
-      const digest = yield* crypto.digest("SHA-256", chunk.body).pipe(
+      const digest = yield* digests.digest(Digest.sha256, chunk.body).pipe(
         Effect.map(Hex.encode),
         Effect.mapError(
           (cause) =>
@@ -1104,13 +1106,15 @@ const make = Effect.gen(function* () {
     }
   };
   const digestValue = Effect.fn("relay.shared_context.digest")(function* (value: unknown) {
-    return yield* crypto.digest("SHA-256", new TextEncoder().encode(stableStringify(value))).pipe(
-      Effect.map(Hex.encode),
-      Effect.flatMap(decodeScContentDigest),
-      Effect.mapError(
-        (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
-      ),
-    );
+    return yield* digests
+      .digest(Digest.sha256, new TextEncoder().encode(stableStringify(value)))
+      .pipe(
+        Effect.map(Hex.encode),
+        Effect.flatMap(decodeScContentDigest),
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
+        ),
+      );
   });
   const deletionSelection = Effect.fn("relay.shared_context.deletion_selection")(function* (
     accountId: AccountId,
@@ -1231,7 +1235,7 @@ const make = Effect.gen(function* () {
     const preview = yield* deletionPreview(write.accountId, scope);
     if (preview.digest !== previewDigest) return { _tag: "rejected", reason: "stale-preview" };
     const selection = yield* deletionSelection(write.accountId, scope);
-    const id = yield* crypto.randomUUIDv4().pipe(
+    const id = yield* random.uuidV4().pipe(
       Effect.flatMap(decodeScDeletionId),
       Effect.mapError(
         (cause) =>
@@ -1771,7 +1775,7 @@ const make = Effect.gen(function* () {
           : profileCheck(controls.routine.profile).kind === "ineligible"
             ? "unqualified-profile"
             : "no-eligible-environment";
-    const runId = yield* crypto.randomUUIDv4().pipe(
+    const runId = yield* random.uuidV4().pipe(
       Effect.flatMap(decodeScDayDreamRunId),
       Effect.mapError(
         (cause) => new SharedContextLedgerPersistenceError({ operation: "run-identity", cause }),
@@ -2456,7 +2460,7 @@ const make = Effect.gen(function* () {
       return null;
     const recordId =
       input.previous?.recordId ??
-      (yield* crypto.randomUUIDv4().pipe(
+      (yield* random.uuidV4().pipe(
         Effect.flatMap(decodeScRecordId),
         Effect.mapError(
           (cause) =>
@@ -3401,7 +3405,7 @@ const make = Effect.gen(function* () {
           target.record.body.scope,
           target.record.body.claim,
         );
-        const suppressionId = yield* crypto.randomUUIDv4().pipe(
+        const suppressionId = yield* random.uuidV4().pipe(
           Effect.flatMap(decodeScSuppressionId),
           Effect.mapError(
             (cause) =>
@@ -3640,7 +3644,7 @@ const make = Effect.gen(function* () {
         );
         const rootId =
           previous?.rootId ??
-          (yield* crypto.randomUUIDv4().pipe(
+          (yield* random.uuidV4().pipe(
             Effect.flatMap(decodeScProviderRootId),
             Effect.mapError(
               (cause) =>
@@ -3793,7 +3797,7 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-        const importGrantId = yield* crypto.randomUUIDv4().pipe(
+        const importGrantId = yield* random.uuidV4().pipe(
           Effect.flatMap(decodeScImportGrantId),
           Effect.mapError(
             (cause) =>
@@ -3913,7 +3917,7 @@ const make = Effect.gen(function* () {
         yield* write.changed({ _tag: "controls" });
         return { _tag: "applied", refs: [{ _tag: "controls" }] };
       case "create-shared-project": {
-        const id = yield* crypto.randomUUIDv4().pipe(
+        const id = yield* random.uuidV4().pipe(
           Effect.flatMap(decodeScSharedProjectId),
           Effect.mapError(
             (cause) =>
@@ -4135,8 +4139,8 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "encode-control", cause }),
         ),
       );
-      const requestDigest = yield* crypto
-        .digest("SHA-256", new TextEncoder().encode(stableStringify(encoded)))
+      const requestDigest = yield* digests
+        .digest(Digest.sha256, new TextEncoder().encode(stableStringify(encoded)))
         .pipe(
           Effect.map(Hex.encode),
           Effect.mapError(
@@ -4674,7 +4678,7 @@ const make = Effect.gen(function* () {
               reason: "integrity",
             });
           const bytes = decoded.success;
-          const digest = yield* crypto.digest("SHA-256", bytes).pipe(
+          const digest = yield* digests.digest(Digest.sha256, bytes).pipe(
             Effect.map(Hex.encode),
             Effect.mapError(
               (cause) =>
@@ -4805,8 +4809,8 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "encode-publication", cause }),
         ),
       );
-      const requestDigest = yield* crypto
-        .digest("SHA-256", new TextEncoder().encode(stableStringify(wire)))
+      const requestDigest = yield* digests
+        .digest(Digest.sha256, new TextEncoder().encode(stableStringify(wire)))
         .pipe(
           Effect.map(Hex.encode),
           Effect.mapError(
@@ -4876,7 +4880,7 @@ const make = Effect.gen(function* () {
               items.push(...(yield* publishRun(write, env, envelope.batch, previous)));
               break;
             case "propose-control": {
-              const requestId = yield* crypto.randomUUIDv4().pipe(
+              const requestId = yield* random.uuidV4().pipe(
                 Effect.flatMap(decodeScControlRequestId),
                 Effect.mapError(
                   (cause) =>

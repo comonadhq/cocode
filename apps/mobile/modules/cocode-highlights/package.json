@@ -2,16 +2,8 @@
   "name": "@cocode/mobile-highlights-native",
   "version": "0.0.0",
   "private": true,
-  "expo-module": {
-    "ios": {
-      "modules": [
-        "CoCodeHighlightsModule"
-      ]
-    },
-    "android": {
-      "modules": [
-        "expo.modules.cocodehighlights.CoCodeHighlightsModule"
-      ]
-    }
+  "types": "./src/CoCodeHighlights.nitro.ts",
+  "peerDependencies": {
+    "react-native-nitro-modules": "*"
   }
 }

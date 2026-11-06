@@ -1,0 +1,113 @@
+---------------------------- MODULE UpstreamIntegration ----------------------------
+EXTENDS Naturals
+
+VARIABLES branch, state
+Authority == INSTANCE SharedAuthority WITH state <- state
+Sync == INSTANCE SharedSync WITH state <- state
+Retention == INSTANCE SharedRetention WITH state <- state
+Import == INSTANCE SharedImport WITH state <- state
+Routine == INSTANCE SharedRoutine WITH state <- state
+Plan == INSTANCE SharedPlanBaseline WITH state <- state
+Migrations == INSTANCE IntegrationMigrations WITH state <- state
+Commit == INSTANCE IntegrationCommit WITH state <- state
+Capture == INSTANCE IntegrationCapture WITH state <- state
+Questionnaire == INSTANCE IntegrationQuestionnaire WITH state <- state
+Selection == INSTANCE IntegrationSelection WITH state <- state
+Context == INSTANCE IntegrationContext WITH state <- state
+Branches == {"authority", "sync", "retention", "import", "routine", "plan",
+             "migrations", "commit", "capture", "questionnaire", "selection", "context"}
+vars == <<branch, state>>
+Init == branch \in Branches
+        /\ CASE branch = "authority" -> Authority!Init
+             [] branch = "sync" -> Sync!Init
+             [] branch = "retention" -> Retention!Init
+             [] branch = "import" -> Import!Init
+             [] branch = "plan" -> Plan!Init
+             [] branch = "migrations" -> Migrations!Init
+             [] branch = "commit" -> Commit!Init
+             [] branch = "capture" -> Capture!Init
+             [] branch = "questionnaire" -> Questionnaire!Init
+             [] branch = "selection" -> Selection!Init
+             [] branch = "context" -> Context!Init
+             [] OTHER -> Routine!Init
+Next == UNCHANGED branch
+        /\ CASE branch = "authority" -> Authority!Next
+             [] branch = "sync" -> Sync!Next
+             [] branch = "retention" -> Retention!Next
+             [] branch = "import" -> Import!Next
+             [] branch = "plan" -> Plan!Next
+             [] branch = "migrations" -> Migrations!Next
+             [] branch = "commit" -> Commit!Next
+             [] branch = "capture" -> Capture!Next
+             [] branch = "questionnaire" -> Questionnaire!Next
+             [] branch = "selection" -> Selection!Next
+             [] branch = "context" -> Context!Next
+             [] OTHER -> Routine!Next
+Spec == Init /\ [][Next]_vars
+TypeOK == branch \in Branches
+          /\ CASE branch = "authority" -> Authority!TypeOK
+               [] branch = "sync" -> Sync!TypeOK
+               [] branch = "retention" -> Retention!TypeOK
+               [] branch = "import" -> Import!TypeOK
+               [] branch = "plan" -> Plan!TypeOK
+               [] branch = "migrations" -> Migrations!TypeOK
+               [] branch = "commit" -> Commit!TypeOK
+               [] branch = "capture" -> Capture!TypeOK
+               [] branch = "questionnaire" -> Questionnaire!TypeOK
+               [] branch = "selection" -> Selection!TypeOK
+               [] branch = "context" -> Context!TypeOK
+               [] OTHER -> Routine!TypeOK
+BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
+IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
+CorrectionPriority == IF branch = "authority" THEN Authority!CorrectionPriority ELSE TRUE
+CorrectionDispute == IF branch = "authority" THEN Authority!CorrectionDispute ELSE TRUE
+UserPlanAuthority == IF branch = "authority" THEN Authority!UserPlanAuthority ELSE TRUE
+UserCorrectionAuthority == IF branch = "authority" THEN Authority!UserCorrectionAuthority ELSE TRUE
+AuthorshipAuthority == IF branch = "authority" THEN Authority!AuthorshipAuthority ELSE TRUE
+PersonalClassification == IF branch = "authority" THEN Authority!PersonalClassification ELSE TRUE
+ThreadAudience == IF branch = "authority" THEN Authority!ThreadAudience ELSE TRUE
+ReferenceOnlyLog == IF branch = "sync" THEN Sync!ReferenceOnlyLog ELSE TRUE
+AtomicFreshView == IF branch = "sync" THEN Sync!AtomicFreshView ELSE TRUE
+NoActiveResurrection == IF branch = "sync" THEN Sync!NoActiveResurrection ELSE TRUE
+HorizonSnapshot == IF branch = "sync" THEN Sync!HorizonSnapshot ELSE TRUE
+RevocationHolds == IF branch = "sync" THEN Sync!RevocationHolds ELSE TRUE
+RetentionUntilDelete == IF branch = "retention" THEN Retention!RetentionUntilDelete ELSE TRUE
+NoResurrection == IF branch = "retention" THEN Retention!NoResurrection ELSE TRUE
+PastSelection == IF branch = "retention" THEN Retention!PastSelection ELSE TRUE
+NoRetarget == IF branch = "retention" THEN Retention!NoRetarget ELSE TRUE
+SuppressionRebuild == IF branch = "retention" THEN Retention!SuppressionRebuild ELSE TRUE
+SupportedCollateral == IF branch = "retention" THEN Retention!SupportedCollateral ELSE TRUE
+EchoDeletion == IF branch = "retention" THEN Retention!EchoDeletion ELSE TRUE
+EchoSuppression == IF branch = "retention" THEN Retention!EchoSuppression ELSE TRUE
+CopiedEvidenceExcluded == IF branch = "retention" THEN Retention!CopiedEvidenceExcluded ELSE TRUE
+OnlyReviewedRevision == IF branch = "import" THEN Import!OnlyReviewedRevision ELSE TRUE
+ExcludedArtifactsStayOut == IF branch = "import" THEN Import!ExcludedArtifactsStayOut ELSE TRUE
+ImportDoesNotApprove == IF branch = "import" THEN Import!ImportDoesNotApprove ELSE TRUE
+ImportIdempotence == IF branch = "import" THEN Import!ImportIdempotence ELSE TRUE
+DeletedImportStaysDeleted == IF branch = "import" THEN Import!DeletedImportStaysDeleted ELSE TRUE
+RoutineClaimsFenced == IF branch = "routine" THEN Routine!ClaimFenced ELSE TRUE
+PublicationAuthority == IF branch = "routine" THEN Routine!PublicationAuthority ELSE TRUE
+ReceiptAtomic == IF branch = "routine" THEN Routine!ReceiptAtomic ELSE TRUE
+OneLogicalPublication == IF branch = "routine" THEN Routine!OneLogicalPublication ELSE TRUE
+CoverageRetained == IF branch = "routine" THEN Routine!CoverageRetained ELSE TRUE
+PlanBaselineCurrent == IF branch = "plan" THEN Plan!PlanBaselineCurrent ELSE TRUE
+InstalledIdentitiesStable == IF branch = "migrations" THEN Migrations!InstalledIdentitiesStable ELSE TRUE
+UpstreamAfterInstalled == IF branch = "migrations" THEN Migrations!UpstreamAfterInstalled ELSE TRUE
+HeadersCommitWithEvents == IF branch = "commit" THEN Commit!HeadersCommitWithEvents ELSE TRUE
+EffectsCommitWithEvents == IF branch = "commit" THEN Commit!EffectsCommitWithEvents ELSE TRUE
+EventsCommitWithBatch == IF branch = "commit" THEN Commit!EventsCommitWithBatch ELSE TRUE
+ReceiptMatchesCommit == IF branch = "commit" THEN Commit!ReceiptMatchesCommit ELSE TRUE
+CommandCommitsOnce == IF branch = "commit" THEN Commit!CommandCommitsOnce ELSE TRUE
+ReceiptOwnerStable == IF branch = "commit" THEN Commit!ReceiptOwnerStable ELSE TRUE
+ReplyMatchesReceiptOwner == IF branch = "commit" THEN Commit!ReplyMatchesReceiptOwner ELSE TRUE
+PublishAfterCommit == IF branch = "commit" THEN Commit!PublishAfterCommit ELSE TRUE
+LogOrdered == IF branch = "capture" THEN Capture!LogOrdered ELSE TRUE
+CapturedSourceUntruncated == IF branch = "capture" THEN Capture!CapturedSourceUntruncated ELSE TRUE
+AnswerKeepsOptionIdentity == IF branch = "questionnaire" THEN Questionnaire!AnswerKeepsOptionIdentity ELSE TRUE
+OwnerOnlyCancellation == IF branch = "questionnaire" THEN Questionnaire!OwnerOnlyCancellation ELSE TRUE
+AnswerNeverErased == IF branch = "questionnaire" THEN Questionnaire!AnswerNeverErased ELSE TRUE
+CancellationNeverAnswered == IF branch = "questionnaire" THEN Questionnaire!CancellationNeverAnswered ELSE TRUE
+ExclusionsStayOut == IF branch = "selection" THEN Selection!ExclusionsStayOut ELSE TRUE
+FreshTranscriptExcluded == IF branch = "context" THEN Context!FreshTranscriptExcluded ELSE TRUE
+EligibleSharedContextRetained == IF branch = "context" THEN Context!EligibleSharedContextRetained ELSE TRUE
+=============================================================================

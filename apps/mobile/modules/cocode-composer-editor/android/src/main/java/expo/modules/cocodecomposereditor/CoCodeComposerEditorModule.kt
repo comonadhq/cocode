@@ -9,6 +9,9 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal object CoCodeComposerClipboard {
+  fun hasThreadLink(text: String): Boolean =
+    text.contains("cocode-thread://v2/") || text.contains("https://code.comonad.co.uk/threads/")
+
   fun write(context: Context, text: String, fragment: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val payload = try {

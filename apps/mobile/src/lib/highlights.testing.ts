@@ -6,10 +6,6 @@ interface LineRecordHighlighter {
   tokenizeLineRecords(language: number, byteLength: number): Uint32Array;
 }
 
-/**
- * Stands in for the CoCodeHighlights native module with the WebAssembly build it is
- * compiled from. Mock `expo`'s `requireOptionalNativeModule` with this.
- */
 export function createWasmHighlightsModule() {
   const highlighter = createHighlighter() as unknown as LineRecordHighlighter;
   return {

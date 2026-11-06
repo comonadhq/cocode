@@ -351,6 +351,10 @@ management is available through `cocode auth --help`. Outside agents and their
 access tokens also have their own page, **Settings → Outside agents**. See
 [outside agents](./outside-agents.md#see-and-revoke-agents).
 
+When the app connects to more than one environment, choose one at the top of the
+page. A desktop app with **Local environment** off can manage a background
+service on the same machine this way, including its CoCode Connect link.
+
 A session with an open connection stays listed after its access credential
 expires.
 

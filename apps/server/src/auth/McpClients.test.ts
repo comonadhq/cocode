@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthCreateMcpPatInput, MCP_PAT_ACTIVE_LIMIT, MCP_PAT_PREFIX } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
@@ -57,7 +58,7 @@ const refresh = (refreshToken: Redacted.Redacted<string>) =>
     Effect.flatMap((clients) => clients.refreshGrant({ refreshToken, clientId: CLIENT_ID })),
   );
 
-it.layer(NodeServices.layer)("McpClients.layer", (it) => {
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("McpClients.layer", (it) => {
   it.effect("signs the cocode thread session in to /mcp at full access", () =>
     Effect.gen(function* () {
       const clients = yield* McpClients.McpClients;

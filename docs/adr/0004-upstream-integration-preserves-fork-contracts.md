@@ -1,0 +1,186 @@
+# 0004. The upstream integration preserves fork contracts
+
+Status: Accepted
+Date: 2026-11-06
+
+## Context
+
+CoCode imports selected upstream behavior through renamed snapshots and a three-way merge.
+The fork also owns questionnaire, account, and shared-context behavior absent from upstream.
+This decision states the contracts that later integrations must preserve.
+
+Upstream reuses migration numbers 77 to 80 for other operations.
+Upstream batches and truncates wire projections for clients.
+Questionnaire and shared-context code exists only in CoCode, so a textual merge cannot show that it survives.
+[ADR 0001](./0001-questionnaire-identities-and-wording.md) and [ADR 0003](./0003-shared-context-uses-account-authority-through-the-relay.md) already govern those paths.
+
+## Decisions
+
+### D1. Installed migration identities never change
+
+Installed databases hold migrations 77 to 80: `McpClientGrantMetadata`, `McpRefreshGeneration`, `SharedContext`, and `SharedContextCaptureHeaders`.
+Each upstream operation that collides takes a later unique number.
+Installed names, numbers, and files stay as they are.
+
+[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 80 keep their installed names and files, and every upstream operation takes a later unique ID.
+
+### D2. One event transaction owns events, headers, and receipts
+
+`EventSinkV2` commits accepted event and effect batches with their projections and eligible capture headers in one transaction.
+The questionnaire transition guard runs inside that transaction.
+`commitCommand` also commits the accepted command receipt.
+`writeWithEffects` does not require a command receipt.
+`dispatchWithReceiptEffect` records a receipt for an accepted no-op command without event or effect batches.
+Published events, cancellation signals, and effect execution run only after that commit.
+
+A command ID commits once and replays its receipt.
+Event and effect batches can each be empty, independently.
+No rule requires an outbox row for each event.
+Only eligible capture sources need capture headers.
+Eligibility requires a known server identity, an active account partition, a classified capture source, and an existing thread.
+
+Wire batching and projection truncation serve clients only.
+Capture reads the original persisted events after a durable cursor.
+
+[criterion:INT-EVENT-SOURCE] Accepted event batches and their required eligible capture headers commit together. Capture reads untruncated persisted source after its durable cursor.
+
+[criterion:INT-COMMIT-LIFECYCLE] One thread owns each command ID. Empty commits obey the same rule. Events, receipts, and effects commit atomically. Publication follows commit.
+
+### D3. Existing questionnaire and shared-context decisions continue to govern
+
+ADR 0001 D1 and ADR 0003 D1 to D4 stay in force.
+Option identity, wording, answer delivery, and cancellation ownership stay separate for each caller.
+Account binding, exact grants, source capture, and publication fences stay as ADR 0003 states.
+An upstream replacement for these paths needs a new ADR first.
+
+[criterion:INT-QUESTIONNAIRE-LIFECYCLE] Only the caller that owns a pending request can cancel it. Answers retain option identity. Terminal cancellation rejects later answers, and stale cleanup preserves answers.
+
+Fresh ordinary turns omit earlier transcript context.
+They still include a shared brief when the user enabled shared context and its account binding and byte budget permit delivery.
+
+[criterion:INT-FRESH-CONTEXT] A fresh ordinary turn omits the earlier transcript and retains its eligible opt-in shared brief.
+
+### D4. Selection is a separate artifact relation
+
+Only audit rows that the owner accepted enter the branch.
+Skipped and deferred rows stay out, and so do the excluded vendor integrations.
+Covered behavior remains in the fork without another import.
+The selection relation claims nothing about application behavior.
+Behavior claims come from D1 to D3 and from the existing gates.
+
+[criterion:INT-SELECTION] Accepted audit rows enter the branch, and excluded rows and vendor integrations stay out.
+
+#### Formal claim
+
+The root model selects one finite branch, as the shared-context model does.
+Six branches keep the shared-context models and invariant names unchanged.
+Six branches state integration contracts.
+
+- Migrations: ids 77 to 84, four installed identities, and four upstream operations.
+- Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
+- Capture: two events, three wire forms, and one durable cursor.
+- Questionnaire: two requests with two owners and two options, where labels can collide.
+- Selection: one row for each of the five audit decisions.
+- Context: four policy booleans and two preparation phases for an ordinary prompt.
+
+These safety claims need no fairness or temporal property.
+The branches do not interleave.
+
+The commit branch tracks accepted command commits separately from event, header, and effect batches.
+The batch-presence flags vary independently, except that a required capture header needs an eligible event batch.
+Counts represent abstract batches, not row cardinalities.
+The model compares each persisted batch with its accepted requirement.
+
+Receipt presence corresponds to an accepted command commit, including an empty commit.
+The separate append transaction creates no command receipt.
+The model includes accepted commands only. Rejected receipt paths remain outside this branch.
+The model hides uncommitted reservation rows because the SQL transaction does not expose them.
+
+#### Category composition
+
+The carrier is an artifact preservation contract.
+Its objects name existing methods' input and successful output contracts.
+It declares no custom composite, identity operator, functor, or monad.
+All eight law statuses therefore remain not applicable.
+The contract does not prove Effect's own sequencing laws.
+
+The arrows are `commitCommand`, `writeWithEffects`, `enqueue`, and `signalCancellations`.
+`commitCommand` accepts a command request and returns its receipt, stored events, and commit outcome.
+`writeWithEffects` accepts events and effects, then returns stored events.
+Both methods read SQL, write SQL, and read timestamps.
+
+`enqueue` accepts pending effects and returns void after SQL writes and clock reads.
+`signalCancellations` accepts effect IDs and returns void after in-memory wakeups.
+Those wakeups introduce no filesystem, network, spawn, clock, or environment effect.
+
+`commitCommand` reserves its receipt before the event guard and finalizes that receipt inside the same transaction.
+`writeWithEffects` guards and appends accepted events, stamps eligible headers, and enqueues requested effects in one transaction.
+Its transaction requires no command receipt.
+After commit, the server publishes events, signals cancellations, and runs effects.
+Equality compares the event log, capture headers, receipts, outbox rows, delivered answers, and cancellation outcomes.
+
+#### Implementation correspondence
+
+`commitCommand` corresponds to `Commit` for an accepted command batch.
+`dispatchWithReceiptEffect` corresponds to that action for an empty command batch.
+`writeWithEffects` corresponds to `Commit` for the separate append batch.
+`Commit` requires each requested event or effect batch and each required eligible header before it persists their accepted counts together.
+It also persists a receipt for command batches.
+
+`ReceiptMatchesCommit` compares receipts with command commit counts, including empty commands.
+`EffectsCommitWithEvents` compares committed effects with requested effects. It does not compare effect rows with event rows.
+`HeadersCommitWithEvents` compares committed eligible headers with required eligible headers.
+`EventsCommitWithBatch` compares committed events with accepted event batches.
+
+`stampCaptureHeader` corresponds to `StageHeader`, and `enqueue` corresponds to `StageEffect`.
+`notifyAvailable` corresponds to `PublishEffect` for a newly committed outbox batch.
+The model does not represent individual cancellation status changes.
+The `signalCancellations` implementation control verifies publication after those changes commit.
+
+`captureOnce` corresponds to `Capture`.
+`migrationManifest` corresponds to `AssignUpstream`.
+`guardQuestionnaireTransitions` corresponds to `Answer`, and `QuestionnaireService` corresponds to `Cancel`.
+The pending guard in `Answer` rejects a request that cancellation already closed.
+The pending guard in `Cancel` preserves an answer that committed first.
+
+`startWithHandoffs` corresponds to `PrepareTurn` for an ordinary prompt.
+That relation abstracts exact binding and byte-budget checks as eligibility booleans.
+`rewriteTree` and `findTrackingViolations` correspond to `ImportRow`.
+The models hide SQL locks, projection encoding, provider behavior, and byte content.
+The authority branches preserve account decisions without proving cryptographic primitives.
+
+#### Verification
+
+The model is [.astack/models/UpstreamIntegration.tla](../../.astack/models/UpstreamIntegration.tla).
+Its configuration is [.astack/models/UpstreamIntegration.cfg](../../.astack/models/UpstreamIntegration.cfg).
+The [.astack/integration-controls.json](../../.astack/integration-controls.json) matrix links each criterion to real controls.
+
+The migration control parses the registry and pins the installed files.
+The selection control runs the tracking and rename gates.
+The capture control runs provider batching, observes omitted wire output, and compares the original persisted output with captured source.
+The commit controls exercise rollback, command ownership, provider batches, and cancellation after commit.
+The questionnaire controls exercise per-caller cancellation and both terminal-state directions.
+
+The fresh-context control compares the exact provider message with the shared brief and without earlier transcript content.
+Existing account and budget controls cover the eligibility decisions that the context model abstracts.
+Existing relay controls check exact account binding, claim fences, cursor order, restore lineage, and affected PostgreSQL roles.
+The relay migration test compares the migrated table set and private-table RLS with the current schema.
+
+The negative control removes the capture-header guard from `Commit` and must violate `HeadersCommitWithEvents`.
+The model does not establish code correspondence or all upstream behavior.
+The independent branches do not establish cross-branch interleavings.
+Bulk selected code and read-only dependency references carry selection relations only.
+Native clients and external services need separate runtime verification.
+
+## Alternatives considered
+
+- Merge upstream history directly. Renamed identifiers and earlier exclusions return.
+- Copy the codemod result over the fork. The copy removes fork-only questionnaire and shared-context code.
+- Stamp capture headers after commit. An event can exist with no header.
+- Reuse upstream migration numbers. Installed databases can skip or misread the fork operations.
+
+## Consequences
+
+The merge cannot change an installed migration, so each upstream operation needs a new ID.
+Capture stays behind the durable cursor, so event pruning remains deferred.
+Each later change to a protected path names the criterion and model reference that it serves.

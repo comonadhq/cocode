@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
@@ -17,7 +18,7 @@ import {
 import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
@@ -177,9 +178,9 @@ const prepareSource = Effect.fn("SharedContextPostgres.prepareSource")(function*
   if (link === undefined || link.state !== "active" || !link.captureEnabled)
     throw new Error("Expected active capture fixture");
   const binding = yield* ledger.binding(env);
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const bytes = new TextEncoder().encode(text);
-  const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+  const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   const manifest = decodeManifest({
     sourceUnitId: id,
     sharedProjectId: fixture.sharedProjectId,
@@ -356,9 +357,9 @@ const runCursor = Effect.fn("SharedContextPostgres.cursorCommitOrder")(function*
 
 const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgres: OwnedPostgres) {
   const database = yield* postgres.makeDatabase("sc_claim");
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const evidenceDigest = Hex.encode(
-    yield* crypto.digest("SHA-256", new TextEncoder().encode("pg17-fixture")),
+    yield* digests.digest(Digest.sha256, new TextEncoder().encode("pg17-fixture")),
   );
   const profile = decodeProfile({
     driver: "codex",
@@ -921,6 +922,6 @@ const main = Effect.gen(function* () {
     yield* Console.log(`PASS ${test.label} ${passed}/${cases.length}`);
   }
   yield* Console.log(`PG17: ${passed}/${cases.length} controls passed`);
-}).pipe(Effect.scoped, Effect.provide([NodeServices.layer, Reactivity.layer]));
+}).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer, Reactivity.layer]));
 
 NodeRuntime.runMain(main);

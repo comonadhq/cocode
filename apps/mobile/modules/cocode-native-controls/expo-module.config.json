@@ -13,7 +13,8 @@
       "expo.modules.cocodenativecontrols.CoCodeNativeControlsModule",
       "expo.modules.cocodenativecontrols.CoCodeWorkspaceNavigationModule",
       "expo.modules.cocodenativecontrols.CoCodeKeyboardCommandsModule",
-      "expo.modules.cocodenativecontrols.CoCodeFoldPostureModule"
+      "expo.modules.cocodenativecontrols.CoCodeFoldPostureModule",
+      "expo.modules.cocodenativecontrols.CoCodeSecretInputModule"
     ]
   }
 }

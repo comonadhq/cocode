@@ -23,7 +23,8 @@ import type {
   ParsedImportCandidate,
 } from "@cocode/shared/sharedContext/importArtifacts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -355,7 +356,8 @@ const immutableBodies = (bodies: ReadonlyMap<ArtifactKey, Uint8Array>): StoredPr
 
 const make = Effect.fn("ProviderArtifactScanner.make")(function* (limits: ScanLimits) {
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const lock = yield* Semaphore.make(1);
   const walks = new Map<string, WalkState>();
   yield* Effect.addFinalizer(() =>
@@ -427,8 +429,8 @@ const make = Effect.fn("ProviderArtifactScanner.make")(function* (limits: ScanLi
     }
     const cursor =
       input.continuation ??
-      (yield* crypto
-        .randomUUIDv4()
+      (yield* random
+        .uuidV4()
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -664,9 +666,9 @@ const make = Effect.fn("ProviderArtifactScanner.make")(function* (limits: ScanLi
           : new ProviderArtifactScannerError({ reason: "root-unavailable", cause }),
     });
     const candidates = yield* Effect.forEach(page.candidates, (candidate) =>
-      crypto
+      digests
         .digest(
-          "SHA-256",
+          Digest.sha256,
           new TextEncoder().encode(
             JSON.stringify([input.root.rootId, page.canonicalRoot, candidate.relativePath]),
           ),
@@ -836,8 +838,8 @@ const make = Effect.fn("ProviderArtifactScanner.make")(function* (limits: ScanLi
     for (const file of read.files) {
       const fingerprint = decodeDigest(
         Hex.encode(
-          yield* crypto
-            .digest("SHA-256", file.bytes)
+          yield* digests
+            .digest(Digest.sha256, file.bytes)
             .pipe(
               Effect.mapError(
                 (cause) =>

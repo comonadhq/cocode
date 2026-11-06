@@ -1,5 +1,5 @@
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -375,9 +375,9 @@ const encodeDeliveryIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const digestBytes = Effect.fn("SharedContextStore.digestBytes")(function* (bytes: Uint8Array) {
-    return Hex.encode(yield* crypto.digest("SHA-256", bytes));
+    return Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   });
   const saveGap = Effect.fn("SharedContextStore.saveGap")(function* (entry: typeof GapEntry.Type) {
     const encoded = yield* encodeGapEntry(entry);

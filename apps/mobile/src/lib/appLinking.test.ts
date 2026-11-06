@@ -25,6 +25,7 @@ describe("shouldHandleAppLink", () => {
     "cocode://threads/env-1/thread-1",
     "cocode://pair?pairingUrl=x",
     "cocode-dev://settings/usage?tab=limits",
+    "https://code.comonad.co.uk/threads/env/thread?prompt=Fix%20expo-development-client%20and%20cocode://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(true);
   });

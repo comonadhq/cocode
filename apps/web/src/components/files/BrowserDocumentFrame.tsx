@@ -99,6 +99,7 @@ function PdfDocument(props: { src: string; title: string; documentKey: string })
       key={props.documentKey}
       src={props.src}
       title={props.title}
+      positionKey={props.documentKey}
       initialView={view}
       onViewChange={setView}
       sharedWorker={sharedWorker}
@@ -110,6 +111,7 @@ function PdfDocument(props: { src: string; title: string; documentKey: string })
 function PdfDocumentRevision(props: {
   src: string;
   title: string;
+  positionKey: string;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
   sharedWorker: RefObject<SharedPdfWorker | null>;
@@ -134,6 +136,7 @@ function PdfDocumentRevision(props: {
       <PdfViewer
         src={src}
         title={props.title}
+        positionKey={props.positionKey}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
         sharedWorker={props.sharedWorker}

@@ -6,9 +6,10 @@ import {
   type SshDeviceHostConfig,
 } from "@cocode/contracts";
 import { runSshCommand, baseSshArgs, resolveSshCommand } from "@cocode/ssh/command";
+import { SshCommandError } from "@cocode/ssh/errors";
 import * as NetService from "@cocode/shared/Net";
 import { waitForHttpReady } from "@cocode/shared/httpReadiness";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,6 +27,16 @@ import { releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
 import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./sshDeviceScript.ts";
+
+export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>()(
+  "SshWindowsHostError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Connected over SSH, but this host runs Windows, and SSH device hosts currently need macOS or Linux. To use this machine's devices, run CoCode on it and connect to that environment.";
+  }
+}
+export const isSshWindowsHostError = Schema.is(SshWindowsHostError);
 
 const Probe = Schema.Struct({
   nodePath: Schema.String,
@@ -76,15 +87,61 @@ const bootstrap = (
     ),
   );
 
+const isSshCommandError = Schema.is(SshCommandError);
+
+// cmd expands only %OS% and PowerShell only $env:OS; POSIX shells expand neither to Windows_NT.
+const explainWindowsHost = Effect.fn("SshDeviceHost.explainWindowsHost")(function* (
+  config: SshDeviceHostConfig,
+  error: DeviceHost.DeviceHostError,
+) {
+  const cause = error.cause;
+  // Windows ssh.exe preserves full remote exit statuses such as 9009.
+  if (
+    !isSshCommandError(cause) ||
+    cause.exitCode === null ||
+    cause.exitCode < 1 ||
+    (cause.exitCode > 254 && cause.exitCode !== 9009)
+  )
+    return yield* error;
+  let windows = yield* runSshCommand(targetFor(config), {
+    preHostArgs: identityArgs(config),
+    remoteCommandArgs: ["echo %OS% $env:OS"],
+    timeoutMs: 15_000,
+  }).pipe(
+    Effect.map(({ stdout }) => /(?:^|\s)Windows_NT(?:\s|$)/u.test(stdout)),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!windows) {
+    // Git Bash does not expand Windows shell variables, but its Node still reports win32.
+    windows = yield* runSshCommand(targetFor(config), {
+      preHostArgs: identityArgs(config),
+      remoteCommandArgs: ["node", "-p", "process.platform"],
+      timeoutMs: 15_000,
+    }).pipe(
+      Effect.map(({ stdout }) => stdout.trim() === "win32"),
+      Effect.orElseSucceed(() => false),
+    );
+  }
+  if (!windows) return yield* error;
+  return yield* new DeviceHost.DeviceHostError({
+    hostId: config.id,
+    step: error.step,
+    cause: new SshWindowsHostError({ cause }),
+  });
+});
+
 const ownerFor = Effect.fn("SshDeviceHost.ownerFor")(function* (hostId: string) {
   const fs = yield* FileSystem.FileSystem;
   const server = yield* ServerConfig.ServerConfig;
   const environmentId = yield* fs
     .readFileString(server.environmentIdPath)
     .pipe(Effect.orElseSucceed(() => server.stateDir));
-  const crypto = yield* Crypto.Crypto;
-  const owner = yield* crypto
-    .digest("SHA-256", new TextEncoder().encode(`${environmentId}\0${server.stateDir}\0${hostId}`))
+  const digest = yield* Digest.Digest;
+  const owner = yield* digest
+    .digest(
+      Digest.sha256,
+      new TextEncoder().encode(`${environmentId}\0${server.stateDir}\0${hostId}`),
+    )
     .pipe(Effect.map(Hex.encode), Effect.orDie);
   return owner.slice(0, 24);
 });
@@ -93,7 +150,9 @@ export const probe = Effect.fn("SshDeviceHost.probe")(function* (
   config: SshDeviceHostConfig,
   owner?: string,
 ) {
-  const result = yield* bootstrap(config, owner ?? (yield* ownerFor(config.id)), "probe");
+  const result = yield* bootstrap(config, owner ?? (yield* ownerFor(config.id)), "probe").pipe(
+    Effect.catchTags({ DeviceHostError: (error) => explainWindowsHost(config, error) }),
+  );
   const value = yield* decodeProbe(result.stdout.trim()).pipe(
     Effect.mapError(
       (cause) =>
@@ -129,7 +188,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
   const net = yield* NetService.NetService;
   const http = yield* HttpClient.HttpClient;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   const parentScope = yield* Scope.Scope;
   const ssh = yield* resolveSshCommand;
   const owner = yield* ownerFor(config.id);
@@ -140,7 +199,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       | FileSystem.FileSystem
       | Path.Path
       | ChildProcessSpawner.ChildProcessSpawner
-      | Crypto.Crypto
+      | Digest.Digest
       | ServerConfig.ServerConfig
     >,
   ) =>
@@ -149,7 +208,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       Effect.provideService(Path.Path, path),
       Effect.provideService(ServerConfig.ServerConfig, server),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(Digest.Digest, digest),
     );
   const lock = yield* Semaphore.make(1);
   let stopped = false;
@@ -317,14 +376,14 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         origin: hubOrigin,
         http,
         run,
-        // Keep probing negative reports so an SDK installed after connecting is still found.
-        androidAvailable: Effect.suspend(() =>
-          summary.platforms.some((p) => p.platform === "android" && p.available)
-            ? Effect.succeed(true)
-            : platformAvailability("android").pipe(
-                Effect.map((availability) => availability.available),
-              ),
-        ),
+        platformAvailable: (platform) =>
+          Effect.suspend(() =>
+            summary.platforms.some((p) => p.platform === platform && p.available)
+              ? Effect.succeed(true)
+              : platformAvailability(platform).pipe(
+                  Effect.map((availability) => availability.available),
+                ),
+          ),
       }),
       ...(remote.daemonPort !== undefined &&
       remote.token !== undefined &&

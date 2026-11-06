@@ -47,7 +47,8 @@
     "generate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-uniwind-themes.mts",
     "generate:highlights": "node scripts/generate-highlights.mts",
     "test": "vp test run --project unit --project react",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "generate:nitro": "cd modules/cocode-highlights && nitrogen"
   },
   "dependencies": {
     "@cocode/client-runtime": "workspace:*",
@@ -146,8 +147,8 @@
     "@types/react-dom": "catalog:",
     "babel-preset-expo": "~58.0.17",
     "jsdom": "^30.0.1",
-    "tailwindcss": "^4.0.0",
-    "typescript": "catalog:"
+    "nitrogen": "0.37.1",
+    "tailwindcss": "^4.0.0"
   },
   "enriched-markdown": {
     "enableMath": true,
@@ -157,7 +158,6 @@
     "install": {
       "exclude": [
         "react-native-keyboard-controller",
-        "typescript",
         "react-native-screens",
         "react-native-enriched-markdown"
       ]

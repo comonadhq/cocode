@@ -320,8 +320,10 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
   );
 }
 
+const isPeerPairingCodeError = Schema.is(PeerPairingCodeError);
+
 function pairingCodeFailureMessage(failure: unknown): string {
-  return failure instanceof PeerPairingCodeError && failure.reason === "not_allowed"
+  return isPeerPairingCodeError(failure) && failure.reason === "not_allowed"
     ? "This session cannot create a pairing code with that access."
     : "Could not create a pairing code. Try again.";
 }

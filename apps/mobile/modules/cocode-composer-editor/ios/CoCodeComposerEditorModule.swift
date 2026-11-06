@@ -4,6 +4,10 @@ import UIKit
 enum CoCodeComposerClipboard {
   static let fragmentType = "app.cocode.context-fragment"
 
+  static func hasThreadLink(_ text: String) -> Bool {
+    text.contains("cocode-thread://v2/") || text.contains("https://code.comonad.co.uk/threads/")
+  }
+
   static func write(text: String, fragment: String) {
     var items: [String: Any] = ["public.utf8-plain-text": text]
     if let data = fragment.data(using: .utf8),
@@ -126,6 +130,9 @@ public class CoCodeComposerEditorModule: Module {
       }
       AsyncFunction("setSelection") { (view: CoCodeComposerEditorView, start: Int, end: Int) in
         view.setSelection(start: start, end: end)
+      }
+      AsyncFunction("readState") { (view: CoCodeComposerEditorView) -> [String: Any] in
+        view.readState()
       }
     }
   }

@@ -1,5 +1,5 @@
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -191,7 +191,7 @@ const decodeStamp = Schema.decodeEffect(RelayConnectionStamp);
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const readConnection = Effect.fn("SharedContextRelayClient.readConnection")(function* (
     operation: string,
   ) {
@@ -234,8 +234,8 @@ const make = Effect.gen(function* () {
         (cause) => new SharedContextRelayCallError({ operation, failure: "protocol-error", cause }),
       ),
     );
-    const digest = yield* crypto
-      .digest("SHA-256", new TextEncoder().encode(encoded))
+    const digest = yield* digests
+      .digest(Digest.sha256, new TextEncoder().encode(encoded))
       .pipe(
         Effect.mapError(
           (cause) =>

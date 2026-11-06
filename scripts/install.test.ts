@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Serves a fake release feed over real HTTP to install.sh.
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -69,5 +70,52 @@ it.effect("still sends the token to a plain-http release feed on localhost", () 
     assert.equal(result.exitCode, 1);
     assert.notInclude(result.stderr, "must be an https URL");
     assert.equal(seen[0], "Bearer tok");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a relative home literal when the current directory ends with a newline", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const temporaryRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const cwd = path.join(temporaryRoot, "cwd\n");
+    const homeName = "-custom home\\home\n";
+    const target = path.join(cwd, homeName, "runtime/versions/1.2.3");
+    const launcher = path.join(temporaryRoot, "bin/cocode");
+    yield* fs.makeDirectory(target, { recursive: true });
+    yield* fs.writeFileString(path.join(target, ".install-complete"), "1.2.3\n");
+    yield* fs.writeFileString(path.join(target, "cocode"), "#!/bin/sh\necho 'cocode v1.2.3'\n");
+    yield* fs.chmod(path.join(target, "cocode"), 0o755);
+    const installer = yield* spawner.spawn(
+      ChildProcess.make("sh", [path.join(import.meta.dirname, "install.sh")], {
+        cwd,
+        env: {
+          PATH: (yield* HostProcess.Environment).PATH,
+          HOME: temporaryRoot,
+          COCODE_HOME: homeName,
+          COCODE_VERSION: "1.2.3",
+          COCODE_INSTALL_BIN_DIR: path.dirname(launcher),
+          COCODE_ACCESS_TOKEN: "fixture-token",
+          COCODE_RELEASES_URL: "http://127.0.0.1:1",
+        },
+        extendEnv: false,
+      }),
+    );
+    const [stderr, exitCode] = yield* Effect.all(
+      [collect(installer.stderr), installer.exitCode.pipe(Effect.map(Number))],
+      { concurrency: "unbounded" },
+    );
+    assert.equal(exitCode, 0, stderr);
+    assert.equal(yield* fs.readLink(launcher), path.join(target, "cocode"));
+    const installed = yield* spawner.spawn(
+      ChildProcess.make(launcher, ["--version"], { cwd: temporaryRoot }),
+    );
+    const [stdout, installedExit] = yield* Effect.all(
+      [collect(installed.stdout), installed.exitCode.pipe(Effect.map(Number))],
+      { concurrency: "unbounded" },
+    );
+    assert.equal(stdout.trim(), "cocode v1.2.3");
+    assert.equal(installedExit, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

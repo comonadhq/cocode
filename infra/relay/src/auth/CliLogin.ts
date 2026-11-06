@@ -214,7 +214,7 @@ const issueDevice = Effect.fn("relay.cli_login.issue_device")(function* () {
   }
   const now = yield* Clock.currentTimeMillis;
   const issued = yield* Effect.promise(() => issueDeviceCode(now));
-  yield* saveRecord(issued.record).pipe(Effect.catch(() => Effect.fail("persist" as const)));
+  yield* saveRecord(issued.record).pipe(Effect.mapError(() => "persist" as const));
   const urls = deviceVerificationUrls(config.hostedAppUrl, issued.userCode);
   return HttpServerResponse.jsonUnsafe({
     device_code: issued.deviceCode,
@@ -272,7 +272,7 @@ const authorizeLoopback = Effect.fn("relay.cli_login.authorize")(function* () {
   const token = bearerToken(request);
   if (!token) return oauthError("invalid_request", 401);
   const verified = yield* verifyRelayClientBearerToken(config, token).pipe(
-    Effect.catch(() => Effect.fail("unauthorized" as const)),
+    Effect.mapError(() => "unauthorized" as const),
   );
   const body: unknown = yield* request.json.pipe(Effect.orElseSucceed(() => null));
   if (typeof body !== "object" || body === null) return oauthError("invalid_request");
@@ -305,7 +305,7 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
   const token = bearerToken(request);
   if (!token) return oauthError("invalid_request", 401);
   const verified = yield* verifyRelayClientBearerToken(config, token).pipe(
-    Effect.catch(() => Effect.fail("unauthorized" as const)),
+    Effect.mapError(() => "unauthorized" as const),
   );
   const body: unknown = yield* request.json.pipe(Effect.orElseSucceed(() => null));
   if (typeof body !== "object" || body === null) return oauthError("invalid_request");

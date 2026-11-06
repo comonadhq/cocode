@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -35,7 +36,7 @@ import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
@@ -83,7 +84,7 @@ const mcpClient = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("Unused test client"),
 });
-const binding = Schema.decodeUnknownSync(BindingView)({
+const binding = Schema.decodeSync(BindingView)({
   accountId,
   environmentId,
   bindingId,
@@ -102,7 +103,7 @@ const guestShare = Schema.decodeSync(ThreadGuestShare)({
   guestName: null,
   messages: [],
 });
-const localThread = Schema.decodeUnknownSync(OrchestrationV2AppThread)({
+const localThread = Schema.decodeSync(OrchestrationV2AppThread)({
   id: threadId,
   projectId,
   title: "Service thread",
@@ -125,7 +126,7 @@ const localThread = Schema.decodeUnknownSync(OrchestrationV2AppThread)({
   lastVisitedAt: null,
   deletedAt: null,
 });
-const providerThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread)({
+const providerThread = Schema.decodeSync(OrchestrationV2ProviderThread)({
   id: "service-provider-thread",
   driver: "codex",
   providerInstanceId: "codex",
@@ -196,7 +197,7 @@ const serviceLayer = (
       }),
     ),
     Layer.provideMerge(Sqlite.layerMemory),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
 const initialize = Effect.gen(function* () {
@@ -414,10 +415,10 @@ it.effect(
     Effect.gen(function* () {
       const store = yield* initialize;
       const service = yield* Service.SharedContext;
-      const crypto = yield* Crypto.Crypto;
+      const digests = yield* Digest.Digest;
       const body = maskCredentials("Visible local work.", { detectors: [], marks: [] });
       const bytes = new TextEncoder().encode(body.text);
-      const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+      const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
       yield* store.commitCapture({
         throughSequence: null,
         gaps: [],
@@ -824,7 +825,7 @@ it.effect(
       Effect.provide(
         McpHttpServer.layerSharedContextToolkit.pipe(
           Layer.provideMerge(serviceLayer(lookup, readProjection)),
-          Layer.provideMerge(McpServer.McpServer.layer),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         ),
       ),
     );
@@ -1023,7 +1024,7 @@ it.effect(
       Effect.provide(
         serviceLayer(Effect.succeed(binding)).pipe(
           Layer.provide(runnerLayer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     );

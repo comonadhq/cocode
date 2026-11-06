@@ -1,32 +1,17 @@
 {
   "version": 1,
-  "change": "Implement account-owned shared context across CoCode providers and environments",
-  "base": "43e2d163651442bfa86b09489d88318a1ec5a4a9",
+  "change": "Integrate accepted upstream changes while preserving CoCode fork contracts",
+  "base": "0f46b40f8dea7b02d37ea982171af18110d201f2",
   "scope": [
-    {
-      "path": "packages/contracts/src/sharedContext*.ts",
-      "obligation": "SC-ACCOUNT",
-      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
-    },
     {
       "path": "packages/contracts/package.json",
       "obligation": "SC-ACCOUNT",
       "modelRefs": ["BindingAuthority"]
     },
     {
-      "path": "packages/shared/src/sharedContext/**",
-      "obligation": "SC-RUNTIME",
-      "modelRefs": ["IndependentEvidence", "CorrectionPriority", "AuthorshipAuthority"]
-    },
-    {
       "path": "packages/shared/package.json",
       "obligation": "SC-RUNTIME",
       "modelRefs": ["IndependentEvidence"]
-    },
-    {
-      "path": "packages/provider-core/src/server/distill.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["PublicationAuthority"]
     },
     {
       "path": "packages/provider-core/package.json",
@@ -45,13 +30,8 @@
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SC-ROLLOUT",
+      "obligation": "INT-SELECTION",
       "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": ".astack/models/Shared*.*",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "RoutineClaimsFenced"]
     },
     {
       "path": ".astack/shared-context-*.*",
@@ -59,19 +39,9 @@
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/internals/glossary.md",
-      "obligation": "SC-ACCOUNT",
-      "modelRefs": ["BindingAuthority"]
-    },
-    {
-      "path": "docs/adr/0003-*.md",
-      "obligation": "SC-ACCOUNT",
-      "modelRefs": ["BindingAuthority", "ReferenceOnlyLog"]
-    },
-    {
       "path": "docs/adr/README.md",
-      "obligation": "SC-ACCOUNT",
-      "modelRefs": ["BindingAuthority"]
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
     },
     {
       "path": "apps/mobile/src/Stack.tsx",
@@ -79,22 +49,7 @@
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
     {
-      "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
       "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SharedContextEnvironmentControls.tsx",
       "obligation": "SC-USERONLY",
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
@@ -115,16 +70,6 @@
     },
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/sharedContext/handlers.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/sharedContext/tools.ts",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK"]
     },
@@ -154,11 +99,6 @@
       "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.ts",
-      "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
-    },
-    {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
       "obligation": "SC-CAPTURE",
       "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
@@ -184,16 +124,6 @@
       "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
     },
     {
-      "path": "apps/server/src/persistence/Migrations/079_SharedContext.ts",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations/080_SharedContextCaptureHeaders.ts",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
       "path": "apps/server/src/project/AgentSessionImporter.ts",
       "obligation": "SC-CAPTURE",
       "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
@@ -214,22 +144,7 @@
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
     {
-      "path": "apps/web/src/cloud/sharedContextState.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
       "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextEnvironmentControls.tsx",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextSettings.tsx",
       "obligation": "SC-USERONLY",
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
@@ -239,24 +154,9 @@
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
     {
-      "path": "docs/user/portable-handoffs.md",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "evals/mcp-tool-use/cases/shared-context.ndjson",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
-    },
-    {
       "path": "evals/mcp-tool-use/run.ts",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "infra/relay/migrations/postgres/20261105185842_shared_context/migration.sql",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
     },
     {
       "path": "infra/relay/migrations/postgres/20261105185842_shared_context/snapshot.json",
@@ -269,19 +169,9 @@
       "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
     },
     {
-      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
       "path": "infra/relay/scripts/shared-context-postgres.ts",
       "obligation": "SC-ATOMIC",
       "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
-      "path": "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
-      "obligation": "SC-BINDING",
-      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
     },
     {
       "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
@@ -309,32 +199,12 @@
       "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
     },
     {
-      "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
-      "path": "infra/relay/src/persistence/schema.ts",
-      "obligation": "SC-ATOMIC",
-      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
-    },
-    {
       "path": "infra/relay/src/worker.ts",
       "obligation": "SC-BINDING",
       "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
     },
     {
-      "path": "packages/client-runtime/src/authorization/layer.test.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
       "path": "packages/client-runtime/src/connection/supervisor.test.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/discovery.test.ts",
       "obligation": "SC-USERONLY",
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
@@ -355,21 +225,6 @@
     },
     {
       "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextLocal.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
       "obligation": "SC-USERONLY",
       "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
     },
@@ -399,16 +254,6 @@
       "modelRefs": ["BindingAuthority", "AtomicFreshView"]
     },
     {
-      "path": "packages/contracts/src/relay.ts",
-      "obligation": "SC-BINDING",
-      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
-    },
-    {
-      "path": "packages/contracts/src/relayAuth.ts",
-      "obligation": "SC-BINDING",
-      "modelRefs": ["BindingAuthority", "UserPlanAuthority"]
-    },
-    {
       "path": "packages/contracts/src/rpc.ts",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK"]
@@ -419,29 +264,9 @@
       "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
     },
     {
-      "path": "packages/provider-acp/src/server/clientTerminals.test.ts",
-      "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
-    },
-    {
-      "path": "packages/provider-acp/src/server/clientTerminals.ts",
-      "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
-    },
-    {
       "path": "packages/provider-acp/src/server/runtimeModel.ts",
       "obligation": "SC-CAPTURE",
       "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
-    },
-    {
-      "path": "packages/provider-core/src/server/SourceCapture.ts",
-      "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
-    },
-    {
-      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
-      "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
     },
     {
       "path": "apps/mobile/src/features/home/useThreadListActions.ts",
@@ -459,22 +284,12 @@
       "modelRefs": ["TypeOK", "BindingAuthority"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SharedContextDestinationControl.tsx",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
-    },
-    {
       "path": "apps/server/src/environment/ServerEnvironment.test.ts",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK", "BindingAuthority"]
     },
     {
       "path": "apps/web/src/components/Sidebar.tsx",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
-    },
-    {
-      "path": "apps/web/src/components/chat/SideChatPane.tsx",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK", "BindingAuthority"]
     },
@@ -490,11 +305,6 @@
     },
     {
       "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextDestinationControl.tsx",
       "obligation": "SC-ROLLOUT",
       "modelRefs": ["TypeOK", "BindingAuthority"]
     },
@@ -519,24 +329,9 @@
       "modelRefs": ["RetentionUntilDelete"]
     },
     {
-      "path": "docs/operations/shared-context-recovery.md",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
-    },
-    {
       "path": "packages/client-runtime/src/state/projectRemoval.ts",
       "obligation": "SC-LOCALDELETE",
       "modelRefs": ["RetentionUntilDelete"]
-    },
-    {
-      "path": ".astack/profile.json",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
     },
     {
       "path": "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
@@ -544,22 +339,7 @@
       "modelRefs": ["RetentionUntilDelete"]
     },
     {
-      "path": "apps/mobile/src/features/home/thread-undo-notice.ts",
-      "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
-    },
-    {
-      "path": "apps/web/src/hooks/useThreadActions.undo.test.ts",
-      "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
-    },
-    {
       "path": "apps/server/src/mcp/toolkits/core.test.ts",
-      "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/localSharedHistory.ts",
       "obligation": "SC-LOCALDELETE",
       "modelRefs": ["RetentionUntilDelete"]
     },
@@ -574,33 +354,407 @@
       "modelRefs": ["RetentionUntilDelete"]
     },
     {
-      "path": "docs/operations/shared-context-runner.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["PublicationAuthority"]
+      "path": ".astack/integration-controls.json",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/integration-migrations.test.ts",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable"]
+    },
+    {
+      "path": ".astack/integration-selection.test.ts",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".astack/models/IntegrationMigrations.tla",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled", "AssignUpstream"]
+    },
+    {
+      "path": ".astack/models/IntegrationCommit.tla",
+      "obligation": "INT-COMMIT-LIFECYCLE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "EffectsCommitWithEvents",
+        "EventsCommitWithBatch",
+        "ReceiptMatchesCommit",
+        "CommandCommitsOnce",
+        "ReceiptOwnerStable",
+        "ReplyMatchesReceiptOwner",
+        "PublishAfterCommit",
+        "Commit"
+      ]
+    },
+    {
+      "path": ".astack/models/IntegrationCapture.tla",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": ["CapturedSourceUntruncated", "LogOrdered", "Capture"]
+    },
+    {
+      "path": ".astack/models/IntegrationQuestionnaire.tla",
+      "obligation": "QUESTIONNAIRE-DESCRIPTION",
+      "modelRefs": ["AnswerKeepsOptionIdentity", "OwnerOnlyCancellation", "AnswerNeverErased"]
+    },
+    {
+      "path": ".astack/models/IntegrationSelection.tla",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut", "ImportRow"]
+    },
+    {
+      "path": ".astack/models/UpstreamIntegration.*",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/models/IntegrationContext.tla",
+      "obligation": "INT-FRESH-CONTEXT",
+      "modelRefs": ["FreshTranscriptExcluded", "EligibleSharedContextRetained", "PrepareTurn"]
+    },
+    {
+      "path": ".astack/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations*.ts",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled", "AssignUpstream"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/08*.ts",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled", "AssignUpstream"]
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration*.ts",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled", "AssignUpstream"]
+    },
+    {
+      "path": "apps/server/src/persistence/databaseMigrationHead*.ts",
+      "obligation": "INT-MIGRATION-IDENTITY",
+      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled", "AssignUpstream"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink*.ts",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "CapturedSourceUntruncated",
+        "EffectsCommitWithEvents"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore*.ts",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "CapturedSourceUntruncated",
+        "EffectsCommitWithEvents"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor*.ts",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "CapturedSourceUntruncated",
+        "EffectsCommitWithEvents"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderCommitBatch*.ts",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "CapturedSourceUntruncated",
+        "EffectsCommitWithEvents"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/FoundationPersistence*.ts",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": [
+        "HeadersCommitWithEvents",
+        "CapturedSourceUntruncated",
+        "EffectsCommitWithEvents"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/**",
+      "obligation": "INT-EVENT-SOURCE",
+      "modelRefs": ["CapturedSourceUntruncated", "HeadersCommitWithEvents"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator*.ts",
+      "obligation": "INT-COMMIT-LIFECYCLE",
+      "modelRefs": [
+        "CommandCommitsOnce",
+        "PublishAfterCommit",
+        "ReceiptMatchesCommit",
+        "ReceiptOwnerStable",
+        "ReplyMatchesReceiptOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker*.ts",
+      "obligation": "INT-COMMIT-LIFECYCLE",
+      "modelRefs": [
+        "CommandCommitsOnce",
+        "PublishAfterCommit",
+        "ReceiptMatchesCommit",
+        "ReceiptOwnerStable",
+        "ReplyMatchesReceiptOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/QuestionnaireService*.ts",
+      "obligation": "INT-QUESTIONNAIRE-LIFECYCLE",
+      "modelRefs": [
+        "AnswerKeepsOptionIdentity",
+        "OwnerOnlyCancellation",
+        "AnswerNeverErased",
+        "CancellationNeverAnswered"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "INT-QUESTIONNAIRE-LIFECYCLE",
+      "modelRefs": [
+        "AnswerKeepsOptionIdentity",
+        "OwnerOnlyCancellation",
+        "AnswerNeverErased",
+        "CancellationNeverAnswered"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService*.ts",
+      "obligation": "INT-FRESH-CONTEXT",
+      "modelRefs": ["FreshTranscriptExcluded", "EligibleSharedContextRetained"]
+    },
+    {
+      "path": "infra/relay/src/auth/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "infra/relay/src/environments/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "infra/relay/src/mcpClients/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/server/src/auth/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "apps/server/src/relay/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/**",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "packages/shared/src/relay*.ts",
+      "obligation": "SC-BINDING",
+      "modelRefs": ["BindingAuthority", "UserPlanAuthority", "ThreadAudience"]
+    },
+    {
+      "path": "infra/relay/migrations/**",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
+      "path": ".agents/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".github/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".macroscope/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".pnpmfile.cjs",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".repos/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": ".vscode/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "README.md",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "apps/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "cocode.json",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "docs/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "evals/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "infra/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "knip.jsonc",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "native/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "oxlint-plugin-cocode/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "package.json",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "packages/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "patches/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "scripts/**",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "tsconfig.base.json",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "tsconfig.effect.json",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "vite.config.ts",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["ExclusionsStayOut"]
     }
   ],
   "domain": {
-    "context": "Shared context",
+    "context": "Orchestration",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "symbol": "EventSinkV2"
     },
     "terms": [
+      "Questionnaire",
+      "Questionnaire option",
+      "Text question round",
       "Shared project",
       "Shared context binding",
       "Source unit",
       "Memory record",
-      "User correction",
-      "Accepted plan",
-      "Working snapshot",
-      "Import preview",
-      "Shared brief",
-      "Day dream",
-      "Publication claim",
-      "Publication receipt"
+      "Accepted plan"
     ],
     "invariants": [
+      {
+        "name": "Installed migration identities 77 to 80 keep their names and upstream operations take later unique ids",
+        "modelRef": "InstalledIdentitiesStable"
+      },
+      {
+        "name": "Required eligible capture headers commit with their accepted event batch",
+        "modelRef": "HeadersCommitWithEvents"
+      },
+      {
+        "name": "Requested effect batches commit atomically with accepted writes, independently of event batch presence",
+        "modelRef": "EffectsCommitWithEvents"
+      },
+      {
+        "name": "A command id commits once",
+        "modelRef": "CommandCommitsOnce"
+      },
+      {
+        "name": "Outbox effect publication requires its committed outbox batch",
+        "modelRef": "PublishAfterCommit"
+      },
+      {
+        "name": "Capture reads untruncated persisted source behind its durable cursor",
+        "modelRef": "CapturedSourceUntruncated"
+      },
+      {
+        "name": "A delivered questionnaire answer keeps the picked option identity",
+        "modelRef": "AnswerKeepsOptionIdentity"
+      },
+      {
+        "name": "Cancellation reaches only the owning caller's request",
+        "modelRef": "OwnerOnlyCancellation"
+      },
+      {
+        "name": "A delivered answer is never replaced by a cancellation",
+        "modelRef": "AnswerNeverErased"
+      },
       {
         "name": "Exact account binding and caller authority govern private shared state",
         "modelRef": "BindingAuthority"
@@ -616,29 +770,65 @@
       {
         "name": "Reference-only changes hydrate current eligible state",
         "modelRef": "AtomicFreshView"
+      },
+      {
+        "name": "Excluded upstream rows stay out of the branch",
+        "modelRef": "ExclusionsStayOut"
+      },
+      {
+        "name": "A terminal cancelled questionnaire cannot accept an answer",
+        "modelRef": "CancellationNeverAnswered"
+      },
+      {
+        "name": "Fresh ordinary turns omit earlier transcript context",
+        "modelRef": "FreshTranscriptExcluded"
+      },
+      {
+        "name": "An eligible opt-in shared brief survives a fresh ordinary turn",
+        "modelRef": "EligibleSharedContextRetained"
+      },
+      {
+        "name": "Accepted event batches persist as requested",
+        "modelRef": "EventsCommitWithBatch"
+      },
+      {
+        "name": "A command receipt retains its first owning thread",
+        "modelRef": "ReceiptOwnerStable"
+      },
+      {
+        "name": "A replay returns only to the command receipt owner",
+        "modelRef": "ReplyMatchesReceiptOwner"
+      },
+      {
+        "name": "Accepted command receipts correspond to command commits, including empty commits",
+        "modelRef": "ReceiptMatchesCommit"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
+      "matrix": ".astack/integration-controls.json",
       "criteria": [
+        "INT-MIGRATION-IDENTITY",
+        "INT-EVENT-SOURCE",
+        "INT-SELECTION",
+        "QUESTIONNAIRE-DESCRIPTION",
         "SC-ACCOUNT",
         "SC-BINDING",
         "SC-SWITCH",
@@ -694,111 +884,257 @@
         "SC-RECAPTURE",
         "SC-LOCALDELETE",
         "SC-SURFACES",
-        "SC-ROLLOUT"
+        "SC-ROLLOUT",
+        "INT-COMMIT-LIFECYCLE",
+        "INT-QUESTIONNAIRE-LIFECYCLE",
+        "INT-FRESH-CONTEXT"
       ]
     }
   },
   "category": {
     "carrier": {
-      "kind": "pure"
+      "kind": "artifact",
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator."
     },
     "objects": [
       {
-        "name": "CheckedInput",
+        "name": "CommandCommitRequest",
         "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "CheckedInput"
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "EventSinkV2Shape"
         }
       },
       {
-        "name": "PublicationDecision",
+        "name": "CommandCommitOutcome",
         "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "PublicationDecision"
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "EventSinkV2Shape"
+        }
+      },
+      {
+        "name": "EventWriteRequest",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "EventSinkV2Shape"
+        }
+      },
+      {
+        "name": "StoredEvents",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "OrchestrationV2StoredEvent"
+        }
+      },
+      {
+        "name": "PendingEffects",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "PendingOrchestrationEffectV2"
+        }
+      },
+      {
+        "name": "CancellationEffectIds",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "EffectOutboxV2Shape"
+        }
+      },
+      {
+        "name": "NoValue",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "EffectOutboxV2Shape"
         }
       }
     ],
     "arrows": [
       {
-        "name": "decide",
-        "from": "CheckedInput",
-        "to": "PublicationDecision",
+        "name": "commitCommand",
+        "from": "CommandCommitRequest",
+        "to": "CommandCommitOutcome",
         "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "decide"
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "commitCommand"
+        },
+        "effects": ["fs-read", "fs-write", "clock"]
+      },
+      {
+        "name": "writeWithEffects",
+        "from": "EventWriteRequest",
+        "to": "StoredEvents",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "writeWithEffects"
+        },
+        "effects": ["fs-read", "fs-write", "clock"]
+      },
+      {
+        "name": "enqueue",
+        "from": "PendingEffects",
+        "to": "NoValue",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "enqueue"
+        },
+        "effects": ["clock", "fs-write"]
+      },
+      {
+        "name": "signalCancellations",
+        "from": "CancellationEffectIds",
+        "to": "NoValue",
+        "link": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "signalCancellations"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Extensional equality of publication dispositions, record identities, revisions, supporting evidence and authority outcomes.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
+        "reason": "The contract declares no composite arrow and no identity operator. Effect keeps its own sequencing."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
+        "reason": "The contract declares no composite arrow and no identity operator. Effect keeps its own sequencing."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares one arrow and no identity or composition operator."
+        "reason": "The contract declares no composite arrow. The model invariants fix the commit and publish order instead."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
+        "reason": "The contract declares no generic mapping operation."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
+        "reason": "The contract declares no generic mapping operation."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
+        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
+        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The pure decision contract declares no generic mapping operation or Result monad."
+        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
       }
     ],
-    "typedWitness": "packages/shared/src/sharedContext/authority.test.ts"
+    "typedWitness": "apps/server/src/orchestration-v2/FoundationPersistence.test.ts"
   },
   "abstraction": {
-    "hides": "Account binding, evidence eligibility, correction authority, selected previews, serialized revisions and publication fences.",
+    "hides": "Event normalization, projection updates, eligible capture headers, requested outbox batches, command receipts where required, and post-commit publication behind EventSinkV2. Orchestrator dispatch handles accepted no-op receipts.",
     "callersKnow": [
-      "Protected user controls require authenticated account authority.",
-      "Environment work requires its exact active binding and applicable confirmed project links.",
-      "Publication and delivery use current controls and explicit coverage outcomes."
+      "EventSinkV2 commits accepted event and effect batches with their required eligible capture headers.",
+      "commitCommand also commits an accepted command receipt. writeWithEffects does not require a receipt.",
+      "dispatchWithReceiptEffect records an accepted no-op receipt when the command has no event or effect batch.",
+      "Capture reads persisted events behind its durable cursor and never reads a wire projection.",
+      "Installed migration ids stay fixed and upstream operations take later ids.",
+      "Only accepted audit rows enter the branch."
     ],
-    "deletionTest": "Deleting the ledger and shared-context interface copies lock order, authority, provenance and reconciliation rules into every transport and client.",
+    "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
       {
-        "name": "Per-concern writers",
-        "rejectedBecause": "Independent writers repeat authority rechecks and can omit the account lock."
+        "name": "Raw upstream history merge",
+        "rejectedBecause": "Renamed identifiers and earlier exclusions return, and fork-only code has no upstream counterpart."
       },
       {
-        "name": "Direct Data API synchronization",
-        "rejectedBecause": "It repeats the private synchronization protocol across clients and environments."
+        "name": "Hand-copied codemod result",
+        "rejectedBecause": "It overwrites fork-only questionnaire and shared-context code."
       },
       {
-        "name": "Native session copying",
-        "rejectedBecause": "Runtime-specific instructions and tool state cannot establish portable authority."
+        "name": "Post-commit header stamping",
+        "rejectedBecause": "A committed event can have no capture header after a failure."
+      },
+      {
+        "name": "Reuse of upstream migration numbers",
+        "rejectedBecause": "Installed databases skip or misread the fork operations."
       }
     ],
     "relation": [
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "commitCommand"
+        },
+        "modelAction": "Commit"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "stampCaptureHeader"
+        },
+        "modelAction": "StageHeader"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "guardQuestionnaireTransitions"
+        },
+        "modelAction": "Answer"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "enqueue"
+        },
+        "modelAction": "StageEffect"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+          "symbol": "notifyAvailable"
+        },
+        "modelAction": "PublishEffect"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "captureOnce"
+        },
+        "modelAction": "Capture"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "migrationManifest"
+        },
+        "modelAction": "AssignUpstream"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/QuestionnaireService.ts",
+          "symbol": "QuestionnaireService"
+        },
+        "modelAction": "Cancel"
+      },
+      {
+        "concrete": {
+          "path": "scripts/cocode-rename.mjs",
+          "symbol": "rewriteTree"
+        },
+        "modelAction": "ImportRow"
+      },
+      {
+        "concrete": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "modelAction": "ImportRow"
+      },
       {
         "concrete": {
           "path": "packages/shared/src/sharedContext/authority.ts",
@@ -833,34 +1169,74 @@
           "symbol": "bindGrant"
         },
         "modelAction": "ConfirmSnapshot"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+          "symbol": "startWithHandoffs"
+        },
+        "modelAction": "PrepareTurn"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EventSink.ts",
+          "symbol": "writeWithEffects"
+        },
+        "modelAction": "Commit"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "dispatchWithReceiptEffect"
+        },
+        "modelAction": "Commit"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "replayCommandReceipt"
+        },
+        "modelAction": "Replay"
       }
     ],
     "omitted": [
-      "The finite branches do not compose all cross-contract interleavings.",
-      "Atomic model actions require concrete SQL and SQLite transaction controls.",
-      "Authentication, RLS, filesystem confinement, credential detection and provider restrictions need executable edge controls.",
-      "Model fidelity and hosted operations require their separate owner grants."
+      "The models do not establish SQL locks, SQLite transaction semantics, wire encodings, or cryptographic primitives.",
+      "Branches do not interleave. Real integration controls cover their selected interactions.",
+      "The context branch assumes an ordinary prompt and abstracts an eligible account binding and a fitting byte budget.",
+      "Crypto authority controls exercise exact accounts, grants, signatures, and replay outcomes. They do not prove algorithms.",
+      "The selection relation covers selected artifacts only. It makes no application behavior claim for bulk source or read-only references.",
+      "The commit branch covers accepted commands and one receipt-free append transaction. Rejected command receipt paths and sequence selection remain outside it.",
+      "Event, header, and effect flags denote whole accepted batch presence, not row counts. Eligible header requirements abstract identity, active account partition, source classification, and existing thread checks."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContext.tla",
-    "config": ".astack/models/SharedContext.cfg",
+    "module": ".astack/models/UpstreamIntegration.tla",
+    "config": ".astack/models/UpstreamIntegration.cfg",
     "dependencies": [
       ".astack/models/SharedAuthority.tla",
-      ".astack/models/SharedImport.tla",
-      ".astack/models/SharedPlanBaseline.tla",
+      ".astack/models/SharedSync.tla",
       ".astack/models/SharedRetention.tla",
+      ".astack/models/SharedImport.tla",
       ".astack/models/SharedRoutine.tla",
-      ".astack/models/SharedSync.tla"
+      ".astack/models/SharedPlanBaseline.tla",
+      ".astack/models/IntegrationMigrations.tla",
+      ".astack/models/IntegrationCommit.tla",
+      ".astack/models/IntegrationCapture.tla",
+      ".astack/models/IntegrationQuestionnaire.tla",
+      ".astack/models/IntegrationSelection.tla",
+      ".astack/models/IntegrationContext.tla"
     ],
     "bounds": [
-      "The root selects one of six independent contract branches. It does not compose cross-branch transitions.",
-      "Authority has 39 finite cases, two accounts, two projects, and one selected work scope.",
-      "Synchronization has two source units, two epochs, four revisions, and one local cache.",
-      "Retention has three source generations, two memories, two local link generations and two transitive copies.",
-      "Import has ten artifact classes, two import policies, two revisions, two paths, and two target generations.",
-      "Routine work has two workers, two input revisions, two claim tokens, two request reasons, and one logical publication batch.",
-      "Plan baselines have two workers, three plan revisions, two item keys and separate memory, progress and snapshot result kinds."
+      "The root selects one of twelve independent branches. It does not compose cross-branch transitions.",
+      "The six shared-context branches keep their earlier bounds unchanged.",
+      "Migrations use ids 77 to 84, four installed identities and four upstream operations.",
+      "Capture uses two events, three wire forms and one durable cursor.",
+      "Questionnaire uses two requests with two owners and two options, where labels can collide.",
+      "Selection uses one row for each of the five audit decisions.",
+      "Context uses fresh, enabled, bound, and fits booleans with pending and prepared phases for an ordinary prompt.",
+      "Commit uses two command ids, two threads, one receipt-free append transaction, one open transaction, and batch counts up to two.",
+      "Accepted event and effect batch presence vary independently. A header batch is required only for eligible capture sources in an accepted event batch.",
+      "The model counts abstract batches, not event, header, or outbox rows. It includes empty accepted command commits and receipt-free append commits."
     ],
     "fairness": [],
     "invariants": [
@@ -898,30 +1274,53 @@
       "ReceiptAtomic",
       "OneLogicalPublication",
       "CoverageRetained",
-      "PlanBaselineCurrent"
+      "PlanBaselineCurrent",
+      "InstalledIdentitiesStable",
+      "UpstreamAfterInstalled",
+      "HeadersCommitWithEvents",
+      "EffectsCommitWithEvents",
+      "ReceiptMatchesCommit",
+      "CommandCommitsOnce",
+      "PublishAfterCommit",
+      "LogOrdered",
+      "CapturedSourceUntruncated",
+      "AnswerKeepsOptionIdentity",
+      "OwnerOnlyCancellation",
+      "AnswerNeverErased",
+      "ExclusionsStayOut",
+      "CancellationNeverAnswered",
+      "FreshTranscriptExcluded",
+      "EligibleSharedContextRetained",
+      "EventsCommitWithBatch",
+      "ReceiptOwnerStable",
+      "ReplyMatchesReceiptOwner"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedRoutine.tla",
-    "action": "Publish",
-    "original": "/\\ state.owner = worker /\\ state.resultToken[worker] = state.token",
-    "replacement": "/\\ TRUE",
-    "defect": "A finished stale claimant can publish after shared claim expiry or reassignment.",
+    "file": ".astack/models/IntegrationCommit.tla",
+    "action": "Commit",
+    "original": "/\\ (state.tx.expectedHeader => state.tx.header)",
+    "replacement": "",
+    "defect": "An accepted event batch commits without its required eligible capture headers. Unrelated events require no header batch.",
     "expect": {
       "kind": "invariant",
-      "name": "RoutineClaimsFenced"
+      "name": "HeadersCommitWithEvents"
     }
   },
   "limits": [
-    "These are finite safety contracts, not current source-code conformance evidence. Bind real functions and run current ChangeProof admission.",
-    "The root adds independent branch state spaces. Cross-contract interleavings need real integration controls.",
-    "Atomic actions assume transaction boundaries. The model does not establish SQL locks, RLS, authentication, host isolation, or filesystem confinement.",
-    "Restore safety assumes the operator sets a new epoch and holds data until a recovery procedure establishes deletion and control state.",
-    "Bodies are abstract presence values. Byte preservation, credential detection, chunk integrity, semantic forgetting, model fidelity, context budgets, timezone scheduling, and provider restrictions require executable controls.",
-    "There is no fairness or temporal property. Pending work can remain pending indefinitely. Recovery after the one modeled logical batch is outside the bound.",
-    "Known lineage mismatches can trigger recovery. A controlled restore must rotate epoch and recover controls. No witness can detect an arbitrary silent rollback for a fresh client.",
-    "The model declares no custom functor, monad or generic composition operator. ADR 0003 governs the typed pure arrows and effect boundaries.",
-    "The retention branch abstracts observed account revisions. Exact deletion-revision equality is checked at upload and delivery seams."
+    "These finite safety contracts do not establish source-code conformance or provider behavior.",
+    "Independent branches add state spaces. Real integration controls check selected cross-branch interactions.",
+    "Atomic model actions assume SQLite transaction semantics. Focused persistence controls test the actual implementation.",
+    "Wire projections use abstract forms. The capture control checks exact persisted bytes after actual batching and omission.",
+    "Migration identity controls pin the installed registry and files. Separate migration and PostgreSQL runs check actual schema behavior.",
+    "Authority models describe account decisions. Focused auth controls exercise signatures, tokens, revocation, and replay without proving algorithms.",
+    "The context branch models ordinary prompts. Native slash commands, provider availability, and opaque native compaction remain outside it.",
+    "There is no fairness or temporal property. Pending work can remain pending.",
+    "The category record declares no composite, functor, or monad. Existing Effect operations retain their own sequencing.",
+    "Bulk selected source and read-only dependency references carry an artifact selection relation, not a behavior proof.",
+    "The commit branch models accepted commands and a receipt-free append transaction. Independent batch-presence flags do not imply a row-per-event or effect-per-event rule.",
+    "The model hides uncommitted SQL reservation rows. Accepted command receipts become visible at Commit; rejected receipt paths and sequence selection remain outside the branch.",
+    "The commit branch models new outbox batch publication. It does not model individual cancellation status changes; the linked cancellation control verifies their actual commit order."
   ]
 }

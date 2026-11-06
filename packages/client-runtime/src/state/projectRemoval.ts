@@ -1,3 +1,5 @@
+import { isListedThreadLineage } from "@cocode/contracts";
+
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 
 export const LOCAL_DELETION_NOTICE =
@@ -6,7 +8,7 @@ export const LOCAL_ARCHIVE_NOTICE =
   "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.";
 
 export function planProjectRemoval<
-  Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId">,
+  Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
 >(options: {
   readonly members: ReadonlyArray<
     Pick<EnvironmentProject, "id" | "environmentId" | "title" | "workspaceRoot"> & {
@@ -25,7 +27,9 @@ export function planProjectRemoval<
   const projectThreads = threads.filter((thread) =>
     memberKeys.has(`${thread.environmentId}:${thread.projectId}`),
   );
-  const threadCount = projectThreads.length + (options.unloadedThreadCount ?? 0);
+  const threadCount =
+    projectThreads.filter((thread) => isListedThreadLineage(thread.lineage)).length +
+    (options.unloadedThreadCount ?? 0);
   const isWholeGroup = members.length === groupMemberCount;
   const targetKind = hasOtherMembers || !isWholeGroup ? "checkout" : "project";
   const singleMember = members.length === 1 ? (members[0] ?? null) : null;

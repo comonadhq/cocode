@@ -3,7 +3,7 @@ import { flow } from "effect/Function";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
@@ -86,7 +86,7 @@ export const captureOnce: Effect.Effect<
   | EventStore.EventStoreV2
   | SqlClient.SqlClient
   | ServerEnvironment.ServerEnvironmentIdentity
-  | Crypto.Crypto
+  | Digest.Digest
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const eventStore = yield* EventStore.EventStoreV2;
@@ -400,13 +400,14 @@ export const syncOnce: Effect.Effect<
   });
   return yield* program.pipe(
     Effect.catchTags({
-      SharedContextRelayCallError: (error) =>
-        Effect.gen(function* () {
-          yield* applyRelayFailure(error.failure, accountId);
-          return error.failure === "relay-unreachable"
-            ? ({ kind: "relay-unreachable" } satisfies SyncStep)
-            : ({ kind: "held", reason: error.failure } satisfies SyncStep);
-        }),
+      SharedContextRelayCallError: Effect.fn("SharedContextWorkers.syncFailure")(function* (
+        error: SharedContextRelayClient.SharedContextRelayCallError,
+      ) {
+        yield* applyRelayFailure(error.failure, accountId);
+        return error.failure === "relay-unreachable"
+          ? ({ kind: "relay-unreachable" } satisfies SyncStep)
+          : ({ kind: "held", reason: error.failure } satisfies SyncStep);
+      }),
     }),
   );
 }).pipe(
@@ -472,12 +473,12 @@ export const uploadOnce: Effect.Effect<
   SharedContextStoreError,
   | SharedContextStore.SharedContextStore
   | SharedContextRelayClient.SharedContextRelayClient
-  | Crypto.Crypto
+  | Digest.Digest
   | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   let accountId: AccountId | undefined;
   const program = Effect.gen(function* () {
     const stamp = yield* relay.connection;
@@ -541,7 +542,7 @@ export const uploadOnce: Effect.Effect<
     for (const item of selected) {
       for (const chunk of item.chunks) {
         const expected = item.manifest.chunks[chunk.index];
-        const digest = yield* crypto.digest("SHA-256", chunk.bytes).pipe(
+        const digest = yield* digests.digest(Digest.sha256, chunk.bytes).pipe(
           Effect.mapError(
             (cause) =>
               new SharedContextRelayClient.SharedContextRelayCallError({
@@ -584,7 +585,7 @@ export const uploadOnce: Effect.Effect<
           }),
       ),
     );
-    const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(identity)).pipe(
+    const digest = yield* digests.digest(Digest.sha256, new TextEncoder().encode(identity)).pipe(
       Effect.mapError(
         (cause) =>
           new SharedContextRelayClient.SharedContextRelayCallError({
@@ -661,11 +662,12 @@ export const uploadOnce: Effect.Effect<
   });
   return yield* program.pipe(
     Effect.catchTags({
-      SharedContextRelayCallError: (error) =>
-        Effect.gen(function* () {
-          yield* applyRelayFailure(error.failure, accountId);
-          return { kind: "held", reason: error.failure } satisfies UploadStep;
-        }),
+      SharedContextRelayCallError: Effect.fn("SharedContextWorkers.uploadFailure")(function* (
+        error: SharedContextRelayClient.SharedContextRelayCallError,
+      ) {
+        yield* applyRelayFailure(error.failure, accountId);
+        return { kind: "held", reason: error.failure } satisfies UploadStep;
+      }),
     }),
   );
 }).pipe(
@@ -856,11 +858,12 @@ export const routineOnce: Effect.Effect<
   });
   return yield* program.pipe(
     Effect.catchTags({
-      SharedContextRelayCallError: (error) =>
-        Effect.gen(function* () {
-          yield* recordRelayFailure(error.failure, accountId);
-          return { kind: "ineligible", reason: error.failure } satisfies RoutineStep;
-        }),
+      SharedContextRelayCallError: Effect.fn("SharedContextWorkers.routineFailure")(function* (
+        error: SharedContextRelayClient.SharedContextRelayCallError,
+      ) {
+        yield* recordRelayFailure(error.failure, accountId);
+        return { kind: "ineligible", reason: error.failure } satisfies RoutineStep;
+      }),
     }),
   );
 }).pipe(Effect.withSpan("SharedContextWorkers.routineOnce"));
