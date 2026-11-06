@@ -1248,13 +1248,14 @@ it.effect.each([
   { failureAt: "binding", head: 1, change: "change-one", mode: "relay-unreachable" },
   { failureAt: "changes", head: 1, change: "change-one", mode: "relay-unreachable" },
   { failureAt: "changes", head: 2, change: "change-two", mode: "reconciling" },
+  { failureAt: "hydrate", head: 1, change: "change-one", mode: "reconciling" },
 ])(
   "keeps offline cache safe after $failureAt at head $head [control:sc-switch-offline-vs-revoked]",
   ({ failureAt, head, change, mode }) => {
     let disconnected = false;
     const layer = workerLayer((request) => {
       if (!disconnected) {
-        if (failureAt === "changes" && request.path.endsWith("/binding"))
+        if (failureAt !== "binding" && request.path.endsWith("/binding"))
           return Promise.resolve(
             Response.json({
               accountId: "account-one",
@@ -1264,6 +1265,18 @@ it.effect.each([
               epoch: 1,
               head,
               headChangeId: change,
+            }),
+          );
+        if (failureAt === "hydrate" && request.path.endsWith("/changes"))
+          return Promise.resolve(
+            Response.json({
+              _tag: "changes",
+              epoch: 1,
+              through: 2,
+              throughChangeId: "change-two",
+              head: 2,
+              headChangeId: "change-two",
+              entries: [{ revision: 2, changeId: "change-two", ref: { _tag: "controls" } }],
             }),
           );
         disconnected = true;

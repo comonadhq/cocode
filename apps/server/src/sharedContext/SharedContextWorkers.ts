@@ -276,6 +276,15 @@ export const syncOnce: Effect.Effect<
         const refs = [
           ...new Map(pulled.entries.map((entry) => [entityKey(entry.ref), entry.ref])).values(),
         ];
+        if (pulled.head > plan.cursor.revision)
+          yield* store.applySyncPage({
+            accountId: binding.accountId,
+            bindingId: binding.bindingId,
+            through: plan.cursor,
+            entities: [],
+            mode: "reconciling",
+            replaceSnapshot: false,
+          });
         const entities = yield* hydrate(refs, position);
         if ((yield* relay.connection) !== stamp)
           return yield* new SharedContextRelayClient.SharedContextRelayCallError({
