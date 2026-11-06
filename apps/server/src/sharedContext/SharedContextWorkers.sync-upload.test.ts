@@ -1061,9 +1061,9 @@ const seedCache = Effect.gen(function* () {
   });
 });
 
-it.effect(
-  "collects a pinned full snapshot before replacing the account cache [control:sc-horizon-snapshot]",
-  () => {
+it.effect.each(["initial", "revision-too-large"] as const)(
+  "collects a pinned full snapshot after %s before replacing the account cache [control:sc-horizon-snapshot]",
+  (reason) => {
     const requests: Request[] = [];
     let snapshots = 0;
     const layer = workerLayer((request) => {
@@ -1079,6 +1079,10 @@ it.effect(
             head: 3,
             headChangeId: "change-three",
           }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({ _tag: "snapshot-required", epoch: 1, reason: "revision-too-large" }),
         );
       if (request.path.endsWith("/snapshot"))
         return Promise.resolve(
@@ -1110,6 +1114,7 @@ it.effect(
 
     return Effect.gen(function* () {
       yield* link;
+      if (reason === "revision-too-large") yield* seedCache;
       expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const store = yield* Store.SharedContextStore;
       const snapshot = yield* store.cacheSnapshot({

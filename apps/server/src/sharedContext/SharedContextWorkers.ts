@@ -292,7 +292,7 @@ export const syncOnce: Effect.Effect<
         });
         return { kind: "applied", through: pulled.through, caughtUp } satisfies SyncStep;
       }
-      if (pulled.reason === "epoch-changed" || pulled.reason === "revision-too-large")
+      if (pulled.reason === "epoch-changed")
         return yield* new SharedContextRelayClient.SharedContextRelayCallError({
           operation: "syncOnce",
           failure: "recovery-hold",
