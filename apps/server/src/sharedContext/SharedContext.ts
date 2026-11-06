@@ -61,7 +61,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as DistillRunner from "./DistillRunner.ts";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as Store from "./SharedContextStore.ts";
-import { syncOnce, recordRelayFailure, layerReconciliation } from "./SharedContextWorkers.ts";
+import * as SharedContextWorkers from "./SharedContextWorkers.ts";
 import * as Relay from "./SharedContextRelayClient.ts";
 import { DeliveryId, SharedContextStoreError } from "./SharedContextTypes.ts";
 import type { RelayCallFailure } from "./SharedContextRelayClient.ts";
@@ -323,8 +323,8 @@ const make = Effect.gen(function* () {
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
   const runner = yield* Effect.serviceOption(DistillRunner.DistillRunner);
   const capture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
-  const services = yield* Effect.context<Effect.Services<typeof syncOnce>>();
-  const synchronize = syncOnce.pipe(Effect.provide(services));
+  const services = yield* Effect.context<Effect.Services<typeof SharedContextWorkers.syncOnce>>();
+  const synchronize = SharedContextWorkers.syncOnce.pipe(Effect.provide(services));
   const newDeliveryId = crypto.randomBytes(24).pipe(
     Effect.map((bytes) => DeliveryId.make(`shared-context:${Hex.encode(bytes)}`)),
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "deliveryId", cause })),
@@ -754,7 +754,7 @@ const make = Effect.gen(function* () {
       },
       Effect.catchTags({
         SharedContextRelayCallError: (error) =>
-          recordRelayFailure(error.failure).pipe(
+          SharedContextWorkers.recordRelayFailure(error.failure).pipe(
             Effect.provide(services),
             Effect.as({ kind: "unavailable", reason: error.failure } as const),
           ),
@@ -876,7 +876,7 @@ const make = Effect.gen(function* () {
         ProviderArtifactScannerError: (error) =>
           Effect.succeed({ kind: "unavailable", reason: error.reason } as const),
         SharedContextRelayCallError: (error) =>
-          recordRelayFailure(error.failure).pipe(
+          SharedContextWorkers.recordRelayFailure(error.failure).pipe(
             Effect.provide(services),
             Effect.as({ kind: "unavailable", reason: error.failure } as const),
           ),
@@ -1068,5 +1068,5 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(SharedContext, make).pipe(
-  Layer.provideMerge(layerReconciliation),
+  Layer.provideMerge(SharedContextWorkers.layerReconciliation),
 );
