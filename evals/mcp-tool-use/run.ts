@@ -789,11 +789,6 @@ const createdPullRequests = ({ tool, input, output }: ShellEntry) =>
   tool === "Bash" && isRecord(input) && typeof input.command === "string"
     ? changeRequestsCreatedBy(input.command, output).map(({ url }) => url)
     : [];
-/**
- * One sample's state. ToolSearch adds loaded schemas to `tools`, like Claude Code. `shell` is the
- * history the simulator keeps consistent with; `linked`, `nextTask` and `threads` do the same for
- * CoCode results.
- */
 type Sample = {
   readonly testCase: McpToolUseCase;
   readonly base: Base;
