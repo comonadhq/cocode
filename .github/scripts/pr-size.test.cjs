@@ -84,7 +84,7 @@ function fixture(t, { all, nonTest, exitCode = 0 }) {
 
 test("[control:int-pr-size-complete] labels the complete diff when numstat exceeds the sync buffer", async (t) => {
   const records = `1\t0\t${"long-path/".repeat(12)}source.ts\n`.repeat(12_000);
-  const nonTest = `${records}2\t3\told => new.ts\n-\t-\timage.png\n`;
+  const nonTest = `${records}${[2, 3, "old => new.ts"].join("\t")}\n-\t-\timage.png\n`;
   const all = `${nonTest}400\t600\ttest.ts\n`;
   assert.ok(Buffer.byteLength(nonTest) > 1024 * 1024);
   const result = fixture(t, { all, nonTest });
@@ -127,7 +127,11 @@ for (const row of [
 }
 
 test("[control:int-pr-size-failure] does not publish a label after an incomplete Git diff", async (t) => {
-  const result = fixture(t, { all: "2\t3\tpartial.ts\n", nonTest: "", exitCode: 7 });
+  const result = fixture(t, {
+    all: `${[2, 3, "partial.ts"].join("\t")}\n`,
+    nonTest: "",
+    exitCode: 7,
+  });
   await assert.rejects(result.run());
   assert.deepEqual(result.calls, []);
   assert.deepEqual(result.messages, []);
