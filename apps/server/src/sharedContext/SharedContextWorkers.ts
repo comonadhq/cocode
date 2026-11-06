@@ -12,6 +12,8 @@ import {
   IdempotencyKey,
   type InputOutcome,
   PublicationEnvelope,
+  type ProjectLink,
+  type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
 } from "@cocode/contracts/sharedContext";
@@ -383,6 +385,26 @@ export const syncOnce: Effect.Effect<
   );
 }).pipe(Effect.withSpan("SharedContextWorkers.syncOnce"));
 
+const captureUploadRejection = (
+  manifest: SourceUnitManifest,
+  bindingId: BindingId,
+  links: ReadonlyArray<ProjectLink>,
+): PublicationRejection | null => {
+  const origin = manifest.origin;
+  if (origin._tag !== "capture") return null;
+  if (origin.bindingId !== bindingId) return "grant-mismatch";
+  const link = links.find(
+    (link) =>
+      link.environmentId === origin.environmentId &&
+      link.localProjectId === origin.localProjectId &&
+      link.state === "active",
+  );
+  if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
+    return "link-inactive";
+  if (link.generation !== origin.linkGeneration) return "link-generation-stale";
+  return link.captureEnabled ? null : "capture-disabled-after-capture";
+};
+
 export const uploadOnce: Effect.Effect<
   UploadStep,
   SharedContextStoreError,
@@ -437,7 +459,7 @@ export const uploadOnce: Effect.Effect<
     const first = pending[0];
     if (first === undefined) return { kind: "idle" } satisfies UploadStep;
     const origin = first.manifest.origin;
-    const selected = pending.filter((item) =>
+    const candidates = pending.filter((item) =>
       origin._tag === "capture"
         ? item.manifest.origin._tag === "capture"
         : item.manifest.origin._tag === "import" &&
@@ -448,24 +470,26 @@ export const uploadOnce: Effect.Effect<
       sharedProjectId: null,
     });
     if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
+    if (origin._tag === "capture" && cached.controls.capturePaused)
+      return { kind: "held", reason: "policy" } satisfies UploadStep;
+    const decisions = candidates.map((item) => ({
+      item,
+      rejection: captureUploadRejection(item.manifest, binding.bindingId, cached.links),
+    }));
+    const rejections = decisions.flatMap(({ item, rejection }) =>
+      rejection === null
+        ? []
+        : [{ itemId: item.itemId, result: { _tag: "rejected" as const, reason: rejection } }],
+    );
+    if (rejections.length !== 0)
+      yield* store.settleUploads({ accountId: binding.accountId, results: rejections });
+    const selected = decisions.flatMap(({ item, rejection }) => (rejection === null ? [item] : []));
+    if (selected.length === 0)
+      return {
+        kind: "held",
+        reason: rejections[0]?.result.reason ?? "no-eligible-uploads",
+      } satisfies UploadStep;
     for (const item of selected) {
-      const origin = item.manifest.origin;
-      if (origin._tag === "capture") {
-        if (origin.bindingId !== binding.bindingId)
-          return { kind: "held", reason: "binding-generation-stale" } satisfies UploadStep;
-        const link = cached.links.find(
-          (link) =>
-            link.environmentId === origin.environmentId &&
-            link.localProjectId === origin.localProjectId &&
-            link.state === "active",
-        );
-        if (link === undefined || link.sharedProjectId !== item.manifest.sharedProjectId)
-          return { kind: "held", reason: "link-inactive" } satisfies UploadStep;
-        if (link.generation !== origin.linkGeneration)
-          return { kind: "held", reason: "link-generation-stale" } satisfies UploadStep;
-        if (!link.captureEnabled || cached.controls.capturePaused)
-          return { kind: "held", reason: "policy" } satisfies UploadStep;
-      }
       for (const chunk of item.chunks) {
         const expected = item.manifest.chunks[chunk.index];
         const digest = yield* crypto.digest("SHA-256", chunk.bytes).pipe(

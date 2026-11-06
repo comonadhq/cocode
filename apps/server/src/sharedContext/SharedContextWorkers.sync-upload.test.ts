@@ -1349,12 +1349,40 @@ it.effect(
     }),
 );
 
-it.effect(
-  "keeps queued capture targets after the current project link changes [control:sc-relink-queue-target]",
-  () => {
-    const paths: string[] = [];
+it.effect.each([
+  { target: "project-two", reason: "link-inactive" },
+  { target: "project-one", reason: "link-generation-stale" },
+])(
+  "quarantines $reason captures without blocking current targets [control:sc-relink-queue-target]",
+  ({ target, reason }) => {
+    const stagedUnits: string[] = [];
+    const publications: PublicationEnvelope[] = [];
     const layer = workerLayer((request) => {
-      paths.push(request.path);
+      if (request.path.endsWith("/chunks")) {
+        stagedUnits.push(staged(request.body).manifest.sourceUnitId);
+        return Promise.resolve(Response.json({ staged: true }));
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        publications.push(envelope);
+        if (envelope.batch._tag !== "captured")
+          return Promise.reject(new Error("Expected captured fixture publication"));
+        return Promise.resolve(
+          Response.json({
+            accountRevision: 3,
+            replayed: false,
+            items: envelope.batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      if (!request.path.endsWith("/binding"))
+        return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
       return Promise.resolve(
         Response.json({
           accountId: "account-one",
@@ -1374,7 +1402,17 @@ it.effect(
       const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
       const environmentId = yield* identity.getEnvironmentId;
       const store = yield* Store.SharedContextStore;
-      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      const origin = unit.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected captured fixture source");
+      const stale = Array.from({ length: 33 }, (_, index) => ({
+        ...unit,
+        manifest: manifest({
+          ...unit.manifest,
+          sourceUnitId: `a-stale-${String(index).padStart(2, "0")}`,
+          range: { first: index, last: index },
+        }),
+      }));
+      yield* store.commitCapture({ throughSequence: 33, units: stale, gaps: [] });
       yield* store.applySyncPage({
         accountId: unit.accountId,
         bindingId: bindingId("binding-one"),
@@ -1392,8 +1430,28 @@ it.effect(
               link: {
                 environmentId,
                 localProjectId: "local-project",
-                sharedProjectId: "project-two",
+                sharedProjectId: target,
                 generation: 2,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("other-local"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "other-local",
+                sharedProjectId: "project-three",
+                generation: 1,
                 state: "active",
                 captureEnabled: true,
                 captureChangedAt: 2,
@@ -1404,17 +1462,63 @@ it.effect(
         mode: "current",
         replaceSnapshot: false,
       });
-      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason: "link-inactive" });
+      yield* store.commitCapture({
+        throughSequence: 35,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "z-active",
+              sharedProjectId: target,
+              origin: { ...origin, linkGeneration: 2, policyRevision: 2 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "z-other",
+              sharedProjectId: "project-three",
+              origin: { ...origin, localProjectId: "other-local", policyRevision: 2 },
+            }),
+          },
+        ],
+      });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 2 });
+      expect(stagedUnits).toEqual(["z-active", "z-other"]);
       expect(
-        (yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).map((upload) => ({
-          project: upload.manifest.sharedProjectId,
-          origin:
-            upload.manifest.origin._tag === "capture"
-              ? upload.manifest.origin.linkGeneration
-              : null,
-        })),
-      ).toEqual([{ project: "project-one", origin: 1 }]);
-      expect(paths).toEqual(["/v1/shared-context/environment/binding"]);
+        publications.flatMap((envelope) =>
+          envelope.batch._tag === "captured"
+            ? envelope.batch.items.map((item) => ({
+                id: item.sourceUnitId,
+                project: item.sharedProjectId,
+                generation: item.origin._tag === "capture" ? item.origin.linkGeneration : null,
+              }))
+            : [],
+        ),
+      ).toEqual([
+        { id: "z-active", project: target, generation: 2 },
+        { id: "z-other", project: "project-three", generation: 1 },
+      ]);
+      expect(
+        (yield* store.retainedHistory({ accountId: unit.accountId })).sources
+          .filter((source) => source.sourceUnitId.startsWith("a-stale-"))
+          .map((source) => ({
+            project: source.sharedProjectId,
+            origin: source.origin._tag === "capture" ? source.origin.linkGeneration : null,
+          })),
+      ).toEqual(Array.from({ length: 33 }, () => ({ project: "project-one", origin: 1 })));
+      expect(
+        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
+      ).toEqual({
+        pending: 0,
+        held: [],
+        rejected: 33,
+      });
+      expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 32 })).toEqual([]);
     }).pipe(Effect.provide(layer));
   },
 );
