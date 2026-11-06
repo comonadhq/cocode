@@ -68,7 +68,11 @@
     },
     {
       "criterion": "INT-SELECTION",
-      "controls": ["int-selection-forbidden-vendors", "int-selection-android-drag"]
+      "controls": [
+        "int-selection-forbidden-vendors",
+        "int-selection-android-drag",
+        "int-selection-android-voice"
+      ]
     },
     {
       "criterion": "QUESTIONNAIRE-DESCRIPTION",

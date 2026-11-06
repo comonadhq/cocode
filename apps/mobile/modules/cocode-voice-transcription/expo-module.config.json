@@ -1,10 +1,7 @@
 {
-  "platforms": ["apple", "android"],
+  "platforms": ["apple"],
   "apple": {
     "modules": ["CoCodeVoiceTranscriptionModule"],
     "podspecPath": "ios/CoCodeVoiceTranscription.podspec"
-  },
-  "android": {
-    "modules": ["expo.modules.cocodevoicetranscription.CoCodeVoiceTranscriptionModule"]
   }
 }

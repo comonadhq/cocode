@@ -222,20 +222,18 @@ inserted where your selection was when recording started, ready for you to revie
 and edit before sending.
 
 By default, audio stays on the phone. Local transcription needs a supported iPhone
-with iOS 26 or later, or Android 12 or later with compatible Google speech services.
+with iOS 26 or later.
 To use a paired environment instead, open **Settings → Voice → Transcribe on**,
 choose the environment, and confirm. Finished recordings go only to that environment,
 even when a draft belongs to another one. This also works on phones without local
 speech recognition. If the chosen environment disconnects, dictation stops; it never
 switches hosts. Choose **This device** to revoke access and discard pending audio.
-On Android, keep CoCode open while recording and transcribing.
 
 On-device dictation may need a network connection to download a speech model the
 first time. After that it works offline for that language. iPhone dictates in the
 first of your preferred languages (**Settings → General → Language & Region**)
 that Apple’s speech model supports. If none is supported, it tries the app’s
-language. Android transcribes on the device while you
-record and finishes after you stop. Recordings can be up to five
+language. Recordings can be up to five
 minutes long. Canceling or an audio interruption discards the recording and
 preserves your existing draft. Navigating to another screen keeps dictation active;
 use the floating controls to finish or cancel. While recording, the screen stays
@@ -243,13 +241,11 @@ awake; it can sleep normally once recording stops.
 
 Choose a preferred order in **Settings → Voice**. Voice input requests the first
 connected microphone in the list. The list mixes kinds (built-in, other wired, other
-Bluetooth, and CarPlay on iOS) with wired and Bluetooth devices you have dictated
-with, listed by name. Drag to rank them together:
+Bluetooth, and CarPlay) with wired and Bluetooth devices you used for dictation,
+listed by name. Drag to rank them together:
 for example, put **Other Bluetooth** above your AirPods so a new headset is preferred
 while the AirPods microphone stays low. By default, CarPlay comes after the built-in
-microphone on iOS. Swipe a device left to forget it. Android may use another input
-when the preferred microphone cannot be routed. Devices with the same name may share
-a saved preference, but simultaneous same-name inputs remain separately selectable.
+microphone. Swipe a device left to forget it.
 
 CoCode deletes the temporary recording from your phone after transcription or
 cancellation. The transcript stays in your draft until you send the message to the agent.

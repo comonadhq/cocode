@@ -16,6 +16,28 @@ function runGate(script: string) {
 }
 
 describe("excluded upstream selection", () => {
+  it("[control:int-selection-android-voice] keeps the Apple module without importing Android dictation", () => {
+    const moduleRoot = NodePath.join(root, "apps/mobile/modules/cocode-voice-transcription");
+    expect(
+      NodeFS.existsSync(NodePath.join(moduleRoot, "ios/CoCodeVoiceTranscriptionModule.swift")),
+    ).toBe(true);
+    expect(NodeFS.existsSync(NodePath.join(moduleRoot, "android"))).toBe(false);
+    const descriptor: unknown = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(moduleRoot, "expo-module.config.json"), "utf8"),
+    );
+    expect(descriptor).toMatchObject({ platforms: ["apple"] });
+    expect(
+      NodeFS.readFileSync(NodePath.join(root, "patches/expo-audio@58.0.9.patch"), "utf8"),
+    ).not.toContain("class RecordingInputRoute");
+    for (const path of [
+      "voiceTranscription.android.ts",
+      "voiceTranscription.android.test.ts",
+      "voiceRecorder.android.ts",
+    ]) {
+      expect(NodeFS.existsSync(NodePath.join(root, "apps/mobile/src/native", path))).toBe(false);
+    }
+  });
+
   it("[control:int-selection-android-drag] leaves Android image dragging out of the selected composer", () => {
     const editor = NodeFS.readFileSync(
       NodePath.join(
