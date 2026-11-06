@@ -330,7 +330,8 @@
       "controls": [
         "sc-budget-total-envelope",
         "sc-budget-framed-history",
-        "sc-budget-retrieval-outcomes"
+        "sc-budget-retrieval-outcomes",
+        "sc-budget-history-growth"
       ]
     },
     {

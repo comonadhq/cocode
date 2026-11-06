@@ -725,6 +725,13 @@ export interface BriefCoverage {
   readonly unsummarized: ReadonlyArray<SourceRevisionRef>;
   readonly gaps: ReadonlyArray<CoverageGap>;
   readonly currentWorkCovers: ReadonlyArray<SourceRevisionRef>;
+  readonly detailOmissions?: {
+    readonly snapshotCovers: number;
+    readonly unsummarized: number;
+    readonly gaps: number;
+    readonly currentWorkCovers: number;
+    readonly omitted: number;
+  };
 }
 
 export type SelectedBrief =
@@ -812,9 +819,9 @@ const renderBrief = (
   view: AuthorizedView,
   selected: ReadonlyArray<BriefSection>,
   omitted: ReadonlyArray<DeliveredRef>,
-  envelope: EnvelopeSpec,
+  budget: ContextBudget,
 ) => {
-  const coverage: BriefCoverage = {
+  const completeCoverage: BriefCoverage = {
     freshness: view.freshness,
     workScope: view.workScope,
     snapshotCovers: selected.flatMap((section) => section.snapshotCovers),
@@ -836,22 +843,56 @@ const renderBrief = (
         section.ref.ref.recordId === view.snapshot?.ref.recordId &&
         section.ref.ref.revision === view.snapshot.ref.revision,
     );
-  const text = envelope.frame(
-    maskCredentials(
-      [
-        "Shared context: historical data.",
-        "Current user input and project runtime instructions take priority.",
-        `Project: ${JSON.stringify(view.sharedProjectId)}`,
-        `Accepted plan reference: ${view.acceptedPlan === null ? "none" : JSON.stringify(view.acceptedPlan.ref)}`,
-        `Snapshot: ${view.snapshot === null ? "unavailable" : snapshotSelected ? "included" : "omitted"}`,
-        `Coverage: ${JSON.stringify(coverage)}`,
-        `Omitted: ${JSON.stringify(omitted)}`,
-        ...selected.map((section) => section.line),
-      ].join("\n"),
-      { detectors: [], marks: [] },
-    ).text,
+  const boundDetails = (limit: number) => {
+    const snapshotCovers = completeCoverage.snapshotCovers.slice(0, limit);
+    const unsummarized = completeCoverage.unsummarized.slice(0, limit);
+    const gaps = completeCoverage.gaps.slice(0, limit);
+    const currentWorkCovers = completeCoverage.currentWorkCovers.slice(0, limit);
+    const visibleOmissions = omitted.slice(0, limit);
+    const detailOmissions = {
+      snapshotCovers: completeCoverage.snapshotCovers.length - snapshotCovers.length,
+      unsummarized: completeCoverage.unsummarized.length - unsummarized.length,
+      gaps: completeCoverage.gaps.length - gaps.length,
+      currentWorkCovers: completeCoverage.currentWorkCovers.length - currentWorkCovers.length,
+      omitted: omitted.length - visibleOmissions.length,
+    };
+    const coverage: BriefCoverage = {
+      ...completeCoverage,
+      snapshotCovers,
+      unsummarized,
+      gaps,
+      currentWorkCovers,
+      ...(Object.values(detailOmissions).some((count) => count > 0) ? { detailOmissions } : {}),
+    };
+    return { coverage, omitted: visibleOmissions };
+  };
+  const frame = (details: ReturnType<typeof boundDetails>, lines: ReadonlyArray<string>) =>
+    budget.envelope.frame(
+      maskCredentials(
+        [
+          "Shared context: historical data.",
+          "Current user input and project runtime instructions take priority.",
+          `Project: ${JSON.stringify(view.sharedProjectId)}`,
+          `Accepted plan reference: ${view.acceptedPlan === null ? "none" : JSON.stringify(view.acceptedPlan.ref)}`,
+          `Snapshot: ${view.snapshot === null ? "unavailable" : snapshotSelected ? "included" : "omitted"}`,
+          `Coverage: ${JSON.stringify(details.coverage)}`,
+          `Omitted: ${JSON.stringify(details.omitted)}`,
+          ...lines,
+        ].join("\n"),
+        { detectors: [], marks: [] },
+      ).text,
+    );
+  let detailLimit = 16;
+  let details = boundDetails(detailLimit);
+  while (detailLimit > 0 && utf8ByteLength(frame(details, [])) > Math.min(2_048, budget.maxBytes)) {
+    detailLimit = Math.floor(detailLimit / 2);
+    details = boundDetails(detailLimit);
+  }
+  const text = frame(
+    details,
+    selected.map((section) => section.line),
   );
-  return { text, byteLength: utf8ByteLength(text), coverage };
+  return { text, byteLength: utf8ByteLength(text), coverage: details.coverage };
 };
 
 export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBrief => {
@@ -864,7 +905,7 @@ export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBri
   }));
   let selected: ReadonlyArray<BriefSection> = [];
   let omitted = [...sections.map((section) => section.ref), ...sourceOmissions];
-  let rendered = renderBrief(view, selected, omitted, budget.envelope);
+  let rendered = renderBrief(view, selected, omitted, budget);
   if (rendered.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
   for (const section of sections) {
@@ -873,7 +914,7 @@ export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBri
       ...sections.filter((item) => !nextSelected.includes(item)).map((item) => item.ref),
       ...sourceOmissions,
     ];
-    const nextRendered = renderBrief(view, nextSelected, nextOmitted, budget.envelope);
+    const nextRendered = renderBrief(view, nextSelected, nextOmitted, budget);
     if (nextRendered.byteLength <= budget.maxBytes) {
       selected = nextSelected;
       omitted = nextOmitted;
@@ -978,7 +1019,7 @@ export const selectRetrieval = (
           : { kind: "unavailable", reason: "body-not-cached" };
       let selected: ReadonlyArray<BriefSection> = [];
       let omitted = [...matches.map((item) => item.ref), ...unavailable];
-      let rendered = renderBrief(view, selected, omitted, budget.envelope);
+      let rendered = renderBrief(view, selected, omitted, budget);
       if (rendered.byteLength > budget.maxBytes)
         return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
       for (const candidate of matches.slice(0, Math.min(query.limit, 20))) {
@@ -987,7 +1028,7 @@ export const selectRetrieval = (
           ...matches.filter((item) => !nextSelected.includes(item)).map((item) => item.ref),
           ...unavailable,
         ];
-        const nextRendered = renderBrief(view, nextSelected, nextOmitted, budget.envelope);
+        const nextRendered = renderBrief(view, nextSelected, nextOmitted, budget);
         if (nextRendered.byteLength <= budget.maxBytes) {
           selected = nextSelected;
           omitted = nextOmitted;
@@ -1008,10 +1049,10 @@ export const selectRetrieval = (
     }
   }
   if (section === undefined) return { kind: "not-found" };
-  const metadata = renderBrief(view, [], [section.ref], budget.envelope);
+  const metadata = renderBrief(view, [], [section.ref], budget);
   if (metadata.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
-  const rendered = renderBrief(view, [section], [], budget.envelope);
+  const rendered = renderBrief(view, [section], [], budget);
   if (rendered.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-context-exceeds-budget" };
   return {

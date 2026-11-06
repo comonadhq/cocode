@@ -658,6 +658,64 @@ describe("shared context payload budget", () => {
       { kind: "record", ref: { recordId: "credential-note", revision: 1 } },
     ]);
   });
+  it.each([
+    { count: 80, suffixLength: 80 },
+    { count: 2, suffixLength: 6_000 },
+  ])(
+    "[control:sc-budget-history-growth] delivers a correction with $count sources and $suffixLength-byte identifiers",
+    ({ count, suffixLength }) => {
+      const outcome = authorizeView(
+        cache({
+          records: [
+            record("correction", {
+              _tag: "correction",
+              scope: { _tag: "project", sharedProjectId: "shared-a" },
+              statement: "Keep changes small.",
+              supersedes: null,
+            }),
+          ],
+          sources: Array.from({ length: count }, (_, index) =>
+            source(`source-${index}-${"a".repeat(suffixLength)}`),
+          ),
+        }),
+        request(),
+      );
+      if (outcome.kind !== "view") throw new Error("Expected an authorized brief input");
+      const budget = {
+        maxBytes: 16_000,
+        envelope: { frame: (body: string) => `<ctx>${body}</ctx>` },
+      };
+      const selected = select(outcome.view, budget);
+      expect(selected.kind).toBe("brief");
+      if (selected.kind !== "brief") return;
+      expect(selected.delivered[0]).toEqual({
+        kind: "record",
+        ref: { recordId: "correction", revision: 1 },
+      });
+      expect(selected.text).toContain('"text":"Keep changes small."');
+      expect(new TextEncoder().encode(selected.text).length).toBeLessThanOrEqual(16_000);
+      const detailOmissions = selected.coverage.detailOmissions;
+      if (detailOmissions === undefined) throw new Error("Expected bounded coverage detail");
+      expect(selected.coverage.unsummarized.length + detailOmissions.unsummarized).toBe(count);
+      expect(
+        selected.omitted.length + selected.delivered.filter((ref) => ref.kind === "source").length,
+      ).toBe(count);
+      expect(selected.text).toContain('"detailOmissions":');
+      const retrieved = selectRetrieval(
+        outcome.view,
+        { kind: "record", ref: parseRecordRef({ recordId: "correction", revision: 1 }) },
+        budget,
+      );
+      expect(retrieved).toMatchObject({
+        kind: "results",
+        delivered: [{ kind: "record", ref: { recordId: "correction", revision: 1 } }],
+      });
+      if (retrieved.kind !== "results") return;
+      expect(new TextEncoder().encode(retrieved.text).length).toBeLessThanOrEqual(16_000);
+      expect(retrieved.text).toContain('"detailOmissions":');
+    },
+  );
+
   it("[control:sc-budget-framed-history] counts UTF-8, framing, coverage, and visible whole-source omissions", () => {
     const outcome = authorizeView(
       cache({
