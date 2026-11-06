@@ -4,6 +4,6 @@ import { expect, it } from "vite-plus/test";
 import servedSchema from "../../../apps/web/public/schema/cocode.json" with { type: "json" };
 import { buildCoCodeProjectFileJsonSchema } from "./cocodeProjectFile.ts";
 
-it("keeps the served cocode.json schema in sync", () => {
+it("[control:int-project-schema-sync] keeps the served cocode.json schema in sync", () => {
   expect(servedSchema).toEqual(buildCoCodeProjectFileJsonSchema());
 });

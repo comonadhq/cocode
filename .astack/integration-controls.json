@@ -47,7 +47,8 @@
     "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
     "apps/server/src/device/DeviceService.test.ts",
     "apps/server/src/mcp/advertisedJsonSchema.test.ts",
-    ".github/scripts/pr-size.test.cjs"
+    ".github/scripts/pr-size.test.cjs",
+    "packages/shared/src/cocodeProjectFileSchema.test.ts"
   ],
   "links": [
     {
@@ -74,7 +75,8 @@
       "controls": [
         "int-selection-forbidden-vendors",
         "int-selection-android-drag",
-        "int-selection-android-voice"
+        "int-selection-android-voice",
+        "int-project-schema-sync"
       ]
     },
     {
