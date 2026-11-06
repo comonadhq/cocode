@@ -3,7 +3,6 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area
 import { AdaptiveWorkspaceContext, useAdaptiveWorkspaceLayout } from "./adaptive-workspace-context";
 import { threadSelectionDeferral } from "./deferred-navigation";
 import { uuidv4 } from "../../lib/uuid";
-import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
 import { EnvironmentId, ThreadId, type SidebarProjectGroupingMode } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { NavigationContext, NavigationRouteContext, useNavigation } from "@react-navigation/native";
@@ -25,11 +24,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import {
-  KeyboardController,
-  useKeyboardContext,
-  useKeyboardState,
-} from "react-native-keyboard-controller";
+import { KeyboardController, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -303,13 +298,15 @@ function AdaptiveWorkspaceLayoutContent(
     !sidebarFloats &&
     (composerEditing || composerKeyboardActive);
   const keyboardProgress = useKeyboardContext().reanimated.progress;
-  const keyboardOnScreen = useKeyboardState((state) => state.isVisible);
   const shouldRenderNavigationRail =
     Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled;
   const enabledTabs = useEnabledNavigationTabs();
   const { scale, fabSize } = useAndroidControlSizing();
   const floatingTabs = floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize);
-  const navigationRailWidth = shouldRenderNavigationRail ? ANDROID_WORKSPACE_RAIL_WIDTH : 0;
+  const navigationRailWidth =
+    shouldRenderNavigationRail && (showPrimarySidebar || workspacePage)
+      ? ANDROID_WORKSPACE_RAIL_WIDTH
+      : 0;
   const [hinge, setHinge] = useState<VerticalHinge | null>(null);
   const [windowHinge, setWindowHinge] = useState<VerticalHinge | null>(null);
   const handleHingeChange = (next: VerticalHinge | null, nextWindow: VerticalHinge | null) => {
@@ -637,40 +634,9 @@ function AdaptiveWorkspaceLayoutContent(
     ? (panes.auxiliaryPaneWidth ?? 0)
     : 0;
   const contentEndGap = Platform.OS === "android" && layout.usesSplitView ? 4 : 0;
-  const stripSidebar =
-    Platform.OS === "android" &&
-    layout.usesSplitView &&
-    layout.listPaneWidth !== null &&
-    !workspacePage &&
-    !sidebarFloats;
-  const sidebarSlotWidth = (layout.listPaneWidth ?? 0) + (layout.listPaneGap ?? 0);
-  const sidebarTargetOpen = keyboardHoldsSidebar ? sidebarRestsOpen : panes.primarySidebarVisible;
-  const [sidebarMotion, setSidebarMotion] = useState({
-    strip: stripSidebar,
-    settledOpen: sidebarTargetOpen,
-  });
-  if (sidebarMotion.strip !== stripSidebar) {
-    setSidebarMotion({ strip: stripSidebar, settledOpen: sidebarTargetOpen });
-  } else if (sidebarMotion.settledOpen && !sidebarTargetOpen) {
-    setSidebarMotion({ strip: stripSidebar, settledOpen: false });
-  }
-  const sidebarSettledOpen =
-    sidebarMotion.strip === stripSidebar ? sidebarMotion.settledOpen : sidebarTargetOpen;
-  const markSidebarSettled = (open: boolean) =>
-    setSidebarMotion((current) =>
-      current.settledOpen === open ? current : { ...current, settledOpen: open },
-    );
-  const contentSpansSidebar =
-    stripSidebar &&
-    (!sidebarSettledOpen || !sidebarTargetOpen || (keyboardHoldsSidebar && keyboardOnScreen));
-  const contentTargetWidth = !layout.usesSplitView
-    ? null
-    : Math.max(
-        0,
-        (contentSpansSidebar ? width : panes.contentPaneWidth) -
-          inspectorColumnTargetWidth -
-          contentEndGap,
-      );
+  const contentTargetWidth = layout.usesSplitView
+    ? Math.max(0, panes.contentPaneWidth - inspectorColumnTargetWidth - contentEndGap)
+    : null;
   const workspacePageWidth = !layout.usesSplitView
     ? null
     : workspacePage
@@ -795,10 +761,7 @@ function AdaptiveWorkspaceLayoutContent(
     // The content beside it already took its final width when the page closed.
     renderedSidebarWidth.set(
       withTiming(targetWidth, snap ? { duration: 0 } : WORKSPACE_PANE_TIMING, (finished) => {
-        if (finished && Platform.OS === "android") {
-          runOnJS(settleListPane)(listPaneRevision);
-          runOnJS(markSidebarSettled)(targetWidth > 0);
-        }
+        if (finished && Platform.OS === "android") runOnJS(settleListPane)(listPaneRevision);
       }),
     );
   }, [
@@ -814,7 +777,6 @@ function AdaptiveWorkspaceLayoutContent(
     renderedSidebarWidth,
     renderedRailWidth,
     settleListPane,
-    markSidebarSettled,
     listPaneRevision,
     workspacePage,
   ]);
@@ -843,40 +805,23 @@ function AdaptiveWorkspaceLayoutContent(
   // Showing or hiding the sidebar clips a fixed-width list. A hinge resize instead tracks the
   // animated edge, so the header actions slide with it rather than jumping or being covered.
   const listPaneGap = layout.listPaneGap ?? 0;
-  const keyboardSidebarRest = sidebarRestsOpen
-    ? (layout.listPaneWidth ?? 0) + (layout.listPaneGap ?? 0)
-    : 0;
   const drawnSidebarWidth = useDerivedValue(
     () => renderedSidebarWidth.value * (keyboardHold.value ? 1 - keyboardProgress.value : 1),
   );
   const listPaneAnimatedStyle = useAnimatedStyle(() => ({
     width: Math.min(
       listPaneCeiling,
-      Math.max(
-        listPaneFloor,
-        (stripSidebar ? sidebarSlotWidth : drawnSidebarWidth.value) - listPaneGap,
-      ),
+      Math.max(listPaneFloor, drawnSidebarWidth.value - listPaneGap),
     ),
+    transform: [{ translateX: drawnSidebarWidth.value - renderedSidebarWidth.value }],
   }));
-  const stripOffset = useDerivedValue(() =>
-    stripSidebar ? drawnSidebarWidth.value - sidebarSlotWidth : 0,
-  );
   const sidebarAnimatedStyle = useAnimatedStyle(() => ({
     // Fading a UIKit glass ancestor can leave remounted header effects missing.
     opacity:
-      stripSidebar || Platform.OS === "ios" || floatingTabsEnabled
-        ? 1
-        : Math.min(1, drawnSidebarWidth.value / 80),
-    width: stripSidebar ? sidebarSlotWidth : drawnSidebarWidth.value,
-    flexShrink: stripSidebar ? 0 : 1,
-    transform: [{ translateX: stripOffset.value }],
+      Platform.OS === "ios" || floatingTabsEnabled ? 1 : Math.min(1, drawnSidebarWidth.value / 80),
+    width: drawnSidebarWidth.value,
+    flexShrink: 1,
   }));
-  const contentOverhangStyle = useAnimatedStyle(() => ({
-    opacity: keyboardHold.value && keyboardProgress.value > 0 ? 1 : 0,
-  }));
-  const threadHeader = useToolbarLayout(false, composerKeyboardActive);
-  const threadHeaderHeight =
-    threadHeader.paddingTop + threadHeader.height + threadHeader.paddingBottom;
 
   // Clip the navigator at its settled width so native headers and markdown reflow only once per pane toggle.
   const renderedInspectorWidth = useSharedValue(inspectorColumnTargetWidth);
@@ -889,35 +834,6 @@ function AdaptiveWorkspaceLayoutContent(
         renderedInspectorWidth.value,
     ),
   );
-  // Android can resize the native row before React removes its split panes on a fold.
-  const androidSplit = Platform.OS === "android" && layout.usesSplitView;
-  // In the strip the column itself slides with the sidebar: Android only delivers touches inside a
-  // parent's bounds, so content may not slide out of its column. Every branch sets every key:
-  // Reanimated keeps a key a branch drops, so a fold mid-slide would leave the column shifted.
-  const androidContentSlotStyle = useAnimatedStyle(() =>
-    !androidSplit
-      ? { width: "100%" as const, marginRight: 0, transform: [{ translateX: 0 }] }
-      : stripSidebar
-        ? {
-            width: Math.max(
-              0,
-              viewportWidth - renderedRailWidth.value - renderedInspectorWidth.value,
-            ),
-            marginRight: -sidebarSlotWidth,
-            transform: [{ translateX: stripOffset.value }],
-          }
-        : { width: renderedContentWidth.value, marginRight: 0, transform: [{ translateX: 0 }] },
-  );
-  const androidNavigatorLimit = useAnimatedStyle(() => ({
-    maxWidth: stripSidebar
-      ? viewportWidth
-      : androidSplit &&
-          contentTargetWidth !== null &&
-          renderedContentWidth.value < contentTargetWidth
-        ? contentTargetWidth
-        : ("100%" as const),
-  }));
-
   // Rotating flips the overlay; until the new size reaches JS, predict the reset above.
   const sidebarOverRotates =
     nativeWorkspace && nativeMetrics?.hasHinge === true && layout.usesSplitView;
@@ -1027,13 +943,13 @@ function AdaptiveWorkspaceLayoutContent(
       <AndroidHingeObserver onChange={handleHingeChange} />
       {shouldRenderNavigationRail ? (
         <Animated.View
-          className={sidebarFloats ? "absolute inset-y-0 left-0" : "shrink self-stretch"}
+          className={sidebarFloats ? "absolute inset-y-0 left-0" : "self-stretch"}
           style={railAnimatedStyle}
         />
       ) : null}
       {shouldRenderPrimarySidebar && layout.listPaneWidth !== null ? (
         <Animated.View
-          className="self-stretch overflow-hidden android:shrink"
+          className="self-stretch overflow-hidden"
           accessibilityElementsHidden={workspacePage || !panes.primarySidebarVisible}
           collapsable={false}
           importantForAccessibility={
@@ -1070,30 +986,30 @@ function AdaptiveWorkspaceLayoutContent(
           </Animated.View>
         </Animated.View>
       ) : null}
-      <Animated.View
+      <View
         className={
           Platform.OS === "android"
-            ? "max-w-full shrink-0 overflow-hidden bg-header"
+            ? "flex-1 overflow-hidden bg-header"
             : "flex-1 overflow-hidden bg-screen"
         }
-        style={Platform.OS === "android" ? androidContentSlotStyle : undefined}
         collapsable={false}
         importantForAccessibility={floatingSidebarOpen ? "no-hide-descendants" : "auto"}
         accessibilityElementsHidden={floatingSidebarOpen}
       >
-        <Animated.View
+        <View
           collapsable={false}
-          style={[
-            contentTargetWidth !== null
-              ? {
-                  flex: 1,
-                  width: contentTargetWidth,
-                  alignSelf: contentAnchor.end && !stripSidebar ? "flex-end" : "flex-start",
-                  marginRight: contentAnchor.end && !stripSidebar ? contentEndGap : 0,
-                }
-              : { flex: 1 },
-            Platform.OS === "android" ? androidNavigatorLimit : undefined,
-          ]}
+          style={
+            keyboardHoldsSidebar
+              ? { flex: 1, marginRight: contentEndGap }
+              : contentTargetWidth !== null
+                ? {
+                    flex: 1,
+                    width: contentTargetWidth,
+                    alignSelf: contentAnchor.end ? "flex-end" : "flex-start",
+                    marginRight: contentAnchor.end ? contentEndGap : 0,
+                  }
+                : { flex: 1 }
+          }
         >
           {}
           <WorkspaceContentWidthContext
@@ -1129,36 +1045,8 @@ function AdaptiveWorkspaceLayoutContent(
               ) : null}
             </WorkspaceSettledContentWidthContext>
           </WorkspaceContentWidthContext>
-        </Animated.View>
-        {keyboardHoldsSidebar && contentTargetWidth !== null ? (
-          <>
-            <Animated.View
-              pointerEvents="none"
-              className="absolute top-0 bg-header"
-              style={[
-                {
-                  left: contentTargetWidth,
-                  width: keyboardSidebarRest + contentEndGap,
-                  height: threadHeaderHeight,
-                },
-                contentOverhangStyle,
-              ]}
-            />
-            <Animated.View
-              pointerEvents="none"
-              className="absolute bottom-0 rounded-tr-[28px] bg-thread-canvas"
-              style={[
-                {
-                  left: contentTargetWidth - 28,
-                  width: keyboardSidebarRest + 28,
-                  top: threadHeaderHeight,
-                },
-                contentOverhangStyle,
-              ]}
-            />
-          </>
-        ) : null}
-      </Animated.View>
+        </View>
+      </View>
       {sidebarFloats ? (
         <Animated.View
           className="absolute inset-0 bg-black"
@@ -1186,11 +1074,9 @@ function AdaptiveWorkspaceLayoutContent(
       {inspectorSheet}
       {shouldRenderNavigationRail && navigationRailWidth > 0 ? (
         <View
-          className="absolute inset-y-0 left-0 overflow-hidden"
+          className="absolute inset-y-0 left-0"
           style={[
-            railOverlay
-              ? { right: 0 }
-              : { right: viewportWidth - navigationRailWidth, maxWidth: navigationRailWidth },
+            railOverlay ? { right: 0 } : { width: navigationRailWidth },
             sidebarFloats ? { zIndex: 3, elevation: 8 } : null,
           ]}
         >

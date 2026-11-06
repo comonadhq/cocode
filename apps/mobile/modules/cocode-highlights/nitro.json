@@ -10,7 +10,7 @@
   },
   "autolinking": {
     "CoCodeHighlights": {
-      "all": {
+      "ios": {
         "language": "c++",
         "implementationClassName": "HybridCoCodeHighlights"
       }

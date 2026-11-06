@@ -1,23 +1,17 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(cocodehighlights LANGUAGES C CXX)
+project(cocodehighlights LANGUAGES C)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(COCODE_HIGHLIGHTS_ROOT "${CMAKE_SOURCE_DIR}/..")
+set(COCODE_HIGHLIGHTS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
 
 add_library(
   cocodehighlights SHARED
-  src/main/cpp/cpp-adapter.cpp
-  "${COCODE_HIGHLIGHTS_ROOT}/cpp/HybridCoCodeHighlights.cpp"
-  "${COCODE_HIGHLIGHTS_ROOT}/cpp/Utf16ToUtf8.cpp"
+  cocode_highlights_jni.c
   "${COCODE_HIGHLIGHTS_ROOT}/cpp/cocode_highlights.c"
   "${COCODE_HIGHLIGHTS_ROOT}/Vendor/highlights/highlights.c"
   "${COCODE_HIGHLIGHTS_ROOT}/Vendor/wasm2c/wasm-rt-impl.c"
   "${COCODE_HIGHLIGHTS_ROOT}/Vendor/wasm2c/wasm-rt-mem-impl.c"
 )
-
-include(${CMAKE_SOURCE_DIR}/../nitrogen/generated/android/cocodehighlights+autolinking.cmake)
 
 target_include_directories(
   cocodehighlights

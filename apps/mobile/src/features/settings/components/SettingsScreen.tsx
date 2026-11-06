@@ -1,4 +1,4 @@
-import { useRoute } from "@react-navigation/native";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -8,7 +8,6 @@ import { ScreenContent as SettingsScreenContent } from "../../../components/ui/S
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { useDeviceType } from "../../../native/native-layout-metrics";
 import { useCompactWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
-import { useSettingsPageBack } from "../useSettingsPageBack";
 import {
   ScreenScrollViewBottomInset,
   ScreenScrollViewSurface,
@@ -25,11 +24,11 @@ export function SettingsScreen(
     readonly workspaceRoot?: boolean;
   },
 ) {
+  const navigation = useNavigation();
   const route = useRoute();
   const workspace = useWorkspaceTabs();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
-  const back = useSettingsPageBack();
   const cover = deviceType === "duo-folded";
   const workspaceRoot = props.workspaceRoot || (workspace !== null && route.name === "Settings");
 
@@ -44,7 +43,7 @@ export function SettingsScreen(
         search={props.search}
         trailing={props.trailing}
         menus={props.menus}
-        onBack={workspaceRoot ? undefined : back}
+        onBack={workspaceRoot ? undefined : () => navigation.goBack()}
         guardBack={props.guardBack}
         hideBottomBorder
       />

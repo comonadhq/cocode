@@ -1,5 +1,4 @@
-import { Box, Icon, IconButton, RNHostView } from "@expo/ui/jetpack-compose";
-import { size } from "@expo/ui/jetpack-compose/modifiers";
+import { RNHostView } from "@expo/ui/jetpack-compose";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   createContext,
@@ -9,18 +8,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu";
 import { AndroidHeaderIconButton } from "./AndroidScreenHeader";
 import { AppText } from "./AppText";
 import { NativeAppBar } from "./NativeAppBar.android";
-import { useControlTheme } from "./useControlTheme";
 import { useToolbarLayout } from "./useToolbarLayout";
 
-const SEARCH_ICON = require("../../../assets/icons/search.xml");
-const FILTER_ICON = require("../../../assets/icons/filter.xml");
-const FILTER_FILLED_ICON = require("../../../assets/icons/filter-filled.xml");
 // Material TopAppBar: 48dp icon buttons, the last one 4dp from the end.
 const ACTION_SIZE = 48;
 const ACTION_END_INSET = 4;
@@ -118,43 +113,26 @@ export function WorkspaceAppBar(props: WorkspaceAppBarProps) {
   return store ? null : <WorkspaceAppBarView {...props} />;
 }
 
-/**
- * Every tab draws the same bar, so a switch only changes its contents. The actions are Compose nodes
- * and the title host keeps one height: React Native content hosted in Compose lags Compose's layout
- * by a frame whenever its size changes, which showed as the filter jumping between tabs.
- */
 function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   const { search, filter } = props;
   const searching = search?.active === true;
-  const { colors } = useControlTheme();
-  const tint = colors["--color-header-foreground"];
-  const { height, paddingTop, paddingBottom } = useToolbarLayout();
+  const { paddingTop, paddingBottom } = useToolbarLayout();
   const filterMenu = filter ? (
     <AndroidAnchoredMenu
       actions={filter.actions}
       onPressAction={({ nativeEvent }) => filter.onSelect(nativeEvent.event)}
     >
-      {(open) =>
-        searching ? (
-          <AndroidHeaderIconButton
-            accessibilityLabel={filter.accessibilityLabel}
-            icon={
-              filter.customized
-                ? "line.3.horizontal.decrease.circle.fill"
-                : "line.3.horizontal.decrease.circle"
-            }
-            onPress={open}
-          />
-        ) : (
-          <Pressable
-            accessibilityLabel={filter.accessibilityLabel}
-            accessibilityRole="button"
-            android_ripple={{ borderless: true, radius: 20 }}
-            onPress={open}
-            style={{ width: ACTION_SIZE, height: ACTION_SIZE }}
-          />
-        )
-      }
+      {(open) => (
+        <AndroidHeaderIconButton
+          accessibilityLabel={filter.accessibilityLabel}
+          icon={
+            filter.customized
+              ? "line.3.horizontal.decrease.circle.fill"
+              : "line.3.horizontal.decrease.circle"
+          }
+          onPress={open}
+        />
+      )}
     </AndroidAnchoredMenu>
   ) : null;
   return (
@@ -177,36 +155,21 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
               </View>
             </RNHostView>
           }
-          // Both slots always exist: Expo UI applies a child insert or removal a frame before the
-          // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
-          nativeActions={
-            <>
-              <IconButton enabled={search !== undefined} onClick={search?.onOpen}>
-                <Icon
-                  source={SEARCH_ICON}
-                  size={24}
-                  tint={search ? tint : "transparent"}
-                  contentDescription={search?.accessibilityLabel}
-                />
-              </IconButton>
-              <Box contentAlignment="center" modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}>
-                <Icon
-                  source={filter?.customized ? FILTER_FILLED_ICON : FILTER_ICON}
-                  size={24}
-                  tint={filter ? tint : "transparent"}
-                />
-              </Box>
-            </>
+          actions={
+            search || filter ? (
+              <View className="flex-row items-center">
+                {search ? (
+                  <AndroidHeaderIconButton
+                    accessibilityLabel={search.accessibilityLabel}
+                    icon="magnifyingglass"
+                    onPress={search.onOpen}
+                  />
+                ) : null}
+                {filterMenu}
+              </View>
+            ) : undefined
           }
         />
-        {filter && !searching ? (
-          <View
-            className="absolute"
-            style={{ right: ACTION_END_INSET, top: (height - ACTION_SIZE) / 2 }}
-          >
-            {filterMenu}
-          </View>
-        ) : null}
       </View>
       {searching ? (
         <View

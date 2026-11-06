@@ -44,38 +44,18 @@ tasks.register('extractAndroidTestJars') {
 }
 
 def moduleRoot = file('../..')
-def instrumentedView = layout.buildDirectory.file('token-fixture/CoCodeReviewDiffView.kt')
-tasks.register('instrumentTokenFixture') {
-  def original = file("${moduleRoot}/android/src/main/java/expo/modules/cocodereviewdiff/CoCodeReviewDiffView.kt")
-  inputs.file original
-  outputs.file instrumentedView
-  doLast {
-    def source = original.text
-    def decode = '      val decodedTokens = parseTokensObject(value)'
-    def publish = '        canvasView.tokensByRowId = decodedTokens'
-    assert source.count(decode) == 1
-    assert source.count(publish) == 1
-    source = source.replace(decode, '      TokenDecodeProbe.enter()\n' + decode)
-    source = source.replace(publish, publish + '\n        TokenDecodeProbe.publish()')
-    def destination = instrumentedView.get().asFile
-    destination.parentFile.mkdirs()
-    destination.text = source
-  }
-}
-
 def sources = files(
-  instrumentedView,
   fileTree('stubs') { include '**/*.kt' },
   fileTree('src/test/kotlin') { include '**/*.kt' },
   fileTree("${moduleRoot}/android/src/test/java") { include '**/*.kt' },
   fileTree("${moduleRoot}/android/src/main/java/expo/modules/cocodereviewdiff") {
     include '**/*.kt'
-    exclude '**/CoCodeReviewDiffModule.kt', '**/CoCodeReviewDiffView.kt'
+    exclude '**/CoCodeReviewDiffModule.kt'
   },
 )
 
 tasks.register('compileRegression', JavaExec) {
-  dependsOn 'extractAndroidTestJars', 'instrumentTokenFixture'
+  dependsOn 'extractAndroidTestJars'
   classpath = configurations.compiler
   mainClass = 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler'
   inputs.files sources, configurations.testCompileClasspath

@@ -5,5 +5,12 @@
   "types": "./src/CoCodeHighlights.nitro.ts",
   "peerDependencies": {
     "react-native-nitro-modules": "*"
+  },
+  "expo-module": {
+    "android": {
+      "modules": [
+        "expo.modules.cocodehighlights.CoCodeHighlightsModule"
+      ]
+    }
   }
 }
