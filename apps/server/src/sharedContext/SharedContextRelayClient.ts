@@ -47,6 +47,8 @@ import {
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
+export const SHARED_CONTEXT_RELAY_REQUEST_TIMEOUT_MS = 5_000;
+
 export const RelayCallFailure = Schema.Literals([
   "relay-unreachable",
   "authority-revoked",
@@ -271,6 +273,15 @@ const make = Effect.gen(function* () {
           failure: classifyFailure(cause),
           cause,
         }),
+      }),
+      Effect.timeoutOrElse({
+        duration: SHARED_CONTEXT_RELAY_REQUEST_TIMEOUT_MS,
+        orElse: () =>
+          Effect.succeed({
+            kind: "failure" as const,
+            failure: "relay-unreachable" as const,
+            cause: new Error("The shared-context relay request exceeded its deadline."),
+          }),
       }),
     );
     const current = yield* readConnection(operation);

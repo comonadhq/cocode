@@ -345,7 +345,8 @@
         "sc-offline-partition-gates",
         "sc-offline-store-hold-states",
         "sc-routine-durable-result",
-        "sc-reconcile-queued-classes"
+        "sc-reconcile-queued-classes",
+        "sc-relay-request-bound"
       ]
     },
     {

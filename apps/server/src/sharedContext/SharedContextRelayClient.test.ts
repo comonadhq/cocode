@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -220,6 +221,55 @@ it.effect(
       ]);
     }).pipe(Effect.provide(testLayer));
   },
+);
+
+it.effect(
+  "rejects a relay response after the request deadline [control:sc-relay-request-bound]",
+  () =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<Request>();
+      const response = Promise.withResolvers<Response>();
+      const testLayer = layerFor((request) => {
+        Queue.offerUnsafe(requests, request);
+        return response.promise;
+      });
+      yield* Effect.gen(function* () {
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+        yield* secrets.set(
+          RELAY_URL_SECRET,
+          new TextEncoder().encode("https://relay.example.test"),
+        );
+        yield* secrets.set(
+          RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+          new TextEncoder().encode("fixture-credential"),
+        );
+        const pending = yield* relay.binding.pipe(
+          Effect.match({
+            onSuccess: (binding) => ({ kind: "binding", accountId: binding.accountId }),
+            onFailure: (error) => ({ kind: "error", failure: error.failure }),
+          }),
+          Effect.forkChild,
+        );
+        const received = yield* Queue.take(requests);
+        yield* TestClock.adjust(SharedContextRelayClient.SHARED_CONTEXT_RELAY_REQUEST_TIMEOUT_MS);
+        response.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: received.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 0,
+            headChangeId: null,
+          }),
+        );
+        expect(yield* Fiber.join(pending)).toEqual({
+          kind: "error",
+          failure: "relay-unreachable",
+        });
+      }).pipe(Effect.provide(testLayer));
+    }),
 );
 
 it.effect(
