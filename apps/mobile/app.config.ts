@@ -249,7 +249,7 @@ const config: ExpoConfig = {
   },
   orientation: "portrait",
   icon: variant.assets.appIcon,
-  userInterfaceStyle: "dark",
+  userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.COCODE_MOBILE_UPDATES_ENABLED !== "0",
     url: "https://u.expo.dev/c24b4a6e-caac-4027-8770-55a66b4ee65f",
