@@ -20,6 +20,14 @@ set -eu
 repo="pingdotgg/cocode"
 base_url="${COCODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 cocode_home="${COCODE_HOME:-$HOME/.cocode}"
+case "$cocode_home" in
+  /*) ;;
+  *)
+    # Preserve cwd's trailing newlines; trim only pwd's newline and the sentinel.
+    cocode_cwd="$(pwd -P && printf .)"
+    cocode_home="${cocode_cwd%??}/$cocode_home"
+    ;;
+esac
 bin_dir="${COCODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 
 fail() {

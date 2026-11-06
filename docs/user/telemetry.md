@@ -5,23 +5,32 @@ associated with a hashed account or installation identifier. To count how many i
 uses, the server also sends hashed account identifiers: your CoCode Connect account, your OpenAI and
 Claude accounts when you are signed in, and a random identifier for each device that connects. The endpoint keeps a copy of each
 event and forwards events to PostHog. Events include the provider, model, reasoning effort,
-permission mode, turn result, duration, release channel, and main-agent token totals when
-available.
+permission mode, turn and request results, duration, release channel, and token counts when
+available. Child-agent token counts are reported separately from the main agent's. Model names
+are sent only when they appear in a provider's public model list.
 
-Events do not include prompts, responses, file contents, authentication tokens, conversation IDs,
-raw provider events, or child-agent output. Child-agent token use is excluded from the totals.
+Product events do not include prompts, responses, file contents, authentication tokens, conversation IDs,
+raw provider events, or child-agent output.
 
-CoCode also sends relay connection traces to Axiom to diagnose CoCode Connect connectivity.
+## Relay connection diagnostics
 
-To disable product events and relay tracing, set `COCODE_TELEMETRY_ENABLED=false` in the server's
-environment before starting it. Relay tracing also stops when `COCODE_OTEL_SDK_DISABLED` or
-`OTEL_SDK_DISABLED` turns OpenTelemetry export off. The web app in a browser, including one the
-`cocode` CLI opens, does not read these variables.
+CoCode sends relay connection traces to Axiom to diagnose CoCode Connect connectivity. These are
+separate from product events. Depending on the client version, traces can include connection
+timings, environment identifiers and the connected machine's name. Failed spans can include error
+messages and stack traces; error text can quote a value the app was handling.
+
+To disable product events and relay tracing from the server, set
+`COCODE_TELEMETRY_ENABLED=false` in its environment before starting it. Relay tracing also stops
+when `COCODE_OTEL_SDK_DISABLED` or `OTEL_SDK_DISABLED` turns OpenTelemetry export off.
 
 The desktop app reads `COCODE_TELEMETRY_ENABLED` from your shell profile (for example `~/.zshrc`) on macOS and
 Linux, so export it there and restart the app. On Windows, set it as a user environment variable.
 
-## Mobile app crash reports
+The web app in a browser, including one the `cocode` CLI opens, does not read these environment
+variables. When its build has relay tracing configured, it sends its own connection traces even
+if the server has opted out. The browser app has no relay tracing toggle.
+
+## Mobile app diagnostics
 
 When the iOS or Android app crashes or hits an error, it sends a report to CoCode: the error
 message, the stack trace, the app version, and the device model and OS version. Each launch also
@@ -30,6 +39,22 @@ the CoCode Connect relay to Axiom. They do not include your threads, prompts, or
 but an error message can quote a value the app was handling.
 
 To stop sending them, turn off **Send crash reports** in **Settings > About CoCode > Diagnostics**.
+
+The mobile app also sends relay connection traces when its build has tracing configured. These
+carry an identifier for the current app session. **Send crash reports** does not control these
+traces, and the mobile app has no separate relay tracing toggle. Server environment variables and
+managed policy do not disable mobile tracing.
+
+## Agent activity for mobile notifications
+
+When **Publish agent activity** is enabled on a host, it sends project and thread titles, model
+names, activity status, and environment and thread identifiers to the CoCode Connect relay for
+[mobile notifications and live activities](./mobile-notifications.md). This is separate from
+product events and relay diagnostics. The telemetry opt-out does not disable it.
+
+To stop publishing, turn off **Publish agent activity** under **Settings > Sharing & access** on
+the host. Turning off notifications on a phone controls that phone's alerts, not the host's
+publishing setting.
 
 ## Export diagnostics to your own receiver
 
