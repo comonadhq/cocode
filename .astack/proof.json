@@ -179,6 +179,11 @@
       "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
     },
     {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "SC-ATOMIC",
+      "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
+    },
+    {
       "path": "apps/server/src/persistence/Migrations/079_SharedContext.ts",
       "obligation": "SC-ATOMIC",
       "modelRefs": ["ReceiptAtomic", "AtomicFreshView", "ReferenceOnlyLog"]
