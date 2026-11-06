@@ -74,7 +74,7 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Seven branches state integration contracts.
+Eight branches state integration contracts.
 
 - Migrations: ids 77 to 84, four installed identities, and four upstream operations.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
@@ -83,6 +83,7 @@ Seven branches state integration contracts.
 - Selection: one row for each of the five audit decisions.
 - Context: four policy booleans and two preparation phases for an ordinary prompt.
 - Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
+- Tool schemas: two value shapes and independent optional, nullable, nested, and JSON fallback flags.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -196,6 +197,27 @@ This operation uses Effect's existing sequencing and declares no new algebraic o
 The branch assumes a coherent vendor snapshot and abstracts HTTP decoding failures as the failed phase.
 It makes no claim about native UI behavior or the AgentDevice ownership lock.
 The device adapter control exercises the real typed list interface.
+
+### D6. Advertised tool schemas preserve explicit nullable values
+
+Effect uses one direct null alternative to encode an optional property's omission.
+A nullable value has a separate null alternative.
+Compaction removes one omission alternative and retains explicit null, including after union flattening.
+Required-property membership stays unchanged.
+
+[criterion:INT-TOOL-SCHEMA] Advertised tool schemas preserve explicit null and required membership while removing omission markers and JSON-string fallbacks.
+
+The pure `advertisedJsonSchema` transformation maps `Tool.Any` to its advertised input schema.
+It declares no new composition operator or effects.
+Equality compares accepted value alternatives and required membership.
+The existing artifact carrier and inapplicable law statuses still apply.
+
+`compact` corresponds to `RemoveOmission` and `CompactSchema`.
+`SchemaNullPreserved`, `SchemaValuesPreserved`, and `SchemaRequiredPreserved` compare the resulting property with its input contract.
+The branch represents optionality and nullability independently, including flat and nested nullable alternatives.
+It hides JSON encoding, arbitrary recursive schemas, and decoder implementation.
+The marked schema control compares the real advertised output and the decoder's nullable distinction.
+The branch makes no claim about model behavior.
 
 ## Alternatives considered
 

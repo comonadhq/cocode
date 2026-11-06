@@ -739,6 +739,21 @@
         "OnlyAvailablePlatformsListed",
         "DiscoveryFailurePreservesCatalog"
       ]
+    },
+    {
+      "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
+      "obligation": "INT-TOOL-SCHEMA",
+      "modelRefs": ["SchemaNullPreserved", "SchemaValuesPreserved", "SchemaRequiredPreserved"]
+    },
+    {
+      "path": "apps/server/src/mcp/advertisedJsonSchema.test.ts",
+      "obligation": "INT-TOOL-SCHEMA",
+      "modelRefs": ["SchemaNullPreserved", "SchemaValuesPreserved", "SchemaRequiredPreserved"]
+    },
+    {
+      "path": ".astack/models/IntegrationToolSchema.tla",
+      "obligation": "INT-TOOL-SCHEMA",
+      "modelRefs": ["SchemaNullPreserved", "SchemaValuesPreserved", "SchemaRequiredPreserved"]
     }
   ],
   "domain": {
@@ -858,6 +873,18 @@
       {
         "name": "A typed discovery failure preserves the prior catalog",
         "modelRef": "DiscoveryFailurePreservesCatalog"
+      },
+      {
+        "name": "Advertised tool properties retain explicit null independently of omission",
+        "modelRef": "SchemaNullPreserved"
+      },
+      {
+        "name": "Compaction retains value alternatives and removes JSON-string fallbacks",
+        "modelRef": "SchemaValuesPreserved"
+      },
+      {
+        "name": "Compaction retains required-property membership",
+        "modelRef": "SchemaRequiredPreserved"
       }
     ],
     "adrs": [
@@ -880,6 +907,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D5"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D6"
       }
     ],
     "controls": {
@@ -948,14 +979,15 @@
         "INT-COMMIT-LIFECYCLE",
         "INT-QUESTIONNAIRE-LIFECYCLE",
         "INT-FRESH-CONTEXT",
-        "INT-DEVICE-DISCOVERY"
+        "INT-DEVICE-DISCOVERY",
+        "INT-TOOL-SCHEMA"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission."
     },
     "objects": [
       {
@@ -1051,7 +1083,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership.",
     "laws": [
       {
         "law": "id-left",
@@ -1106,7 +1138,8 @@
       "Installed migration ids stay fixed and upstream operations take later ids.",
       "Only accepted audit rows enter the branch.",
       "DeviceHubOperations lists available iOS simulators without a previous-boot requirement and retains primary hub metadata.",
-      "A full-catalog failure leaves DeviceService prior devices intact and reports a failed host."
+      "A full-catalog failure leaves DeviceService prior devices intact and reports a failed host.",
+      "Advertised tool schemas remove one optional omission alternative and retain explicit nullable values."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
@@ -1274,6 +1307,20 @@
           "symbol": "setHostStatus"
         },
         "modelAction": "DiscoveryFailed"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
+          "symbol": "compact"
+        },
+        "modelAction": "RemoveOmission"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
+          "symbol": "advertisedJsonSchema"
+        },
+        "modelAction": "CompactSchema"
       }
     ],
     "omitted": [
@@ -1284,7 +1331,8 @@
       "The selection relation covers selected artifacts only. It makes no application behavior claim for bulk source or read-only references.",
       "The commit branch covers accepted commands and one receipt-free append transaction. Rejected command receipt paths and sequence selection remain outside it.",
       "Event, header, and effect flags denote whole accepted batch presence, not row counts. Eligible header requirements abstract identity, active account partition, source classification, and existing thread checks.",
-      "The device branch assumes a coherent grid snapshot. It does not establish vendor correctness, native UI behavior, session locks, or concurrent device creation."
+      "The device branch assumes a coherent grid snapshot. It does not establish vendor correctness, native UI behavior, session locks, or concurrent device creation.",
+      "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior."
     ]
   },
   "model": {
@@ -1303,10 +1351,11 @@
       ".astack/models/IntegrationQuestionnaire.tla",
       ".astack/models/IntegrationSelection.tla",
       ".astack/models/IntegrationContext.tla",
-      ".astack/models/IntegrationDeviceDiscovery.tla"
+      ".astack/models/IntegrationDeviceDiscovery.tla",
+      ".astack/models/IntegrationToolSchema.tla"
     ],
     "bounds": [
-      "The root selects one of thirteen independent branches. It does not compose cross-branch transitions.",
+      "The root selects one of fourteen independent branches. It does not compose cross-branch transitions.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "Migrations use ids 77 to 84, four installed identities and four upstream operations.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1316,7 +1365,8 @@
       "Commit uses two command ids, two threads, one receipt-free append transaction, one open transaction, and batch counts up to two.",
       "Accepted event and effect batch presence vary independently. A header batch is required only for eligible capture sources in an accepted event batch.",
       "The model counts abstract batches, not event, header, or outbox rows. It includes empty accepted command commits and receipt-free append commits.",
-      "Devices use four abstract IDs, primary and grid subsets, one iOS support flag, and pending, listed, or failed discovery phases."
+      "Devices use four abstract IDs, primary and grid subsets, one iOS support flag, and pending, listed, or failed discovery phases.",
+      "Tool schemas use two value shapes and independent optional, nullable, nested, and JSON fallback flags with raw, value, and compacted phases."
     ],
     "fairness": [],
     "invariants": [
@@ -1377,7 +1427,10 @@
       "AvailableIosListed",
       "HubEntriesRetained",
       "OnlyAvailablePlatformsListed",
-      "DiscoveryFailurePreservesCatalog"
+      "DiscoveryFailurePreservesCatalog",
+      "SchemaNullPreserved",
+      "SchemaValuesPreserved",
+      "SchemaRequiredPreserved"
     ],
     "properties": []
   },
@@ -1406,6 +1459,7 @@
     "The commit branch models accepted commands and a receipt-free append transaction. Independent batch-presence flags do not imply a row-per-event or effect-per-event rule.",
     "The model hides uncommitted SQL reservation rows. Accepted command receipts become visible at Commit; rejected receipt paths and sequence selection remain outside the branch.",
     "The commit branch models new outbox batch publication. It does not model individual cancellation status changes; the linked cancellation control verifies their actual commit order.",
-    "The device branch compares catalog membership and failure retention. Implementation controls check exact display metadata, state decoding, and typed HTTP failures."
+    "The device branch compares catalog membership and failure retention. Implementation controls check exact display metadata, state decoding, and typed HTTP failures.",
+    "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior."
   ]
 }

@@ -86,11 +86,10 @@ const compact = (schema: Json, optional = false): Json => {
         : compact(value);
   }
   if (Array.isArray(result.anyOf)) {
-    // A direct null on an optional property is how Effect encodes omission.
-    // A null nested inside the value (`NullOr`) is a real value, as in
-    // `beforeRunId: null`.
+    // Effect adds one null for omission; explicit nullable values retain a separate alternative.
+    const omitted = optional ? result.anyOf.findIndex(isNullSchema) : -1;
     const direct = result.anyOf.filter(
-      (branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch),
+      (branch, index) => index !== omitted && !isJsonStringSchema(branch),
     );
     const branches = direct.flatMap((branch) =>
       isBareAnyOf(branch) ? branch.anyOf.filter((inner) => !isJsonStringSchema(inner)) : [branch],

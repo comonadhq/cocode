@@ -45,7 +45,8 @@
     "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
     "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
     "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
-    "apps/server/src/device/DeviceService.test.ts"
+    "apps/server/src/device/DeviceService.test.ts",
+    "apps/server/src/mcp/advertisedJsonSchema.test.ts"
   ],
   "links": [
     {
@@ -672,6 +673,10 @@
     {
       "criterion": "INT-DEVICE-DISCOVERY",
       "controls": ["int-device-unused-simulators", "int-device-catalog-failure"]
+    },
+    {
+      "criterion": "INT-TOOL-SCHEMA",
+      "controls": ["int-tool-schema-null"]
     }
   ],
   "exemptions": []

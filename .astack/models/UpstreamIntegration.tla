@@ -15,8 +15,9 @@ Questionnaire == INSTANCE IntegrationQuestionnaire WITH state <- state
 Selection == INSTANCE IntegrationSelection WITH state <- state
 Context == INSTANCE IntegrationContext WITH state <- state
 Devices == INSTANCE IntegrationDeviceDiscovery WITH state <- state
+ToolSchema == INSTANCE IntegrationToolSchema WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -31,6 +32,7 @@ Init == branch \in Branches
              [] branch = "selection" -> Selection!Init
              [] branch = "context" -> Context!Init
              [] branch = "devices" -> Devices!Init
+             [] branch = "toolSchema" -> ToolSchema!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -45,6 +47,7 @@ Next == UNCHANGED branch
              [] branch = "selection" -> Selection!Next
              [] branch = "context" -> Context!Next
              [] branch = "devices" -> Devices!Next
+             [] branch = "toolSchema" -> ToolSchema!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -59,7 +62,8 @@ TypeOK == branch \in Branches
                [] branch = "questionnaire" -> Questionnaire!TypeOK
                [] branch = "selection" -> Selection!TypeOK
                [] branch = "context" -> Context!TypeOK
-             [] branch = "devices" -> Devices!TypeOK
+               [] branch = "devices" -> Devices!TypeOK
+               [] branch = "toolSchema" -> ToolSchema!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -118,4 +122,7 @@ AvailableIosListed == IF branch = "devices" THEN Devices!AvailableIosListed ELSE
 HubEntriesRetained == IF branch = "devices" THEN Devices!HubEntriesRetained ELSE TRUE
 OnlyAvailablePlatformsListed == IF branch = "devices" THEN Devices!OnlyAvailablePlatformsListed ELSE TRUE
 DiscoveryFailurePreservesCatalog == IF branch = "devices" THEN Devices!DiscoveryFailurePreservesCatalog ELSE TRUE
+SchemaNullPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaNullPreserved ELSE TRUE
+SchemaValuesPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaValuesPreserved ELSE TRUE
+SchemaRequiredPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaRequiredPreserved ELSE TRUE
 =============================================================================
