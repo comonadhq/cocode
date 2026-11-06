@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { flow } from "effect/Function";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
@@ -190,13 +191,9 @@ const applyRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(f
   });
   yield* store.writePartitions(next);
 });
-export const recordRelayFailure = Effect.fn("SharedContextWorkers.reconcileFailure")(function* (
-  failure: SharedContextRelayClient.RelayCallFailure,
-  accountId?: AccountId,
-) {
-  const gate = yield* ReconciliationGate;
-  yield* gate.withPermit(applyRelayFailure(failure, accountId));
-});
+export const recordRelayFailure = flow(applyRelayFailure, (program) =>
+  Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+);
 const encodeUploadIdentity = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({ bindingId: BindingId, items: Schema.Array(SourceUnitManifest) }),
