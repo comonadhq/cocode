@@ -345,6 +345,7 @@
         "sc-offline-stale-coverage",
         "sc-offline-partition-gates",
         "sc-offline-store-hold-states",
+        "sc-switch-offline-vs-revoked",
         "sc-routine-durable-result",
         "sc-reconcile-queued-classes",
         "sc-relay-request-bound"

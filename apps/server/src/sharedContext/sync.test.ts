@@ -220,7 +220,7 @@ describe("shared context binding reconciliation", () => {
         accountId: "account-a",
         epoch: 1,
         cursor: 8,
-        mode: "reconciling",
+        mode: "current",
         bindingId: "binding-a",
         lastChangeId: "change-8",
       },

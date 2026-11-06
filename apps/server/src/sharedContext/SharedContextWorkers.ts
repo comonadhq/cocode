@@ -431,22 +431,8 @@ export const uploadOnce: Effect.Effect<
         failure: "connection-changed",
       });
     accountId = binding.accountId;
-    const previous = yield* store.readPartitions;
-    const current = previous.find((partition) => partition.accountId === binding.accountId);
-    const unchanged =
-      current?.kind === "active" &&
-      current.mode === "current" &&
-      current.bindingId === binding.bindingId &&
-      current.epoch === binding.epoch &&
-      current.cursor === binding.head &&
-      current.lastChangeId === binding.headChangeId;
-    const observed = observeBinding(previous, { kind: "bound", binding });
     yield* store.writePartitions(
-      observed.map((partition): PartitionState =>
-        partition.kind === "active" && partition.accountId === binding.accountId && unchanged
-          ? { ...partition, mode: "current" }
-          : partition,
-      ),
+      observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
     const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,

@@ -99,6 +99,13 @@ export const observeBinding = (
           old.lastChangeId !== binding.headChangeId)
       ) {
         next = { kind: "held", accountId: binding.accountId, reason: "recovery-hold" };
+      } else if (
+        (old.mode === "current" || old.mode === "relay-unreachable") &&
+        old.epoch === binding.epoch &&
+        old.cursor === binding.head &&
+        old.lastChangeId === binding.headChangeId
+      ) {
+        next = { ...old, mode: "current" };
       } else {
         next = { ...old, mode: old.mode === "snapshot-needed" ? "snapshot-needed" : "reconciling" };
       }

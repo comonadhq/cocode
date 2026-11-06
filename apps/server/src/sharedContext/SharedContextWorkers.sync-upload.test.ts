@@ -1244,24 +1244,42 @@ it.effect(
   },
 );
 
-it.effect(
-  "keeps stale offline cache distinct from revoked authority [control:sc-switch-offline-vs-revoked]",
-  () => {
-    let attempts = 0;
-    const layer = workerLayer(() =>
-      ++attempts === 1
-        ? Promise.reject(new Error("Transport is offline"))
-        : Promise.resolve(
-            Response.json(
-              {
-                _tag: "SharedContextBindingRevokedError",
-                code: "binding_revoked",
-                traceId: "trace",
-              },
-              { status: 403 },
-            ),
-          ),
-    );
+it.effect.each([
+  { failureAt: "binding", head: 1, change: "change-one", mode: "relay-unreachable" },
+  { failureAt: "changes", head: 1, change: "change-one", mode: "relay-unreachable" },
+  { failureAt: "changes", head: 2, change: "change-two", mode: "reconciling" },
+])(
+  "keeps offline cache safe after $failureAt at head $head [control:sc-switch-offline-vs-revoked]",
+  ({ failureAt, head, change, mode }) => {
+    let disconnected = false;
+    const layer = workerLayer((request) => {
+      if (!disconnected) {
+        if (failureAt === "changes" && request.path.endsWith("/binding"))
+          return Promise.resolve(
+            Response.json({
+              accountId: "account-one",
+              environmentId: request.environmentId,
+              bindingId: "binding-one",
+              enabled: true,
+              epoch: 1,
+              head,
+              headChangeId: change,
+            }),
+          );
+        disconnected = true;
+        return Promise.reject(new Error("Transport is offline"));
+      }
+      return Promise.resolve(
+        Response.json(
+          {
+            _tag: "SharedContextBindingRevokedError",
+            code: "binding_revoked",
+            traceId: "trace",
+          },
+          { status: 403 },
+        ),
+      );
+    });
     return Effect.gen(function* () {
       yield* link;
       yield* seedCache;
@@ -1276,7 +1294,7 @@ it.effect(
         claims: offline?.records.flatMap((record) =>
           record.body._tag === "memory" ? [record.body.claim] : [],
         ),
-      }).toEqual({ mode: "relay-unreachable", claims: ["Preserved old memory."] });
+      }).toEqual({ mode, claims: ["Preserved old memory."] });
       expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "authority-revoked" });
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "revoked" },
