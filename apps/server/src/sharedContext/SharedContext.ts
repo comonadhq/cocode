@@ -61,7 +61,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as DistillRunner from "./DistillRunner.ts";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as Store from "./SharedContextStore.ts";
-import { syncOnce, recordRelayFailure } from "./SharedContextWorkers.ts";
+import { syncOnce, recordRelayFailure, layerReconciliation } from "./SharedContextWorkers.ts";
 import * as Relay from "./SharedContextRelayClient.ts";
 import { DeliveryId, SharedContextStoreError } from "./SharedContextTypes.ts";
 import type { RelayCallFailure } from "./SharedContextRelayClient.ts";
@@ -1067,4 +1067,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SharedContext, make);
+export const layer = Layer.effect(SharedContext, make).pipe(
+  Layer.provideMerge(layerReconciliation),
+);

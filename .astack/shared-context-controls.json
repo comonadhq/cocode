@@ -354,6 +354,7 @@
     {
       "criterion": "SC-CURSOR",
       "controls": [
+        "sc-binding-observation-order",
         "sc-cursor-commit-order",
         "sc-cursor-store-atomic-apply",
         "sc-cursor-atomic-apply"

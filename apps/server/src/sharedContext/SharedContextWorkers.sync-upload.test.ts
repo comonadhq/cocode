@@ -18,6 +18,7 @@ import {
   ClaimEpoch,
   DayDreamRunId,
   ContentDigest,
+  BindingView,
   type InputOutcome,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
@@ -112,7 +113,12 @@ const workerLayer = (
       );
     }),
   );
-  return Layer.mergeAll(Store.layer, Client.layer, RoutineStore.layer).pipe(
+  return Layer.mergeAll(
+    Store.layer,
+    Client.layer,
+    RoutineStore.layer,
+    Workers.layerReconciliation,
+  ).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
     Layer.provideMerge(persistence),
@@ -1060,6 +1066,102 @@ const seedCache = Effect.gen(function* () {
     replaceSnapshot: true,
   });
 });
+
+it.effect.each(["sync", "upload"] as const)(
+  "serializes %s observations with cursor advancement [control:sc-binding-observation-order]",
+  (firstCaller) =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const stamp = yield* Schema.decodeEffect(Client.RelayConnectionStamp)("a".repeat(64));
+      let bindingReads = 0;
+      const unexpected = Effect.die(new Error("Unexpected relay operation"));
+      const remote = Client.SharedContextRelayClient.of({
+        connection: Effect.succeed(stamp),
+        binding: Effect.gen(function* () {
+          const head = ++bindingReads === 1 ? 1 : 2;
+          if (head === 1) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+          }
+          return yield* Schema.decodeEffect(BindingView)({
+            accountId: "account-one",
+            environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head,
+            headChangeId: head === 1 ? "change-one" : "change-two",
+          }).pipe(Effect.orDie);
+        }),
+        pull: () => {
+          const head = bindingReads === 1 ? 1 : 2;
+          const identity = changeId(head === 1 ? "change-one" : "change-two");
+          return Effect.succeed({
+            _tag: "changes",
+            epoch: epoch(1),
+            through: revision(head),
+            throughChangeId: identity,
+            head: revision(head),
+            headChangeId: identity,
+            entries:
+              head === 1
+                ? []
+                : [{ revision: revision(2), changeId: identity, ref: { _tag: "controls" } }],
+          });
+        },
+        hydrate: () =>
+          Effect.succeed({
+            epoch: epoch(1),
+            revision: revision(2),
+            changeId: changeId("change-two"),
+            entities: [
+              {
+                changedAt: revision(2),
+                entity: hydrated({
+                  ...controls,
+                  controls: { ...controls.controls, captureChangedAt: 2 },
+                }),
+              },
+            ],
+          }),
+        stageChunk: () => unexpected,
+        publish: () => unexpected,
+        snapshot: () => unexpected,
+        claim: () => unexpected,
+        renewClaim: () => unexpected,
+      });
+      yield* Effect.gen(function* () {
+        yield* seedCache;
+        const first = yield* Effect.forkChild(
+          firstCaller === "sync" ? Workers.syncOnce : Workers.uploadOnce,
+        );
+        yield* Deferred.await(started);
+        const second = yield* Effect.forkChild(Workers.syncOnce, { startImmediately: true });
+        if (bindingReads === 2) yield* Fiber.join(second);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(first)).toEqual(
+          firstCaller === "sync"
+            ? { kind: "applied", through: 1, caughtUp: true }
+            : { kind: "idle" },
+        );
+        expect(yield* Fiber.join(second)).toEqual({ kind: "applied", through: 2, caughtUp: true });
+        expect(yield* (yield* Store.SharedContextStore).readPartitions).toEqual([
+          {
+            kind: "active",
+            accountId: "account-one",
+            bindingId: "binding-one",
+            epoch: 1,
+            cursor: 2,
+            lastChangeId: "change-two",
+            mode: "current",
+          },
+        ]);
+      }).pipe(Effect.provideService(Client.SharedContextRelayClient, remote));
+    }).pipe(Effect.provide(workerLayer(() => Promise.reject(new Error("Unexpected HTTP call"))))),
+);
 
 it.effect.each(["initial", "revision-too-large"] as const)(
   "collects a pinned full snapshot after %s before replacing the account cache [control:sc-horizon-snapshot]",

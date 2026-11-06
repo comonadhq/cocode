@@ -1,4 +1,7 @@
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import * as Crypto from "effect/Crypto";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
@@ -66,6 +69,12 @@ export type RoutineStep =
   | { readonly kind: "fenced"; readonly runId: DayDreamRunId }
   | { readonly kind: "ineligible"; readonly reason: string }
   | { readonly kind: "idle" };
+
+class ReconciliationGate extends Context.Service<ReconciliationGate, Semaphore.Semaphore>()(
+  "cocode/sharedContext/SharedContextWorkers/ReconciliationGate",
+) {}
+
+export const layerReconciliation = Layer.effect(ReconciliationGate, Semaphore.make(1));
 
 export const captureOnce: Effect.Effect<
   CaptureStep,
@@ -143,7 +152,7 @@ const hydratedRef = (value: HydratedEntity): EntityRef => {
     }
   }
 };
-export const recordRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(function* (
+const applyRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(function* (
   failure: SharedContextRelayClient.RelayCallFailure,
   accountId?: AccountId,
 ) {
@@ -181,6 +190,13 @@ export const recordRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFai
   });
   yield* store.writePartitions(next);
 });
+export const recordRelayFailure = Effect.fn("SharedContextWorkers.reconcileFailure")(function* (
+  failure: SharedContextRelayClient.RelayCallFailure,
+  accountId?: AccountId,
+) {
+  const gate = yield* ReconciliationGate;
+  yield* gate.withPermit(applyRelayFailure(failure, accountId));
+});
 const encodeUploadIdentity = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({ bindingId: BindingId, items: Schema.Array(SourceUnitManifest) }),
@@ -191,7 +207,9 @@ const decodeUploadKey = Schema.decodeEffect(IdempotencyKey);
 export const syncOnce: Effect.Effect<
   SyncStep,
   SharedContextStoreError,
-  SharedContextStore.SharedContextStore | SharedContextRelayClient.SharedContextRelayClient
+  | SharedContextStore.SharedContextStore
+  | SharedContextRelayClient.SharedContextRelayClient
+  | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
@@ -385,14 +403,17 @@ export const syncOnce: Effect.Effect<
     Effect.catchTags({
       SharedContextRelayCallError: (error) =>
         Effect.gen(function* () {
-          yield* recordRelayFailure(error.failure, accountId);
+          yield* applyRelayFailure(error.failure, accountId);
           return error.failure === "relay-unreachable"
             ? ({ kind: "relay-unreachable" } satisfies SyncStep)
             : ({ kind: "held", reason: error.failure } satisfies SyncStep);
         }),
     }),
   );
-}).pipe(Effect.withSpan("SharedContextWorkers.syncOnce"));
+}).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+  Effect.withSpan("SharedContextWorkers.syncOnce"),
+);
 
 const captureUploadRejection = (
   manifest: SourceUnitManifest,
@@ -420,6 +441,7 @@ export const uploadOnce: Effect.Effect<
   | SharedContextStore.SharedContextStore
   | SharedContextRelayClient.SharedContextRelayClient
   | Crypto.Crypto
+  | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
@@ -609,12 +631,15 @@ export const uploadOnce: Effect.Effect<
     Effect.catchTags({
       SharedContextRelayCallError: (error) =>
         Effect.gen(function* () {
-          yield* recordRelayFailure(error.failure, accountId);
+          yield* applyRelayFailure(error.failure, accountId);
           return { kind: "held", reason: error.failure } satisfies UploadStep;
         }),
     }),
   );
-}).pipe(Effect.withSpan("SharedContextWorkers.uploadOnce"));
+}).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+  Effect.withSpan("SharedContextWorkers.uploadOnce"),
+);
 
 const encodeRoutineResult = Schema.encodeEffect(Schema.fromJsonString(PublicationEnvelope));
 export const routineOnce: Effect.Effect<
@@ -624,6 +649,7 @@ export const routineOnce: Effect.Effect<
   | SharedContextRelayClient.SharedContextRelayClient
   | DistillRunner.DistillRunner
   | RoutineStore.SharedContextRoutineStore
+  | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
