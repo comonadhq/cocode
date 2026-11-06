@@ -1,0 +1,2296 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { describe, expect, it } from "@effect/vitest";
+import {
+  ControlEnvelope,
+  PublicationEnvelope,
+  SourceUnitManifest,
+} from "@cocode/contracts/sharedContext";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+
+import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
+import * as SharedContextLedger from "./SharedContextLedger.ts";
+import * as RelayDb from "../db.ts";
+import { relayEnvironmentLinks, relayEnvironmentCredentials } from "../persistence/schema.ts";
+import * as Sc from "@cocode/contracts/sharedContext";
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { sha256 } from "@noble/hashes/sha2.js";
+import * as Hex from "effect/encoding/Hex";
+import * as Base64 from "effect/encoding/Base64";
+import * as DistillQualifications from "./DistillQualifications.ts";
+import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
+import * as Tables from "./schema.ts";
+import { eq, sql } from "drizzle-orm";
+
+const testLayer = SharedContextLedger.layer.pipe(
+  Layer.provideMerge(PgliteRelayDb.layerMigrated),
+  Layer.provide(NodeCrypto.layer),
+  Layer.provide(DistillQualifications.layer),
+);
+
+const control = Schema.decodeSync(ControlEnvelope);
+const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
+const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
+const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
+const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
+const decodeCountRows = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
+);
+const decodeStoredChunks = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ index: Schema.Number, encoded: Schema.String })),
+);
+
+describe("shared-context account ledger", () => {
+  it.effect(
+    "retains one account control and parses receipts before replay [control:sc-control-idempotence] [control:sc-db-receipt-before-use]",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* SharedContextLedger.SharedContextLedger;
+        const actor = yield* SharedContextLedger.controlActorFrom({
+          userId: "account-one",
+          token: "fixture-user-session",
+        });
+        const command = control({
+          idempotencyKey: "enable-context-one",
+          command: { _tag: "enable-shared-context", limitBytes: 26214400 },
+        });
+        const first = yield* ledger.control(actor, command);
+        const retry = yield* ledger.control(actor, command);
+        expect([first, retry]).toEqual([
+          {
+            actor: "account-one",
+            accountRevision: 1,
+            outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+          },
+          {
+            actor: "account-one",
+            accountRevision: 1,
+            outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+          },
+        ]);
+        const state = yield* ledger.query(actor, { _tag: "overview" });
+        if (state._tag !== "overview") {
+          throw new Error(`Expected enabled account overview, received ${state._tag}`);
+        }
+        expect({
+          accountId: state.overview.accountId,
+          revision: state.overview.revision,
+          capturePaused: state.overview.controls.capturePaused,
+          routineEnabled: state.overview.controls.routine.enabled,
+          usage: state.overview.usage,
+        }).toEqual({
+          accountId: "account-one",
+          revision: 1,
+          capturePaused: false,
+          routineEnabled: false,
+          usage: { storedBytes: 0, limitBytes: 26214400, state: "ok" },
+        });
+        const db = yield* RelayDb.RelayDb;
+        yield* db
+          .update(Tables.relayScReceipts)
+          .set({ receipt: sql`'null'::jsonb` })
+          .where(eq(Tables.relayScReceipts.accountId, actor.accountId));
+        expect((yield* Effect.flip(ledger.control(actor, command)))._tag).toBe(
+          "SharedContextLedgerPersistenceError",
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+const seedEnvironment = Effect.fn("SharedContextLedgerTest.seedEnvironment")(function* (
+  account: string,
+  environmentId: string,
+  credentialId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  const now = "2026-01-01T00:00:00.000Z";
+  const environmentPublicKey = `${environmentId}-key`;
+  yield* db.insert(relayEnvironmentLinks).values({
+    userId: account,
+    environmentId,
+    environmentPublicKey,
+    endpointHttpBaseUrl: "https://fixture.invalid",
+    endpointWsBaseUrl: "wss://fixture.invalid",
+    endpointProviderKind: "local",
+    createdAt: now,
+    updatedAt: now,
+  });
+  yield* db.insert(relayEnvironmentCredentials).values({
+    credentialId,
+    userId: account,
+    environmentId,
+    environmentPublicKey,
+    credentialHash: credentialId,
+    createdAt: now,
+    updatedAt: now,
+  });
+});
+
+it.effect(
+  "keeps explicit links and pause controls separate [control:sc-controls-distinct-states]",
+  () =>
+    Effect.gen(function* () {
+      const ledger = yield* SharedContextLedger.SharedContextLedger;
+      const actor = yield* SharedContextLedger.controlActorFrom({
+        userId: "linked-account",
+        token: "fixture",
+      });
+      yield* seedEnvironment(actor.accountId, "linked-env", "linked-credential");
+      yield* ledger.control(
+        actor,
+        control({
+          idempotencyKey: "enable",
+          command: { _tag: "enable-shared-context", limitBytes: 26214400 },
+        }),
+      );
+      const created = yield* ledger.control(
+        actor,
+        control({
+          idempotencyKey: "project",
+          command: { _tag: "create-shared-project", name: "Confirmed work" },
+        }),
+      );
+      if (created.outcome._tag !== "applied") throw new Error("Expected a shared project");
+      const project = created.outcome.refs.find((ref) => ref._tag === "shared-project");
+      if (project === undefined || project._tag !== "shared-project")
+        throw new Error("Expected the project reference");
+      const link = {
+        _tag: "confirm-project-link",
+        environmentId: "linked-env",
+        localProjectId: "local",
+        sharedProjectId: project.sharedProjectId,
+        expectedGeneration: null,
+      } as const;
+      yield* ledger.control(actor, control({ idempotencyKey: "link", command: link }));
+      yield* ledger.control(
+        actor,
+        control({
+          idempotencyKey: "capture",
+          command: {
+            _tag: "set-capture",
+            target: { _tag: "link", environmentId: "linked-env", localProjectId: "local" },
+            enabled: true,
+          },
+        }),
+      );
+      yield* ledger.control(
+        actor,
+        control({
+          idempotencyKey: "pause",
+          command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+        }),
+      );
+      const overview = yield* ledger.query(actor, { _tag: "overview" });
+      if (overview._tag !== "overview") throw new Error("Expected current account state");
+      expect({
+        projects: overview.overview.sharedProjects.map(({ name }) => name),
+        links: overview.overview.links,
+        paused: overview.overview.controls.capturePaused,
+        routine: overview.overview.controls.routine.enabled,
+      }).toEqual({
+        projects: ["Confirmed work"],
+        links: [
+          {
+            environmentId: "linked-env",
+            localProjectId: "local",
+            sharedProjectId: project.sharedProjectId,
+            generation: 1,
+            state: "active",
+            captureEnabled: true,
+            captureChangedAt: 4,
+          },
+        ],
+        paused: true,
+        routine: false,
+      });
+      yield* ledger.control(
+        actor,
+        control({
+          idempotencyKey: "unlink",
+          command: {
+            _tag: "unlink-project",
+            environmentId: "linked-env",
+            localProjectId: "local",
+            expectedGeneration: 1,
+          },
+        }),
+      );
+      yield* ledger.control(
+        actor,
+        control({ idempotencyKey: "relink", command: { ...link, expectedGeneration: 1 } }),
+      );
+      const stale = yield* ledger.control(
+        actor,
+        control({ idempotencyKey: "stale-relink", command: { ...link, expectedGeneration: 1 } }),
+      );
+      expect(stale.outcome).toEqual({ _tag: "rejected", reason: "link-conflict" });
+      const other = yield* SharedContextLedger.controlActorFrom({
+        userId: "other-account",
+        token: "fixture",
+      });
+      expect(yield* ledger.query(other, { _tag: "overview" })).toEqual({ _tag: "not-enabled" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const publication = Schema.decodeSync(PublicationEnvelope);
+const sourceManifest = Schema.decodeSync(SourceUnitManifest);
+const environmentId = Schema.decodeSync(EnvironmentId);
+
+const setupCapture = Effect.fn("SharedContextLedgerTest.setupCapture")(function* (name: string) {
+  const ledger = yield* SharedContextLedger.SharedContextLedger;
+  const actor = yield* SharedContextLedger.controlActorFrom({
+    userId: `${name}-account`,
+    token: "fixture",
+  });
+  const env: SharedContextLedger.BoundEnvironment = {
+    accountId: actor.accountId,
+    environmentId: environmentId(`${name}-env`),
+    credentialId: `${name}-credential`,
+    environmentPublicKey: `${name}-env-key`,
+  };
+  yield* seedEnvironment(actor.accountId, env.environmentId, env.credentialId);
+  yield* ledger.control(
+    actor,
+    control({
+      idempotencyKey: "enable",
+      command: { _tag: "enable-shared-context", limitBytes: 26214400 },
+    }),
+  );
+  const created = yield* ledger.control(
+    actor,
+    control({ idempotencyKey: "project", command: { _tag: "create-shared-project", name } }),
+  );
+  if (created.outcome._tag !== "applied") throw new Error("Expected a project");
+  const project = created.outcome.refs.find((ref) => ref._tag === "shared-project");
+  if (project === undefined || project._tag !== "shared-project")
+    throw new Error("Expected the project reference");
+  yield* ledger.control(
+    actor,
+    control({
+      idempotencyKey: "link",
+      command: {
+        _tag: "confirm-project-link",
+        environmentId: env.environmentId,
+        localProjectId: "local",
+        sharedProjectId: project.sharedProjectId,
+        expectedGeneration: null,
+      },
+    }),
+  );
+  const enabled = yield* ledger.control(
+    actor,
+    control({
+      idempotencyKey: "capture",
+      command: {
+        _tag: "set-capture",
+        target: { _tag: "link", environmentId: env.environmentId, localProjectId: "local" },
+        enabled: true,
+      },
+    }),
+  );
+  const binding = yield* ledger.binding(env);
+  const text = "Keep this source after network loss.";
+  const bytes = new TextEncoder().encode(text);
+  const digest = Hex.encode(sha256(bytes));
+  const manifest = sourceManifest({
+    sourceUnitId: `${name}-source`,
+    sharedProjectId: project.sharedProjectId,
+    streamKey: `${name}-stream`,
+    range: { first: 0, last: 0 },
+    origin: {
+      _tag: "capture",
+      environmentId: env.environmentId,
+      bindingId: binding.bindingId,
+      localProjectId: "local",
+      threadId: "thread",
+      linkGeneration: 1,
+      policyRevision: enabled.accountRevision,
+    },
+    sourceClass: "owner-input",
+    copiedFrom: [],
+    preferenceScope: "general",
+    gaps: [],
+    masking: [],
+    chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+    contentDigest: digest,
+    byteLength: bytes.byteLength,
+  });
+  const chunk = {
+    manifest,
+    index: 0,
+    digest: manifest.contentDigest,
+    base64: Base64.encode(bytes),
+  };
+  return { ledger, actor, env, projectId: project.sharedProjectId, manifest, chunk, text };
+});
+
+it.effect(
+  "retains checked source bytes and fences paused queues [control:sc-noenv-stale-pause-queue] [control:sc-partial-manifest-integrity] [control:sc-upload-failure-cause]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("source");
+      expect(yield* f.ledger.stageChunk(f.env, f.chunk)).toBe(true);
+      const envelope = publication({
+        idempotencyKey: "publish",
+        batch: { _tag: "captured", items: [f.manifest] },
+      });
+      const first = yield* f.ledger.publish(f.env, envelope);
+      expect(first.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: f.manifest.sourceUnitId },
+          },
+        },
+      ]);
+      const retry = yield* f.ledger.publish(f.env, envelope);
+      expect({
+        revision: retry.accountRevision,
+        replayed: retry.replayed,
+        items: retry.items,
+      }).toEqual({ revision: first.accountRevision, replayed: true, items: first.items });
+      const parts = [f.text.slice(0, 16), f.text.slice(16)].map((text) =>
+        new TextEncoder().encode(text),
+      );
+      const chunkManifests = parts.map((bytes, index) => ({
+        index,
+        digest: Hex.encode(sha256(bytes)),
+        byteLength: bytes.byteLength,
+      }));
+      const multipart = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "multipart",
+        streamKey: "multipart-stream",
+        chunks: chunkManifests,
+      });
+      const firstPart = parts[0];
+      const secondPart = parts[1];
+      const firstChunk = multipart.chunks[0];
+      const secondChunk = multipart.chunks[1];
+      if (
+        firstPart === undefined ||
+        secondPart === undefined ||
+        firstChunk === undefined ||
+        secondChunk === undefined
+      )
+        throw new Error("Expected both immutable chunks");
+      yield* f.ledger.stageChunk(f.env, {
+        manifest: multipart,
+        index: 0,
+        digest: firstChunk.digest,
+        base64: Base64.encode(firstPart),
+      });
+      const multipartEnvelope = publication({
+        idempotencyKey: "multipart",
+        batch: { _tag: "captured", items: [multipart] },
+      });
+      expect((yield* f.ledger.publish(f.env, multipartEnvelope)).items).toEqual([
+        { index: 0, result: { _tag: "held", reason: "incomplete-upload" } },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: multipart.sourceUnitId }),
+      ).toEqual({ _tag: "not-found" });
+      yield* f.ledger.stageChunk(f.env, {
+        manifest: multipart,
+        index: 1,
+        digest: secondChunk.digest,
+        base64: Base64.encode(secondPart),
+      });
+      expect((yield* f.ledger.publish(f.env, multipartEnvelope)).items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: multipart.sourceUnitId },
+          },
+        },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: multipart.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: multipart, maskedText: f.text } });
+      const invalidManifest = sourceManifest({
+        ...multipart,
+        sourceUnitId: "invalid-whole-digest",
+        contentDigest: "0".repeat(64),
+      });
+      yield* f.ledger.stageChunk(f.env, {
+        manifest: invalidManifest,
+        index: 0,
+        digest: firstChunk.digest,
+        base64: Base64.encode(firstPart),
+      });
+      const wholeIntegrity = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          manifest: invalidManifest,
+          index: 1,
+          digest: secondChunk.digest,
+          base64: Base64.encode(secondPart),
+        }),
+      );
+      expect(wholeIntegrity).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "integrity",
+        }),
+      );
+      const db = yield* RelayDb.RelayDb;
+      const retainedChunks = yield* db.$client
+        .unsafe(
+          "SELECT chunk_index AS index, encode(body, 'base64') AS encoded FROM relay_sc_staged_chunks WHERE account_id = $1 AND source_unit_id = $2 ORDER BY chunk_index",
+          [f.actor.accountId, invalidManifest.sourceUnitId],
+        )
+        .pipe(Effect.flatMap(decodeStoredChunks));
+      expect(retainedChunks).toEqual([{ index: 0, encoded: Base64.encode(firstPart) }]);
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "source",
+          sourceUnitId: invalidManifest.sourceUnitId,
+        }),
+      ).toEqual({ _tag: "not-found" });
+      const invalidBytes = new Uint8Array([0xff]);
+      const invalidDigest = Hex.encode(sha256(invalidBytes));
+      const invalidText = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "invalid-utf8",
+        byteLength: invalidBytes.length,
+        contentDigest: invalidDigest,
+        chunks: [{ index: 0, byteLength: invalidBytes.length, digest: invalidDigest }],
+      });
+      const encodingFailure = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          manifest: invalidText,
+          index: 0,
+          digest: invalidText.contentDigest,
+          base64: Base64.encode(invalidBytes),
+        }),
+      );
+      expect(encodingFailure).toMatchObject({
+        _tag: "SharedContextUploadRejected",
+        reason: "integrity",
+        cause: expect.any(TypeError),
+      });
+      const queued = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "queued",
+        range: { first: 1, last: 1 },
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: queued });
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "pause",
+          command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "resume",
+          command: { _tag: "set-capture", target: { _tag: "account" }, enabled: true },
+        }),
+      );
+      const refused = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "queued-publish",
+          batch: { _tag: "captured", items: [queued] },
+        }),
+      );
+      expect(refused.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "capture-disabled-after-capture" } },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: f.manifest, maskedText: f.text } });
+      if (f.manifest.origin._tag !== "capture") throw new Error("Expected capture provenance");
+      const freshBinding = yield* f.ledger.binding(f.env);
+      const fresh = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "fresh",
+        range: { first: 2, last: 2 },
+        origin: { ...f.manifest.origin, policyRevision: freshBinding.head },
+      });
+      const corrupt = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          ...f.chunk,
+          manifest: fresh,
+          base64: Base64.encode("corrupt"),
+        }),
+      );
+      expect(corrupt).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "integrity",
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "limit",
+          command: { _tag: "set-storage-limit", limitBytes: f.manifest.byteLength },
+        }),
+      );
+      const capacity = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          ...f.chunk,
+          manifest: sourceManifest({ ...fresh, sourceUnitId: "over-capacity" }),
+        }),
+      );
+      expect(capacity).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "capacity",
+        }),
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "hydrates current tombstones instead of deleted change bodies [control:sc-purgelog-reference-only]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("delete");
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      const published = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "publish",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      const copy = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "delete-source-copy-1",
+        copiedSources: [{ sourceUnitId: f.manifest.sourceUnitId }],
+      });
+      const copyAgain = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "delete-source-copy-2",
+        copiedSources: [{ sourceUnitId: copy.sourceUnitId }],
+      });
+      for (const manifest of [copy, copyAgain])
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "copies",
+          batch: { _tag: "captured", items: [copy, copyAgain] },
+        }),
+      );
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: copyAgain.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: copyAgain, maskedText: f.text } });
+      const bound = yield* f.ledger.binding(f.env);
+      expect(
+        (yield* f.ledger.hydrate(f.env, {
+          refs: [{ _tag: "source", sourceUnitId: f.manifest.sourceUnitId }],
+          sourceBodies: "bounded",
+        })).entities,
+      ).toEqual([
+        {
+          changedAt: published.accountRevision,
+          entity: { _tag: "source", manifest: f.manifest, maskedText: f.text },
+        },
+      ]);
+      const position = { epoch: bound.epoch, revision: bound.head, changeId: bound.headChangeId };
+      const firstPage = yield* f.ledger.snapshot(f.env, { after: null, limit: 1 });
+      if (firstPage.nextAfter === null) throw new Error("Expected more than one snapshot identity");
+      const pagePosition = {
+        epoch: firstPage.epoch,
+        revision: firstPage.revision,
+        changeId: firstPage.changeId,
+      };
+      const scope = { _tag: "source-units", sourceUnitIds: [f.manifest.sourceUnitId] } as const;
+      const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected a deletion preview");
+      expect(preview.preview.unitCount).toBe(3);
+      const deleted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete",
+          command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+        }),
+      );
+      expect(deleted.outcome._tag).toBe("deletion-accepted");
+      const ref = { _tag: "source", sourceUnitId: f.manifest.sourceUnitId } as const;
+      expect(
+        (yield* f.ledger.hydrate(f.env, { refs: [ref], sourceBodies: "bounded" })).entities,
+      ).toEqual([
+        {
+          changedAt: deleted.accountRevision,
+          entity: { _tag: "tombstone", ref, changedAt: deleted.accountRevision },
+        },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
+      ).toEqual({ _tag: "not-found" });
+      for (const manifest of [copy, copyAgain])
+        expect(
+          yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: manifest.sourceUnitId }),
+        ).toEqual({ _tag: "not-found" });
+      const catchup = yield* f.ledger.pull(f.env, { cursor: position, limit: 100 });
+      if (catchup._tag !== "changes") throw new Error("Expected retained reference catch-up");
+      expect(
+        catchup.entries.filter((entry) => entry.ref._tag === "source").map((entry) => entry.ref),
+      ).toEqual([
+        ref,
+        { _tag: "source", sourceUnitId: copy.sourceUnitId },
+        { _tag: "source", sourceUnitId: copyAgain.sourceUnitId },
+      ]);
+      const changed = yield* Effect.flip(
+        f.ledger.snapshot(f.env, { after: firstPage.nextAfter, position: pagePosition, limit: 1 }),
+      );
+      expect(changed).toEqual(
+        new SharedContextLedger.SharedContextSnapshotChanged({ accountId: f.actor.accountId }),
+      );
+      const late = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "late", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      expect(late.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "deleted-source" } },
+      ]);
+      expect(published.items).toEqual([{ index: 0, result: { _tag: "published", ref } }]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "keeps protected corrections and controls with the user [control:sc-useronly-proposals] [control:sc-account-cross-account]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("controls");
+      const corrected = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Use explicit project links.",
+            supersedes: null,
+          },
+        }),
+      );
+      expect(corrected.outcome._tag).toBe("applied");
+      const records = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["correction"],
+        after: null,
+        limit: 100,
+      });
+      if (records._tag !== "records") throw new Error("Expected current corrections");
+      expect(
+        records.records.map((record) => ({ body: record.body, author: record.author })),
+      ).toEqual([
+        {
+          body: {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Use explicit project links.",
+            supersedes: null,
+          },
+          author: { _tag: "user", accountId: f.actor.accountId },
+        },
+      ]);
+      const privateRecord = records.records[0];
+      if (privateRecord === undefined) throw new Error("Expected the owner's private correction");
+      const other = yield* setupCapture("other-account");
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "record", recordId: privateRecord.recordId }),
+      ).toEqual({ _tag: "record", record: privateRecord });
+      expect(
+        yield* f.ledger.query(other.actor, { _tag: "record", recordId: privateRecord.recordId }),
+      ).toEqual({ _tag: "not-found" });
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "private-source",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: f.manifest, maskedText: f.text } });
+      expect(
+        yield* f.ledger.query(other.actor, {
+          _tag: "source",
+          sourceUnitId: f.manifest.sourceUnitId,
+        }),
+      ).toEqual({ _tag: "not-found" });
+      expect(
+        (yield* f.ledger.publish(
+          other.env,
+          publication({
+            idempotencyKey: "guessed-publication",
+            batch: { _tag: "captured", items: [f.manifest] },
+          }),
+        )).items,
+      ).toEqual([{ index: 0, result: { _tag: "rejected", reason: "grant-mismatch" } }]);
+      const unauthorized = yield* Effect.flip(
+        f.ledger.binding({ ...other.env, accountId: f.actor.accountId }),
+      );
+      expect(unauthorized).toEqual(
+        new SharedContextLedger.SharedContextBindingRevoked({ accountId: f.actor.accountId }),
+      );
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "record", recordId: privateRecord.recordId }),
+      ).toEqual({ _tag: "record", record: privateRecord });
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "exposure",
+          command: {
+            _tag: "set-exposure",
+            target: {
+              _tag: "thread",
+              environmentId: f.env.environmentId,
+              threadId: "guest-thread",
+            },
+            enabled: true,
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "root",
+          command: {
+            _tag: "set-provider-root",
+            environmentId: f.env.environmentId,
+            kind: "configured",
+            canonicalPath: "/fixture",
+            originLabel: "Selected fixture",
+            enabled: true,
+          },
+        }),
+      );
+      const proposed = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "propose",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "thread", driver: "codex" },
+            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+          },
+        }),
+      );
+      const pending = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (pending._tag !== "overview") throw new Error("Expected pending user control");
+      const [request] = pending.overview.pendingRequests;
+      if (request === undefined) throw new Error("Expected a user review request");
+      expect({
+        capturePaused: pending.overview.controls.capturePaused,
+        roots: pending.overview.controls.providerRoots.map(({ canonicalPath, state }) => ({
+          canonicalPath,
+          state,
+        })),
+        exposures: pending.overview.controls.exposures.map(({ target, enabled }) => ({
+          target,
+          enabled,
+        })),
+        pending: pending.overview.pendingRequests.map(({ state, command }) => ({ state, command })),
+      }).toEqual({
+        capturePaused: false,
+        roots: [{ canonicalPath: "/fixture", state: "active" }],
+        exposures: [
+          {
+            target: {
+              _tag: "thread",
+              environmentId: f.env.environmentId,
+              threadId: "guest-thread",
+            },
+            enabled: true,
+          },
+        ],
+        pending: [
+          {
+            state: "pending",
+            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+          },
+        ],
+      });
+      expect(proposed.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "proposal",
+            ref: { _tag: "control-request", requestId: request.requestId },
+          },
+        },
+      ]);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept",
+          command: {
+            _tag: "decide-control-request",
+            requestId: request.requestId,
+            decision: "accept",
+          },
+        }),
+      );
+      const accepted = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (accepted._tag !== "overview") throw new Error("Expected accepted user control");
+      expect({
+        paused: accepted.overview.controls.capturePaused,
+        requests: accepted.overview.pendingRequests,
+      }).toEqual({ paused: true, requests: [] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const fixtureQualification = Schema.decodeSync(Sc.DistillQualification)({
+  catalogEntry: "pglite-fixture",
+  evidenceDigest: Hex.encode(sha256(new TextEncoder().encode("pglite-fixture"))),
+});
+const fixtureProfile = Schema.decodeSync(Sc.DistillProfile)({
+  driver: "codex",
+  model: "fixture-model",
+  bounds: {
+    maxInputBytes: 65536,
+    maxOutputBytes: 16384,
+    timeoutMs: 120000,
+    maxParallel: 1,
+    maxInputsPerRun: 32,
+  },
+  qualification: fixtureQualification,
+});
+const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({
+  purpose: "day-dream",
+  offer: {
+    driver: fixtureProfile.driver,
+    model: fixtureProfile.model,
+    bounds: fixtureProfile.bounds,
+    qualification: fixtureQualification,
+    enforced: ["exact-model", "no-tools", "no-mcp", "no-shell", "no-hooks", "temporary-workspace"],
+  },
+});
+const qualifiedLayer = SharedContextLedger.layer.pipe(
+  Layer.provideMerge(PgliteRelayDb.layerMigrated),
+  Layer.provide(NodeCrypto.layer),
+  Layer.provide(
+    Layer.succeed(DistillQualifications.DistillQualifications, {
+      entries: [
+        {
+          ...fixtureQualification,
+          driver: fixtureProfile.driver,
+          model: fixtureProfile.model,
+          bounds: fixtureProfile.bounds,
+          evidenceKind: "synthetic-test",
+        },
+      ],
+      executionContext: "test",
+    }),
+  ),
+);
+
+const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
+  name: string,
+) {
+  const fixture = yield* setupCapture(name);
+  yield* fixture.ledger.stageChunk(fixture.env, fixture.chunk);
+  yield* fixture.ledger.publish(
+    fixture.env,
+    publication({
+      idempotencyKey: "source",
+      batch: { _tag: "captured", items: [fixture.manifest] },
+    }),
+  );
+  yield* fixture.ledger.control(
+    fixture.actor,
+    control({
+      idempotencyKey: "routine",
+      command: {
+        _tag: "set-routine",
+        enabled: true,
+        schedule: { localTime: "02:00", timeZone: "UTC" },
+        profile: fixtureProfile,
+      },
+    }),
+  );
+  yield* fixture.ledger.control(
+    fixture.actor,
+    control({
+      idempotencyKey: "run",
+      command: { _tag: "request-run-now", purpose: "day-dream" },
+    }),
+  );
+  const claim = yield* fixture.ledger.claim(fixture.env, claimRequest);
+  if (claim._tag !== "claimed") throw new Error("Expected one qualified claimed input");
+  return { ...fixture, claim };
+});
+
+it.effect.each([
+  {
+    action: "disable",
+    name: "[control:sc-db-run-state-disable] rejects malformed stored run state before disabling routines",
+  },
+  {
+    action: "revoke",
+    name: "[control:sc-db-run-state-revoke] rejects malformed stored run state before revoking environments",
+  },
+] as const)("$name", ({ action }) =>
+  Effect.gen(function* () {
+    const db = yield* RelayDb.RelayDb;
+    for (const malformed of [false, true]) {
+      const f = yield* setupClaimedRun(`parse-run-${action}-${malformed ? "null" : "valid"}`);
+      const before = yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId });
+      if (malformed) {
+        yield* db
+          .update(Tables.relayScRuns)
+          .set({ state: sql`'null'::jsonb` })
+          .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      }
+      const operation =
+        action === "disable"
+          ? f.ledger.control(
+              f.actor,
+              control({
+                idempotencyKey: "disable",
+                command: {
+                  _tag: "set-routine",
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "UTC" },
+                  profile: fixtureProfile,
+                },
+              }),
+            )
+          : f.ledger.revokeEnvironment({
+              accountId: f.actor.accountId,
+              environmentId: f.env.environmentId,
+            });
+      if (malformed) {
+        const failure = yield* Effect.flip(operation);
+        expect(failure._tag).toBe("SharedContextLedgerPersistenceError");
+        if (failure._tag !== "SharedContextLedgerPersistenceError")
+          throw new Error("Expected stored run parsing failure");
+        expect(failure.operation).toBe("parse-run");
+        yield* db
+          .update(Tables.relayScRuns)
+          .set({ state: f.claim.run.state })
+          .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+        expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId })).toEqual(
+          before,
+        );
+        const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+        if (overview._tag !== "overview") throw new Error("Expected preserved account state");
+        expect({
+          enabled: overview.overview.controls.routine.enabled,
+          links: overview.overview.links.map((link) => link.state),
+        }).toEqual({ enabled: true, links: ["active"] });
+      } else {
+        yield* operation;
+        const result = yield* f.ledger.query(f.actor, { _tag: "run", runId: f.claim.run.runId });
+        if (result._tag !== "run") throw new Error("Expected cancelled valid run");
+        expect({ state: result.run.state, outcomes: result.run.inputOutcomes }).toEqual({
+          state: { _tag: "cancelled", remainingInputs: 1 },
+          outcomes: [
+            {
+              input: { sourceUnitId: f.manifest.sourceUnitId },
+              outcome: "cancelled",
+              reason: action === "disable" ? "disabled" : "link-revoked",
+            },
+          ],
+        });
+      }
+    }
+  }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection] [control:sc-db-suppression-before-use]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("routine");
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "source", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      const enabled = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+            profile: fixtureProfile,
+          },
+        }),
+      );
+      expect(enabled.outcome._tag).toBe("applied");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const claimed = yield* f.ledger.claim(f.env, claimRequest);
+      if (claimed._tag !== "claimed") throw new Error("Expected qualified claimed work");
+      expect(claimed.inputs).toEqual([{ sourceUnitId: f.manifest.sourceUnitId }]);
+      const resultEnvelope = publication({
+        idempotencyKey: "result",
+        batch: {
+          _tag: "run-result",
+          runId: claimed.run.runId,
+          claimEpoch: claimed.claimEpoch,
+          candidates: [
+            {
+              _tag: "memory",
+              scope: { _tag: "project", sharedProjectId: f.projectId },
+              claim: f.text,
+              certainty: "clear",
+              evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+              supersedes: null,
+            },
+            {
+              _tag: "plan-change",
+              sharedProjectId: f.projectId,
+              baseAccepted: null,
+              items: [{ key: "retention", text: "Verify retained source history" }],
+              evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+            },
+          ],
+          outcomes: [{ input: { sourceUnitId: f.manifest.sourceUnitId }, outcome: "processed" }],
+        },
+      });
+      const db = yield* RelayDb.RelayDb;
+      yield* db.$client.unsafe("SELECT set_config('sc.test_account', $1, false)", [
+        f.actor.accountId,
+      ]);
+      yield* db.$client.unsafe(
+        "CREATE FUNCTION sc_fail_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.account_id = current_setting('sc.test_account', true) THEN RAISE EXCEPTION 'sc-test-publication-fault'; END IF; RETURN NEW; END $$",
+      );
+      const beforeBinding = yield* f.ledger.binding(f.env);
+      const beforeRun = yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId });
+      const beforeOverview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (beforeOverview._tag !== "overview")
+        throw new Error("Expected measured publication capacity");
+      for (const fault of [
+        { table: "relay_sc_record_evidence", event: "INSERT", operation: "write-record-evidence" },
+        { table: "relay_sc_run_inputs", event: "UPDATE", operation: "record-run-outcome" },
+        { table: "relay_sc_receipts", event: "INSERT", operation: "write-publication-receipt" },
+      ]) {
+        yield* db.$client.unsafe(
+          `CREATE TRIGGER sc_publication_fault AFTER ${fault.event} ON "${fault.table}" FOR EACH ROW EXECUTE FUNCTION sc_fail_publication()`,
+        );
+        const failure = yield* f.ledger
+          .publish(f.env, resultEnvelope)
+          .pipe(
+            Effect.flip,
+            Effect.ensuring(
+              db.$client
+                .unsafe(`DROP TRIGGER sc_publication_fault ON "${fault.table}"`)
+                .pipe(Effect.orDie),
+            ),
+          );
+        if (failure._tag !== "SharedContextLedgerPersistenceError")
+          throw new Error("Expected the actual publication SQL boundary failure");
+        expect(failure.operation).toBe(fault.operation);
+        expect(
+          yield* f.ledger.query(f.actor, {
+            _tag: "records",
+            sharedProjectId: f.projectId,
+            kinds: [],
+            after: null,
+            limit: 100,
+          }),
+        ).toEqual({ _tag: "records", records: [], next: null });
+        expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId })).toEqual(
+          beforeRun,
+        );
+        expect(yield* f.ledger.binding(f.env)).toEqual(beforeBinding);
+        const afterOverview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+        if (afterOverview._tag !== "overview")
+          throw new Error("Expected publication capacity after rollback");
+        expect(afterOverview.overview.usage).toEqual(beforeOverview.overview.usage);
+        const receipts = yield* db.$client
+          .unsafe(
+            "SELECT count(*)::int AS count FROM relay_sc_receipts WHERE account_id = $1 AND idempotency_key = $2",
+            [f.actor.accountId, resultEnvelope.idempotencyKey],
+          )
+          .pipe(Effect.flatMap(decodeCountRows));
+        expect(receipts).toEqual([{ count: 0 }]);
+      }
+      const result = yield* f.ledger.publish(f.env, resultEnvelope);
+      expect(result.replayed).toBe(false);
+      expect(result.items.map((item) => item.result._tag)).toEqual(["published", "proposal"]);
+      const records = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: [],
+        after: null,
+        limit: 100,
+      });
+      if (records._tag !== "records") throw new Error("Expected structured routine results");
+      const memory = records.records.find((record) => record.body._tag === "memory");
+      const proposal = records.records.find((record) => record.body._tag === "plan-proposal");
+      if (memory === undefined || proposal === undefined)
+        throw new Error("Expected memory and proposed work");
+      expect(memory.body).toEqual({
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: f.projectId },
+        claim: f.text,
+        basis: "owner-input",
+        evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+      });
+      expect(records.records.filter((record) => record.body._tag === "accepted-plan")).toEqual([]);
+      const staleAcceptance = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-stale-plan",
+          command: {
+            _tag: "decide-proposal",
+            sharedProjectId: f.projectId,
+            proposal: { recordId: proposal.recordId, revision: proposal.revision + 1 },
+            decision: "accept",
+          },
+        }),
+      );
+      expect(staleAcceptance.outcome).toEqual({ _tag: "rejected", reason: "stale-revision" });
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["accepted-plan"],
+          after: null,
+          limit: 100,
+        }),
+      ).toEqual({ _tag: "records", records: [], next: null });
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "record", recordId: proposal.recordId }),
+      ).toEqual({ _tag: "record", record: proposal });
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-plan",
+          command: {
+            _tag: "decide-proposal",
+            sharedProjectId: f.projectId,
+            proposal: { recordId: proposal.recordId, revision: proposal.revision },
+            decision: "accept",
+          },
+        }),
+      );
+      const plans = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["accepted-plan"],
+        after: null,
+        limit: 100,
+      });
+      if (plans._tag !== "records") throw new Error("Expected user-approved goals");
+      expect(plans.records.map((record) => ({ body: record.body, author: record.author }))).toEqual(
+        [
+          {
+            body: {
+              _tag: "accepted-plan",
+              sharedProjectId: f.projectId,
+              items: [{ key: "retention", text: "Verify retained source history" }],
+              fromProposal: { recordId: proposal.recordId, revision: proposal.revision },
+            },
+            author: { _tag: "user", accountId: f.actor.accountId },
+          },
+        ],
+      );
+      const copy = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "routine-copy-1",
+        copiedSources: [{ sourceUnitId: f.manifest.sourceUnitId }],
+      });
+      const copyAgain = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "routine-copy-2",
+        copiedSources: [{ sourceUnitId: copy.sourceUnitId }],
+      });
+      for (const manifest of [copy, copyAgain])
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "copies",
+          batch: { _tag: "captured", items: [copy, copyAgain] },
+        }),
+      );
+      const suppressedUnits = [
+        { sourceUnitId: f.manifest.sourceUnitId },
+        { sourceUnitId: copy.sourceUnitId },
+        { sourceUnitId: copyAgain.sourceUnitId },
+      ];
+      const forget = yield* f.ledger.query(f.actor, {
+        _tag: "forget-preview",
+        record: { recordId: memory.recordId, revision: memory.revision },
+      });
+      if (forget._tag !== "forget-preview") throw new Error("Expected an exact forget preview");
+      expect(forget.preview.units).toEqual(suppressedUnits);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "forget",
+          command: {
+            _tag: "forget-memory",
+            record: { recordId: memory.recordId, revision: memory.revision },
+            previewDigest: forget.preview.digest,
+          },
+        }),
+      );
+      const forgotten = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (forgotten._tag !== "overview") throw new Error("Expected suppression controls");
+      const [suppression] = forgotten.overview.suppressions;
+      if (suppression === undefined) throw new Error("Expected durable suppression");
+      expect({
+        record: suppression.record,
+        units: suppression.units,
+        state: suppression.state,
+      }).toEqual({
+        record: { recordId: memory.recordId, revision: memory.revision },
+        units: suppressedUnits,
+        state: "active",
+      });
+      yield* db
+        .update(Tables.relayScSuppressions)
+        .set({ unitIds: sql`'null'::jsonb` })
+        .where(eq(Tables.relayScSuppressions.suppressionId, suppression.suppressionId));
+      expect((yield* Effect.flip(f.ledger.query(f.actor, { _tag: "overview" })))._tag).toBe(
+        "SharedContextLedgerPersistenceError",
+      );
+      yield* db
+        .update(Tables.relayScSuppressions)
+        .set({ unitIds: suppressedUnits.map((unit) => unit.sourceUnitId) })
+        .where(eq(Tables.relayScSuppressions.suppressionId, suppression.suppressionId));
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "reverse",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: suppression.suppressionId,
+            expectedChangedAt: suppression.changedAt,
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "The owner now requires a different claim.",
+            supersedes: { recordId: memory.recordId, revision: memory.revision },
+          },
+        }),
+      );
+      const current = yield* f.ledger.binding(f.env);
+      if (f.manifest.origin._tag !== "capture") throw new Error("Expected capture provenance");
+      const next = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "new-evidence",
+        range: { first: 1, last: 1 },
+        origin: { ...f.manifest.origin, policyRevision: current.head },
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: next });
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "new-source", batch: { _tag: "captured", items: [next] } }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "next-run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const nextClaim = yield* f.ledger.claim(f.env, claimRequest);
+      if (nextClaim._tag !== "claimed") throw new Error("Expected new input revision");
+      expect(nextClaim.inputs).toEqual([{ sourceUnitId: next.sourceUnitId }]);
+      const contested = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "contested-result",
+          batch: {
+            _tag: "run-result",
+            runId: nextClaim.run.runId,
+            claimEpoch: nextClaim.claimEpoch,
+            candidates: [
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: f.text,
+                certainty: "clear",
+                evidence: [{ sourceUnitId: next.sourceUnitId }],
+                supersedes: null,
+              },
+            ],
+            outcomes: [{ input: { sourceUnitId: next.sourceUnitId }, outcome: "processed" }],
+          },
+        }),
+      );
+      expect(contested.items.map((item) => item.result._tag)).toEqual(["review"]);
+      const reviewed = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["correction", "review-item"],
+        after: null,
+        limit: 100,
+      });
+      if (reviewed._tag !== "records")
+        throw new Error("Expected preserved correction and linked review");
+      const correction = reviewed.records.find((record) => record.body._tag === "correction");
+      const review = reviewed.records.find((record) => record.body._tag === "review-item");
+      if (correction === undefined || review === undefined)
+        throw new Error("Expected both authorities");
+      expect(review.body).toEqual({
+        _tag: "review-item",
+        reason: "correction-dispute",
+        scope: { _tag: "project", sharedProjectId: f.projectId },
+        candidate: f.text,
+        sources: [{ sourceUnitId: next.sourceUnitId }],
+        contests: { recordId: correction.recordId, revision: correction.revision },
+      });
+      const finished = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (finished._tag !== "overview") throw new Error("Expected persisted per-input outcomes");
+      expect(
+        finished.overview.runs.find((run) => run.runId === nextClaim.run.runId)?.inputOutcomes,
+      ).toEqual([
+        { input: { sourceUnitId: next.sourceUnitId }, outcome: "processed" },
+        {
+          input: { sourceUnitId: copy.sourceUnitId },
+          outcome: "ineligible",
+          reason: "echo-origin",
+        },
+        {
+          input: { sourceUnitId: copyAgain.sourceUnitId },
+          outcome: "ineligible",
+          reason: "echo-origin",
+        },
+      ]);
+    }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect("waits for complete immutable fragment groups [control:sc-coverage-late-input]", () =>
+  Effect.gen(function* () {
+    const f = yield* setupCapture("fragments");
+    const group = Hex.encode(sha256(new TextEncoder().encode("one immutable observation")));
+    const first = sourceManifest({
+      ...f.manifest,
+      sourceUnitId: "fragment-0",
+      fragment: { group, index: 0, count: 2 },
+    });
+    const second = sourceManifest({
+      ...f.manifest,
+      sourceUnitId: "fragment-1",
+      fragment: { group, index: 1, count: 2 },
+    });
+    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: first });
+    const archived = yield* f.ledger.publish(
+      f.env,
+      publication({ idempotencyKey: "fragment-0", batch: { _tag: "captured", items: [first] } }),
+    );
+    expect(archived.items).toEqual([
+      {
+        index: 0,
+        result: { _tag: "published", ref: { _tag: "source", sourceUnitId: first.sourceUnitId } },
+      },
+    ]);
+    yield* f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "routine",
+        command: {
+          _tag: "set-routine",
+          enabled: true,
+          schedule: { localTime: "02:00", timeZone: "UTC" },
+          profile: fixtureProfile,
+        },
+      }),
+    );
+    yield* f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "run",
+        command: { _tag: "request-run-now", purpose: "day-dream" },
+      }),
+    );
+    expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({ _tag: "nothing-due" });
+    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: second });
+    yield* f.ledger.publish(
+      f.env,
+      publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
+    );
+    const ready = yield* f.ledger.claim(f.env, claimRequest);
+    if (ready._tag !== "claimed")
+      throw new Error("Expected complete source group after late arrival");
+    expect(ready.inputs).toEqual([
+      { sourceUnitId: first.sourceUnitId },
+      { sourceUnitId: second.sourceUnitId },
+    ]);
+  }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "keeps surviving inputs after one claimed source is deleted [control:sc-publication-partial-deletion]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("partial");
+      const survivor = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "survivor",
+        range: { first: 1, last: 1 },
+      });
+      for (const manifest of [f.manifest, survivor])
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "sources",
+          batch: { _tag: "captured", items: [f.manifest, survivor] },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+            profile: fixtureProfile,
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      if (claim._tag !== "claimed") throw new Error("Expected both immutable input identities");
+      expect(claim.inputs).toEqual([
+        { sourceUnitId: f.manifest.sourceUnitId },
+        { sourceUnitId: survivor.sourceUnitId },
+      ]);
+      const scope = { _tag: "source-units", sourceUnitIds: [f.manifest.sourceUnitId] } as const;
+      const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (preview._tag !== "deletion-preview")
+        throw new Error("Expected the one-source deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete",
+          command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+        }),
+      );
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: f.text,
+                certainty: "clear",
+                evidence: [{ sourceUnitId: survivor.sourceUnitId }],
+                supersedes: null,
+              },
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" })),
+          },
+        }),
+      );
+      expect(result.items.map((item) => item.result._tag)).toEqual(["published"]);
+      const finished = yield* f.ledger.query(f.actor, { _tag: "run", runId: claim.run.runId });
+      if (finished._tag !== "run") throw new Error("Expected persisted independent outcomes");
+      expect(finished.run.inputOutcomes).toEqual([
+        {
+          input: { sourceUnitId: f.manifest.sourceUnitId },
+          outcome: "cancelled",
+          reason: "deleted",
+        },
+        { input: { sourceUnitId: survivor.sourceUnitId }, outcome: "processed" },
+      ]);
+      const retained = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["memory"],
+        after: null,
+        limit: 100,
+      });
+      if (retained._tag !== "records")
+        throw new Error("Expected the independently supported memory");
+      expect(retained.records.map((record) => record.body)).toEqual([
+        {
+          _tag: "memory",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          claim: f.text,
+          basis: "owner-input",
+          evidence: [{ sourceUnitId: survivor.sourceUnitId }],
+        },
+      ]);
+    }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "keeps reviewed imports behind their exact user grant [control:sc-scanreplay-selection-grant]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("import");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "root",
+          command: {
+            _tag: "set-provider-root",
+            environmentId: f.env.environmentId,
+            kind: "configured",
+            canonicalPath: "/fixture/selected",
+            originLabel: "Selected notes",
+            layout: "markdown",
+            markdownKind: "memory",
+            enabled: true,
+          },
+        }),
+      );
+      const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (overview._tag !== "overview") throw new Error("Expected granted provider roots");
+      const root = overview.overview.controls.providerRoots[0];
+      if (root === undefined) throw new Error("Expected the granted root");
+      const selection = yield* decodeImportSelection({
+        artifactKey: "selected-note",
+        revision: f.manifest.contentDigest,
+        ranges: [{ first: 0, last: 0 }],
+        fingerprint: f.manifest.contentDigest,
+        sourceKind: "memory",
+      });
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "grant",
+          command: {
+            _tag: "authorize-import",
+            environmentId: f.env.environmentId,
+            previewId: "reviewed-preview",
+            rootId: root.rootId,
+            sharedProjectId: f.projectId,
+            selections: [selection],
+          },
+        }),
+      );
+      const grants = yield* f.ledger.query(f.actor, {
+        _tag: "import-grants",
+        environmentId: f.env.environmentId,
+        after: null,
+        limit: 1,
+      });
+      if (grants._tag !== "import-grants") throw new Error("Expected account import grants");
+      const unrelatedPreview = yield* f.ledger.query(f.actor, {
+        _tag: "import-grants",
+        environmentId: null,
+        after: null,
+        limit: 10,
+        previewId: Sc.ImportPreviewId.make("unrelated-preview"),
+      });
+      expect(unrelatedPreview).toEqual({ _tag: "import-grants", grants: [], next: null });
+      const grant = grants.grants[0];
+      if (grant === undefined) throw new Error("Expected the recorded selection grant");
+      expect({
+        bindingId: grant.bindingId,
+        grantedBy: grant.grantedBy,
+        selections: grant.selections,
+        next: grants.next,
+      }).toEqual({
+        bindingId: f.env.credentialId,
+        grantedBy: f.actor.accountId,
+        selections: [selection],
+        next: null,
+      });
+      const artifact = {
+        artifactKey: selection.artifactKey,
+        rootId: root.rootId,
+        relativePath: "notes.md",
+        format: "markdown",
+        parserVersion: "selected-markdown-v1",
+        byteLength: f.manifest.byteLength,
+        revision: selection.revision,
+        sourceKind: "memory",
+      } satisfies Imports.DiscoveredArtifact;
+      const planned = Imports.bindGrant(
+        [
+          {
+            previewId: grant.previewId,
+            environmentId: grant.environmentId,
+            bindingId: grant.bindingId,
+            accountId: grant.grantedBy,
+            sharedProjectId: grant.sharedProjectId,
+            generation: grant.generation,
+            reviewedText: f.text,
+            artifact,
+            parsed: Imports.parseArtifact(artifact, new TextEncoder().encode(f.text)),
+            fingerprint: selection.fingerprint,
+          },
+        ],
+        grant,
+      );
+      if (planned.kind !== "bound") throw new Error("Expected the immutable reviewed import plan");
+      const unit = planned.units[0];
+      if (unit === undefined) throw new Error("Expected one selected range");
+      const manifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: unit.sourceUnitId,
+        sourceClass: "imported-artifact",
+        origin: {
+          _tag: "import",
+          environmentId: grant.environmentId,
+          importGrantId: grant.importGrantId,
+          previewId: grant.previewId,
+          artifactRevision: selection.revision,
+          sourceFingerprint: selection.fingerprint,
+          importGeneration: grant.generation,
+          rootId: root.rootId,
+          artifactKey: selection.artifactKey,
+        },
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+      const envelope = publication({
+        idempotencyKey: "imported",
+        batch: { _tag: "imported", importGrantId: grant.importGrantId, items: [manifest] },
+      });
+      const stored = yield* f.ledger.publish(f.env, envelope);
+      expect(stored.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: manifest.sourceUnitId },
+          },
+        },
+      ]);
+      expect((yield* f.ledger.publish(f.env, envelope)).items).toEqual(stored.items);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+            profile: fixtureProfile,
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      if (claim._tag !== "claimed") throw new Error("Expected the selected imported input");
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "review",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: f.text,
+                certainty: "clear",
+                evidence: [{ sourceUnitId: manifest.sourceUnitId }],
+                supersedes: null,
+              },
+            ],
+            outcomes: [{ input: { sourceUnitId: manifest.sourceUnitId }, outcome: "processed" }],
+          },
+        }),
+      );
+      expect(result.items.map((item) => item.result._tag)).toEqual(["review"]);
+      const reviews = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: [],
+        after: null,
+        limit: 100,
+      });
+      if (reviews._tag !== "records") throw new Error("Expected imported claim review");
+      const review = reviews.records[0];
+      if (review === undefined) throw new Error("Expected the pending imported claim");
+      expect(reviews.records.map((record) => record.body)).toEqual([
+        {
+          _tag: "review-item",
+          reason: "imported-claim",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          candidate: f.text,
+          sources: [{ sourceUnitId: manifest.sourceUnitId }],
+          contests: null,
+        },
+      ]);
+      const accepted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-review",
+          command: {
+            _tag: "resolve-review",
+            reviewItem: { recordId: review.recordId, revision: review.revision },
+            resolution: "accept-candidate",
+          },
+        }),
+      );
+      expect(accepted.outcome._tag).toBe("applied");
+      const memories = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["memory"],
+        after: null,
+        limit: 100,
+      });
+      if (memories._tag !== "records") throw new Error("Expected explicit user resolution");
+      expect(
+        memories.records.map((record) => ({ body: record.body, author: record.author })),
+      ).toEqual([
+        {
+          body: {
+            _tag: "memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            claim: f.text,
+            basis: "review-resolved",
+            evidence: [{ sourceUnitId: manifest.sourceUnitId }],
+          },
+          author: { _tag: "user", accountId: f.actor.accountId },
+        },
+      ]);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "root-off",
+          command: {
+            _tag: "set-provider-root",
+            environmentId: f.env.environmentId,
+            kind: root.kind,
+            canonicalPath: root.canonicalPath,
+            originLabel: root.originLabel,
+            enabled: false,
+          },
+        }),
+      );
+      expect(yield* Effect.flip(f.ledger.stageChunk(f.env, { ...f.chunk, manifest }))).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "policy",
+        }),
+      );
+    }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "fences plan-dependent results against the claimed plan baseline [control:sc-publication-plan-baseline]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("plan-baseline");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+            profile: fixtureProfile,
+          },
+        }),
+      );
+      const addSource = Effect.fn("SharedContextLedgerTest.addPlanSource")(function* (
+        index: number,
+      ) {
+        const manifest = sourceManifest({
+          ...f.manifest,
+          sourceUnitId: `plan-source-${index}`,
+          range: { first: index, last: index },
+        });
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+        yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `source-${index}`,
+            batch: { _tag: "captured", items: [manifest] },
+          }),
+        );
+        yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `run-${index}`,
+            command: { _tag: "request-run-now", purpose: "day-dream" },
+          }),
+        );
+        const claim = yield* f.ledger.claim(f.env, claimRequest);
+        if (claim._tag !== "claimed") throw new Error("Expected the plan source claim");
+        return { manifest, claim };
+      });
+      const propose = Effect.fn("SharedContextLedgerTest.proposePlan")(function* (
+        index: number,
+        baseAccepted: Sc.RecordRef | null,
+        text: string,
+      ) {
+        const { manifest, claim } = yield* addSource(index);
+        const result = yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `proposal-${index}`,
+            batch: {
+              _tag: "run-result",
+              runId: claim.run.runId,
+              claimEpoch: claim.claimEpoch,
+              candidates: [
+                {
+                  _tag: "plan-change",
+                  sharedProjectId: f.projectId,
+                  baseAccepted,
+                  items: [{ key: "same-key", text }],
+                  evidence: [{ sourceUnitId: manifest.sourceUnitId }],
+                },
+              ],
+              outcomes: [{ input: { sourceUnitId: manifest.sourceUnitId }, outcome: "processed" }],
+            },
+          }),
+        );
+        const item = result.items[0];
+        if (item?.result._tag !== "proposal" || item.result.ref._tag !== "record")
+          throw new Error("Expected an actual plan proposal");
+        const records = yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["plan-proposal"],
+          after: null,
+          limit: 100,
+        });
+        if (records._tag !== "records") throw new Error("Expected the persisted proposal");
+        const id = item.result.ref.recordId;
+        const record = records.records.find((record) => record.recordId === id);
+        if (record === undefined) throw new Error("Expected the exact proposed revision");
+        return { recordId: record.recordId, revision: record.revision };
+      });
+      const first = yield* propose(0, null, "Original accepted work");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-first",
+          command: {
+            _tag: "decide-proposal",
+            sharedProjectId: f.projectId,
+            proposal: first,
+            decision: "accept",
+          },
+        }),
+      );
+      const records = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["accepted-plan"],
+        after: null,
+        limit: 100,
+      });
+      if (records._tag !== "records") throw new Error("Expected accepted work");
+      const accepted = records.records[0];
+      if (accepted === undefined) throw new Error("Expected the exact accepted baseline");
+      const replacement = yield* propose(
+        1,
+        { recordId: accepted.recordId, revision: accepted.revision },
+        "Replacement work with the same key",
+      );
+      const { manifest, claim } = yield* addSource(2);
+      expect(claim.contextRecords).toEqual([accepted]);
+      const changed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "replace",
+          command: {
+            _tag: "decide-proposal",
+            sharedProjectId: f.projectId,
+            proposal: replacement,
+            decision: "accept",
+          },
+        }),
+      );
+      expect(changed.outcome._tag).toBe("applied");
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "stale-progress",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "progress",
+                sharedProjectId: f.projectId,
+                planItemKey: "same-key",
+                state: "done",
+                evidenceClass: "observed-check",
+                evidence: [{ sourceUnitId: manifest.sourceUnitId }],
+              },
+            ],
+            outcomes: [{ input: { sourceUnitId: manifest.sourceUnitId }, outcome: "processed" }],
+          },
+        }),
+      );
+      expect(result.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "expected-revision-conflict" } },
+      ]);
+      const current = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["accepted-plan", "progress"],
+        after: null,
+        limit: 100,
+      });
+      if (current._tag !== "records") throw new Error("Expected current user work");
+      expect(current.records.map((record) => record.body)).toEqual([
+        {
+          _tag: "accepted-plan",
+          sharedProjectId: f.projectId,
+          items: [{ key: "same-key", text: "Replacement work with the same key" }],
+          fromProposal: replacement,
+        },
+      ]);
+    }).pipe(Effect.provide(qualifiedLayer)),
+);
+
+it.effect(
+  "stores user work selection only for its current linked project and permits clear [control:sc-workscope-account-selection]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("work-selection");
+      const db = yield* RelayDb.RelayDb;
+      const other = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "other-project",
+          command: { _tag: "create-shared-project", name: "Other work" },
+        }),
+      );
+      if (other.outcome._tag !== "applied") throw new Error("Expected another project");
+      const otherProject = other.outcome.refs.find((ref) => ref._tag === "shared-project");
+      if (otherProject?._tag !== "shared-project")
+        throw new Error("Other project reference is missing");
+      const scopes = [
+        { id: "selected-work", project: f.projectId },
+        { id: "other-work", project: otherProject.sharedProjectId },
+      ];
+      for (const scope of scopes) {
+        const snapshot = decodeRecord({
+          recordId: scope.id,
+          revision: 1,
+          changedAt: 1,
+          author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+          body: {
+            _tag: "working-snapshot",
+            workScope: {
+              workScopeId: scope.id,
+              sharedProjectId: scope.project,
+              environmentId: f.env.environmentId,
+              threadId: null,
+              branch: "main",
+              label: scope.id,
+            },
+            summary: scope.id,
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+        });
+        yield* db.insert(Tables.relayScRecords).values({
+          accountId: f.actor.accountId,
+          recordId: snapshot.recordId,
+          kind: snapshot.body._tag,
+          revision: snapshot.revision,
+          sharedProjectId: scope.project,
+          body: snapshot.body,
+          author: snapshot.author,
+          state: "active",
+          changedAt: snapshot.changedAt,
+        });
+      }
+      const command = {
+        _tag: "set-work-scope",
+        environmentId: f.env.environmentId,
+        localProjectId: "local",
+        expectedGeneration: 1,
+        workScopeId: "selected-work",
+      } satisfies typeof Sc.UserControlCommand.Encoded;
+      const rejected = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "wrong-project",
+          command: { ...command, workScopeId: "other-work" },
+        }),
+      );
+      expect(rejected.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+      const selected = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "select-work", command }),
+      );
+      expect(selected.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (overview._tag !== "overview") throw new Error("Expected current controls");
+      expect(overview.overview.controls.workScopeSelections).toEqual([
+        {
+          environmentId: f.env.environmentId,
+          localProjectId: "local",
+          sharedProjectId: f.projectId,
+          linkGeneration: 1,
+          workScopeId: "selected-work",
+          changedAt: selected.accountRevision,
+        },
+      ]);
+      const stale = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "stale-generation",
+          command: { ...command, expectedGeneration: 2 },
+        }),
+      );
+      expect(stale.outcome).toEqual({ _tag: "rejected", reason: "link-conflict" });
+      const cleared = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "clear-work", command: { ...command, workScopeId: null } }),
+      );
+      expect(cleared.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const after = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (after._tag !== "overview") throw new Error("Expected cleared controls");
+      expect(after.overview.controls.workScopeSelections).toEqual([
+        {
+          environmentId: f.env.environmentId,
+          localProjectId: "local",
+          sharedProjectId: f.projectId,
+          linkGeneration: 1,
+          workScopeId: null,
+          changedAt: cleared.accountRevision,
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const sourceWorkScopes = Effect.fn("SharedContextLedgerTest.sourceWorkScopes")(function* (
+  name: string,
+) {
+  const f = yield* setupCapture(name);
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected captured source fixture");
+  const manifests: Sc.SourceUnitManifest[] = [];
+  for (const [index, id] of ["work-a", "work-a", "work-b"].entries()) {
+    const threadId = `${id}-thread`;
+    const manifest = sourceManifest({
+      ...f.manifest,
+      sourceUnitId: `${name}-source-${index}`,
+      streamKey: `${name}-stream-${index}`,
+      origin: { ...origin, threadId },
+      workScopeId: id,
+      workScope: {
+        workScopeId: id,
+        sharedProjectId: f.projectId,
+        environmentId: f.env.environmentId,
+        threadId,
+        branch: "main",
+        label: `Task ${id}`,
+      },
+    });
+    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+    const published = yield* f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: `${name}-publish-${index}`,
+        batch: { _tag: "captured", items: [manifest] },
+      }),
+    );
+    expect(published.items[0]?.result._tag).toBe("published");
+    manifests.push(manifest);
+  }
+  return { ...f, manifests };
+});
+
+it.effect(
+  "discovers unique source-backed work without snapshots and fences pagination to the current link [control:sc-workscope-source-discovery]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* sourceWorkScopes("source-choices");
+      const query = {
+        _tag: "work-scopes",
+        environmentId: f.env.environmentId,
+        localProjectId: ProjectId.make("local"),
+        expectedGeneration: decodeLinkGeneration(1),
+        after: null,
+        limit: 1,
+      } satisfies Sc.AccountQuery;
+      const page = yield* f.ledger.query(f.actor, query);
+      expect(page._tag).toBe("work-scopes");
+      if (page._tag !== "work-scopes") throw new Error("Expected source-backed choices");
+      expect(page.scopes.map((scope) => [scope.workScopeId, scope.label])).toEqual([
+        ["work-a", "Task work-a"],
+      ]);
+      expect(page.next).toBe("work-a");
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["working-snapshot"],
+          after: null,
+          limit: 50,
+        }),
+      ).toEqual({ _tag: "records", records: [], next: null });
+      const next = yield* f.ledger.query(f.actor, { ...query, after: page.next });
+      expect(next).toMatchObject({
+        _tag: "work-scopes",
+        scopes: [{ workScopeId: "work-b", label: "Task work-b" }],
+        next: null,
+      });
+      expect(
+        yield* f.ledger.query(f.actor, { ...query, expectedGeneration: decodeLinkGeneration(2) }),
+      ).toEqual({ _tag: "not-found" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "accepts a user-selected source-only scope and rejects it after its supporting history is deleted [control:sc-workscope-source-selection]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* sourceWorkScopes("source-selection");
+      const command = {
+        _tag: "set-work-scope",
+        environmentId: f.env.environmentId,
+        localProjectId: "local",
+        expectedGeneration: 1,
+        workScopeId: "work-b",
+      } satisfies typeof Sc.UserControlCommand.Encoded;
+      const selected = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "choose-source-work", command }),
+      );
+      expect(selected.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const source = f.manifests.find((manifest) => manifest.workScopeId === command.workScopeId);
+      if (source === undefined) throw new Error("Expected selected task source");
+      const preview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "source-units", sourceUnitIds: [source.sourceUnitId] },
+      });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-task-source",
+          command: {
+            _tag: "delete-scope",
+            scope: preview.preview.scope,
+            previewDigest: preview.preview.digest,
+          },
+        }),
+      );
+      const refused = yield* f.ledger.control(
+        f.actor,
+        control({ idempotencyKey: "choose-deleted-work", command }),
+      );
+      expect(refused.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+      const cleared = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "clear-source-work",
+          command: { ...command, workScopeId: null },
+        }),
+      );
+      expect(cleared.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["account", "thread-all", "thread-bound"] as const)(
+  "[control:sc-recapture-upload-boundary] admits the first new capture after %s deletion without admitting old units",
+  (kind) =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture(`delete-boundary-${kind}`);
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      const before = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "before", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      expect(before.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: f.manifest.sourceUnitId },
+          },
+        },
+      ]);
+      const scope = decodeDeletionScope(
+        kind === "account"
+          ? { _tag: "account-archive" }
+          : {
+              _tag: "thread-history",
+              environmentId: f.env.environmentId,
+              threadId: "thread",
+              throughUnit: kind === "thread-all" ? null : 0,
+            },
+      );
+      const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      const deleted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete",
+          command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+        }),
+      );
+      expect(deleted.outcome._tag).toBe("deletion-accepted");
+      const origin = f.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+      const fresh = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "new-turn",
+        streamKey: "new-turn-stream",
+        origin: { ...origin, policyRevision: deleted.accountRevision },
+      });
+      expect(yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: fresh })).toBe(true);
+      const after = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "after", batch: { _tag: "captured", items: [fresh] } }),
+      );
+      expect(after.items).toEqual([
+        {
+          index: 0,
+          result: { _tag: "published", ref: { _tag: "source", sourceUnitId: fresh.sourceUnitId } },
+        },
+      ]);
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: fresh.sourceUnitId }),
+      ).toEqual({ _tag: "source", source: { manifest: fresh, maskedText: f.text } });
+      const stale = sourceManifest({ ...f.manifest, sourceUnitId: "unseen-old-queue" });
+      for (const manifest of [stale, { ...f.manifest, origin: fresh.origin }]) {
+        expect(yield* Effect.flip(f.ledger.stageChunk(f.env, { ...f.chunk, manifest }))).toEqual(
+          new SharedContextLedger.SharedContextUploadRejected({
+            accountId: f.actor.accountId,
+            reason: "policy",
+          }),
+        );
+      }
+      expect(
+        yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
+      ).toEqual({ _tag: "not-found" });
+    }).pipe(Effect.provide(testLayer)),
+);

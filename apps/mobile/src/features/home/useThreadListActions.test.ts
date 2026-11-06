@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void }[],
+  dialogs: [] as { message: string; onConfirm: () => void }[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -50,7 +50,7 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, buttons }),
-  confirm: (dialog: { onConfirm: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: { message: string; onConfirm: () => void }) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -230,13 +230,16 @@ describe("thread list operation permissions", () => {
     expect(state.requests).toEqual([]);
   });
 
-  it("rechecks permission after a retained delete confirmation", async () => {
+  it("[control:sc-localdelete-mobile-entry] rechecks permission after a retained delete confirmation", async () => {
     useThreadListActions().confirmDeleteThread(makeThread());
     const confirm = state.dialogs[0]?.onConfirm;
-    expect(confirm).toBeTypeOf("function");
-    state.scopes.get(primaryEnvironmentId)!.clear();
+    expect(state.dialogs[0]?.message).toContain(
+      "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+    );
+    if (confirm === undefined) throw new Error("Delete confirmation is missing");
+    state.scopes.get(primaryEnvironmentId)?.clear();
 
-    await confirm!();
+    await confirm();
 
     expect(state.requests).toEqual([]);
   });
@@ -534,10 +537,20 @@ describe("thread action undo", () => {
   });
 
   // regression: #21401 restore archive and thread action undo
-  it("refreshes the archive after archiving on a settlement-capable server", async () => {
-    await useThreadListActions().archiveThread(makeThread());
+  it("[control:sc-localdelete-mobile-archive] discloses shared retention without an archive confirmation", async () => {
+    expect(await useThreadListActions().archiveThread(makeThread())).toBe(true);
     expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
     expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+    expect(state.dialogs).toEqual([]);
+    const notice = readThreadUndoNotice();
+    expect(notice).toMatchObject({
+      action: "Archived",
+      description:
+        "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.",
+    });
+    if (notice === null) throw new Error("Archive result notice is missing");
+    await notice.undo();
+    expect(state.requests.map(({ action }) => action)).toEqual(["archive", "unarchive"]);
   });
 });
 

@@ -1,0 +1,602 @@
+{
+  "version": 1,
+  "specs": [".astack/shared-context-contract.md"],
+  "tests": [
+    "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/server/src/mcp/toolkits/core.test.ts",
+    "apps/server/src/mcp/toolkits/project/handlers.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+    "apps/server/src/sharedContext/DistillRunner.test.ts",
+    "apps/server/src/sharedContext/SharedContext.test.ts",
+    "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+    "apps/server/src/sharedContext/SharedContextRelayClient.test.ts",
+    "apps/server/src/sharedContext/SharedContextStore.test.ts",
+    "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
+    "apps/server/src/sharedContext/brief.test.ts",
+    "apps/server/src/sharedContext/imports/ProviderArtifactScanner.test.ts",
+    "apps/server/src/sharedContext/sync.test.ts",
+    "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+    "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+    "apps/web/src/hooks/useThreadActions.undo.test.ts",
+    "infra/relay/scripts/shared-context-postgres.ts",
+    "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
+    "infra/relay/src/environments/EnvironmentLinker.test.ts",
+    "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+    "packages/client-runtime/src/relay/managedRelay.test.ts",
+    "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
+    "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+    "packages/client-runtime/src/relay/sharedContextState.test.ts",
+    "packages/provider-acp/src/server/clientTerminals.test.ts",
+    "packages/shared/src/sharedContext/authority.test.ts",
+    "packages/shared/src/sharedContext/capture.test.ts",
+    "packages/shared/src/sharedContext/importArtifacts.test.ts",
+    "packages/shared/src/sharedContext/routine.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "SC-ACCOUNT",
+      "controls": [
+        "sc-binding-exact",
+        "sc-binding-atomic",
+        "sc-postgres-affected-roles",
+        "sc-account-cross-account"
+      ]
+    },
+    {
+      "criterion": "SC-BINDING",
+      "controls": ["sc-binding-exact", "sc-binding-request-credential", "sc-binding-atomic"]
+    },
+    {
+      "criterion": "SC-SWITCH",
+      "controls": [
+        "sc-switch-partition",
+        "sc-switch-old-response",
+        "sc-switch-session-fence",
+        "sc-switch-offline-vs-revoked",
+        "sc-switch-typed-relay-failures",
+        "sc-switch-delivery-gates",
+        "sc-switch-token-acquisition",
+        "sc-relay-failure-cause"
+      ]
+    },
+    {
+      "criterion": "SC-USERONLY",
+      "controls": [
+        "sc-useronly-proposals",
+        "sc-useronly-agent-proposes",
+        "sc-publication-user-correction",
+        "sc-plan-routine-proposal-only",
+        "sc-runner-output-authority",
+        "sc-useronly-client-token",
+        "sc-useronly-review-exact-request"
+      ]
+    },
+    {
+      "criterion": "SC-ACK",
+      "controls": [
+        "sc-publication-user-correction",
+        "sc-publication-plan-baseline",
+        "sc-ack-exact-revision"
+      ]
+    },
+    {
+      "criterion": "SC-AUDIENCE",
+      "controls": ["sc-audience-callers"]
+    },
+    {
+      "criterion": "SC-NOENV",
+      "controls": [
+        "sc-noenv-account-controls",
+        "sc-noenv-stale-pause-queue",
+        "sc-noenv-paused-queue-held",
+        "sc-reconcile-queued-classes",
+        "sc-reconcile-publication-gate"
+      ]
+    },
+    {
+      "criterion": "SC-EXPOSED",
+      "controls": ["sc-exposed-retrieval", "sc-revalidate-binding-exposure", "sc-audience-callers"]
+    },
+    {
+      "criterion": "SC-CAPTURE",
+      "controls": [
+        "sc-capture-committed-queue",
+        "sc-capture-frozen-header",
+        "sc-capture-pretruncate",
+        "sc-capture-policy-time",
+        "sc-capture-cursor-atomic",
+        "sc-acp-pretruncate",
+        "sc-terminal-pretruncate",
+        "sc-terminal-capture-failure",
+        "sc-codex-pretruncate-multifile"
+      ]
+    },
+    {
+      "criterion": "SC-IMPORT",
+      "controls": [
+        "sc-import-prefix-selection",
+        "sc-noenv-paused-queue-held",
+        "sc-scanreplay-selection-grant",
+        "sc-capture-committed-queue",
+        "sc-scanreplay-service-selection"
+      ]
+    },
+    {
+      "criterion": "SC-RELINK",
+      "controls": [
+        "sc-relink-queue-target",
+        "sc-capture-frozen-header",
+        "sc-controls-distinct-states",
+        "sc-noenv-stale-pause-queue"
+      ]
+    },
+    {
+      "criterion": "SC-SECRET",
+      "controls": [
+        "sc-secret-mask-table",
+        "sc-secret-explicit-mark-overlap",
+        "sc-secret-invalid-mark-boundaries",
+        "sc-secret-quoted-values",
+        "sc-secret-empty-assignment-boundary",
+        "sc-source-origin",
+        "sc-capture-pretruncate",
+        "sc-source-metadata-authority",
+        "sc-secret-serialized-source"
+      ]
+    },
+    {
+      "criterion": "SC-ECHO",
+      "controls": [
+        "sc-echo-independent-support",
+        "sc-echo-retrieval-copy",
+        "sc-echo-native-import",
+        "sc-forget-rebuild",
+        "sc-purgelog-reference-only",
+        "sc-source-origin",
+        "sc-capture-receipt-lineage"
+      ]
+    },
+    {
+      "criterion": "SC-RUNTIME",
+      "controls": [
+        "sc-source-runtime-evidence",
+        "sc-runtime-classify",
+        "sc-source-origin",
+        "sc-runner-output-authority"
+      ]
+    },
+    {
+      "criterion": "SC-SCOPE",
+      "controls": [
+        "sc-scope-publication",
+        "sc-scope-work-publication",
+        "sc-scope-snapshot-publication",
+        "sc-scope-visible-ids",
+        "sc-scope-retrieval-current",
+        "sc-scope-record-evidence"
+      ]
+    },
+    {
+      "criterion": "SC-AUTHOR",
+      "controls": [
+        "sc-author-commit-time-class",
+        "sc-source-committed-header",
+        "sc-capture-frozen-header",
+        "sc-authority-source-review",
+        "sc-source-metadata-authority"
+      ]
+    },
+    {
+      "criterion": "SC-CLASSIFY",
+      "controls": ["sc-classify-scope", "sc-source-metadata-authority"]
+    },
+    {
+      "criterion": "SC-AUTHORITY",
+      "controls": [
+        "sc-authority-version-fence",
+        "sc-authority-order",
+        "sc-authority-source-review",
+        "sc-publication-user-correction"
+      ]
+    },
+    {
+      "criterion": "SC-DISPUTE",
+      "controls": ["sc-dispute-review", "sc-publication-user-correction"]
+    },
+    {
+      "criterion": "SC-PLAN",
+      "controls": [
+        "sc-plan-routine-proposal-only",
+        "sc-publication-user-correction",
+        "sc-runner-proposals-only",
+        "sc-publication-plan-baseline",
+        "sc-plan-runner-baseline"
+      ]
+    },
+    {
+      "criterion": "SC-PROGRESS",
+      "controls": [
+        "sc-progress-evidence-class",
+        "sc-progress-record-class",
+        "sc-source-metadata-authority",
+        "sc-publication-plan-baseline"
+      ]
+    },
+    {
+      "criterion": "SC-SCAN",
+      "controls": [
+        "sc-scan-fixtures",
+        "sc-scan-native-home-traversal",
+        "sc-scan-custom-root-preview",
+        "sc-scan-codex-store-fixtures",
+        "sc-scan-claude-preview",
+        "sc-scan-native-project-reference",
+        "sc-scan-format-rejections",
+        "sc-scan-codex-memory-layouts",
+        "sc-scan-native-history-rejections"
+      ]
+    },
+    {
+      "criterion": "SC-SCANROOT",
+      "controls": [
+        "sc-scanroot-continuation-bounds",
+        "sc-scanroot-artifact-depth-bounds",
+        "sc-scanroot-source-failures",
+        "sc-scanroot-boundaries",
+        "sc-scanroot-unsupported-exclusions",
+        "sc-scanroot-parser-allocation-bounds",
+        "sc-scanroot-excluded-paths"
+      ]
+    },
+    {
+      "criterion": "SC-SCANTRUST",
+      "controls": [
+        "sc-scantrust-no-promotion",
+        "sc-scantrust-custom-root",
+        "sc-scantrust-project-suggestions",
+        "sc-scanreplay-selection-grant",
+        "sc-runner-output-authority"
+      ]
+    },
+    {
+      "criterion": "SC-SCANREPLAY",
+      "controls": [
+        "sc-import-upload-quarantine",
+        "sc-scanreplay-immutable-view",
+        "sc-scanreplay-preview-restart",
+        "sc-scanreplay-service-selection",
+        "sc-scanreplay-stable-unit-identity",
+        "sc-scanreplay-selection-grant",
+        "sc-scanreplay-page-authority",
+        "sc-scanreplay-bound-grant",
+        "sc-scanreplay-range-selection",
+        "sc-scanreplay-manifest-grant",
+        "sc-scanreplay-reviewed-text",
+        "sc-scanreplay-exact-user-selection",
+        "sc-scanreplay-client-receipt"
+      ]
+    },
+    {
+      "criterion": "SC-BRIEF",
+      "controls": [
+        "sc-brief-session-and-switch",
+        "sc-brief-service-delivery",
+        "sc-fresh-no-generation",
+        "sc-scope-retrieval-current"
+      ]
+    },
+    {
+      "criterion": "SC-FRESH",
+      "controls": [
+        "sc-fresh-no-generation",
+        "sc-fresh-retrieval-recent-bound",
+        "sc-fresh-live-capture"
+      ]
+    },
+    {
+      "criterion": "SC-WORKSCOPE",
+      "controls": [
+        "sc-workscope-attach-rules",
+        "sc-scope-record-evidence",
+        "sc-scope-work-publication",
+        "sc-scope-snapshot-publication",
+        "sc-workscope-account-selection",
+        "sc-workscope-service-selection",
+        "sc-workscope-client-selection",
+        "sc-workscope-source-discovery",
+        "sc-workscope-source-selection"
+      ]
+    },
+    {
+      "criterion": "SC-REFRESH",
+      "controls": [
+        "sc-refresh-receipts",
+        "sc-refresh-service-receipt",
+        "sc-refresh-codex-compaction",
+        "sc-revalidate-codex-compaction"
+      ]
+    },
+    {
+      "criterion": "SC-REVALIDATE",
+      "controls": [
+        "sc-revalidate-deferred",
+        "sc-revalidate-binding-exposure",
+        "sc-revalidate-codex-compaction"
+      ]
+    },
+    {
+      "criterion": "SC-BUDGET",
+      "controls": [
+        "sc-budget-total-envelope",
+        "sc-budget-framed-history",
+        "sc-budget-retrieval-outcomes",
+        "sc-budget-history-growth"
+      ]
+    },
+    {
+      "criterion": "SC-PROVIDERS",
+      "controls": ["sc-brief-session-and-switch", "sc-refresh-codex-compaction"]
+    },
+    {
+      "criterion": "SC-OFFLINE",
+      "controls": [
+        "sc-offline-stale-cache",
+        "sc-offline-stale-coverage",
+        "sc-offline-partition-gates",
+        "sc-offline-store-hold-states",
+        "sc-switch-offline-vs-revoked",
+        "sc-routine-durable-result",
+        "sc-reconcile-queued-classes",
+        "sc-relay-request-bound"
+      ]
+    },
+    {
+      "criterion": "SC-CURSOR",
+      "controls": [
+        "sc-binding-observation-order",
+        "sc-cursor-commit-order",
+        "sc-cursor-store-atomic-apply",
+        "sc-cursor-atomic-apply"
+      ]
+    },
+    {
+      "criterion": "SC-DUPLICATE",
+      "controls": [
+        "sc-control-idempotence",
+        "sc-reconcile-queued-classes",
+        "sc-routine-durable-result",
+        "sc-scanreplay-stable-unit-identity",
+        "sc-claim-postgres-fence",
+        "sc-duplicate-client-retry",
+        "sc-routine-started-restart",
+        "sc-db-receipt-before-use"
+      ]
+    },
+    {
+      "criterion": "SC-ATOMIC",
+      "controls": [
+        "sc-control-idempotence",
+        "sc-publication-partial-deletion",
+        "sc-routine-durable-result",
+        "sc-atomic-failure-injection"
+      ]
+    },
+    {
+      "criterion": "SC-PARTIAL",
+      "controls": [
+        "sc-partial-chunks",
+        "sc-noenv-stale-pause-queue",
+        "sc-partial-manifest-integrity",
+        "sc-upload-failure-cause"
+      ]
+    },
+    {
+      "criterion": "SC-RECONCILE",
+      "controls": [
+        "sc-import-upload-quarantine",
+        "sc-reconcile-queued-classes",
+        "sc-reconcile-publication-gate",
+        "sc-noenv-stale-pause-queue",
+        "sc-relink-queue-target",
+        "sc-publication-user-correction",
+        "sc-publication-plan-baseline"
+      ]
+    },
+    {
+      "criterion": "SC-PURGELOG",
+      "controls": [
+        "sc-purgelog-reference-only",
+        "sc-delete-merge-tombstone",
+        "sc-cursor-atomic-apply"
+      ]
+    },
+    {
+      "criterion": "SC-HORIZON",
+      "controls": [
+        "sc-horizon-snapshot",
+        "sc-horizon-unknown-witness",
+        "sc-cursor-atomic-apply",
+        "sc-purgelog-reference-only"
+      ]
+    },
+    {
+      "criterion": "SC-RESTORE",
+      "controls": [
+        "sc-restore-lineage",
+        "sc-restore-lineage-gate",
+        "sc-restore-local-hold",
+        "sc-restore-hold-delivery"
+      ]
+    },
+    {
+      "criterion": "SC-SCHEDULE",
+      "controls": [
+        "sc-schedule-timezone",
+        "sc-publication-user-correction",
+        "sc-claim-postgres-fence",
+        "sc-routine-durable-result",
+        "sc-schedule-profile-discovery",
+        "sc-schedule-production-config",
+        "sc-schedule-status-discovery"
+      ]
+    },
+    {
+      "criterion": "SC-CLAIM",
+      "controls": [
+        "sc-claim-authority-clock",
+        "sc-claim-postgres-fence",
+        "sc-routine-durable-result",
+        "sc-routine-heartbeat-cancellation",
+        "sc-claim-expiry-after-lock"
+      ]
+    },
+    {
+      "criterion": "SC-OVERLAP",
+      "controls": ["sc-overlap-join", "sc-claim-postgres-fence", "sc-routine-durable-result"]
+    },
+    {
+      "criterion": "SC-FENCE",
+      "controls": [
+        "sc-fence-controls",
+        "sc-publication-user-correction",
+        "sc-publication-partial-deletion",
+        "sc-publication-plan-baseline",
+        "sc-claim-postgres-fence",
+        "sc-relink-queue-target",
+        "sc-noenv-stale-pause-queue",
+        "sc-db-run-state-disable",
+        "sc-db-run-state-revoke"
+      ]
+    },
+    {
+      "criterion": "SC-COVERAGE",
+      "controls": [
+        "sc-coverage-late-input",
+        "sc-publication-partial-deletion",
+        "sc-runner-fragment-coverage",
+        "sc-runner-output-limits",
+        "sc-routine-durable-result"
+      ]
+    },
+    {
+      "criterion": "SC-RUNNER",
+      "controls": [
+        "sc-runner-plan-context",
+        "sc-runner-provider-eligibility",
+        "sc-runner-no-fallback",
+        "sc-runner-output-authority",
+        "sc-runner-profile-limits",
+        "sc-runner-output-limits",
+        "sc-runner-process-isolation",
+        "sc-runner-parallelism",
+        "sc-runner-runtime",
+        "sc-runner-provider-capabilities",
+        "sc-runner-process-bounds",
+        "sc-runner-fragment-coverage",
+        "sc-runner-proposals-only",
+        "sc-runner-qualification-required",
+        "sc-runner-qualification-exact",
+        "sc-runner-offer-fence",
+        "sc-runner-offer-bounds",
+        "sc-source-origin",
+        "sc-profile-client-exact-selection",
+        "sc-runner-config-authority",
+        "sc-runner-failure-cause"
+      ]
+    },
+    {
+      "criterion": "SC-RETENTION",
+      "controls": [
+        "sc-noenv-stale-pause-queue",
+        "sc-control-idempotence",
+        "sc-delete-offline-resurrection",
+        "sc-purgelog-reference-only"
+      ]
+    },
+    {
+      "criterion": "SC-CONTROLS",
+      "controls": [
+        "sc-controls-distinct-states",
+        "sc-controls-queue-retention-state",
+        "sc-useronly-proposals",
+        "sc-useronly-agent-proposes",
+        "sc-publication-user-correction",
+        "sc-scanreplay-selection-grant",
+        "sc-noenv-account-controls"
+      ]
+    },
+    {
+      "criterion": "SC-FORGET",
+      "controls": [
+        "sc-forget-rebuild",
+        "sc-forget-ineligible-support",
+        "sc-publication-user-correction",
+        "sc-echo-independent-support",
+        "sc-db-suppression-before-use"
+      ]
+    },
+    {
+      "criterion": "SC-COLLATERAL",
+      "controls": ["sc-collateral-preview", "sc-publication-user-correction"]
+    },
+    {
+      "criterion": "SC-DELETE",
+      "controls": [
+        "sc-purgelog-reference-only",
+        "sc-delete-offline-resurrection",
+        "sc-delete-merge-tombstone",
+        "sc-delete-selection-revision-fence",
+        "sc-publication-partial-deletion",
+        "sc-restore-lineage",
+        "sc-routine-deleted-journal",
+        "sc-routine-deleted-inflight-result"
+      ]
+    },
+    {
+      "criterion": "SC-RECAPTURE",
+      "controls": [
+        "sc-delete-selection-revision-fence",
+        "sc-delete-offline-resurrection",
+        "sc-capture-policy-time",
+        "sc-purgelog-reference-only",
+        "sc-recapture-thread-delivery",
+        "sc-recapture-upload-boundary"
+      ]
+    },
+    {
+      "criterion": "SC-LOCALDELETE",
+      "controls": [
+        "sc-localdelete-project-entry",
+        "sc-localdelete-entry-points",
+        "sc-localdelete-mobile-entry",
+        "sc-localdelete-web-archive",
+        "sc-localdelete-web-result",
+        "sc-localdelete-mobile-archive",
+        "sc-localdelete-mcp-project",
+        "sc-localdelete-mcp-archive"
+      ]
+    },
+    {
+      "criterion": "SC-SURFACES",
+      "controls": [
+        "sc-noenv-account-controls",
+        "sc-audience-callers",
+        "sc-switch-session-fence",
+        "sc-switch-old-response",
+        "sc-routine-durable-result"
+      ]
+    },
+    {
+      "criterion": "SC-ROLLOUT",
+      "controls": [
+        "sc-runner-provider-eligibility",
+        "sc-binding-exact",
+        "sc-restore-lineage",
+        "sc-noenv-account-controls",
+        "sc-rollout-client-unavailable"
+      ]
+    }
+  ]
+}

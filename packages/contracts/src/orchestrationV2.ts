@@ -1872,6 +1872,7 @@ export type OrchestrationV2ProjectedTurnItem = typeof OrchestrationV2ProjectedTu
 
 const OrchestrationV2EventBase = Schema.Struct({
   id: EventId,
+  sourceOrigin: Schema.optional(Schema.Literals(["provider", "provider-import"])),
   threadId: ThreadId,
   runId: Schema.optional(RunId),
   nodeId: Schema.optional(NodeId),

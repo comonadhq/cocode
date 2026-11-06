@@ -220,6 +220,16 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
 
 export const SETTINGS_SEARCH_ITEMS = [
   {
+    id: "shared-context",
+    targetId: "shared-context",
+    title: "Shared context",
+    to: "/settings/connections",
+    scope: "connections",
+    searchTerms: [
+      "memories corrections accepted plans review import history capture day dream forget archive delete storage",
+    ],
+  },
+  {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
     title: "Keep worktrees with local changes",

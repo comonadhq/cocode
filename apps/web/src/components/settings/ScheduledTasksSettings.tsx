@@ -1,3 +1,4 @@
+import { SharedContextDestinationControl } from "./SharedContextDestinationControl";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@cocode/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
@@ -1445,6 +1446,18 @@ function ScheduledTaskEditorForm({
             />
           </Field>
 
+          {task === null ? null : (
+            <Field label="Shared context">
+              <SharedContextDestinationControl
+                target={{
+                  _tag: "scheduled-task",
+                  environmentId: initialEnvironmentId,
+                  scheduledTaskId: task.id,
+                }}
+                label={task.title}
+              />
+            </Field>
+          )}
           <ScheduledTaskDestination
             environmentId={environmentId}
             threadId={draft.threadId ? (draft.threadId as ThreadId) : null}

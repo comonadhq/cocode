@@ -93,6 +93,8 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
   }
 
   const client = ManagedRelay.ManagedRelayClient.of({
+    sharedContextControl: () => Effect.die("unused"),
+    sharedContextQuery: () => Effect.die("unused"),
     relayUrl: "https://relay.example.test",
     listEnvironments: () =>
       Effect.gen(function* () {
@@ -343,6 +345,8 @@ describe("RelayEnvironmentDiscovery", () => {
     Effect.gen(function* () {
       const networkStatus = yield* SubscriptionRef.make<NetworkStatus>("online");
       const client = ManagedRelay.ManagedRelayClient.of({
+        sharedContextControl: () => Effect.die("unused"),
+        sharedContextQuery: () => Effect.die("unused"),
         relayUrl: "https://relay.example.test",
         listEnvironments: () =>
           Effect.fail(

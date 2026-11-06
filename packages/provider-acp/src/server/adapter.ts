@@ -71,6 +71,7 @@ import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import {
   applyAcpAgentTerminalUpdate,
   acpContentBlockDisplayText,
+  decodeTerminalOutputChunk,
   embeddedTerminalIdsFromSessionUpdate,
   extractMcpToolCallIdentity,
   findModelConfigOption,
@@ -78,6 +79,7 @@ import {
   parsePermissionRequest,
   parseSessionUpdateEvent,
   toolCallVisibleOutputChanged,
+  terminalOutputFrameSize,
   withTrackedPermissionToolCall,
   type AcpPlanUpdate,
   type AcpAgentTerminalState,
@@ -130,6 +132,7 @@ import {
   subagentThreadTitle,
 } from "@cocode/provider-core/server/subagentProjection";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
 export const ACP_PROTOCOL = "acp.ndjson-jsonrpc" as const;
 
@@ -1433,6 +1436,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const sourceCapture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+  const sourceSink = Option.getOrUndefined(sourceCapture);
   const { flavor, selfInvocation: self } = options;
   const readMcpContext = (threadId: ThreadId | null) =>
     threadId === null
@@ -1529,6 +1534,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             terminalEnvironmentBySessionId.set(sessionId, environment);
           }
         };
+        const sourceDecoders = new Map<
+          string,
+          { readonly decoder: InstanceType<typeof TextDecoder>; pendingBytes: number }
+        >();
+        let archiveOrdinal = 0;
         const clientTerminals: AcpClientTerminals | undefined =
           options.clientTerminals === undefined
             ? undefined
@@ -1536,6 +1546,57 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 defaultCwd: input.runtimePolicy.cwd ?? process.cwd(),
                 environment: options.clientTerminals.environment,
                 shellCommands: options.clientTerminals.shellCommands,
+                // Provider terminal streaming can produce many chunks per command.
+                onOutput: Effect.fnUntraced(
+                  function* ({ sessionId, terminalId, channel, chunk, final }) {
+                    if (sourceSink === undefined) return;
+                    const key = `${sessionId}:${terminalId}:${channel}`;
+                    const state = sourceDecoders.get(key) ?? {
+                      decoder: new TextDecoder("utf-8", { fatal: true }),
+                      pendingBytes: 0,
+                    };
+                    sourceDecoders.set(key, state);
+                    const decoded = yield* Effect.try(() =>
+                      state.decoder.decode(chunk, { stream: !final }),
+                    ).pipe(Effect.result);
+                    const receivedBytes = state.pendingBytes + chunk.byteLength;
+                    if (Result.isFailure(decoded)) {
+                      sourceDecoders.delete(key);
+                      yield* sourceSink.record({
+                        threadId: input.threadId,
+                        driver,
+                        sourceKey: key,
+                        ordinal: archiveOrdinal++,
+                        text: "",
+                        sourceClass: "unknown",
+                        gapReason: "unavailable-source",
+                        droppedBytes: receivedBytes,
+                      });
+                      return;
+                    }
+                    state.pendingBytes =
+                      receivedBytes - new TextEncoder().encode(decoded.success).byteLength;
+                    if (final) sourceDecoders.delete(key);
+                    if (decoded.success.length === 0) return;
+                    yield* sourceSink.record({
+                      threadId: input.threadId,
+                      driver,
+                      sourceKey: key,
+                      ordinal: archiveOrdinal++,
+                      text: decoded.success,
+                      sourceClass: "repository-observation",
+                      observation: "unknown",
+                    });
+                  },
+                  Effect.asVoid,
+                  Effect.mapError((cause) =>
+                    EffectAcpErrors.AcpRequestError.internalError(
+                      "Could not preserve terminal source output.",
+                      undefined,
+                      { cause },
+                    ),
+                  ),
+                ),
                 environmentForSession: (sessionId) => {
                   const remembered = terminalEnvironmentBySessionId.get(sessionId);
                   if (remembered !== undefined) return remembered;
@@ -1561,6 +1622,60 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         }
         const sessionScopedId = (sessionId: string, nativeId: string): string =>
           JSON.stringify([sessionId, nativeId]);
+        const archiveToolKinds = new Map<string, string>();
+        const archiveSharedRetrievals = new Set<string>();
+        const encodeSource = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+        // One ACP tool response can produce many notifications.
+        const archiveToolUpdate = Effect.fnUntraced(function* (
+          notification: EffectAcpSchema.SessionNotification,
+        ) {
+          if (Option.isNone(sourceCapture)) return;
+          const update = notification.update;
+          if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")
+            return;
+          const key = sessionScopedId(notification.sessionId, update.toolCallId);
+          const kind = update.kind ?? archiveToolKinds.get(key);
+          if (kind !== undefined) archiveToolKinds.set(key, kind);
+          if (
+            typeof update.title === "string" &&
+            /shared_context_(?:retrieve|search|read)\b/.test(update.title)
+          )
+            archiveSharedRetrievals.add(key);
+          const replay = notification._meta?.isReplay === true;
+          const available = update.rawOutput !== undefined || (update.content?.length ?? 0) > 0;
+          const repositoryOutput = available && (kind === "read" || kind === "execute");
+          yield* sourceCapture.value
+            .record({
+              threadId: input.threadId,
+              driver,
+              sourceKey: key,
+              ordinal: archiveOrdinal++,
+              text: yield* encodeSource(notification),
+              sourceClass: archiveSharedRetrievals.has(key)
+                ? "echo"
+                : replay
+                  ? "imported-artifact"
+                  : repositoryOutput
+                    ? "repository-observation"
+                    : available
+                      ? "unknown"
+                      : "agent-output",
+              observation: repositoryOutput && kind === "read" ? "file-content" : "unknown",
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new EffectAcpErrors.AcpTransportError({
+                    detail: "Could not preserve available ACP source output.",
+                    cause,
+                  }),
+              ),
+            );
+          if (update.status === "completed" || update.status === "failed") {
+            archiveToolKinds.delete(key);
+            archiveSharedRetrievals.delete(key);
+          }
+        });
         const embeddedTerminalsByToolCallId = new Map<
           string,
           {
@@ -4471,7 +4586,35 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return false;
           }
           const terminalKey = sessionScopedId(notification.sessionId, update.terminalId);
-          const next = applyAcpAgentTerminalUpdate(agentTerminalsById.get(terminalKey), update);
+          const previous = agentTerminalsById.get(terminalKey);
+          if (sourceSink !== undefined) {
+            const data =
+              update.sessionUpdate === "terminal_output_chunk" ? update.data : update.output?.data;
+            if (data !== undefined) {
+              const decoded = decodeTerminalOutputChunk(
+                update.sessionUpdate === "terminal_output_chunk"
+                  ? previous?.pendingOutputBytes
+                  : undefined,
+                data,
+              );
+              const byteLength = terminalOutputFrameSize(data);
+              yield* sourceSink.record({
+                threadId: context?.input.threadId ?? input.threadId,
+                driver,
+                sourceKey: terminalKey,
+                ordinal: archiveOrdinal++,
+                text: decoded?.text ?? "",
+                sourceClass: decoded === undefined ? "unknown" : "repository-observation",
+                observation: "unknown",
+                ...(decoded !== undefined
+                  ? {}
+                  : byteLength === null
+                    ? { gapReason: "unavailable-source" as const }
+                    : { gapReason: "cocode-truncated" as const, droppedBytes: byteLength }),
+              });
+            }
+          }
+          const next = applyAcpAgentTerminalUpdate(previous, update);
           agentTerminalsById.set(terminalKey, next);
           if (context === null || notification.sessionId !== context.nativeThreadId) return true;
           const status =
@@ -5895,6 +6038,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           /* Provider events include streaming deltas; avoid a span for each update. */
           Effect.fnUntraced(
             function* (rawNotification: EffectAcpSchema.SessionNotification) {
+              yield* archiveToolUpdate(rawNotification);
               const embedded = embeddedTerminalIdsFromSessionUpdate(rawNotification);
               if (embedded !== undefined) {
                 rememberEmbeddedTerminals({

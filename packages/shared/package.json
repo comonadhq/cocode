@@ -522,6 +522,22 @@
     "./cloneUrl": {
       "types": "./src/cloneUrl.ts",
       "import": "./src/cloneUrl.ts"
+    },
+    "./sharedContext/authority": {
+      "types": "./src/sharedContext/authority.ts",
+      "import": "./src/sharedContext/authority.ts"
+    },
+    "./sharedContext/capture": {
+      "types": "./src/sharedContext/capture.ts",
+      "import": "./src/sharedContext/capture.ts"
+    },
+    "./sharedContext/importArtifacts": {
+      "types": "./src/sharedContext/importArtifacts.ts",
+      "import": "./src/sharedContext/importArtifacts.ts"
+    },
+    "./sharedContext/routine": {
+      "types": "./src/sharedContext/routine.ts",
+      "import": "./src/sharedContext/routine.ts"
     }
   },
   "scripts": {

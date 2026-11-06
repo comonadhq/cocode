@@ -1,3 +1,4 @@
 {
+  "commentKeep": ["^--> statement-breakpoint$"],
   "merge": { "authority": "turn", "standingBases": ["main"], "requireChecks": true }
 }

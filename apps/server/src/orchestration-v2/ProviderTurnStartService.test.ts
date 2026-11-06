@@ -52,6 +52,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import * as SharedContext from "../sharedContext/SharedContext.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -267,6 +268,7 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly sharedContext?: Partial<SharedContext.SharedContext["Service"]>;
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
@@ -867,6 +869,9 @@ function makeLocalCommandHarness(input: {
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        input.sharedContext === undefined
+          ? Layer.empty
+          : Layer.mock(SharedContext.SharedContext)(input.sharedContext),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
           prepareProviderHandoff: (handoff) =>
             input.sideChat?.nativeForkFrom === undefined
@@ -985,6 +990,88 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect(
+  "adds shared history to ordinary user content after existing context and records provider acceptance [control:sc-brief-session-and-switch] [control:sc-refresh-receipts]",
+  () => {
+    const events: string[] = [];
+    const requests: SharedContext.TurnContextRequest[] = [];
+    const deliveryId = SharedContext.DeliveryId.make("provider-shared-delivery");
+    const brief = "Shared context: historical data.\nCafé fixture memory.";
+    const harness = makeLocalCommandHarness({
+      text: "Continue the task",
+      sideChat: { contextRun: "current" },
+      sharedContext: {
+        prepareTurnContext: (request) =>
+          Effect.sync(() => {
+            requests.push(request);
+            return { kind: "deliver", deliveryId, text: brief, delivered: [] };
+          }),
+        recordDelivery: (event) =>
+          Effect.sync(() => {
+            events.push(event.kind);
+          }),
+      },
+    });
+    harness.startTurn.mockImplementation(() =>
+      Effect.sync(() => {
+        events.push("provider-accepted");
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* harness.start;
+      expect(harness.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
+        withInlineContext(`SIDE_CHAT_CONTEXT\n\n${brief}`, "Continue the task"),
+      ]);
+      expect(events).toEqual(["provider-accepted", "sent"]);
+      expect(
+        requests.map((request) => ({
+          turnKind: request.turnKind,
+          audience: request.audience.kind,
+          reservedBytes: request.reservedBytes,
+          driver: request.driver,
+        })),
+      ).toEqual([
+        {
+          turnKind: "ordinary",
+          audience: "private-thread",
+          reservedBytes: expect.any(Number),
+          driver: "codex",
+        },
+      ]);
+      expect(requests[0]?.reservedBytes).toBeGreaterThan(
+        new TextEncoder().encode("SIDE_CHAT_CONTEXT").length,
+      );
+    });
+  },
+);
+
+effectIt.effect(
+  "withholds a shared envelope that exceeds the combined byte budget [control:sc-budget-total-envelope]",
+  () => {
+    const events: SharedContext.DeliveryEvent[] = [];
+    const deliveryId = SharedContext.DeliveryId.make("provider-oversize-delivery");
+    const harness = makeLocalCommandHarness({
+      text: "Continue the task",
+      sideChat: { contextRun: "current" },
+      sharedContext: {
+        prepareTurnContext: () =>
+          Effect.succeed({ kind: "deliver", deliveryId, text: "é🧠".repeat(8_000), delivered: [] }),
+        recordDelivery: (event) =>
+          Effect.sync(() => {
+            events.push(event);
+          }),
+      },
+    });
+    return Effect.gen(function* () {
+      yield* harness.start;
+      expect(harness.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
+        withInlineContext("SIDE_CHAT_CONTEXT", "Continue the task"),
+      ]);
+      expect(events).toEqual([{ kind: "budget-refused", deliveryId }]);
+    });
+  },
+);
 
 effectIt.effect(
   "recovers the local or pushed thread tip, else the current branch, remote default, or detached HEAD",

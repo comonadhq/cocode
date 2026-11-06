@@ -75,6 +75,7 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
     >
       <Toast
         message={`${notice.action} thread`}
+        description={notice.description}
         action={{
           label: "Undo",
           onPress: () => {

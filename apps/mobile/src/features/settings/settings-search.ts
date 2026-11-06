@@ -5,6 +5,20 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
   account: ["sign in", "sign out", "login", "email", "connect"],
+  SettingsSharedContext: [
+    "memory",
+    "correction",
+    "accepted plan",
+    "review",
+    "capture",
+    "import",
+    "history",
+    "day dream",
+    "forget",
+    "delete",
+    "archive",
+    "sharing",
+  ],
   SettingsEnvironments: [
     "servers",
     "connections",

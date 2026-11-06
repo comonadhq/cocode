@@ -84,6 +84,7 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
       const entry = `${packageRoot}/dist/bin.mjs`;
       yield* fs.makeDirectory(`${packageRoot}/dist`, { recursive: true });
       yield* fs.makeDirectory(`${prefix}/bin`, { recursive: true });
+      const canonicalPrefix = yield* fs.realPath(prefix);
       yield* fs.writeFileString(entry, "");
       yield* fs.writeFileString(
         `${packageRoot}/package.json`,
@@ -109,7 +110,7 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
           Effect.provideService(HostProcess.Environment, {}),
         );
         expect(descriptor.capabilities.serverInstallation).toEqual(
-          mode === "web" ? { kind: "npm-global", prefix } : undefined,
+          mode === "web" ? { kind: "npm-global", prefix: canonicalPrefix } : undefined,
         );
         expect(descriptor.capabilities.serverSelfUpdate).toBe(
           mode === "web" ? undefined : "desktop-managed",

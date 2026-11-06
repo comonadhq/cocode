@@ -16,7 +16,7 @@ describe("project removal confirmation", () => {
     environmentLabel: "Remote",
   };
 
-  it("limits a checkout's thread count to its environment and project", () => {
+  it("[control:sc-localdelete-project-entry] limits a checkout's thread count to its environment and project", () => {
     const plan = planProjectRemoval({
       members: [local],
       groupMemberCount: 2,
@@ -29,7 +29,7 @@ describe("project removal confirmation", () => {
     });
     expect(plan.projectThreads).toHaveLength(1);
     expect(plan.confirmationMessage).toBe(
-      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from CoCode. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
+      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from CoCode. Provider sessions are kept.\nLocal deletion does not remove shared history. Manage any shared copy in Settings > Shared context.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
     );
   });
 

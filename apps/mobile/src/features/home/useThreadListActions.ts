@@ -1,3 +1,4 @@
+import { LOCAL_ARCHIVE_NOTICE, LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import * as ThreadUndo from "@cocode/client-runtime/state/thread-undo";
@@ -125,6 +126,7 @@ function useThreadActionExecutor(
         return false;
       }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
+      if (action === "unarchive" || action === "delete") ThreadUndo.invalidate("archive", key);
       if (action === "archive" || action === "delete") {
         for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
       }
@@ -177,7 +179,7 @@ function confirmThreadDeletion(
 ) {
   if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
   const title = "Delete thread?";
-  const message = `“${thread.title}” will be permanently deleted, including its terminal history.`;
+  const message = `“${thread.title}” will be permanently deleted, including its terminal history.\n${LOCAL_DELETION_NOTICE}`;
   Dialog.confirm({
     title,
     message,
@@ -223,7 +225,18 @@ export function useThreadListActions(): {
   const snoozeInFlightThreadKeys = useRef(new Set<string>());
   const titleRegenerationInFlightThreadKeys = useRef(new Set<string>());
 
-  const archiveThread = (thread: EnvironmentThreadShell) => executeAction("archive", thread);
+  const archiveThread = async (thread: EnvironmentThreadShell) => {
+    if (!(await executeAction("archive", thread))) return false;
+    showThreadUndoNotice({
+      action: "Archived",
+      description: LOCAL_ARCHIVE_NOTICE,
+      claim: ThreadUndo.begin("archive", scopedThreadKey(thread.environmentId, thread.id)),
+      undo: async () => {
+        await executeAction("unarchive", thread);
+      },
+    });
+    return true;
+  };
   const offerUndo = (
     thread: EnvironmentThreadShell,
     action: "Settled" | "Snoozed" | "Unpinned",

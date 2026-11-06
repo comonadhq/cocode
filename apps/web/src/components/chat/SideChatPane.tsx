@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { threadRuntimeIsActive } from "@cocode/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@cocode/client-runtime/state/thread-workflows";
@@ -98,6 +99,7 @@ export default function SideChatPane(props: {
           [
             `Delete side chat "${shell.title}"?`,
             "This permanently clears its conversation history.",
+            LOCAL_DELETION_NOTICE,
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -111,6 +113,11 @@ export default function SideChatPane(props: {
     });
     setDeleting(false);
     if (result._tag === "Success") {
+      toastManager.add({
+        type: "success",
+        title: "Side chat deleted locally",
+        description: LOCAL_DELETION_NOTICE,
+      });
       useRightPanelStore.getState().closeSurface(parentRef, `side-chat:${threadId}`);
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);

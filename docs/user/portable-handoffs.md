@@ -46,3 +46,40 @@ attachments reserve 4,096 each for their references. Existing context is estimat
 activity when usage telemetry is unavailable. Known smaller windows still constrain the handoff.
 These are fallback estimates, not exact token counts. Image resolution, custom models, and hidden
 native context can differ, so the provider may still reject an input.
+
+## Shared context across machines
+
+Open **Settings → Shared context** and sign in to your CoCode account.
+Choose your archive limit.
+Link each local project to a shared project.
+Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
+The brief includes current memories, accepted plans, and relevant work with source references.
+Each machine uses its own checkout and provider credentials.
+Use **Choose work scope** in the linked project's account controls to select a saved task.
+Clear that choice to use exact branch matching again.
+Missing or ambiguous branch matches keep the brief at project scope.
+
+Capture starts when you enable it.
+To bring in older memories, plans, or projects, approve a provider folder and review an import preview.
+Select the exact artifacts and ranges before you approve the import.
+Imports preserve the reviewed file version if the live file changes.
+
+Detected credentials appear as masks. Detection cannot identify every secret.
+Known provider instructions and retrieved memory copies cannot become independent evidence.
+
+You can correct memories, inspect proposals, accept plans, and delete shared history from account controls.
+These controls work while your environments are offline.
+Returning environments reconcile current controls before they use shared context.
+A disconnected environment can show a stale cached brief.
+Guest-shared threads and webhook tasks require a separate sharing opt-in.
+
+Pause capture to stop new history uploads. Disable day dream to stop unattended consolidation.
+Day dream requires a qualified model and preserves a result for each selected input.
+An unavailable model leaves the run pending.
+Briefs use saved records and recent evidence without a model call.
+
+Unlinking a project stops its shared-context delivery.
+Archiving a local thread or deleting a local thread or project keeps its cloud history.
+Use **Delete shared history** to remove cloud source history and dependent records.
+Forgetting a memory also suppresses its supporting evidence until you reverse that choice.
+Content already sent to a provider remains in that provider conversation.

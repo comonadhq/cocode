@@ -1,0 +1,1929 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { ProjectId, type EnvironmentId } from "@cocode/contracts";
+import {
+  AccountId,
+  SharedProjectId,
+  AccountRevision,
+  BindingId,
+  SyncEpoch,
+  ChangeId,
+  SourceUnitManifest,
+  HydratedEntity,
+  StagedChunk,
+  PublicationEnvelope,
+  RecordId,
+  DistillProfile,
+  DistillOffer,
+  ClaimEpoch,
+  DayDreamRunId,
+  ContentDigest,
+  BindingView,
+  ImportGrant,
+  type InputOutcome,
+} from "@cocode/contracts/sharedContext";
+import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
+import { entityKey, type CachedEntity } from "./sync.ts";
+import * as Crypto from "effect/Crypto";
+import * as Hex from "effect/encoding/Hex";
+import * as Base64 from "effect/encoding/Base64";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Deferred from "effect/Deferred";
+import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { RELAY_URL_SECRET, RELAY_ENVIRONMENT_CREDENTIAL_SECRET } from "../cloud/config.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as Client from "./SharedContextRelayClient.ts";
+import * as Store from "./SharedContextStore.ts";
+import * as Workers from "./SharedContextWorkers.ts";
+import * as DistillRunner from "./DistillRunner.ts";
+import * as RoutineStore from "./SharedContextRoutineStore.ts";
+
+const accountId = Schema.decodeSync(AccountId);
+const projectId = Schema.decodeSync(SharedProjectId);
+const localProjectId = Schema.decodeSync(ProjectId);
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const revision = Schema.decodeSync(AccountRevision);
+const bindingId = Schema.decodeSync(BindingId);
+const epoch = Schema.decodeSync(SyncEpoch);
+const changeId = Schema.decodeSync(ChangeId);
+const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
+const hydrated = Schema.decodeUnknownSync(HydratedEntity);
+const staged = Schema.decodeUnknownSync(StagedChunk);
+const publication = Schema.decodeUnknownSync(PublicationEnvelope);
+const recordId = Schema.decodeSync(RecordId);
+const routineProfile = Schema.decodeUnknownSync(DistillProfile)({
+  driver: "pi",
+  model: "fixture/model",
+  qualification: { catalogEntry: "synthetic:worker", evidenceDigest: "a".repeat(64) },
+  bounds: {
+    maxInputBytes: 65536,
+    maxOutputBytes: 16384,
+    timeoutMs: 120000,
+    maxParallel: 1,
+    maxInputsPerRun: 32,
+  },
+});
+const routineOffer = Schema.decodeUnknownSync(DistillOffer)({ ...routineProfile, enforced: [] });
+const decodeJournalRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ account_id: AccountId, journal_json: Schema.String })),
+);
+interface Request {
+  readonly path: string;
+  readonly body: unknown;
+  readonly environmentId: EnvironmentId;
+}
+const workerLayer = (
+  respond: (
+    request: Request,
+    secrets: ServerSecretStore.ServerSecretStore["Service"],
+  ) => Promise<Response>,
+  persistence: ReturnType<typeof Sqlite.layerFromPath> = Sqlite.layerMemory,
+  config = ServerConfig.layerTest(process.cwd(), { prefix: "cocode-shared-workers-" }),
+) => {
+  const transport = Layer.effect(
+    FetchHttpClient.Fetch,
+    Effect.gen(function* () {
+      const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+      const environmentId = yield* identity.getEnvironmentId;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      return Object.assign(
+        (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: Parameters<typeof globalThis.fetch>[1],
+        ) => {
+          const raw = init?.body;
+          const body =
+            typeof raw === "string"
+              ? decodeJson(raw)
+              : raw instanceof Uint8Array
+                ? decodeJson(new TextDecoder().decode(raw))
+                : null;
+          return respond({ path: new URL(String(input)).pathname, body, environmentId }, secrets);
+        },
+        { preconnect: () => {} },
+      );
+    }),
+  );
+  return Layer.mergeAll(
+    Store.layer,
+    Client.layer,
+    RoutineStore.layer,
+    Workers.layerReconciliation,
+  ).pipe(
+    Layer.provideMerge(transport),
+    Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
+    Layer.provideMerge(persistence),
+    Layer.provideMerge(config),
+    Layer.provideMerge(NodeServices.layer),
+  );
+};
+const link = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  yield* secrets.set(RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test"));
+  yield* secrets.set(
+    RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+    new TextEncoder().encode("fixture-credential"),
+  );
+});
+const captured = Effect.gen(function* () {
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const environmentId = yield* identity.getEnvironmentId;
+  const crypto = yield* Crypto.Crypto;
+  const body = maskCredentials("password=secret\n", { detectors: [], marks: [] });
+  const bytes = new TextEncoder().encode(body.text);
+  const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+  return {
+    accountId: accountId("account-one"),
+    body,
+    manifest: manifest({
+      sourceUnitId: "source-one",
+      sharedProjectId: "project-one",
+      streamKey: "stream-one",
+      range: { first: 0, last: 0 },
+      origin: {
+        _tag: "capture",
+        environmentId,
+        bindingId: "binding-one",
+        localProjectId: "local-project",
+        threadId: "thread-one",
+        linkGeneration: 1,
+        policyRevision: 1,
+      },
+      sourceClass: "owner-input",
+      gaps: [],
+      masking: body.ranges,
+      chunks: [{ index: 0, digest, byteLength: bytes.length }],
+      contentDigest: digest,
+      byteLength: bytes.length,
+    }),
+  };
+});
+
+it.effect(
+  "retries a lost publication with one immutable logical batch after reconciling [control:sc-reconcile-queued-classes]",
+  () => {
+    const publications: PublicationEnvelope[] = [];
+    const chunkTexts: string[] = [];
+    let source: Store.CapturedUnit | undefined;
+    let published = false;
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: published ? 2 : 1,
+            headChangeId: published ? "change-two" : "change-one",
+          }),
+        );
+      if (request.path.endsWith("/chunks")) {
+        const chunk = staged(request.body);
+        const bytes = Base64.decode(chunk.base64);
+        if (bytes._tag === "Failure") return Promise.reject(new Error("Invalid fixture base64"));
+        chunkTexts.push(new TextDecoder().decode(bytes.success));
+        return Promise.resolve(Response.json({ staged: true }));
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        publications.push(envelope);
+        if (!published) {
+          published = true;
+          return Promise.reject(new Error("Publication response was lost"));
+        }
+        return source === undefined
+          ? Promise.reject(new Error("Missing fixture source"))
+          : Promise.resolve(
+              Response.json({
+                accountRevision: 2,
+                replayed: true,
+                items: [
+                  {
+                    index: 0,
+                    result: {
+                      _tag: "duplicate",
+                      ref: { _tag: "source", sourceUnitId: source.manifest.sourceUnitId },
+                    },
+                  },
+                ],
+              }),
+            );
+      }
+      if (request.path.endsWith("/changes"))
+        return source === undefined
+          ? Promise.reject(new Error("Missing fixture source"))
+          : Promise.resolve(
+              Response.json({
+                _tag: "changes",
+                epoch: 1,
+                through: 2,
+                throughChangeId: "change-two",
+                head: 2,
+                headChangeId: "change-two",
+                entries: [
+                  {
+                    revision: 2,
+                    changeId: "change-two",
+                    ref: { _tag: "source", sourceUnitId: source.manifest.sourceUnitId },
+                  },
+                ],
+              }),
+            );
+      if (request.path.endsWith("/hydrate"))
+        return source === undefined
+          ? Promise.reject(new Error("Missing fixture source"))
+          : Promise.resolve(
+              Response.json({
+                epoch: 1,
+                revision: 2,
+                changeId: "change-two",
+                entities: [
+                  {
+                    changedAt: 2,
+                    entity: {
+                      _tag: "source",
+                      manifest: source.manifest,
+                      maskedText: source.body.text,
+                    },
+                  },
+                ],
+              }),
+            );
+      return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+      const environmentId = yield* identity.getEnvironmentId;
+      const unit = yield* captured;
+      source = unit;
+      const store = yield* Store.SharedContextStore;
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          epoch: epoch(1),
+          cursor: revision(1),
+          lastChangeId: changeId("change-one"),
+          mode: "current",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(1),
+            entity: hydrated(controls),
+          },
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("local-project"),
+            }),
+            changedAt: revision(1),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "local-project",
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 1,
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason: "relay-unreachable" });
+      expect(publications.length).toBe(1);
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 2, caughtUp: true });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(publications.length).toBe(2);
+      const [first, second] = publications;
+      expect(second).toEqual(first);
+      expect(chunkTexts).toEqual(["password=******\n", "password=******\n"]);
+      expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+const controls = {
+  _tag: "controls",
+  controls: {
+    capturePaused: false,
+    captureChangedAt: 1,
+    routine: {
+      enabled: false,
+      schedule: { localTime: "02:00", timeZone: "UTC" },
+      profile: null,
+      changedAt: 1,
+    },
+    exposures: [],
+    providerRoots: [],
+  },
+};
+const initializeRoutine = Effect.gen(function* () {
+  yield* link;
+  const unit = yield* captured;
+  const store = yield* Store.SharedContextStore;
+  yield* store.writePartitions([
+    {
+      kind: "active",
+      accountId: unit.accountId,
+      bindingId: bindingId("binding-one"),
+      epoch: epoch(1),
+      cursor: null,
+      lastChangeId: null,
+      mode: "snapshot-needed",
+    },
+  ]);
+  yield* store.applySyncPage({
+    accountId: unit.accountId,
+    bindingId: bindingId("binding-one"),
+    through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+    mode: "current",
+    replaceSnapshot: true,
+    entities: [
+      {
+        key: entityKey({ _tag: "controls" }),
+        changedAt: revision(1),
+        entity: hydrated({
+          _tag: "controls",
+          controls: {
+            ...controls.controls,
+            routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+          },
+        }),
+      },
+      {
+        key: entityKey({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId }),
+        changedAt: revision(1),
+        entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+      },
+    ],
+  });
+  return unit;
+});
+
+it.effect(
+  "reopens a started routine journal without making an automatic second model call [control:sc-routine-started-restart]",
+  () => {
+    const publications: PublicationEnvelope[] = [];
+    const paths: string[] = [];
+    let modelCalls = 0;
+    return Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const layer = workerLayer(
+        (request) => {
+          paths.push(request.path);
+          if (request.path.endsWith("/binding"))
+            return Promise.resolve(
+              Response.json({
+                accountId: "account-one",
+                bindingId: "binding-one",
+                environmentId: request.environmentId,
+                enabled: true,
+                epoch: 1,
+                head: 1,
+                headChangeId: "change-one",
+              }),
+            );
+          if (request.path.endsWith("/publications")) {
+            publications.push(publication(request.body));
+            return Promise.resolve(
+              Response.json({ accountRevision: 2, replayed: false, items: [] }),
+            );
+          }
+          return Promise.reject(new Error(`Restart must not call ${request.path}`));
+        },
+        Sqlite.layerFromPath(config.dbPath),
+        Layer.succeed(ServerConfig.ServerConfig, config),
+      );
+      const started = yield* Effect.gen(function* () {
+        const unit = yield* initializeRoutine;
+        const journal: RoutineStore.RoutineJournal = {
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          runId: DayDreamRunId.make("run-one"),
+          claimEpoch: ClaimEpoch.make(1),
+          inputs: [{ sourceUnitId: unit.manifest.sourceUnitId }],
+          result: null,
+        };
+        expect(yield* (yield* RoutineStore.SharedContextRoutineStore).begin(journal)).toBe(true);
+        return journal;
+      }).pipe(Effect.provide(layer));
+      yield* Effect.gen(function* () {
+        const journal = yield* RoutineStore.SharedContextRoutineStore;
+        expect(yield* journal.read(started.accountId)).toEqual(started);
+        expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
+        expect(yield* journal.read(started.accountId)).toBeNull();
+      }).pipe(Effect.provide(layer));
+      expect(modelCalls).toBe(0);
+      expect(paths.map((path) => path.slice(path.lastIndexOf("/")))).toEqual([
+        "/binding",
+        "/publications",
+      ]);
+      expect(publications).toEqual([
+        {
+          idempotencyKey: "shared-run:run-one:1",
+          batch: {
+            _tag: "run-result",
+            runId: "run-one",
+            claimEpoch: 1,
+            candidates: [],
+            outcomes: [
+              {
+                input: { sourceUnitId: "source-one" },
+                outcome: "failed",
+                reason: "generation-failed",
+              },
+            ],
+          },
+        },
+      ]);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        availableOffers: Effect.succeed([]),
+        offerFor: () => Effect.die("Restart cannot inspect a new model offer"),
+        distill: () =>
+          Effect.sync(() => {
+            modelCalls += 1;
+          }).pipe(Effect.andThen(Effect.die("Restart cannot repeat generation"))),
+      }),
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "cocode-routine-restart-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "publishes a durable run result after a lost response without a second model call [control:sc-routine-durable-result]",
+  () => {
+    let unit: Store.CapturedUnit | undefined;
+    let calls = 0;
+    const published: PublicationEnvelope[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "claimed",
+            run: {
+              runId: "run-one",
+              purpose: "day-dream",
+              dueKey: "manual-one",
+              state: {
+                _tag: "claimed",
+                environmentId: request.environmentId,
+                claimEpoch: 1,
+                leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+              },
+              inputCount: 1,
+              joinedRequests: 1,
+            },
+            claimEpoch: 1,
+            leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            inputs: [{ sourceUnitId: "source-one" }],
+            contextRecords: [],
+          }),
+        );
+      if (request.path.endsWith("/renew"))
+        return Promise.resolve(
+          Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+        );
+      if (request.path.endsWith("/hydrate") && unit !== undefined)
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 1,
+            changeId: "change-one",
+            entities: [
+              {
+                changedAt: 1,
+                entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+              },
+            ],
+          }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "changes",
+            epoch: 1,
+            entries: [],
+            through: 1,
+            throughChangeId: "change-one",
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/publications")) {
+        published.push(publication(request.body));
+        return published.length === 1
+          ? Promise.reject(new Error("Lost run response"))
+          : Promise.resolve(Response.json({ accountRevision: 2, replayed: true, items: [] }));
+      }
+      return Promise.reject(new Error(`Unexpected routine endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      unit = yield* captured;
+      const store = yield* Store.SharedContextStore;
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          epoch: epoch(1),
+          cursor: revision(1),
+          lastChangeId: changeId("change-one"),
+          mode: "current",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(1),
+            entity: hydrated({
+              _tag: "controls",
+              controls: {
+                ...controls.controls,
+                routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      expect(yield* Workers.routineOnce).toEqual({
+        kind: "ineligible",
+        reason: "relay-unreachable",
+      });
+      expect(calls).toBe(1);
+      yield* Workers.syncOnce;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
+      expect(calls).toBe(1);
+      expect(published).toHaveLength(2);
+      expect(published[1]).toEqual(published[0]);
+      const journal = yield* RoutineStore.SharedContextRoutineStore;
+      expect(yield* journal.read(unit.accountId)).toBeNull();
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        availableOffers: Effect.succeed([]),
+        offerFor: () =>
+          Effect.succeed({
+            check: { kind: "eligible", bounds: routineProfile.bounds },
+            offer: routineOffer,
+            unavailable: null,
+          }),
+        distill: ({ inputs }) =>
+          Effect.sync(() => {
+            calls++;
+            return {
+              candidates: [],
+              outcomes: inputs.map((input) => ({
+                input: { sourceUnitId: input.manifest.sourceUnitId },
+                outcome: "processed" as const,
+              })),
+              failure: null,
+            };
+          }),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+it.effect.each(["routine-disabled", "reassigned"] as const)(
+  "renews an active routine claim and cancels generation when authority is %s [control:sc-routine-heartbeat-cancellation]",
+  (reason) => {
+    let unit: Store.CapturedUnit | undefined;
+    let modelCalls = 0;
+    let renewals = 0;
+    let publications = 0;
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "claimed",
+            run: {
+              runId: "run-one",
+              purpose: "day-dream",
+              dueKey: "heartbeat-one",
+              state: {
+                _tag: "claimed",
+                environmentId: request.environmentId,
+                claimEpoch: 1,
+                leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+              },
+              inputCount: 1,
+              joinedRequests: 1,
+            },
+            claimEpoch: 1,
+            leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            inputs: [{ sourceUnitId: "source-one" }],
+            contextRecords: [],
+          }),
+        );
+      if (request.path.endsWith("/hydrate") && unit !== undefined)
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 1,
+            changeId: "change-one",
+            entities: [
+              {
+                changedAt: 1,
+                entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+              },
+            ],
+          }),
+        );
+      if (request.path.endsWith("/renew")) {
+        renewals += 1;
+        if (renewals === 1) {
+          return Promise.resolve(
+            Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:02:00.000Z" }),
+          );
+        }
+        return Promise.resolve(Response.json({ _tag: "fenced", reason }));
+      }
+      if (request.path.endsWith("/publications")) {
+        publications += 1;
+        return Promise.resolve(Response.json({ accountRevision: 2, replayed: false, items: [] }));
+      }
+      return Promise.reject(new Error(`Unexpected heartbeat endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      unit = yield* initializeRoutine;
+      const started = yield* Deferred.make<void>();
+      const cancelled = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<DistillRunner.DistillOutput>();
+      const renewed = yield* Deferred.make<void>();
+      const relay = yield* Client.SharedContextRelayClient;
+      const pending = yield* Workers.routineOnce.pipe(
+        Effect.provideService(
+          Client.SharedContextRelayClient,
+          Client.SharedContextRelayClient.of({
+            ...relay,
+            renewClaim: (input, expected) =>
+              relay
+                .renewClaim(input, expected)
+                .pipe(
+                  Effect.tap((result) =>
+                    result._tag === "renewed" ? Deferred.succeed(renewed, undefined) : Effect.void,
+                  ),
+                ),
+          }),
+        ),
+        Effect.provideService(DistillRunner.DistillRunner, {
+          availableOffers: Effect.succeed([]),
+          offerFor: () =>
+            Effect.succeed({
+              check: { kind: "eligible", bounds: routineProfile.bounds },
+              offer: routineOffer,
+              unavailable: null,
+            }),
+          distill: () =>
+            Effect.sync(() => {
+              modelCalls += 1;
+            }).pipe(
+              Effect.andThen(Deferred.succeed(started, undefined)),
+              Effect.andThen(Deferred.await(release)),
+              Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)),
+            ),
+        }),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(started);
+      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* Deferred.await(renewed);
+      expect(renewals).toBe(1);
+      expect(
+        (yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")))
+          ?.result,
+      ).toBeNull();
+      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* Deferred.await(cancelled);
+      expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-one" });
+      expect(modelCalls).toBe(1);
+      expect(renewals).toBe(2);
+      expect(publications).toBe(0);
+      expect(
+        yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")),
+      ).toBeNull();
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "purges a stored routine result atomically with source deletion while another account remains intact [control:sc-routine-deleted-journal]",
+  () =>
+    Effect.gen(function* () {
+      const unit = yield* initializeRoutine;
+      const store = yield* Store.SharedContextStore;
+      const journal = yield* RoutineStore.SharedContextRoutineStore;
+      const otherAccount = accountId("other-account");
+      yield* store.writePartitions([
+        { kind: "held", accountId: otherAccount, reason: "account-switched" },
+      ]);
+      const completed = (
+        owner: AccountId,
+        runId: DayDreamRunId,
+        claim: string,
+      ): RoutineStore.RoutineJournal => ({
+        accountId: owner,
+        bindingId: bindingId("binding-one"),
+        runId,
+        claimEpoch: ClaimEpoch.make(1),
+        inputs: [{ sourceUnitId: unit.manifest.sourceUnitId }],
+        result: publication({
+          idempotencyKey: `shared-run:${runId}:1`,
+          batch: {
+            _tag: "run-result",
+            runId,
+            claimEpoch: 1,
+            candidates: [
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: unit.manifest.sharedProjectId },
+                claim,
+                certainty: "clear",
+                evidence: [{ sourceUnitId: unit.manifest.sourceUnitId }],
+                supersedes: null,
+              },
+            ],
+            outcomes: [
+              { input: { sourceUnitId: unit.manifest.sourceUnitId }, outcome: "processed" },
+            ],
+          },
+        }),
+      });
+      const removed = completed(
+        unit.accountId,
+        DayDreamRunId.make("run-one"),
+        "Deleted local journal content",
+      );
+      const retained = completed(
+        otherAccount,
+        DayDreamRunId.make("other-run"),
+        "Retained other account content",
+      );
+      for (const entry of [removed, retained]) {
+        expect(yield* journal.begin({ ...entry, result: null })).toBe(true);
+        yield* journal.complete(entry);
+        expect(yield* journal.read(entry.accountId)).toEqual(entry);
+      }
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("deleted-source") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId }),
+            changedAt: revision(2),
+            entity: {
+              _tag: "tombstone",
+              ref: { _tag: "source", sourceUnitId: unit.manifest.sourceUnitId },
+              changedAt: revision(2),
+            },
+          },
+        ],
+      });
+      expect(yield* journal.read(unit.accountId)).toBeNull();
+      expect(yield* journal.read(otherAccount)).toEqual(retained);
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* decodeJournalRows(
+        yield* sql`SELECT account_id, journal_json FROM shared_context_routine_journal ORDER BY account_id`,
+      );
+      expect(rows.map((row) => row.account_id)).toEqual([otherAccount]);
+      expect(rows[0]?.journal_json).toContain("Retained other account content");
+      expect(rows.some((row) => row.journal_json.includes("Deleted local journal content"))).toBe(
+        false,
+      );
+    }).pipe(
+      Effect.provide(
+        workerLayer((request) =>
+          Promise.reject(new Error(`Journal cleanup must not call ${request.path}`)),
+        ),
+      ),
+    ),
+);
+
+it.effect.each(["before-save", "after-save"] as const)(
+  "rejects a late model result when deletion purges its journal %s [control:sc-routine-deleted-inflight-result]",
+  (phase) => {
+    let unit: Store.CapturedUnit | undefined;
+    let second: SourceUnitManifest | undefined;
+    let publications = 0;
+    const renewStarted = Promise.withResolvers<void>();
+    const renewReply = Promise.withResolvers<Response>();
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "claimed",
+            run: {
+              runId: "run-one",
+              purpose: "day-dream",
+              dueKey: "deleted-inflight",
+              state: {
+                _tag: "claimed",
+                environmentId: request.environmentId,
+                claimEpoch: 1,
+                leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+              },
+              inputCount: 2,
+              joinedRequests: 1,
+            },
+            claimEpoch: 1,
+            leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            inputs: [{ sourceUnitId: "source-one" }, { sourceUnitId: "source-two" }],
+            contextRecords: [],
+          }),
+        );
+      if (request.path.endsWith("/hydrate") && unit !== undefined && second !== undefined)
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 1,
+            changeId: "change-one",
+            entities: [unit.manifest, second].map((manifest) => ({
+              changedAt: 1,
+              entity: { _tag: "source", manifest, maskedText: unit?.body.text },
+            })),
+          }),
+        );
+      if (request.path.endsWith("/renew")) {
+        if (phase === "after-save") {
+          renewStarted.resolve();
+          return renewReply.promise;
+        }
+        return Promise.resolve(
+          Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+        );
+      }
+      if (request.path.endsWith("/publications")) {
+        publications += 1;
+        return Promise.resolve(Response.json({ accountRevision: 2, replayed: false, items: [] }));
+      }
+      return Promise.reject(new Error(`Unexpected inflight endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      unit = yield* initializeRoutine;
+      second = manifest({ ...unit.manifest, sourceUnitId: "source-two", streamKey: "stream-two" });
+      const store = yield* Store.SharedContextStore;
+      const journal = yield* RoutineStore.SharedContextRoutineStore;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<DistillRunner.DistillOutput>();
+      const generated: DistillRunner.DistillOutput = {
+        candidates: [
+          {
+            claimFingerprint: ContentDigest.make("c".repeat(64)),
+            candidate: {
+              _tag: "memory",
+              scope: { _tag: "project", sharedProjectId: unit.manifest.sharedProjectId },
+              claim: "Late content from deleted evidence",
+              certainty: "clear",
+              evidence: [{ sourceUnitId: unit.manifest.sourceUnitId }],
+              supersedes: null,
+            },
+          },
+        ],
+        outcomes: [unit.manifest, second].map((source): InputOutcome => ({
+          input: { sourceUnitId: source.sourceUnitId },
+          outcome: "processed",
+        })),
+        failure: null,
+      };
+      const pending = yield* Workers.routineOnce.pipe(
+        Effect.provideService(DistillRunner.DistillRunner, {
+          availableOffers: Effect.succeed([]),
+          offerFor: () =>
+            Effect.succeed({
+              check: { kind: "eligible", bounds: routineProfile.bounds },
+              offer: routineOffer,
+              unavailable: null,
+            }),
+          distill: () =>
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        }),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(started);
+      if (phase === "after-save") {
+        yield* Deferred.succeed(release, generated);
+        yield* Effect.promise(() => renewStarted.promise);
+        expect((yield* journal.read(unit.accountId))?.result?.batch).toMatchObject({
+          _tag: "run-result",
+          candidates: [{ claim: "Late content from deleted evidence" }],
+        });
+      }
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("deleted-inflight") },
+        replaceSnapshot: false,
+        mode: "current",
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId }),
+            changedAt: revision(2),
+            entity: {
+              _tag: "tombstone",
+              ref: { _tag: "source", sourceUnitId: unit.manifest.sourceUnitId },
+              changedAt: revision(2),
+            },
+          },
+        ],
+      });
+      expect(yield* journal.read(unit.accountId)).toBeNull();
+      if (phase === "before-save") yield* Deferred.succeed(release, generated);
+      else
+        renewReply.resolve(
+          Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+        );
+      expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-one" });
+      expect(publications).toBe(0);
+      expect(yield* journal.read(unit.accountId)).toBeNull();
+    }).pipe(Effect.provide(layer));
+  },
+);
+const memory = {
+  _tag: "record",
+  record: {
+    recordId: "memory-one",
+    revision: 1,
+    changedAt: 2,
+    author: { _tag: "user", accountId: "account-one" },
+    body: {
+      _tag: "memory",
+      scope: { _tag: "project", sharedProjectId: "project-one" },
+      claim: "Remote memory.",
+      basis: "owner-input",
+      evidence: [],
+    },
+  },
+};
+const seedCache = Effect.gen(function* () {
+  const store = yield* Store.SharedContextStore;
+  yield* store.writePartitions([
+    {
+      kind: "active",
+      accountId: accountId("account-one"),
+      bindingId: bindingId("binding-one"),
+      epoch: epoch(1),
+      cursor: revision(1),
+      lastChangeId: changeId("change-one"),
+      mode: "current",
+    },
+  ]);
+  yield* store.applySyncPage({
+    accountId: accountId("account-one"),
+    bindingId: bindingId("binding-one"),
+    through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+    entities: [
+      { key: entityKey({ _tag: "controls" }), changedAt: revision(1), entity: hydrated(controls) },
+      {
+        key: entityKey({ _tag: "record", recordId: recordId("memory-one") }),
+        changedAt: revision(1),
+        entity: hydrated({
+          ...memory,
+          record: {
+            ...memory.record,
+            changedAt: 1,
+            body: { ...memory.record.body, claim: "Preserved old memory." },
+          },
+        }),
+      },
+    ],
+    mode: "current",
+    replaceSnapshot: true,
+  });
+});
+
+it.effect.each(["sync", "upload"] as const)(
+  "serializes %s observations with cursor advancement [control:sc-binding-observation-order]",
+  (firstCaller) =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const stamp = yield* Schema.decodeEffect(Client.RelayConnectionStamp)("a".repeat(64));
+      let bindingReads = 0;
+      const unexpected = Effect.die(new Error("Unexpected relay operation"));
+      const remote = Client.SharedContextRelayClient.of({
+        connection: Effect.succeed(stamp),
+        binding: Effect.gen(function* () {
+          const head = ++bindingReads === 1 ? 1 : 2;
+          if (head === 1) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+          }
+          return yield* Schema.decodeEffect(BindingView)({
+            accountId: "account-one",
+            environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head,
+            headChangeId: head === 1 ? "change-one" : "change-two",
+          }).pipe(Effect.orDie);
+        }),
+        pull: () => {
+          const head = bindingReads === 1 ? 1 : 2;
+          const identity = changeId(head === 1 ? "change-one" : "change-two");
+          return Effect.succeed({
+            _tag: "changes",
+            epoch: epoch(1),
+            through: revision(head),
+            throughChangeId: identity,
+            head: revision(head),
+            headChangeId: identity,
+            entries:
+              head === 1
+                ? []
+                : [{ revision: revision(2), changeId: identity, ref: { _tag: "controls" } }],
+          });
+        },
+        hydrate: () =>
+          Effect.succeed({
+            epoch: epoch(1),
+            revision: revision(2),
+            changeId: changeId("change-two"),
+            entities: [
+              {
+                changedAt: revision(2),
+                entity: hydrated({
+                  ...controls,
+                  controls: { ...controls.controls, captureChangedAt: 2 },
+                }),
+              },
+            ],
+          }),
+        stageChunk: () => unexpected,
+        publish: () => unexpected,
+        snapshot: () => unexpected,
+        claim: () => unexpected,
+        renewClaim: () => unexpected,
+      });
+      yield* Effect.gen(function* () {
+        yield* seedCache;
+        const first = yield* Effect.forkChild(
+          firstCaller === "sync" ? Workers.syncOnce : Workers.uploadOnce,
+        );
+        yield* Deferred.await(started);
+        const second = yield* Effect.forkChild(Workers.syncOnce, { startImmediately: true });
+        if (bindingReads === 2) yield* Fiber.join(second);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(first)).toEqual(
+          firstCaller === "sync"
+            ? { kind: "applied", through: 1, caughtUp: true }
+            : { kind: "idle" },
+        );
+        expect(yield* Fiber.join(second)).toEqual({ kind: "applied", through: 2, caughtUp: true });
+        expect(yield* (yield* Store.SharedContextStore).readPartitions).toEqual([
+          {
+            kind: "active",
+            accountId: "account-one",
+            bindingId: "binding-one",
+            epoch: 1,
+            cursor: 2,
+            lastChangeId: "change-two",
+            mode: "current",
+          },
+        ]);
+      }).pipe(Effect.provideService(Client.SharedContextRelayClient, remote));
+    }).pipe(Effect.provide(workerLayer(() => Promise.reject(new Error("Unexpected HTTP call"))))),
+);
+
+it.effect.each(["initial", "revision-too-large"] as const)(
+  "collects a pinned full snapshot after %s before replacing the account cache [control:sc-horizon-snapshot]",
+  (reason) => {
+    const requests: Request[] = [];
+    let snapshots = 0;
+    const layer = workerLayer((request) => {
+      requests.push(request);
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 3,
+            headChangeId: "change-three",
+          }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({ _tag: "snapshot-required", epoch: 1, reason: "revision-too-large" }),
+        );
+      if (request.path.endsWith("/snapshot"))
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 3,
+            changeId: "change-three",
+            refs:
+              snapshots++ === 0
+                ? [{ _tag: "controls" }]
+                : [{ _tag: "record", recordId: "memory-one" }],
+            nextAfter: snapshots === 1 ? { _tag: "controls" } : null,
+          }),
+        );
+      if (request.path.endsWith("/hydrate"))
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 3,
+            changeId: "change-three",
+            entities: [
+              { changedAt: 1, entity: controls },
+              { changedAt: 2, entity: memory },
+            ],
+          }),
+        );
+      return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+    });
+
+    return Effect.gen(function* () {
+      yield* link;
+      if (reason === "revision-too-large") yield* seedCache;
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
+      const store = yield* Store.SharedContextStore;
+      const snapshot = yield* store.cacheSnapshot({
+        accountId: accountId("account-one"),
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({
+        partition: snapshot?.partition,
+        claims: snapshot?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+      }).toEqual({
+        partition: {
+          kind: "active",
+          accountId: "account-one",
+          bindingId: "binding-one",
+          epoch: 1,
+          cursor: 3,
+          lastChangeId: "change-three",
+          mode: "current",
+        },
+        claims: ["Remote memory."],
+      });
+      expect(
+        requests
+          .filter((request) => request.path.endsWith("/snapshot"))
+          .map((request) => request.body),
+      ).toEqual([
+        { after: null, limit: 100 },
+        {
+          after: { _tag: "controls" },
+          position: { epoch: 1, revision: 3, changeId: "change-three" },
+          limit: 100,
+        },
+      ]);
+      expect(
+        requests
+          .filter((request) => request.path.endsWith("/hydrate"))
+          .map((request) => request.body),
+      ).toEqual([
+        {
+          refs: [{ _tag: "controls" }, { _tag: "record", recordId: "memory-one" }],
+          sourceBodies: "bounded",
+        },
+      ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "holds a changed snapshot without applying a partial suffix [control:sc-cursor-atomic-apply]",
+  () => {
+    const paths: string[] = [];
+    let pages = 0;
+    const layer = workerLayer((request) => {
+      paths.push(request.path);
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 3,
+            headChangeId: "change-three",
+          }),
+        );
+      if (request.path.endsWith("/snapshot")) {
+        pages += 1;
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: pages === 1 ? 3 : 4,
+            changeId: pages === 1 ? "change-three" : "change-four",
+            refs:
+              pages === 1 ? [{ _tag: "controls" }] : [{ _tag: "record", recordId: "memory-one" }],
+            nextAfter: pages === 1 ? { _tag: "controls" } : null,
+          }),
+        );
+      }
+      return Promise.reject(new Error("Partial snapshots must not hydrate"));
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const store = yield* Store.SharedContextStore;
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: accountId("account-one"),
+          bindingId: bindingId("binding-one"),
+          epoch: epoch(1),
+          cursor: revision(1),
+          lastChangeId: changeId("change-one"),
+          mode: "snapshot-needed",
+        },
+      ]);
+      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "snapshot-changed" });
+      const cached = yield* store.cacheSnapshot({
+        accountId: accountId("account-one"),
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({
+        partition: cached?.partition,
+        claims: cached?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+      }).toEqual({
+        partition: {
+          kind: "active",
+          accountId: "account-one",
+          bindingId: "binding-one",
+          epoch: 1,
+          cursor: 1,
+          lastChangeId: "change-one",
+          mode: "snapshot-needed",
+        },
+        claims: ["Preserved old memory."],
+      });
+      expect(paths).toEqual([
+        "/v1/shared-context/environment/binding",
+        "/v1/shared-context/environment/snapshot",
+        "/v1/shared-context/environment/snapshot",
+      ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(["provider-root", "project-link", "active"] as const)(
+  "reconciles %s imports without blocking other sources [control:sc-import-upload-quarantine]",
+  (revoked) => {
+    const stagedUnits: string[] = [];
+    const publications: PublicationEnvelope[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 2,
+            headChangeId: "change-two",
+          }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "changes",
+            epoch: 1,
+            through: 2,
+            throughChangeId: "change-two",
+            head: 2,
+            headChangeId: "change-two",
+            entries: [],
+          }),
+        );
+      if (request.path.endsWith("/chunks")) {
+        const item = staged(request.body).manifest;
+        stagedUnits.push(item.sourceUnitId);
+        return Promise.resolve(
+          item.origin._tag === "import" && item.origin.importGrantId === "grant-revoked"
+            ? Response.json(
+                {
+                  _tag: "SharedContextUploadRejectedError",
+                  code: "upload_rejected",
+                  reason: "policy",
+                  traceId: "trace",
+                },
+                { status: 409 },
+              )
+            : Response.json({ staged: true }),
+        );
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        publications.push(envelope);
+        if (envelope.batch._tag !== "captured" && envelope.batch._tag !== "imported")
+          return Promise.reject(new Error("Expected source publication"));
+        return Promise.resolve(
+          Response.json({
+            accountRevision: 3,
+            replayed: false,
+            items: envelope.batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      return Promise.reject(new Error("Unexpected fixture endpoint"));
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const unit = yield* captured;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const imports = yield* Effect.forEach(["revoked", "allowed"] as const, (label) =>
+        Effect.gen(function* () {
+          const grant = yield* Schema.decodeEffect(ImportGrant)({
+            importGrantId: `grant-${label}`,
+            environmentId,
+            bindingId: "binding-one",
+            previewId: `preview-${label}`,
+            rootId: `root-${label}`,
+            sharedProjectId: label === "revoked" ? "project-import" : "project-one",
+            selections: [
+              {
+                artifactKey: `artifact-${label}`,
+                revision: unit.manifest.contentDigest,
+                fingerprint: unit.manifest.contentDigest,
+                ranges: [{ first: 0, last: 0 }],
+                sourceKind: "memory",
+              },
+            ],
+            generation: 1,
+            state: "authorized",
+            grantedBy: unit.accountId,
+          });
+          const selection = grant.selections[0];
+          if (selection === undefined) throw new Error("Missing fixture selection");
+          const artifact = {
+            artifactKey: selection.artifactKey,
+            rootId: grant.rootId,
+            relativePath: "selected.md",
+            format: "markdown" as const,
+            parserVersion: "selected-markdown-v1" as const,
+            sourceKind: "memory" as const,
+            revision: selection.revision,
+            byteLength: unit.manifest.byteLength,
+          };
+          const bound = bindGrant(
+            [
+              {
+                previewId: grant.previewId,
+                environmentId,
+                bindingId: grant.bindingId,
+                accountId: unit.accountId,
+                sharedProjectId: grant.sharedProjectId,
+                generation: grant.generation,
+                reviewedText: unit.body.text,
+                fingerprint: selection.fingerprint,
+                artifact,
+                parsed: parseArtifact(artifact, new TextEncoder().encode(unit.body.text)),
+              },
+            ],
+            grant,
+          );
+          if (bound.kind !== "bound" || bound.units[0] === undefined)
+            throw new Error("Fixture import is not bound");
+          const imported = bound.units[0];
+          return {
+            grant,
+            unit: {
+              ...unit,
+              manifest: manifest({
+                ...unit.manifest,
+                sourceUnitId: imported.sourceUnitId,
+                sharedProjectId: grant.sharedProjectId,
+                range: imported.range,
+                sourceClass: "imported-artifact",
+                origin: {
+                  _tag: "import",
+                  environmentId,
+                  importGrantId: grant.importGrantId,
+                  previewId: grant.previewId,
+                  rootId: grant.rootId,
+                  artifactKey: imported.artifactKey,
+                  artifactRevision: imported.revision,
+                  sourceFingerprint: imported.fingerprint,
+                  importGeneration: grant.generation,
+                },
+              }),
+            },
+          };
+        }),
+      );
+      const denied = imports[0];
+      const allowed = imports[1];
+      if (denied === undefined || allowed === undefined) throw new Error("Missing fixture import");
+      yield* store.commitCapture({
+        throughSequence: 2,
+        units:
+          revoked === "active"
+            ? [allowed.unit]
+            : [
+                denied.unit,
+                { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
+              ],
+        gaps: [],
+      });
+      const entities: CachedEntity[] = [
+        {
+          key: entityKey({ _tag: "controls" }),
+          changedAt: revision(2),
+          entity: hydrated({
+            ...controls,
+            controls: {
+              ...controls.controls,
+              providerRoots: imports.map(({ grant }) => ({
+                rootId: grant.rootId,
+                environmentId,
+                kind: "configured",
+                canonicalPath: `/fixture/${grant.rootId}`,
+                originLabel: grant.rootId,
+                state:
+                  grant.importGrantId === denied.grant.importGrantId && revoked === "provider-root"
+                    ? "revoked"
+                    : "active",
+              })),
+            },
+          }),
+        },
+        ...imports.map(({ grant }) => ({
+          key: entityKey({ _tag: "import-grant", importGrantId: grant.importGrantId }),
+          changedAt: revision(2),
+          entity: hydrated({
+            _tag: "import-grant",
+            grant: {
+              ...grant,
+              state:
+                grant.importGrantId === denied.grant.importGrantId && revoked === "provider-root"
+                  ? "revoked"
+                  : "authorized",
+            },
+          }),
+        })),
+        ...imports.map(({ grant }) => {
+          const local = localProjectId(
+            grant.sharedProjectId === denied.grant.sharedProjectId
+              ? "local-import"
+              : "local-project",
+          );
+          return {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: local }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: local,
+                sharedProjectId: grant.sharedProjectId,
+                generation: 1,
+                state:
+                  grant.sharedProjectId === denied.grant.sharedProjectId &&
+                  revoked === "project-link"
+                    ? "unlinked"
+                    : "active",
+                captureEnabled: true,
+                captureChangedAt: 1,
+              },
+            }),
+          };
+        }),
+      ];
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities,
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      if (revoked === "active") {
+        expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      } else {
+        const rejected = yield* Workers.uploadOnce;
+        expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 2, caughtUp: true });
+        const published = yield* Workers.uploadOnce;
+        expect({ rejected, published }).toEqual({
+          rejected: { kind: "held", reason: "grant-mismatch" },
+          published: { kind: "published", items: 1 },
+        });
+        expect(
+          (yield* store.retainedHistory({ accountId: unit.accountId })).sources.find(
+            (source) => source.sourceUnitId === denied.unit.manifest.sourceUnitId,
+          )?.origin,
+        ).toEqual(denied.unit.manifest.origin);
+      }
+      expect(stagedUnits).toEqual([
+        revoked === "active" ? allowed.unit.manifest.sourceUnitId : "z-active",
+      ]);
+      expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
+        revoked === "active" ? "imported" : "captured",
+      ]);
+      expect(
+        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
+      ).toEqual({ pending: 0, held: [], rejected: revoked === "active" ? 0 : 1 });
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([
+  { failureAt: "binding", head: 1, change: "change-one", mode: "relay-unreachable" },
+  { failureAt: "changes", head: 1, change: "change-one", mode: "relay-unreachable" },
+  { failureAt: "changes", head: 2, change: "change-two", mode: "reconciling" },
+  { failureAt: "hydrate", head: 1, change: "change-one", mode: "reconciling" },
+])(
+  "keeps offline cache safe after $failureAt at head $head [control:sc-switch-offline-vs-revoked]",
+  ({ failureAt, head, change, mode }) => {
+    let disconnected = false;
+    const layer = workerLayer((request) => {
+      if (!disconnected) {
+        if (failureAt !== "binding" && request.path.endsWith("/binding"))
+          return Promise.resolve(
+            Response.json({
+              accountId: "account-one",
+              environmentId: request.environmentId,
+              bindingId: "binding-one",
+              enabled: true,
+              epoch: 1,
+              head,
+              headChangeId: change,
+            }),
+          );
+        if (failureAt === "hydrate" && request.path.endsWith("/changes"))
+          return Promise.resolve(
+            Response.json({
+              _tag: "changes",
+              epoch: 1,
+              through: 2,
+              throughChangeId: "change-two",
+              head: 2,
+              headChangeId: "change-two",
+              entries: [{ revision: 2, changeId: "change-two", ref: { _tag: "controls" } }],
+            }),
+          );
+        disconnected = true;
+        return Promise.reject(new Error("Transport is offline"));
+      }
+      return Promise.resolve(
+        Response.json(
+          {
+            _tag: "SharedContextBindingRevokedError",
+            code: "binding_revoked",
+            traceId: "trace",
+          },
+          { status: 403 },
+        ),
+      );
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const store = yield* Store.SharedContextStore;
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-unreachable" });
+      const offline = yield* store.cacheSnapshot({
+        accountId: accountId("account-one"),
+        sharedProjectId: projectId("project-one"),
+      });
+      expect({
+        mode: offline?.partition.kind === "active" ? offline.partition.mode : undefined,
+        claims: offline?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+      }).toEqual({ mode, claims: ["Preserved old memory."] });
+      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "authority-revoked" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "revoked" },
+      ]);
+      expect(
+        yield* store.cacheSnapshot({
+          accountId: accountId("account-one"),
+          sharedProjectId: projectId("project-one"),
+        }),
+      ).toBeNull();
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "holds the previous account when its in-flight binding response becomes stale [control:sc-switch-partition]",
+  () =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<Request>();
+      const response = Promise.withResolvers<Response>();
+      const paths: string[] = [];
+      const layer = workerLayer((request) => {
+        paths.push(request.path);
+        Queue.offerUnsafe(requests, request);
+        return response.promise;
+      });
+      yield* Effect.gen(function* () {
+        yield* link;
+        yield* seedCache;
+        const store = yield* Store.SharedContextStore;
+        const before = yield* store.cacheSnapshot({
+          accountId: accountId("account-one"),
+          sharedProjectId: projectId("project-one"),
+        });
+        expect(
+          before?.records.flatMap((record) =>
+            record.body._tag === "memory" ? [record.body.claim] : [],
+          ),
+        ).toEqual(["Preserved old memory."]);
+        const running = yield* Effect.forkChild(Workers.syncOnce);
+        const request = yield* Queue.take(requests);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        yield* secrets.set(
+          RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+          new TextEncoder().encode("fixture-new-account-credential"),
+        );
+        response.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+        expect(yield* Fiber.join(running)).toEqual({ kind: "held", reason: "connection-changed" });
+        expect(yield* store.readPartitions).toEqual([
+          { kind: "held", accountId: "account-one", reason: "account-switched" },
+        ]);
+        expect(
+          yield* store.cacheSnapshot({
+            accountId: accountId("account-one"),
+            sharedProjectId: projectId("project-one"),
+          }),
+        ).toBeNull();
+        expect(paths).toEqual(["/v1/shared-context/environment/binding"]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect.each([
+  { target: "project-two", reason: "link-inactive" },
+  { target: "project-one", reason: "link-generation-stale" },
+])(
+  "quarantines $reason captures without blocking current targets [control:sc-relink-queue-target]",
+  ({ target, reason }) => {
+    const stagedUnits: string[] = [];
+    const publications: PublicationEnvelope[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/chunks")) {
+        stagedUnits.push(staged(request.body).manifest.sourceUnitId);
+        return Promise.resolve(Response.json({ staged: true }));
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        publications.push(envelope);
+        if (envelope.batch._tag !== "captured")
+          return Promise.reject(new Error("Expected captured fixture publication"));
+        return Promise.resolve(
+          Response.json({
+            accountRevision: 3,
+            replayed: false,
+            items: envelope.batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      if (!request.path.endsWith("/binding"))
+        return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 2,
+          headChangeId: "change-two",
+        }),
+      );
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const unit = yield* captured;
+      const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+      const environmentId = yield* identity.getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const origin = unit.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected captured fixture source");
+      const stale = Array.from({ length: 33 }, (_, index) => ({
+        ...unit,
+        manifest: manifest({
+          ...unit.manifest,
+          sourceUnitId: `a-stale-${String(index).padStart(2, "0")}`,
+          range: { first: index, last: index },
+        }),
+      }));
+      yield* store.commitCapture({ throughSequence: 33, units: stale, gaps: [] });
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities: [
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("local-project"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "local-project",
+                sharedProjectId: target,
+                generation: 2,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("other-local"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "other-local",
+                sharedProjectId: "project-three",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      yield* store.commitCapture({
+        throughSequence: 35,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "z-active",
+              sharedProjectId: target,
+              origin: { ...origin, linkGeneration: 2, policyRevision: 2 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "z-other",
+              sharedProjectId: "project-three",
+              origin: { ...origin, localProjectId: "other-local", policyRevision: 2 },
+            }),
+          },
+        ],
+      });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 2 });
+      expect(stagedUnits).toEqual(["z-active", "z-other"]);
+      expect(
+        publications.flatMap((envelope) =>
+          envelope.batch._tag === "captured"
+            ? envelope.batch.items.map((item) => ({
+                id: item.sourceUnitId,
+                project: item.sharedProjectId,
+                generation: item.origin._tag === "capture" ? item.origin.linkGeneration : null,
+              }))
+            : [],
+        ),
+      ).toEqual([
+        { id: "z-active", project: target, generation: 2 },
+        { id: "z-other", project: "project-three", generation: 1 },
+      ]);
+      expect(
+        (yield* store.retainedHistory({ accountId: unit.accountId })).sources
+          .filter((source) => source.sourceUnitId.startsWith("a-stale-"))
+          .map((source) => ({
+            project: source.sharedProjectId,
+            origin: source.origin._tag === "capture" ? source.origin.linkGeneration : null,
+          })),
+      ).toEqual(Array.from({ length: 33 }, () => ({ project: "project-one", origin: 1 })));
+      expect(
+        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
+      ).toEqual({
+        pending: 0,
+        held: [],
+        rejected: 33,
+      });
+      expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 32 })).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  },
+);

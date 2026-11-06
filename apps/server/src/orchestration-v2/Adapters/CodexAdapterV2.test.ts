@@ -20,6 +20,7 @@ import {
   type OrchestrationV2TurnItem,
   ProjectId,
   type ProviderApprovalDecision,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderSetupError,
@@ -34,7 +35,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
 import * as CodexError from "effect-codex-app-server/errors";
-import type * as CodexSchema from "effect-codex-app-server/schema";
+import * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Crypto from "effect/Crypto";
@@ -62,6 +63,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@cocode/provider-core/server/ProviderEventLoggers";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
@@ -82,6 +84,9 @@ const isProviderAdapterEventStreamError = Schema.is(
   ProviderAdapter.ProviderAdapterEventStreamError,
 );
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodeCompletedNotificationJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(CodexSchema.V2ItemCompletedNotification),
+);
 
 describe("CodexAdapterV2 context usage", () => {
   it("uses the current context rather than cumulative processed tokens", () => {
@@ -2051,102 +2056,129 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect("preserves CoCode context on the wire and restores it after compaction", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const nativeThreadId = "context-thread";
-        const nativeTurnId = "context-turn";
-        const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
-          nativeThreadId,
-          codexInput: [{ type: "text", text: "work" }],
-          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
-          modelSelection: CODEX_TEST_MODEL_SELECTION,
-          hasCoCodeMcp: true,
-        });
-        assert.include(
-          params.additionalContext?.cocode_orchestration_01?.value ?? "",
-          "delegate_task",
-        );
-        const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" });
-        const transcript = makeCodexReplayTranscript({
-          scenario: "restore-context",
-          entries: [
-            ...entries.slice(0, 5),
-            {
-              type: "expect_outbound",
-              label: "context turn",
-              frame: { id: 3, method: "turn/start", params },
-            },
-            ...entries.slice(6),
-            {
-              type: "emit_inbound",
-              label: "compacted",
-              frame: {
-                method: "item/completed",
-                params: {
-                  threadId: nativeThreadId,
-                  turnId: nativeTurnId,
-                  item: { type: "contextCompaction", id: "compact-context" },
+  it.effect(
+    "restores runtime guidance after compaction without replaying stale shared data [control:sc-refresh-codex-compaction] [control:sc-revalidate-codex-compaction]",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const nativeThreadId = "context-thread";
+          const nativeTurnId = "context-turn";
+          const restored = yield* Deferred.make<unknown>();
+          const appContext = [
+            { key: "mcp_app_shared_context", text: "Historical shared memory, revision 1" },
+          ];
+          const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+            nativeThreadId,
+            codexInput: [{ type: "text", text: "work" }],
+            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            hasCoCodeMcp: true,
+            appContext,
+          });
+          assert.include(
+            params.additionalContext?.cocode_orchestration_01?.value ?? "",
+            "delegate_task",
+          );
+          const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" });
+          const transcript = makeCodexReplayTranscript({
+            scenario: "restore-context",
+            entries: [
+              ...entries.slice(0, 5),
+              {
+                type: "expect_outbound",
+                label: "context turn",
+                frame: { id: 3, method: "turn/start", params },
+              },
+              ...entries.slice(6),
+              {
+                type: "emit_inbound",
+                label: "compacted",
+                frame: {
+                  method: "item/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turnId: nativeTurnId,
+                    item: { type: "contextCompaction", id: "compact-context" },
+                  },
                 },
               },
-            },
-            {
-              type: "expect_outbound",
-              label: "restore context",
-              frame: {
-                id: 4,
-                method: "thread/inject_items",
-                params: {
-                  threadId: nativeThreadId,
-                  items: Object.entries(params.additionalContext ?? {}).map(([key, entry]) => ({
-                    type: "message",
-                    role: "developer",
-                    content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
-                  })),
+              {
+                type: "expect_outbound",
+                label: "restore context",
+                frame: {
+                  id: 4,
+                  method: "thread/inject_items",
+                  params: {
+                    threadId: nativeThreadId,
+                    items: Object.entries(params.additionalContext ?? {})
+                      .filter(([, entry]) => entry.kind === "application")
+                      .map(([key, entry]) => ({
+                        type: "message",
+                        role: "developer",
+                        content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+                      })),
+                  },
                 },
               },
-            },
-            { type: "emit_inbound", label: "restored", frame: { id: 4, result: {} } },
-            {
-              type: "emit_inbound",
-              label: "done",
-              frame: {
-                method: "turn/completed",
-                params: {
-                  threadId: nativeThreadId,
-                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+              { type: "emit_inbound", label: "restored", frame: { id: 4, result: {} } },
+              {
+                type: "emit_inbound",
+                label: "done",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  },
                 },
               },
-            },
-          ],
-        });
-        const harness = yield* makeCodexReplayHarness(transcript);
-        yield* (yield* McpProviderSessions.McpProviderSessions).set({
-          environmentId: EnvironmentId.make("test"),
-          threadId: harness.threadId,
-          providerSessionId: "context-session",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-          endpoint: "http://127.0.0.1:43123/mcp",
-          authorizationHeader: "Bearer test",
-          browserToolsAvailable: true,
-        });
-        yield* harness.runtime.startTurn(
-          makeCodexTestTurnInput({
+            ],
+          });
+          const harness = yield* makeCodexReplayHarness(
+            transcript,
+            () => Effect.void,
+            (method, payload) =>
+              method === "thread/inject_items"
+                ? Deferred.succeed(restored, payload).pipe(Effect.asVoid)
+                : Effect.void,
+          );
+          yield* (yield* McpProviderSessions.McpProviderSessions).set({
+            environmentId: EnvironmentId.make("test"),
             threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("context-attempt"),
-            text: "work",
-          }),
-        );
-        yield* harness.firstTerminal;
-        assert.equal(harness.terminalEvents()[0]?.status, "completed");
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+            providerSessionId: "context-session",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer test",
+            browserToolsAvailable: true,
+          });
+          yield* harness.runtime.startTurn({
+            ...makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("context-attempt"),
+              text: "work",
+            }),
+            appContext,
+          });
+          assert.deepEqual(yield* Deferred.await(restored), {
+            threadId: nativeThreadId,
+            items: Object.entries(params.additionalContext ?? {})
+              .filter(([, entry]) => entry.kind === "application")
+              .map(([key, entry]) => ({
+                type: "message",
+                role: "developer",
+                content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+              })),
+          });
+          yield* harness.firstTerminal;
+          assert.equal(harness.terminalEvents()[0]?.status, "completed");
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          ),
         ),
       ),
-    ),
   );
 
   it.effect("compacts Codex with the native RPC and completes the compaction turn", () =>
@@ -8373,6 +8405,92 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
         ),
       ),
+    );
+
+    it.effect(
+      "[control:sc-codex-pretruncate-multifile] archives every native diff before projecting the first file",
+      () =>
+        Effect.gen(function* () {
+          const captured: Array<SourceCapture.SourceObservation> = [];
+          const changes: ReadonlyArray<FileUpdateChange> = [
+            addA,
+            {
+              path: "/w/b.ts",
+              kind: { type: "update", move_path: null },
+              diff: "@@ second-file-diff-sentinel @@\n+export const second = 2;",
+            },
+          ];
+          const { harness } = yield* startApprovalTurn("file-change-full-source", [
+            fileChange("started", nativeTurnId, "patch-full", changes),
+            fileChange("completed", nativeTurnId, "patch-full", changes),
+            turnCompleted(nativeTurnId),
+          ]).pipe(
+            Effect.provideService(SourceCapture.SourceCapture, {
+              record: (observation) =>
+                Effect.sync(() => {
+                  captured.push(observation);
+                  return { kind: "captured", units: 1 };
+                }),
+            }),
+          );
+          yield* harness.firstTerminal;
+
+          assert.deepEqual(
+            harness.events.flatMap((event) =>
+              event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+                ? [
+                    {
+                      fileName: event.turnItem.fileName,
+                      diffStr: event.turnItem.diffStr,
+                      changes: event.turnItem.changes,
+                    },
+                  ]
+                : [],
+            ),
+            [
+              {
+                fileName: "/w/a.ts",
+                diffStr: "export {};",
+                changes: [
+                  { operation: "add", path: "/w/a.ts" },
+                  { operation: "update", path: "/w/b.ts" },
+                ],
+              },
+            ],
+          );
+          assert.deepEqual(
+            captured.map(({ text: _text, ...source }) => source),
+            [
+              {
+                threadId: harness.threadId,
+                driver: ProviderDriverKind.make("codex"),
+                sourceKey:
+                  '["item/completed","file-approval-thread","file-approval-turn","patch-full"]',
+                ordinal: 0,
+                sourceClass: "repository-observation",
+                observation: "file-content",
+              },
+            ],
+          );
+          assert.deepEqual(
+            yield* Effect.forEach(captured, (source) =>
+              decodeCompletedNotificationJson(source.text),
+            ),
+            [
+              {
+                completedAtMs: 3,
+                threadId: nativeThreadId,
+                turnId: nativeTurnId,
+                item: { type: "fileChange", id: "patch-full", status: "completed", changes },
+              },
+            ],
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          ),
+        ),
     );
 
     it.effect("classifies permission requests that only list sandbox entries", () =>

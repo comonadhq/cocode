@@ -9,17 +9,23 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as EffectAcpErrors from "effect-acp/errors";
 
 import {
   makeAcpClientTerminals,
   resolveEmbeddedTerminalContent,
   type AcpClientTerminals,
+  type AcpClientTerminalsOptions,
 } from "./clientTerminals.ts";
 
-const withTerminals = <A, E>(use: (terminals: AcpClientTerminals) => Effect.Effect<A, E>) =>
+const withTerminals = <A, E>(
+  use: (terminals: AcpClientTerminals) => Effect.Effect<A, E>,
+  options?: Pick<AcpClientTerminalsOptions, "onOutput">,
+) =>
   Effect.gen(function* () {
     const terminals = yield* makeAcpClientTerminals({
       defaultCwd: process.cwd(),
+      ...options,
     });
     return yield* use(terminals).pipe(Effect.ensuring(terminals.disposeAll));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
@@ -96,26 +102,40 @@ describe("AcpClientTerminals", () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 
-  it.live("truncates buffered output from the beginning at the byte limit", () =>
-    withTerminals((terminals) =>
-      Effect.gen(function* () {
-        const created = yield* terminals.create({
-          sessionId: "session",
-          command: process.execPath,
-          args: ["-e", "process.stdout.write('a'.repeat(64) + 'TAIL');"],
-          outputByteLimit: 16,
-        });
-        yield* terminals.waitForExit({ sessionId: "session", terminalId: created.terminalId });
+  it.live(
+    "preserves source bytes before trimming the terminal display [control:sc-terminal-pretruncate]",
+    () => {
+      const received: number[] = [];
+      return withTerminals(
+        (terminals) =>
+          Effect.gen(function* () {
+            const created = yield* terminals.create({
+              sessionId: "session",
+              command: process.execPath,
+              args: ["-e", "process.stdout.write('a'.repeat(64) + 'TAIL');"],
+              outputByteLimit: 16,
+            });
+            yield* terminals.waitForExit({ sessionId: "session", terminalId: created.terminalId });
 
-        const output = yield* terminals.output({
-          sessionId: "session",
-          terminalId: created.terminalId,
-        });
-        expect(output.truncated).toBe(true);
-        expect(output.output.endsWith("TAIL")).toBe(true);
-        expect(output.output.length).toBeLessThanOrEqual(16);
-      }),
-    ),
+            const output = yield* terminals.output({
+              sessionId: "session",
+              terminalId: created.terminalId,
+            });
+            expect(output.truncated).toBe(true);
+            expect(output.output.endsWith("TAIL")).toBe(true);
+            expect(output.output.length).toBeLessThanOrEqual(16);
+            expect(new TextDecoder().decode(Uint8Array.from(received))).toBe(
+              "a".repeat(64) + "TAIL",
+            );
+          }),
+        {
+          onOutput: ({ chunk }) =>
+            Effect.sync(() => {
+              received.push(...chunk);
+            }),
+        },
+      );
+    },
   );
 
   it.live("kills long-running commands and rejects released terminal handles", () =>
@@ -148,6 +168,33 @@ describe("AcpClientTerminals", () => {
         expect(terminals.readOutputSnapshot("session", created.terminalId)).toBeDefined();
       }),
     ),
+  );
+
+  it.live(
+    "reports a failed source write instead of successful terminal completion [control:sc-terminal-capture-failure]",
+    () =>
+      withTerminals(
+        (terminals) =>
+          Effect.gen(function* () {
+            const created = yield* terminals.create({
+              sessionId: "session",
+              command: process.execPath,
+              args: ["-e", "process.stdout.write('source write fixture')"],
+            });
+            const failure = yield* Effect.flip(
+              terminals.waitForExit({ sessionId: "session", ...created }),
+            );
+            expect(failure._tag).toBe("AcpRequestError");
+            const outputFailure = yield* Effect.flip(
+              terminals.output({ sessionId: "session", ...created }),
+            );
+            expect(outputFailure._tag).toBe("AcpRequestError");
+          }),
+        {
+          onOutput: () =>
+            Effect.fail(EffectAcpErrors.AcpRequestError.internalError("Source write failed.")),
+        },
+      ),
   );
 
   it.effect.each([

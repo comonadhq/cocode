@@ -1,5 +1,10 @@
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 
+export const LOCAL_DELETION_NOTICE =
+  "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.";
+export const LOCAL_ARCHIVE_NOTICE =
+  "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.";
+
 export function planProjectRemoval<
   Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId">,
 >(options: {
@@ -23,7 +28,7 @@ export function planProjectRemoval<
   const threadCount = projectThreads.length + (options.unloadedThreadCount ?? 0);
   const isWholeGroup = members.length === groupMemberCount;
   const targetKind = hasOtherMembers || !isWholeGroup ? "checkout" : "project";
-  const singleMember = members.length === 1 ? members[0]! : null;
+  const singleMember = members.length === 1 ? (members[0] ?? null) : null;
   const targetLabel = singleMember?.title ?? displayName;
   const confirmationMessage = [
     threadCount > 0
@@ -42,6 +47,7 @@ export function planProjectRemoval<
           "Those threads and any archived threads are deleted from CoCode. Provider sessions are kept.",
         ]
       : ["Any archived threads are deleted from CoCode. Provider sessions are kept."]),
+    LOCAL_DELETION_NOTICE,
     isWholeGroup && !hasOtherMembers
       ? "This removes only the project entries, not the files on disk."
       : "Other entries in this grouped project are unaffected.",

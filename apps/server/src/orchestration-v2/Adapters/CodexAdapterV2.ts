@@ -122,6 +122,7 @@ import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codex
 import { mergeProviderInstanceEnvironment } from "@cocode/provider-core/server/instanceEnvironment";
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import {
   MCP_APP_EXTENSION_ID,
   MCP_APP_MIME_TYPE,
@@ -154,6 +155,10 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 
 const CODEX_PROVIDER = ProviderDriverKind.make("codex");
+const encodeCompletedNotificationJson = Schema.encodeEffect(
+  Schema.fromJsonString(CodexSchema.V2ItemCompletedNotification),
+);
+const encodeSourceKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const CODEX_CAPACITY_MAX_RETRIES = 5;
 export const CODEX_DRIVER_KIND = CODEX_PROVIDER;
 export const CODEX_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CODEX_DRIVER_KIND);
@@ -1633,6 +1638,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const sourceCapture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
   const readMcpSession = (threadId: ThreadId | null) =>
     // @effect-diagnostics-next-line effectSucceedWithVoid:off - This optional result requires undefined, not the wider void type.
     threadId === null ? Effect.succeed(undefined) : mcpSessions.read(threadId);
@@ -5015,6 +5021,25 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
 
             if (payload.item.type === "fileChange") {
+              if (Option.isSome(sourceCapture)) {
+                yield* sourceCapture.value.record({
+                  threadId: context.projectionThreadId,
+                  driver: CODEX_PROVIDER,
+                  sourceKey: encodeSourceKey([
+                    "item/completed",
+                    payload.threadId,
+                    payload.turnId,
+                    payload.item.id,
+                  ]),
+                  ordinal: 0,
+                  text: yield* encodeCompletedNotificationJson(payload),
+                  sourceClass:
+                    context.projectionAppThread.lineage.relationshipToParent === "subagent"
+                      ? "provider-subagent"
+                      : "repository-observation",
+                  observation: "file-content",
+                });
+              }
               context.fileChangeKindsByItem.delete(payload.item.id);
               const artifacts = yield* buildFileChangeArtifacts(context, payload.item);
               if (artifacts === null) {
@@ -6660,8 +6685,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             });
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
-              if (turnStartParams.additionalContext)
-                next.set(threadId, turnStartParams.additionalContext);
+              const runtimeContext = Object.fromEntries(
+                Object.entries(turnStartParams.additionalContext ?? {}).filter(
+                  ([key, entry]) => key.startsWith("cocode_") && entry.kind === "application",
+                ),
+              );
+              if (Object.keys(runtimeContext).length > 0) next.set(threadId, runtimeContext);
               else next.delete(threadId);
               return next;
             });

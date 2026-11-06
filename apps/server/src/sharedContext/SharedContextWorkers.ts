@@ -1,0 +1,866 @@
+import * as Effect from "effect/Effect";
+import { flow } from "effect/Function";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
+import * as Crypto from "effect/Crypto";
+import * as Hex from "effect/encoding/Hex";
+import * as Base64 from "effect/encoding/Base64";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { OrchestrationV2DomainEventJson, ProviderDriverKind } from "@cocode/contracts";
+import {
+  BindingId,
+  SourceUnitManifest,
+  IdempotencyKey,
+  type InputOutcome,
+  PublicationEnvelope,
+  type PublicationRejection,
+  type EnvironmentBatch,
+  type ItemResult,
+} from "@cocode/contracts/sharedContext";
+import type {
+  AccountRevision,
+  DayDreamRunId,
+  AccountId,
+  EntityRef,
+  HydratedEntity,
+  SyncCursor,
+  SnapshotRequest,
+  SnapshotPage,
+  BindingView,
+} from "@cocode/contracts/sharedContext";
+import {
+  entityKey,
+  observeBinding,
+  planSync,
+  type CachedEntity,
+  type PartitionState,
+} from "./sync.ts";
+
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as DistillRunner from "./DistillRunner.ts";
+import { SharedContextStoreError } from "./SharedContextTypes.ts";
+import * as SharedContextRelayClient from "./SharedContextRelayClient.ts";
+import * as SharedContextStore from "./SharedContextStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { readCaptureHeader } from "./SharedContextCapturePolicy.ts";
+import { capture } from "./SharedContextCapture.ts";
+import * as RoutineStore from "./SharedContextRoutineStore.ts";
+import type { CacheSnapshot } from "./brief.ts";
+
+export type CaptureStep =
+  | { readonly kind: "captured"; readonly throughSequence: number; readonly units: number }
+  | { readonly kind: "idle" };
+
+export type SyncStep =
+  | { readonly kind: "applied"; readonly through: AccountRevision; readonly caughtUp: boolean }
+  | { readonly kind: "snapshot-page"; readonly refs: number; readonly done: boolean }
+  | { readonly kind: "held"; readonly reason: string }
+  | { readonly kind: "relay-unreachable" }
+  | { readonly kind: "idle" };
+
+export type UploadStep =
+  | { readonly kind: "published"; readonly items: number }
+  | { readonly kind: "held"; readonly reason: string }
+  | { readonly kind: "idle" };
+
+export type RoutineStep =
+  | { readonly kind: "published"; readonly runId: DayDreamRunId }
+  | { readonly kind: "fenced"; readonly runId: DayDreamRunId }
+  | { readonly kind: "ineligible"; readonly reason: string }
+  | { readonly kind: "idle" };
+
+class ReconciliationGate extends Context.Service<ReconciliationGate, Semaphore.Semaphore>()(
+  "cocode/sharedContext/SharedContextWorkers/ReconciliationGate",
+) {}
+
+export const layerReconciliation = Layer.effect(ReconciliationGate, Semaphore.make(1));
+
+export const captureOnce: Effect.Effect<
+  CaptureStep,
+  SharedContextStoreError | EventStore.EventStoreV2Error,
+  | SharedContextStore.SharedContextStore
+  | EventStore.EventStoreV2
+  | SqlClient.SqlClient
+  | ServerEnvironment.ServerEnvironmentIdentity
+  | Crypto.Crypto
+> = Effect.gen(function* () {
+  const store = yield* SharedContextStore.SharedContextStore;
+  const eventStore = yield* EventStore.EventStoreV2;
+  const afterSequence = yield* store.captureCursor;
+  const committed = yield* eventStore.read({ afterSequence, limit: 64 }).pipe(Stream.runCollect);
+  const last = committed.at(-1);
+  if (last === undefined) return { kind: "idle" } as const;
+  const encode = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2DomainEventJson));
+  let units = 0;
+  for (const stored of committed) {
+    const header = yield* readCaptureHeader(stored.sequence);
+    if (header === null) {
+      yield* store.commitCapture({ throughSequence: stored.sequence, units: [], gaps: [] });
+      continue;
+    }
+    const result = yield* capture({
+      projectId: header.projectId,
+      threadId: header.threadId,
+      driver: stored.event.driver ?? ProviderDriverKind.make("cocode"),
+      sourceKey: stored.event.id,
+      sourceClass: header.sourceClass,
+      text: yield* encode(stored.event),
+      ordinal: stored.sequence,
+      header,
+      throughSequence: stored.sequence,
+    });
+    if (result.kind === "captured") units += result.units;
+  }
+  return { kind: "captured", throughSequence: last.sequence, units } as const;
+}).pipe(
+  Effect.mapError((cause) => new SharedContextStoreError({ operation: "captureOnce", cause })),
+  Effect.withSpan("SharedContextWorkers.captureOnce"),
+);
+
+const hydratedRef = (value: HydratedEntity): EntityRef => {
+  switch (value._tag) {
+    case "record":
+      return { _tag: "record", recordId: value.record.recordId };
+    case "source":
+      return { _tag: "source", sourceUnitId: value.manifest.sourceUnitId };
+    case "shared-project":
+      return { _tag: "shared-project", sharedProjectId: value.project.sharedProjectId };
+    case "link":
+      return {
+        _tag: "link",
+        environmentId: value.link.environmentId,
+        localProjectId: value.link.localProjectId,
+      };
+    case "controls":
+      return { _tag: "controls" };
+    case "suppression":
+      return { _tag: "suppression", suppressionId: value.suppression.suppressionId };
+    case "deletion":
+      return { _tag: "deletion", deletionId: value.deletion.deletionId };
+    case "run":
+      return { _tag: "run", runId: value.run.runId };
+    case "import-grant":
+      return { _tag: "import-grant", importGrantId: value.grant.importGrantId };
+    case "control-request":
+      return { _tag: "control-request", requestId: value.request.requestId };
+    case "tombstone":
+      return value.ref;
+    default: {
+      const unhandled: never = value;
+      return unhandled;
+    }
+  }
+};
+const applyRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(function* (
+  failure: SharedContextRelayClient.RelayCallFailure,
+  accountId?: AccountId,
+) {
+  const store = yield* SharedContextStore.SharedContextStore;
+  const partitions = yield* store.readPartitions;
+  const next = partitions.map((partition): PartitionState => {
+    if (partition.kind === "held" || (accountId !== undefined && partition.accountId !== accountId))
+      return partition;
+    switch (failure) {
+      case "relay-unreachable":
+        return partition.mode === "current"
+          ? { ...partition, mode: "relay-unreachable" }
+          : partition;
+      case "authority-revoked":
+        return { kind: "held", accountId: partition.accountId, reason: "revoked" };
+      case "relink-required":
+        return { kind: "held", accountId: partition.accountId, reason: "relink-required" };
+      case "recovery-hold":
+        return { kind: "held", accountId: partition.accountId, reason: "recovery-hold" };
+      case "connection-changed":
+        return { kind: "held", accountId: partition.accountId, reason: "account-switched" };
+      case "not-enabled":
+      case "snapshot-changed":
+        return { ...partition, mode: "snapshot-needed" };
+      case "protocol-error":
+      case "policy":
+      case "capacity":
+      case "integrity":
+        return { ...partition, mode: "reconciling" };
+      default: {
+        const unhandled: never = failure;
+        return unhandled;
+      }
+    }
+  });
+  yield* store.writePartitions(next);
+});
+export const recordRelayFailure = flow(applyRelayFailure, (program) =>
+  Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+);
+const encodeUploadIdentity = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ bindingId: BindingId, items: Schema.Array(SourceUnitManifest) }),
+  ),
+);
+const decodeUploadKey = Schema.decodeEffect(IdempotencyKey);
+
+export const syncOnce: Effect.Effect<
+  SyncStep,
+  SharedContextStoreError,
+  | SharedContextStore.SharedContextStore
+  | SharedContextRelayClient.SharedContextRelayClient
+  | ReconciliationGate
+> = Effect.gen(function* () {
+  const store = yield* SharedContextStore.SharedContextStore;
+  const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+  let accountId: AccountId | undefined;
+  const program = Effect.gen(function* () {
+    const stamp = yield* relay.connection;
+    if (stamp === null) {
+      yield* store.writePartitions(
+        observeBinding(yield* store.readPartitions, { kind: "local-unlink" }),
+      );
+      return { kind: "idle" } satisfies SyncStep;
+    }
+    const binding = yield* relay.binding;
+    if ((yield* relay.connection) !== stamp)
+      return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+        operation: "syncOnce",
+        failure: "connection-changed",
+      });
+    accountId = binding.accountId;
+    yield* store.writePartitions(
+      observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
+    );
+    const partition = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
+    if (partition === undefined || partition.kind === "held")
+      return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies SyncStep;
+    const plan = planSync(partition);
+    if (plan.kind === "idle") return { kind: "idle" } satisfies SyncStep;
+    const hydrate = Effect.fn("SharedContextWorkers.syncHydrate")(function* (
+      refs: ReadonlyArray<EntityRef>,
+      position: SyncCursor,
+    ) {
+      const result: CachedEntity[] = [];
+      for (let offset = 0; offset < refs.length; offset += 100) {
+        const selected = refs.slice(offset, offset + 100);
+        const page = yield* relay.hydrate({ refs: selected, sourceBodies: "bounded" }, stamp);
+        if (
+          page.epoch !== position.epoch ||
+          page.revision !== position.revision ||
+          page.changeId !== position.changeId
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "snapshot-changed",
+          });
+        const expected = new Set(selected.map(entityKey));
+        for (const entry of page.entities) {
+          const key = entityKey(hydratedRef(entry.entity));
+          if (!expected.delete(key) || entry.changedAt > position.revision)
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "protocol-error",
+            });
+          result.push({ key, changedAt: entry.changedAt, entity: entry.entity });
+        }
+        if (expected.size !== 0)
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "protocol-error",
+          });
+      }
+      return result;
+    });
+    if (plan.kind === "pull") {
+      const pulled = yield* relay.pull({ cursor: plan.cursor, limit: 100 }, stamp);
+      if (pulled._tag === "changes") {
+        if (
+          pulled.epoch !== binding.epoch ||
+          pulled.through < plan.cursor.revision ||
+          pulled.through > pulled.head
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "recovery-hold",
+          });
+        const position = {
+          epoch: pulled.epoch,
+          revision: pulled.through,
+          changeId: pulled.throughChangeId,
+        };
+        const refs = [
+          ...new Map(pulled.entries.map((entry) => [entityKey(entry.ref), entry.ref])).values(),
+        ];
+        if (pulled.head > plan.cursor.revision)
+          yield* store.applySyncPage({
+            accountId: binding.accountId,
+            bindingId: binding.bindingId,
+            through: plan.cursor,
+            entities: [],
+            mode: "reconciling",
+            replaceSnapshot: false,
+          });
+        const entities = yield* hydrate(refs, position);
+        if ((yield* relay.connection) !== stamp)
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "connection-changed",
+          });
+        const caughtUp =
+          pulled.through === pulled.head && pulled.throughChangeId === pulled.headChangeId;
+        yield* store.applySyncPage({
+          accountId: binding.accountId,
+          bindingId: binding.bindingId,
+          through: position,
+          entities,
+          mode: caughtUp ? "current" : "reconciling",
+          replaceSnapshot: false,
+        });
+        return { kind: "applied", through: pulled.through, caughtUp } satisfies SyncStep;
+      }
+      if (pulled.reason === "epoch-changed")
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "syncOnce",
+          failure: "recovery-hold",
+        });
+      yield* store.writePartitions([{ ...partition, mode: "snapshot-needed" }]);
+    }
+    let after: EntityRef | null = null;
+    let position: SyncCursor | undefined;
+    const refs = new Map<string, EntityRef>();
+    for (let pageIndex = 0; pageIndex < 512; pageIndex += 1) {
+      let request: SnapshotRequest;
+      if (after === null) request = { after: null, limit: 100 };
+      else {
+        if (position === undefined)
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "protocol-error",
+          });
+        request = { after, position, limit: 100 };
+      }
+      const page: SnapshotPage = yield* relay.snapshot(request, stamp);
+      if (
+        page.epoch !== binding.epoch ||
+        (partition.cursor !== null && page.revision < partition.cursor)
+      )
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "syncOnce",
+          failure: "recovery-hold",
+        });
+      if (position === undefined)
+        position = { epoch: page.epoch, revision: page.revision, changeId: page.changeId };
+      else if (
+        position.epoch !== page.epoch ||
+        position.revision !== page.revision ||
+        position.changeId !== page.changeId
+      )
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "syncOnce",
+          failure: "snapshot-changed",
+        });
+      for (const ref of page.refs) refs.set(entityKey(ref), ref);
+      if (page.nextAfter === null) {
+        const entities = yield* hydrate([...refs.values()], position);
+        if (!entities.some((entry) => entry.entity._tag === "controls"))
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "protocol-error",
+          });
+        if ((yield* relay.connection) !== stamp)
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "connection-changed",
+          });
+        yield* store.applySyncPage({
+          accountId: binding.accountId,
+          bindingId: binding.bindingId,
+          through: position,
+          entities,
+          mode: "current",
+          replaceSnapshot: true,
+        });
+        return { kind: "snapshot-page", refs: refs.size, done: true } satisfies SyncStep;
+      }
+      const last = page.refs.at(-1);
+      if (
+        last === undefined ||
+        entityKey(last) !== entityKey(page.nextAfter) ||
+        (after !== null && entityKey(after) === entityKey(page.nextAfter))
+      )
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "syncOnce",
+          failure: "protocol-error",
+        });
+      after = page.nextAfter;
+    }
+    return { kind: "held", reason: "snapshot-page-limit" } satisfies SyncStep;
+  });
+  return yield* program.pipe(
+    Effect.catchTags({
+      SharedContextRelayCallError: (error) =>
+        Effect.gen(function* () {
+          yield* applyRelayFailure(error.failure, accountId);
+          return error.failure === "relay-unreachable"
+            ? ({ kind: "relay-unreachable" } satisfies SyncStep)
+            : ({ kind: "held", reason: error.failure } satisfies SyncStep);
+        }),
+    }),
+  );
+}).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+  Effect.withSpan("SharedContextWorkers.syncOnce"),
+);
+
+const uploadRejection = (
+  manifest: SourceUnitManifest,
+  binding: BindingView,
+  cache: CacheSnapshot,
+): PublicationRejection | null => {
+  const origin = manifest.origin;
+  switch (origin._tag) {
+    case "capture": {
+      if (origin.bindingId !== binding.bindingId) return "grant-mismatch";
+      const link = cache.links.find(
+        (link) =>
+          link.environmentId === origin.environmentId &&
+          link.localProjectId === origin.localProjectId &&
+          link.state === "active",
+      );
+      if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
+        return "link-inactive";
+      if (link.generation !== origin.linkGeneration) return "link-generation-stale";
+      return link.captureEnabled ? null : "capture-disabled-after-capture";
+    }
+    case "import": {
+      const grant = cache.importGrants?.find(
+        (grant) => grant.importGrantId === origin.importGrantId,
+      );
+      if (
+        grant === undefined ||
+        grant.bindingId !== binding.bindingId ||
+        grant.environmentId !== binding.environmentId ||
+        grant.grantedBy !== binding.accountId ||
+        verifyImportManifest(grant, manifest) !== "matches" ||
+        !cache.controls.providerRoots.some(
+          (root) =>
+            root.rootId === grant.rootId &&
+            root.environmentId === binding.environmentId &&
+            root.state === "active",
+        ) ||
+        !cache.links.some(
+          (link) =>
+            link.environmentId === binding.environmentId &&
+            link.sharedProjectId === manifest.sharedProjectId &&
+            link.state === "active",
+        )
+      )
+        return "grant-mismatch";
+      return null;
+    }
+    default: {
+      const unhandled: never = origin;
+      return unhandled;
+    }
+  }
+};
+
+export const uploadOnce: Effect.Effect<
+  UploadStep,
+  SharedContextStoreError,
+  | SharedContextStore.SharedContextStore
+  | SharedContextRelayClient.SharedContextRelayClient
+  | Crypto.Crypto
+  | ReconciliationGate
+> = Effect.gen(function* () {
+  const store = yield* SharedContextStore.SharedContextStore;
+  const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+  const crypto = yield* Crypto.Crypto;
+  let accountId: AccountId | undefined;
+  const program = Effect.gen(function* () {
+    const stamp = yield* relay.connection;
+    if (stamp === null) {
+      yield* store.writePartitions(
+        observeBinding(yield* store.readPartitions, { kind: "local-unlink" }),
+      );
+      return { kind: "idle" } satisfies UploadStep;
+    }
+    const binding = yield* relay.binding;
+    if ((yield* relay.connection) !== stamp)
+      return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+        operation: "uploadOnce",
+        failure: "connection-changed",
+      });
+    accountId = binding.accountId;
+    yield* store.writePartitions(
+      observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
+    );
+    const partition = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
+    if (partition === undefined || partition.kind === "held")
+      return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies UploadStep;
+    if (partition.mode !== "current")
+      return { kind: "held", reason: partition.mode } satisfies UploadStep;
+    const pending = yield* store.pendingUploads({ accountId: binding.accountId, limit: 32 });
+    const first = pending[0];
+    if (first === undefined) return { kind: "idle" } satisfies UploadStep;
+    const origin = first.manifest.origin;
+    const candidates = pending.filter((item) =>
+      origin._tag === "capture"
+        ? item.manifest.origin._tag === "capture"
+        : item.manifest.origin._tag === "import" &&
+          item.manifest.origin.importGrantId === origin.importGrantId,
+    );
+    const cached = yield* store.cacheSnapshot({
+      accountId: binding.accountId,
+      sharedProjectId: null,
+    });
+    if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
+    if (origin._tag === "capture" && cached.controls.capturePaused)
+      return { kind: "held", reason: "policy" } satisfies UploadStep;
+    const decisions = candidates.map((item) => ({
+      item,
+      rejection: uploadRejection(item.manifest, binding, cached),
+    }));
+    const rejections = decisions.flatMap(({ item, rejection }) =>
+      rejection === null
+        ? []
+        : [{ itemId: item.itemId, result: { _tag: "rejected" as const, reason: rejection } }],
+    );
+    if (rejections.length !== 0)
+      yield* store.settleUploads({ accountId: binding.accountId, results: rejections });
+    const selected = decisions.flatMap(({ item, rejection }) => (rejection === null ? [item] : []));
+    if (selected.length === 0)
+      return {
+        kind: "held",
+        reason: rejections[0]?.result.reason ?? "no-eligible-uploads",
+      } satisfies UploadStep;
+    for (const item of selected) {
+      for (const chunk of item.chunks) {
+        const expected = item.manifest.chunks[chunk.index];
+        const digest = yield* crypto.digest("SHA-256", chunk.bytes).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextRelayClient.SharedContextRelayCallError({
+                operation: "uploadOnce",
+                failure: "integrity",
+                cause,
+              }),
+          ),
+        );
+        if (
+          expected === undefined ||
+          expected.index !== chunk.index ||
+          expected.byteLength !== chunk.bytes.length ||
+          expected.digest !== Hex.encode(digest)
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "uploadOnce",
+            failure: "integrity",
+          });
+        const staged = yield* relay.stageChunk(
+          {
+            manifest: item.manifest,
+            index: chunk.index,
+            digest: expected.digest,
+            base64: Base64.encode(chunk.bytes),
+          },
+          stamp,
+        );
+        if (!staged) return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
+      }
+    }
+    const items = selected.map((item) => item.manifest);
+    const identity = yield* encodeUploadIdentity({ bindingId: binding.bindingId, items }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "uploadOnce",
+            failure: "protocol-error",
+            cause,
+          }),
+      ),
+    );
+    const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(identity)).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "uploadOnce",
+            failure: "protocol-error",
+            cause,
+          }),
+      ),
+    );
+    const idempotencyKey = yield* decodeUploadKey(`shared-upload:${Hex.encode(digest)}`).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "uploadOnce",
+            failure: "protocol-error",
+            cause,
+          }),
+      ),
+    );
+    const batch: EnvironmentBatch =
+      origin._tag === "capture"
+        ? { _tag: "captured", items }
+        : { _tag: "imported", importGrantId: origin.importGrantId, items };
+    const receipt = yield* relay.publish({ idempotencyKey, batch }, stamp);
+    if ((yield* relay.connection) !== stamp)
+      return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+        operation: "uploadOnce",
+        failure: "connection-changed",
+      });
+    const results = new Map<number, ItemResult>();
+    if (receipt.items.length !== selected.length)
+      return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+        operation: "uploadOnce",
+        failure: "protocol-error",
+      });
+    for (const item of receipt.items) {
+      const upload = selected[item.index];
+      if (
+        upload === undefined ||
+        results.has(item.index) ||
+        item.result._tag === "preserved-correction"
+      )
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "uploadOnce",
+          failure: "protocol-error",
+        });
+      const result = item.result;
+      if (
+        (result._tag === "published" ||
+          result._tag === "duplicate" ||
+          result._tag === "review" ||
+          result._tag === "proposal") &&
+        (result.ref._tag !== "source" || result.ref.sourceUnitId !== upload.manifest.sourceUnitId)
+      )
+        return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+          operation: "uploadOnce",
+          failure: "protocol-error",
+        });
+      results.set(item.index, result);
+    }
+    yield* store.settleUploads({
+      accountId: binding.accountId,
+      results: receipt.items.flatMap((item) => {
+        const upload = selected[item.index];
+        return upload === undefined ? [] : [{ itemId: upload.itemId, result: item.result }];
+      }),
+    });
+    const held = receipt.items.find(
+      (item) => item.result._tag === "held" || item.result._tag === "rejected",
+    );
+    if (held !== undefined && (held.result._tag === "held" || held.result._tag === "rejected"))
+      return { kind: "held", reason: held.result.reason } satisfies UploadStep;
+    return { kind: "published", items: receipt.items.length } satisfies UploadStep;
+  });
+  return yield* program.pipe(
+    Effect.catchTags({
+      SharedContextRelayCallError: (error) =>
+        Effect.gen(function* () {
+          yield* applyRelayFailure(error.failure, accountId);
+          return { kind: "held", reason: error.failure } satisfies UploadStep;
+        }),
+    }),
+  );
+}).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
+  Effect.withSpan("SharedContextWorkers.uploadOnce"),
+);
+
+const encodeRoutineResult = Schema.encodeEffect(Schema.fromJsonString(PublicationEnvelope));
+export const routineOnce: Effect.Effect<
+  RoutineStep,
+  SharedContextStoreError,
+  | SharedContextStore.SharedContextStore
+  | SharedContextRelayClient.SharedContextRelayClient
+  | DistillRunner.DistillRunner
+  | RoutineStore.SharedContextRoutineStore
+  | ReconciliationGate
+> = Effect.gen(function* () {
+  const store = yield* SharedContextStore.SharedContextStore;
+  const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
+  const runner = yield* DistillRunner.DistillRunner;
+  const journalStore = yield* RoutineStore.SharedContextRoutineStore;
+  const partition = (yield* store.readPartitions).find((item) => item.kind === "active");
+  if (partition === undefined || partition.kind !== "active" || partition.mode !== "current")
+    return { kind: "idle" } satisfies RoutineStep;
+  const accountId = partition.accountId;
+  const program = Effect.gen(function* () {
+    const stamp = yield* relay.connection;
+    if (stamp === null)
+      return { kind: "ineligible", reason: "relink-required" } satisfies RoutineStep;
+    const binding = yield* relay.binding;
+    if (
+      !binding.enabled ||
+      binding.accountId !== accountId ||
+      binding.bindingId !== partition.bindingId
+    )
+      return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
+    let journal = yield* journalStore.read(accountId);
+    if (journal !== null && journal.bindingId !== binding.bindingId)
+      return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
+    if (journal === null) {
+      const controls = yield* journalStore.controls(accountId);
+      if (controls === null || !controls.routine.enabled || controls.routine.profile === null)
+        return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
+      const profile = controls.routine.profile;
+      const inspected = yield* runner.offerFor(profile);
+      if (inspected.offer === null)
+        return {
+          kind: "ineligible",
+          reason: inspected.unavailable ?? "unqualified-profile",
+        } satisfies RoutineStep;
+      const claim = yield* relay.claim({ purpose: "day-dream", offer: inspected.offer }, stamp);
+      if (claim._tag === "ineligible")
+        return { kind: "ineligible", reason: claim.reason } satisfies RoutineStep;
+      if (claim._tag !== "claimed") return { kind: "idle" } satisfies RoutineStep;
+      journal = {
+        accountId,
+        bindingId: binding.bindingId,
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+        inputs: claim.inputs,
+        result: null,
+      };
+      if (!(yield* journalStore.begin(journal))) return { kind: "idle" } satisfies RoutineStep;
+      const hydrated = yield* relay.hydrate(
+        {
+          refs: claim.inputs.map((input) => ({ _tag: "source", sourceUnitId: input.sourceUnitId })),
+          sourceBodies: "bounded",
+        },
+        stamp,
+      );
+      const inputs = hydrated.entities.flatMap(({ entity }) =>
+        entity._tag === "source" &&
+        entity.maskedText !== null &&
+        claim.inputs.some((ref) => ref.sourceUnitId === entity.manifest.sourceUnitId)
+          ? [{ manifest: entity.manifest, maskedText: entity.maskedText }]
+          : [],
+      );
+      const generate = runner
+        .distill({ profile, inputs, contextRecords: claim.contextRecords })
+        .pipe(
+          Effect.catchTags({
+            DistillUnavailableError: () =>
+              Effect.succeed({
+                candidates: [],
+                outcomes: inputs.map(({ manifest }): InputOutcome => ({
+                  input: { sourceUnitId: manifest.sourceUnitId },
+                  outcome: "failed",
+                  reason: "generation-failed",
+                })),
+                failure: null,
+              }),
+          }),
+          Effect.map((output) => ({ kind: "generated" as const, output })),
+        );
+      const renewWhileRunning = Effect.gen(function* () {
+        while (true) {
+          yield* Effect.sleep(Math.max(1, Math.floor(profile.bounds.timeoutMs / 3)));
+          const renewed = yield* relay.renewClaim(
+            { runId: claim.run.runId, claimEpoch: claim.claimEpoch },
+            stamp,
+          );
+          if (renewed._tag === "fenced") return { kind: "fenced" } as const;
+        }
+      });
+      const generated = yield* Effect.raceFirst(generate, renewWhileRunning);
+      if (generated.kind === "fenced") {
+        yield* journalStore.clear(journal);
+        return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+      }
+      const output = generated.output;
+      const outcomes: InputOutcome[] = [
+        ...output.outcomes,
+        ...claim.inputs
+          .filter((ref) => !inputs.some((item) => item.manifest.sourceUnitId === ref.sourceUnitId))
+          .map((input): InputOutcome => ({ input, outcome: "cancelled", reason: "deleted" })),
+      ];
+      journal = {
+        ...journal,
+        result: {
+          idempotencyKey: IdempotencyKey.make(`shared-run:${claim.run.runId}:${claim.claimEpoch}`),
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: output.candidates.map((item) => item.candidate),
+            outcomes,
+          },
+        },
+      };
+      if (!(yield* journalStore.complete(journal)))
+        return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+      const renewed = yield* relay.renewClaim(
+        { runId: journal.runId, claimEpoch: journal.claimEpoch },
+        stamp,
+      );
+      if (renewed._tag === "fenced") {
+        yield* journalStore.clear(journal);
+        return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+      }
+    }
+    const result: PublicationEnvelope = journal.result ?? {
+      idempotencyKey: IdempotencyKey.make(`shared-run:${journal.runId}:${journal.claimEpoch}`),
+      batch: {
+        _tag: "run-result",
+        runId: journal.runId,
+        claimEpoch: journal.claimEpoch,
+        candidates: [],
+        outcomes: journal.inputs.map((input) => ({
+          input,
+          outcome: "failed",
+          reason: "generation-failed",
+        })),
+      },
+    };
+    if (journal.result === null && !(yield* journalStore.complete({ ...journal, result })))
+      return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+    const current = yield* journalStore.read(accountId);
+    if (
+      current === null ||
+      current.accountId !== accountId ||
+      current.bindingId !== binding.bindingId ||
+      current.runId !== journal.runId ||
+      current.claimEpoch !== journal.claimEpoch ||
+      current.result === null
+    )
+      return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+    const [storedResult, intendedResult] = yield* Effect.all([
+      encodeRoutineResult(current.result),
+      encodeRoutineResult(result),
+    ]).pipe(
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "routinePublication", cause }),
+      ),
+    );
+    if (storedResult !== intendedResult)
+      return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+    const receipt = yield* relay.publish(result, stamp);
+    const held = receipt.items.some((item) => item.result._tag === "held");
+    if (held) return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+    yield* journalStore.clear(journal);
+    return receipt.items.some(
+      (item) =>
+        item.result._tag === "rejected" &&
+        (item.result.reason === "stale-claim" || item.result.reason === "routine-disabled"),
+    )
+      ? ({ kind: "fenced", runId: journal.runId } satisfies RoutineStep)
+      : ({ kind: "published", runId: journal.runId } satisfies RoutineStep);
+  });
+  return yield* program.pipe(
+    Effect.catchTags({
+      SharedContextRelayCallError: (error) =>
+        Effect.gen(function* () {
+          yield* recordRelayFailure(error.failure, accountId);
+          return { kind: "ineligible", reason: error.failure } satisfies RoutineStep;
+        }),
+    }),
+  );
+}).pipe(Effect.withSpan("SharedContextWorkers.routineOnce"));

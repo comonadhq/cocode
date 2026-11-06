@@ -1,4 +1,6 @@
 import { sql as drizzleSql } from "drizzle-orm";
+import { EnvironmentId } from "@cocode/contracts";
+import { AccountId } from "@cocode/contracts/sharedContext";
 import * as Crypto from "effect/Crypto";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -85,6 +87,7 @@ import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
 import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
 import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
 import * as RelayDb from "../db.ts";
+import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
 
 // Delegated IDs exceed the router's default 100-character limit; match the environment server.
 export const RELAY_HTTP_ROUTER_CONFIG = {
@@ -492,8 +495,15 @@ const revokeEnvironmentLinkRecord = Effect.fn("relay.api.client.revokeEnvironmen
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
     const mcpClientSnapshots = yield* McpClientSnapshots.McpClientSnapshots;
+    const sharedContext = yield* SharedContextLedger.SharedContextLedger;
     return yield* transactions.withTransaction(
       Effect.gen(function* () {
+        yield* sharedContext
+          .revokeEnvironment({
+            accountId: AccountId.make(input.userId),
+            environmentId: EnvironmentId.make(input.environmentId),
+          })
+          .pipe(Effect.catch(() => relayInternalErrorResponse("persistence_failed")));
         const revoked = yield* links.revokeForUser({
           userId: input.userId,
           environmentId: input.environmentId,
@@ -933,6 +943,12 @@ export const layerClientApi = HttpApiBuilder.group(
               new RelayEnvironmentLinkFailedError({
                 code: "environment_link_failed",
                 reason: "credential_persistence_failed",
+                traceId,
+              }),
+            SqlError: (_error, traceId) =>
+              new RelayEnvironmentLinkFailedError({
+                code: "environment_link_failed",
+                reason: "link_persistence_failed",
                 traceId,
               }),
             DpopProofReplayPersistenceError: (_error, traceId) =>

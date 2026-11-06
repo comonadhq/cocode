@@ -60,6 +60,8 @@ function resetRegistry() {
 
 function createClient(overrides?: Partial<ManagedRelay.ManagedRelayClient["Service"]>) {
   return ManagedRelay.ManagedRelayClient.of({
+    sharedContextControl: () => Effect.die("unused"),
+    sharedContextQuery: () => Effect.die("unused"),
     relayUrl: "https://relay.example.test",
     listEnvironments: () => Effect.succeed([environment]),
     listDevices: () => Effect.succeed([device]),

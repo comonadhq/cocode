@@ -313,6 +313,7 @@ function messageEvents(row: LegacyMessageRow): ReadonlyArray<OrchestrationV2Doma
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${row.message_id}`),
       type: "message.updated",
+      sourceOrigin: "provider-import",
       threadId,
       occurredAt: updatedAt,
       payload: message,
@@ -320,6 +321,7 @@ function messageEvents(row: LegacyMessageRow): ReadonlyArray<OrchestrationV2Doma
     {
       id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${row.message_id}`),
       type: "turn-item.updated",
+      sourceOrigin: "provider-import",
       threadId,
       occurredAt: updatedAt,
       payload: turnItem,

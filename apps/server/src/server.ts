@@ -1,4 +1,6 @@
 import * as ProviderEventLoggers from "@cocode/provider-core/server/ProviderEventLoggers";
+import * as SharedContextRuntime from "./sharedContext/runtimeLayer.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@cocode/contracts/relay";
 import * as Random from "effect/Random";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -576,6 +578,10 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
+  SharedContextRuntime.layerWorker.pipe(
+    Layer.provide(Scheduler.layer),
+    Layer.provide(EventStoreV2.layerFromOrchestrationEventStore),
+  ),
   AgentAwarenessRelay.layer,
   McpClientMirror.layer,
   HeldHooksWaker.layer,
@@ -674,6 +680,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
+  Layer.provideMerge(SharedContextRuntime.layer.pipe(Layer.provide(layerPersistence))),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),

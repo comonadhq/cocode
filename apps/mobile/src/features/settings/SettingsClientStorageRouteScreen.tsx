@@ -1,3 +1,4 @@
+import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -47,8 +48,7 @@ export function SettingsClientStorageRouteScreen() {
       environment.environmentId;
     Dialog.confirm({
       title: `Clear cache for ${label}?`,
-      message:
-        "This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.",
+      message: `This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.\n${LOCAL_DELETION_NOTICE}`,
       confirmText: "Clear Cache",
       destructive: true,
       onConfirm: () =>
@@ -59,8 +59,7 @@ export function SettingsClientStorageRouteScreen() {
   const confirmClearAll = () => {
     Dialog.confirm({
       title: "Clear all client caches?",
-      message:
-        "This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.",
+      message: `This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.\n${LOCAL_DELETION_NOTICE}`,
       confirmText: "Clear All Caches",
       destructive: true,
       onConfirm: () => clearCache({ type: "all" }),

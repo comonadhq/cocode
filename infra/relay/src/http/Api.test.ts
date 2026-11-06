@@ -70,6 +70,8 @@ import {
 import * as RelayHttpApi from "./Api.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
+import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
+import * as DistillQualifications from "../sharedContext/DistillQualifications.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
@@ -120,6 +122,7 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provide(
@@ -144,6 +147,7 @@ describe("managed endpoint provisioning errors", () => {
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provideMerge(
@@ -239,6 +243,7 @@ describe("device listing compatibility", () => {
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provide(
@@ -256,6 +261,7 @@ describe("device listing compatibility", () => {
             },
           }),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provideMerge(
@@ -326,6 +332,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(RelayDb.RelayTransactions, {}),
           Layer.mock(HookInbox.HookInbox, {}),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provide(
@@ -338,6 +345,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
           Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+          Layer.mock(SharedContextLedger.SharedContextLedger, {}),
         ),
       ),
       Layer.provideMerge(
@@ -468,6 +476,7 @@ describe("relay environment authentication", () => {
     const credentials: EnvironmentCredentials.EnvironmentCredentials["Service"] = {
       create: () => Effect.die("unused create"),
       authenticate: () => Effect.fail(failure),
+      authenticateBound: () => Effect.fail(failure),
       revokeForEnvironmentPublicKey: () => Effect.die("unused revoke"),
     };
 
@@ -506,6 +515,7 @@ describe("relay environment authentication", () => {
 });
 
 function layerRelayUnlinkTest(input?: {
+  readonly revokeSharedContext?: SharedContextLedger.SharedContextLedger["Service"]["revokeEnvironment"];
   readonly withTransaction?: RelayDb.RelayTransactions["Service"]["withTransaction"];
   readonly getForUser?: EnvironmentLinks.EnvironmentLinks["Service"]["getForUser"];
   readonly revokeForUser?: EnvironmentLinks.EnvironmentLinks["Service"]["revokeForUser"];
@@ -519,6 +529,9 @@ function layerRelayUnlinkTest(input?: {
   readonly removeSnapshot?: McpClientSnapshots.McpClientSnapshots["Service"]["removeUnlinked"];
 }) {
   return Layer.mergeAll(
+    Layer.mock(SharedContextLedger.SharedContextLedger, {
+      revokeEnvironment: input?.revokeSharedContext ?? (() => Effect.void),
+    }),
     Layer.mock(HookInbox.HookInbox, {
       clear: input?.clearInbox ?? (() => Effect.void),
     }),
@@ -548,6 +561,7 @@ function layerRelayUnlinkTest(input?: {
       EnvironmentCredentials.EnvironmentCredentials.of({
         create: () => Effect.die("unused create"),
         authenticate: () => Effect.die("unused authenticate"),
+        authenticateBound: () => Effect.die("unused authenticateBound"),
         revokeForEnvironmentPublicKey: input?.revokeCredential ?? (() => Effect.succeed(false)),
       }),
     ),
@@ -1167,6 +1181,7 @@ describe("relay environment unlink", () => {
         "prepare",
         "lookup",
         "transaction",
+        "shared-context",
         "link",
         "credential",
         "snapshot",
@@ -1175,6 +1190,10 @@ describe("relay environment unlink", () => {
     }).pipe(
       Effect.provide(
         layerRelayUnlinkTest({
+          revokeSharedContext: () =>
+            Effect.sync(() => {
+              calls.push("shared-context");
+            }),
           withTransaction: (effect) => {
             calls.push("transaction");
             return effect;
@@ -1365,6 +1384,7 @@ describe("relay environment unlink", () => {
           EnvironmentLinks.layer,
           EnvironmentCredentials.layer,
           McpClientSnapshots.layer.pipe(Layer.provide(DpopProofs.layer)),
+          SharedContextLedger.layer.pipe(Layer.provide(DistillQualifications.layer)),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
             prepareDeprovision: () => Effect.succeed(null),
             deprovision: () => Effect.succeed(true),
@@ -1421,6 +1441,7 @@ describe("relay MCP client snapshot routes", () => {
               HttpRouter.provideRequest(
                 Layer.mergeAll(
                   Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {}),
+                  Layer.mock(SharedContextLedger.SharedContextLedger, {}),
                   Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
                   Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
                   Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
@@ -1448,6 +1469,7 @@ describe("relay MCP client snapshot routes", () => {
             Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
             Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
             Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
+            Layer.mock(SharedContextLedger.SharedContextLedger, {}),
             Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
             Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
             Layer.mock(Devices.Devices, {}),

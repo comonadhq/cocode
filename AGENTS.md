@@ -172,6 +172,20 @@ Most code changes do not need an internal documentation change. Agents can read 
 - Track active maintainer work in the GitHub issue or project item that owns it. External proposals follow `CONTRIBUTING.md`.
 - A merged PR is the implementation record. Close or update its tracking item when the work lands; do not preserve a second checklist in the repository.
 
+## Agent skills
+
+### Issue tracker
+
+Tracker work uses GitHub Issues in `vahaah/cocode`. Read `docs/agents/issue-tracker.md` before ticket, spec, or Wayfinder operations.
+
+### Triage labels
+
+Triage uses the default astack label names. Read `docs/agents/triage-labels.md` before assigning a triage role.
+
+### Domain docs
+
+Domain documents use one shared glossary and central ADRs. Read `docs/agents/domain.md` before domain exploration.
+
 ## How it works
 
 Clients send typed WebSocket requests. The server turns them into _commands_. The _orchestrator_ (`apps/server/src/orchestration-v2/Orchestrator.ts`) serializes commands and decides _events_ without doing any I/O. The _event sink_ commits those events, the _projections_ the UI reads, the _command receipt_, and _outbox_ effects in one transaction. The _effect worker_ then runs the effects, such as starting a provider turn or capturing a checkpoint, and feeds results back as commands. Provider CLIs run as subprocesses; per-provider _adapters_ translate their native protocols into orchestration events. Each turn ends with a _checkpoint_, a hidden git ref, so the app can diff and restore.

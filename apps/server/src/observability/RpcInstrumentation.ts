@@ -214,6 +214,12 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
   [WS_METHODS.mcpClientsList]: "auth",
+  [WS_METHODS.sharedContextStatus]: "sharedContext",
+  [WS_METHODS.sharedContextPreviewImport]: "sharedContext",
+  [WS_METHODS.sharedContextPreviewText]: "sharedContext",
+  [WS_METHODS.sharedContextEnqueueImport]: "sharedContext",
+  [WS_METHODS.sharedContextLocalDeletionEffect]: "sharedContext",
+  [WS_METHODS.sharedContextRemoveHeldPartition]: "sharedContext",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

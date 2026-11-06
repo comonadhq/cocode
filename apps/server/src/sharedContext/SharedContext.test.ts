@@ -1,0 +1,1031 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ThreadId,
+  ProviderInstanceId,
+  OrchestrationV2AppThread,
+  OrchestrationV2ProviderThread,
+  ThreadGuestShare,
+} from "@cocode/contracts";
+import {
+  AccountId,
+  AccountRevision,
+  BindingId,
+  BindingView,
+  ChangeId,
+  HydratedEntity,
+  SyncEpoch,
+  PublicationEnvelope,
+  PublicationReceipt,
+  UserControlCommand,
+  ProviderRootId,
+  SourceUnitManifest,
+  RecordId,
+  RecordRevision,
+  DistillProfile,
+  DistillOffer,
+} from "@cocode/contracts/sharedContext";
+import * as Distill from "@cocode/provider-core/server/distill";
+import { REQUIRED_DISTILL_RESTRICTIONS } from "@cocode/shared/sharedContext/routine";
+import { entityKey } from "./sync.ts";
+import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Crypto from "effect/Crypto";
+import * as Hex from "effect/encoding/Hex";
+import * as Result from "effect/Result";
+import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { McpServer, McpSchema } from "effect/ai";
+
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as Service from "./SharedContext.ts";
+import * as Relay from "./SharedContextRelayClient.ts";
+import * as Store from "./SharedContextStore.ts";
+import * as Scanner from "./imports/ProviderArtifactScanner.ts";
+import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import { RetrievalOutcome } from "../mcp/toolkits/sharedContext/tools.ts";
+import * as DistillRunner from "./DistillRunner.ts";
+
+const accountId = AccountId.make("service-account");
+const bindingId = BindingId.make("service-binding");
+const environmentId = EnvironmentId.make("service-environment");
+const projectId = ProjectId.make("service-project");
+const threadId = ThreadId.make("service-thread");
+const revision = Schema.decodeSync(AccountRevision);
+const recordRevision = Schema.decodeSync(RecordRevision);
+const decodeDistillProfile = Schema.decodeSync(DistillProfile);
+const decodeDistillOffer = Schema.decodeSync(DistillOffer);
+const epoch = Schema.decodeSync(SyncEpoch)(1);
+const entity = Schema.decodeUnknownSync(HydratedEntity);
+const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
+const decodeRetrieval = Schema.decodeUnknownEffect(RetrievalOutcome);
+const decodeCommand = Schema.decodeSync(UserControlCommand);
+const decodeReceipt = Schema.decodeSync(PublicationReceipt);
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "shared-context", version: "1" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "shared-context", version: "1" },
+  },
+  getClient: Effect.die("Unused test client"),
+});
+const binding = Schema.decodeUnknownSync(BindingView)({
+  accountId,
+  environmentId,
+  bindingId,
+  enabled: true,
+  epoch,
+  head: 2,
+  headChangeId: "service-change-2",
+});
+const stamp = Schema.decodeSync(Relay.RelayConnectionStamp)("a".repeat(64));
+const time = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+const guestShare = Schema.decodeSync(ThreadGuestShare)({
+  id: "guest-share",
+  host: "fixture.example.test",
+  createdAt: "2026-01-01T00:00:00Z",
+  expiresAt: "9999-01-01T00:00:00Z",
+  guestName: null,
+  messages: [],
+});
+const localThread = Schema.decodeUnknownSync(OrchestrationV2AppThread)({
+  id: threadId,
+  projectId,
+  title: "Service thread",
+  createdBy: "user",
+  creationSource: "web",
+  providerInstanceId: "codex",
+  modelSelection: { instanceId: "codex", model: "fixture" },
+  runtimeMode: "auto",
+  interactionMode: "default",
+  branch: null,
+  worktreePath: null,
+  activeProviderThreadId: "service-provider-thread",
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+  forkedFrom: null,
+  createdAt: time,
+  updatedAt: time,
+  archivedAt: null,
+  settledOverride: null,
+  settledAt: null,
+  lastVisitedAt: null,
+  deletedAt: null,
+});
+const providerThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread)({
+  id: "service-provider-thread",
+  driver: "codex",
+  providerInstanceId: "codex",
+  providerSessionId: "service-provider-session",
+  appThreadId: threadId,
+  ownerNodeId: null,
+  nativeThreadRef: null,
+  nativeConversationHeadRef: null,
+  status: "active",
+  firstRunOrdinal: null,
+  lastRunOrdinal: null,
+  handoffIds: [],
+  forkedFrom: null,
+  createdAt: time,
+  updatedAt: time,
+});
+const projection = {
+  thread: localThread,
+  providerThreads: [providerThread],
+  providerSessions: [],
+  runs: [],
+  attempts: [],
+  nodes: [],
+  subagents: [],
+  providerTurns: [],
+  runtimeRequests: [],
+  messages: [],
+  plans: [],
+  turnItems: [],
+  checkpointScopes: [],
+  checkpoints: [],
+  contextHandoffs: [],
+  contextTransfers: [],
+  visibleTurnItems: [],
+  updatedAt: time,
+};
+const serviceLayer = (
+  lookup: Effect.Effect<BindingView, Relay.SharedContextRelayCallError>,
+  readProjection = Effect.succeed(projection),
+  publish?: Relay.SharedContextRelayClient["Service"]["publish"],
+) =>
+  Service.layer.pipe(
+    Layer.provideMerge(
+      Layer.mock(Relay.SharedContextRelayClient)({
+        connection: Effect.succeed(stamp),
+        binding: lookup,
+        ...(publish === undefined ? {} : { publish }),
+        pull: (request) =>
+          Effect.succeed({
+            _tag: "changes",
+            epoch,
+            through: request.cursor?.revision ?? binding.head,
+            throughChangeId: request.cursor?.changeId ?? binding.headChangeId,
+            head: request.cursor?.revision ?? binding.head,
+            headChangeId: request.cursor?.changeId ?? binding.headChangeId,
+            entries: [],
+          }),
+      }),
+    ),
+    Layer.provideMerge(Store.layer),
+    Layer.provide(Scanner.layer),
+    Layer.provide(
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadProjection: () => readProjection }),
+    ),
+    Layer.provideMerge(
+      Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
+    ),
+    Layer.provideMerge(Sqlite.layerMemory),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+const initialize = Effect.gen(function* () {
+  const store = yield* Store.SharedContextStore;
+  yield* store.writePartitions([
+    {
+      kind: "active",
+      accountId,
+      bindingId,
+      epoch,
+      cursor: null,
+      lastChangeId: null,
+      mode: "snapshot-needed",
+    },
+  ]);
+  const entities = [
+    entity({
+      _tag: "controls",
+      controls: {
+        capturePaused: false,
+        captureChangedAt: 1,
+        routine: {
+          enabled: false,
+          schedule: { localTime: "02:00", timeZone: "UTC" },
+          profile: null,
+          changedAt: 1,
+        },
+        exposures: [],
+        providerRoots: [],
+      },
+    }),
+    entity({
+      _tag: "link",
+      link: {
+        environmentId,
+        localProjectId: projectId,
+        sharedProjectId: "service-shared-project",
+        generation: 1,
+        state: "active",
+        captureEnabled: true,
+        captureChangedAt: 1,
+      },
+    }),
+    entity({
+      _tag: "record",
+      record: {
+        recordId: "service-correction",
+        revision: 1,
+        changedAt: 2,
+        author: { _tag: "user", accountId },
+        body: {
+          _tag: "correction",
+          scope: { _tag: "project", sharedProjectId: "service-shared-project" },
+          statement: "Use pnpm for this project.",
+          supersedes: null,
+        },
+      },
+    }),
+  ];
+  yield* store.applySyncPage({
+    accountId,
+    bindingId,
+    through: { epoch, revision: revision(2), changeId: ChangeId.make("service-change-2") },
+    mode: "current",
+    replaceSnapshot: false,
+    entities: entities.map((value) => ({
+      key:
+        value._tag === "record"
+          ? entityKey({ _tag: "record", recordId: value.record.recordId })
+          : value._tag === "link"
+            ? entityKey({ _tag: "link", environmentId, localProjectId: projectId })
+            : entityKey({ _tag: "controls" }),
+      changedAt: revision(2),
+      entity: value,
+    })),
+  });
+  return store;
+});
+const request: Service.TurnContextRequest = {
+  threadId,
+  projectId,
+  driver: ProviderDriverKind.make("codex"),
+  turnKind: "ordinary",
+  audience: { kind: "private-thread", threadId },
+  branch: null,
+  explicitWorkScope: null,
+  envelope: { frame: (body) => `<shared-context>\n${body}\n</shared-context>` },
+  maxBytes: 8_000,
+};
+
+it.effect(
+  "prepares the current brief and records delivery only after provider acceptance [control:sc-brief-service-delivery] [control:sc-refresh-service-receipt]",
+  () => {
+    let bindingChecks = 0;
+    const lookup = Effect.sync(() => {
+      bindingChecks += 1;
+      return binding;
+    });
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const selected = yield* service.prepareTurnContext(request);
+      expect(selected.kind).toBe("deliver");
+      if (selected.kind !== "deliver") return;
+      expect(selected.text).toContain(
+        `<cocode-shared-context-receipt delivery-id="${selected.deliveryId}">`,
+      );
+      expect(new TextEncoder().encode(selected.text).length).toBeLessThanOrEqual(request.maxBytes);
+      expect(selected.text).toContain("Use pnpm for this project.");
+      expect(selected.delivered).toEqual([
+        { kind: "record", ref: { recordId: "service-correction", revision: 1 } },
+      ]);
+      expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("selected");
+      yield* service.recordDelivery({ kind: "send-refused", deliveryId: selected.deliveryId });
+      expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("pending");
+      const retry = yield* service.prepareTurnContext(request);
+      expect(retry.kind).toBe("deliver");
+      if (retry.kind !== "deliver") return;
+      yield* service.recordDelivery({ kind: "sent", deliveryId: retry.deliveryId });
+      expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("delivered");
+      expect(yield* service.prepareTurnContext(request)).toEqual({
+        kind: "none",
+        reason: "already-delivered",
+      });
+      const switched = yield* service.prepareTurnContext({
+        ...request,
+        driver: ProviderDriverKind.make("claudeAgent"),
+      });
+      expect(switched.kind).toBe("deliver");
+      expect(bindingChecks).toBe(4);
+      for (const driver of ["fx", "muse", "pi", "acpRegistry"]) {
+        expect(
+          yield* service.prepareTurnContext({
+            ...request,
+            driver: ProviderDriverKind.make(driver),
+          }),
+        ).toMatchObject({ kind: "unavailable", reason: "provider-unsupported" });
+      }
+    }).pipe(Effect.provide(serviceLayer(lookup)));
+  },
+);
+
+it.effect(
+  "reselects deferred data and permits stale cache only after transport failure [control:sc-revalidate-deferred] [control:sc-offline-stale-cache] [control:sc-switch-delivery-gates]",
+  () => {
+    let currentBinding = binding;
+    let failure: Relay.RelayCallFailure | null = null;
+    const lookup = Effect.suspend(() =>
+      failure === null
+        ? Effect.succeed(currentBinding)
+        : Effect.fail(new Relay.SharedContextRelayCallError({ operation: "binding", failure })),
+    );
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const deferred = yield* service.prepareTurnContext({
+        ...request,
+        turnKind: "native-command",
+      });
+      expect(deferred.kind).toBe("defer");
+      expect((yield* store.readDelivery({ accountId, threadId }))?.delivered).toEqual([]);
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        replaceSnapshot: false,
+        mode: "current",
+        entities: [
+          {
+            key: entityKey({ _tag: "record", recordId: RecordId.make("service-correction") }),
+            changedAt: revision(3),
+            entity: entity({
+              _tag: "tombstone",
+              ref: { _tag: "record", recordId: "service-correction" },
+              changedAt: 3,
+            }),
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(3),
+        headChangeId: ChangeId.make("service-change-3"),
+      };
+      const refreshed = yield* service.prepareTurnContext(request);
+      expect(refreshed.kind).toBe("deliver");
+      if (refreshed.kind !== "deliver") return;
+      expect(refreshed.delivered).toEqual([]);
+      expect(refreshed.text.includes("Use pnpm for this project.")).toBe(false);
+      failure = "relay-unreachable";
+      const offline = yield* service.prepareTurnContext(request);
+      expect(offline.kind).toBe("deliver");
+      if (offline.kind !== "deliver") return;
+      expect(offline.text).toContain(
+        '"kind":"stale","reason":"relay-unreachable","lastSyncedRevision":3',
+      );
+      failure = "authority-revoked";
+      expect(yield* service.prepareTurnContext(request)).toMatchObject({
+        kind: "unavailable",
+        reason: "partition-held",
+      });
+      failure = "relay-unreachable";
+      expect(yield* service.prepareTurnContext(request)).toMatchObject({
+        kind: "unavailable",
+        reason: "partition-held",
+      });
+      expect(yield* store.readPartitions).toEqual([{ kind: "held", accountId, reason: "revoked" }]);
+    }).pipe(Effect.provide(serviceLayer(lookup)));
+  },
+);
+
+it.effect(
+  "reports queue holds and retained history before explicit held-account cleanup [control:sc-controls-queue-retention-state]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const crypto = yield* Crypto.Crypto;
+      const body = maskCredentials("Visible local work.", { detectors: [], marks: [] });
+      const bytes = new TextEncoder().encode(body.text);
+      const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+      yield* store.commitCapture({
+        throughSequence: null,
+        gaps: [],
+        units: [
+          {
+            accountId,
+            body,
+            manifest: manifest({
+              sourceUnitId: "service-captured-unit",
+              sharedProjectId: "service-shared-project",
+              streamKey: "service-capture-stream",
+              range: { first: 0, last: 0 },
+              origin: {
+                _tag: "capture",
+                environmentId,
+                bindingId,
+                localProjectId: projectId,
+                threadId,
+                linkGeneration: 1,
+                policyRevision: 2,
+              },
+              sourceClass: "owner-input",
+              gaps: [],
+              masking: body.ranges,
+              byteLength: bytes.length,
+              contentDigest: digest,
+              chunks: [{ index: 0, digest, byteLength: bytes.length }],
+            }),
+          },
+        ],
+      });
+      expect(yield* service.status({ projectId })).toEqual({
+        projectId,
+        localProjects: [],
+        distillOffers: [],
+        availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 2 },
+        link: { kind: "linked", sharedProjectId: "service-shared-project", captureEnabled: true },
+        uploads: { pending: 1, held: [], rejected: 0 },
+      });
+      yield* store.settleUploads({
+        accountId,
+        results: [
+          { itemId: "service-captured-unit", result: { _tag: "held", reason: "capacity" } },
+        ],
+      });
+      expect((yield* service.status({ projectId })).uploads).toEqual({
+        pending: 0,
+        held: [{ reason: "capacity", count: 1 }],
+        rejected: 0,
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "shared-history-retained",
+        projects: [{ sharedProjectId: "service-shared-project", sourceUnits: 1 }],
+        deletionControl: "account-controls",
+      });
+      expect(yield* service.localDeletionEffect({ kind: "project", projectId })).toEqual({
+        kind: "shared-history-retained",
+        projects: [{ sharedProjectId: "service-shared-project", sourceUnits: 1 }],
+        deletionControl: "account-controls",
+      });
+      const activeRemoval = yield* Effect.result(service.removeHeldPartition({ accountId }));
+      expect(Result.isFailure(activeRemoval)).toBe(true);
+      yield* store.writePartitions([{ kind: "held", accountId, reason: "revoked" }]);
+      yield* service.removeHeldPartition({ accountId });
+      expect(yield* store.readPartitions).toEqual([]);
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+      });
+    }).pipe(Effect.provide(serviceLayer(Effect.succeed(binding)))),
+);
+
+it.effect(
+  "imports only the immutable reviewed view with bounded masked preview pages [control:sc-scanreplay-service-selection]",
+  () => {
+    let currentBinding = binding;
+    const rootId = ProviderRootId.make("service-root");
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-preview-" });
+      const filename = path.join(directory, "MEMORY.md");
+      const original = `VisibleA\npassword=secret\n${"x".repeat(2_000)}é🧠\n`;
+      yield* fs.writeFileString(filename, original);
+      const before = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      if (before === null)
+        return yield* new Service.SharedContextStoreError({
+          operation: "fixture",
+          cause: "Expected current controls",
+        });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(3),
+            entity: entity({
+              _tag: "controls",
+              controls: {
+                ...before.controls,
+                providerRoots: [
+                  {
+                    rootId,
+                    environmentId,
+                    kind: "configured",
+                    canonicalPath: directory,
+                    originLabel: "Reviewed memories",
+                    layout: "markdown",
+                    markdownKind: "memory",
+                    state: "active",
+                  },
+                ],
+              },
+            }),
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(3),
+        headChangeId: ChangeId.make("service-change-3"),
+      };
+      const preview = yield* service.previewImport({ rootId, projectId });
+      expect(preview).toMatchObject({ kind: "preview" });
+      if (preview.kind !== "preview") return;
+      const entry = preview.entries[0];
+      expect(entry?.reviewedMaskedText.startsWith("VisibleA\npassword=******\n")).toBe(true);
+      expect(entry?.textComplete).toBe(false);
+      expect(entry?.nextTextOffset).toBe(1_024);
+      expect(new TextEncoder().encode(entry?.reviewedMaskedText).length).toBeLessThanOrEqual(1_024);
+      if (entry === undefined) return;
+      yield* fs.writeFileString(filename, "ReplacementB must never upload\n");
+      const page = yield* service.previewText({
+        previewId: preview.previewId,
+        artifactKey: entry.artifact.artifactKey,
+        offset: 18,
+        maxBytes: 4,
+      });
+      expect(page).toEqual({
+        kind: "text",
+        previewId: preview.previewId,
+        artifactKey: entry.artifact.artifactKey,
+        fingerprint: entry.fingerprint,
+        offsetUnit: "masked-utf8-bytes",
+        offset: 18,
+        nextOffset: 22,
+        maskedText: "****",
+        maskedByteLength: new TextEncoder().encode(original).length,
+      });
+      const grant = entity({
+        _tag: "import-grant",
+        grant: {
+          importGrantId: "service-import-grant",
+          environmentId,
+          bindingId,
+          previewId: preview.previewId,
+          rootId,
+          sharedProjectId: entry.sharedProjectId,
+          selections: [
+            {
+              artifactKey: entry.artifact.artifactKey,
+              revision: entry.artifact.revision,
+              fingerprint: entry.fingerprint,
+              ranges: [{ first: 0, last: 2 }],
+              sourceKind: "memory",
+            },
+          ],
+          generation: entry.generation,
+          state: "authorized",
+          grantedBy: accountId,
+        },
+      });
+      if (grant._tag !== "import-grant") return;
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(4), changeId: ChangeId.make("service-change-4") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "import-grant", importGrantId: grant.grant.importGrantId }),
+            changedAt: revision(4),
+            entity: grant,
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(4),
+        headChangeId: ChangeId.make("service-change-4"),
+      };
+      expect(
+        yield* service.enqueueImport({
+          previewId: preview.previewId,
+          importGrantId: grant.grant.importGrantId,
+        }),
+      ).toEqual({ kind: "queued", units: 1 });
+      expect(
+        yield* service.enqueueImport({
+          previewId: preview.previewId,
+          importGrantId: grant.grant.importGrantId,
+        }),
+      ).toEqual({ kind: "queued", units: 1 });
+      const queued = yield* store.pendingUploads({ accountId, limit: 10 });
+      expect(queued).toHaveLength(1);
+      expect(
+        new TextDecoder().decode(
+          Uint8Array.from(
+            queued.flatMap((unit) => unit.chunks.flatMap((chunk) => [...chunk.bytes])),
+          ),
+        ),
+      ).toBe(original.replace("password=secret", "password=******"));
+      expect(queued[0]?.manifest.origin).toMatchObject({
+        _tag: "import",
+        artifactRevision: entry.fingerprint,
+        sourceFingerprint: entry.fingerprint,
+        importGeneration: entry.generation,
+      });
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
+  "stores agent controls only as user-decision proposals and refuses an undurable offline queue [control:sc-useronly-agent-proposes]",
+  () => {
+    let online = true;
+    const envelopes: PublicationEnvelope[] = [];
+    const command = decodeCommand({
+      _tag: "delete-scope",
+      scope: { _tag: "shared-project", sharedProjectId: "service-shared-project" },
+      previewDigest: "b".repeat(64),
+    });
+    const receipt = decodeReceipt({
+      accountRevision: 3,
+      replayed: false,
+      items: [
+        {
+          index: 0,
+          result: {
+            _tag: "proposal",
+            ref: { _tag: "control-request", requestId: "pending-control" },
+          },
+        },
+      ],
+    });
+    const lookup = Effect.suspend(() =>
+      online
+        ? Effect.succeed(binding)
+        : Effect.fail(
+            new Relay.SharedContextRelayCallError({
+              operation: "binding",
+              failure: "relay-unreachable",
+            }),
+          ),
+    );
+    const scope: McpInvocationScope = {
+      environmentId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "proposal-mcp",
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: "service-provider-session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    };
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const before = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      expect(yield* service.propose(scope, command)).toEqual({
+        kind: "pending-user-decision",
+        requestId: "pending-control",
+      });
+      expect(envelopes.map((entry) => entry.batch)).toEqual([
+        {
+          _tag: "propose-control",
+          proposer: { _tag: "thread-agent", threadId, driver: "codex" },
+          command,
+        },
+      ]);
+      expect((yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))?.records).toEqual(
+        before?.records,
+      );
+      online = false;
+      expect(yield* service.propose(scope, command)).toEqual({
+        kind: "unavailable",
+        reason: "relay-unreachable",
+      });
+      expect(envelopes).toHaveLength(1);
+    }).pipe(
+      Effect.provide(
+        serviceLayer(lookup, Effect.succeed(projection), (envelope) =>
+          Effect.sync(() => {
+            envelopes.push(envelope);
+            return receipt;
+          }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "serves only the authenticated local thread and blocks unapproved guest exposure [control:sc-audience-callers] [control:sc-exposed-retrieval]",
+  () => {
+    let checks = 0;
+    let shared = false;
+    let archived = false;
+    const lookup = Effect.sync(() => {
+      checks += 1;
+      return binding;
+    });
+    const readProjection = Effect.sync(() => ({
+      ...projection,
+      thread: archived
+        ? { ...localThread, archivedAt: time }
+        : shared
+          ? {
+              ...localThread,
+              guestShare,
+            }
+          : localThread,
+    }));
+    const scope: McpInvocationScope = {
+      environmentId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "service-mcp",
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: "service-provider-session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    };
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const query = { kind: "search", text: "pnpm", limit: 2 } as const;
+      const client = {
+        sessionId: "external-session",
+        label: "External",
+        access: "read-only",
+      } as const;
+      const server = yield* McpServer.McpServer;
+      const external = yield* server
+        .callTool({ name: "cocode_shared_context_retrieve", arguments: { query } })
+        .pipe(
+          Effect.provideService(McpInvocationContext, { ...scope, client }),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        );
+      expect(yield* decodeRetrieval(external.structuredContent)).toEqual({
+        kind: "unavailable-for-caller",
+        reason: "external-client",
+      });
+      expect(
+        yield* service.retrieve({ ...scope, client: { ...client, linked: true } }, query),
+      ).toEqual({ kind: "unavailable-for-caller", reason: "peer-link" });
+      expect(
+        yield* service.retrieve(
+          {
+            ...scope,
+            thread: {
+              threadId,
+              providerSessionId: "wrong-session",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+          },
+          query,
+        ),
+      ).toEqual({ kind: "unavailable-for-caller", reason: "no-thread" });
+      expect(checks).toBe(0);
+      const result = yield* service.retrieve(scope, query);
+      expect(result.kind).toBe("results");
+      if (result.kind !== "results") return;
+      expect(result.text).toContain("Use pnpm for this project.");
+      expect(result.delivered).toEqual([
+        { kind: "record", ref: { recordId: "service-correction", revision: 1 } },
+      ]);
+      const receipt = yield* store.readDelivery({ accountId, threadId });
+      expect(receipt?.delivered).toEqual(result.delivered);
+      expect(result.text).toContain(
+        `<cocode-shared-context-receipt delivery-id="${receipt?.deliveryId}">`,
+      );
+      shared = true;
+      expect(yield* service.retrieve(scope, query)).toEqual({
+        kind: "context-unavailable",
+        reason: "exposure-off",
+      });
+      archived = true;
+      expect(yield* service.retrieve(scope, query)).toEqual({
+        kind: "unavailable-for-caller",
+        reason: "no-thread",
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerSharedContextToolkit.pipe(
+          Layer.provideMerge(serviceLayer(lookup, readProjection)),
+          Layer.provideMerge(McpServer.McpServer.layer),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "uses the user's checkout selection for turns and retrieval without merging ambiguous work [control:sc-workscope-service-selection]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const cache = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      if (cache === null) throw new Error("Expected current cache");
+      const scopes = ["work-a", "work-b"].map((id) =>
+        entity({
+          _tag: "record",
+          record: {
+            recordId: id,
+            revision: 1,
+            changedAt: 2,
+            author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+            body: {
+              _tag: "working-snapshot",
+              workScope: {
+                workScopeId: id,
+                sharedProjectId: "service-shared-project",
+                environmentId,
+                threadId: null,
+                branch: "main",
+                label: id,
+              },
+              summary: `Snapshot ${id}`,
+              covers: [],
+              gaps: [],
+              acceptedPlan: null,
+            },
+          },
+        }),
+      );
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(2), changeId: currentBinding.headChangeId },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: scopes.map((value) => {
+          if (value._tag !== "record") throw new Error("Expected work snapshot fixture");
+          return {
+            key: entityKey({ _tag: "record", recordId: value.record.recordId }),
+            changedAt: revision(2),
+            entity: value,
+          };
+        }),
+      });
+      const ordinary = { ...request, branch: "main" };
+      const ambiguous = yield* service.prepareTurnContext(ordinary);
+      if (ambiguous.kind !== "deliver") throw new Error("Expected project context");
+      expect(ambiguous.text).toContain("ambiguous-branch");
+      expect(ambiguous.delivered).toEqual([
+        { kind: "record", ref: { recordId: "service-correction", revision: 1 } },
+      ]);
+      const change = Effect.fn("SharedContextSelectionTest.change")(function* (
+        next: number,
+        workScopeId: string | null,
+        generation = 1,
+      ) {
+        const changeId = ChangeId.make(`service-change-${next}`);
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: revision(next), changeId },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(next),
+              entity: entity({
+                _tag: "controls",
+                controls: {
+                  ...cache.controls,
+                  workScopeSelections: [
+                    {
+                      environmentId,
+                      localProjectId: projectId,
+                      sharedProjectId: "service-shared-project",
+                      linkGeneration: generation,
+                      workScopeId,
+                      changedAt: next,
+                    },
+                  ],
+                },
+              }),
+            },
+          ],
+        });
+        currentBinding = { ...binding, head: revision(next), headChangeId: changeId };
+      });
+      yield* change(3, "work-b");
+      const chosen = yield* service.prepareTurnContext(ordinary);
+      if (chosen.kind !== "deliver") throw new Error("Expected selected work context");
+      expect(chosen.text).toContain('"via":"explicit"');
+      expect(chosen.text).toContain("Snapshot work-b");
+      expect(chosen.text).not.toContain("Snapshot work-a");
+      const scope: McpInvocationScope = {
+        environmentId,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+        requestNamespace: "work-selection",
+        client: undefined,
+        thread: {
+          threadId,
+          providerSessionId: "service-provider-session",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const result = yield* service.retrieve(scope, {
+        kind: "record",
+        ref: { recordId: RecordId.make("work-b"), revision: recordRevision(1) },
+      });
+      expect(result.kind).toBe("results");
+      if (result.kind === "results") expect(result.text).toContain("Snapshot work-b");
+      yield* change(4, null);
+      const cleared = yield* service.prepareTurnContext(ordinary);
+      if (cleared.kind !== "deliver") throw new Error("Expected project-only context after clear");
+      expect(cleared.text).toContain("ambiguous-branch");
+      expect(cleared.delivered).toEqual(ambiguous.delivered);
+      yield* change(5, "work-b", 2);
+      const stale = yield* service.prepareTurnContext(ordinary);
+      if (stale.kind !== "deliver") throw new Error("Expected project-only context after relink");
+      expect(stale.delivered).toEqual(ambiguous.delivered);
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
+  "[control:sc-schedule-status-discovery] offers a qualified runner while the account has no selected profile",
+  () => {
+    const profile = decodeDistillProfile({
+      driver: "pi",
+      model: "cocode-local/discovery-fixture",
+      qualification: { catalogEntry: "synthetic:discovery", evidenceDigest: "a".repeat(64) },
+      bounds: {
+        maxInputBytes: 65_536,
+        maxOutputBytes: 16_384,
+        timeoutMs: 120_000,
+        maxParallel: 1,
+        maxInputsPerRun: 32,
+      },
+    });
+    if (profile.qualification === null) throw new Error("Fixture qualification is required");
+    const offer = decodeDistillOffer({
+      ...profile,
+      qualification: profile.qualification,
+      enforced: REQUIRED_DISTILL_RESTRICTIONS,
+    });
+    const runnerLayer = DistillRunner.layerWithDrivers.pipe(
+      Layer.provide(
+        Layer.succeed(Distill.DistillDrivers, {
+          resolve: (key) =>
+            key === "pi"
+              ? {
+                  kind: "available",
+                  driver: {
+                    enforced: new Set(REQUIRED_DISTILL_RESTRICTIONS),
+                    bounds: profile.bounds,
+                    availableModels: Effect.succeed(new Set([profile.model])),
+                    run: () => Effect.die("Status cannot generate"),
+                  },
+                }
+              : { kind: "unsupported", reason: "restriction-unverifiable" },
+          qualifications: [
+            {
+              ...profile.qualification,
+              driver: profile.driver,
+              model: profile.model,
+              bounds: profile.bounds,
+              evidenceKind: "synthetic-test",
+            },
+          ],
+          executionContext: "test",
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      expect((yield* service.status({ projectId })).distillOffers).toEqual([offer]);
+      expect(
+        (yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))?.controls.routine
+          .profile,
+      ).toBeNull();
+    }).pipe(
+      Effect.provide(
+        serviceLayer(Effect.succeed(binding)).pipe(
+          Layer.provide(runnerLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  },
+);
