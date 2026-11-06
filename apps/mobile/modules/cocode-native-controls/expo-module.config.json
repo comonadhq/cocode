@@ -4,7 +4,8 @@
     "modules": ["CoCodeNativeControlsModule", "CoCodeKeyboardCommandsModule"],
     "appDelegateSubscribers": [
       "CoCodeWorkspaceOrientationSubscriber",
-      "CoCodeMenuDismissTouchGateSubscriber"
+      "CoCodeMenuDismissTouchGateSubscriber",
+      "CoCodeBackgroundGraceSubscriber"
     ]
   },
   "android": {

@@ -1,4 +1,4 @@
-import { isWorkspaceImagePreviewPath } from "@cocode/shared/filePreview";
+import { isWorkspaceImagePreviewPath } from "@cocode/shared/mediaPreview";
 import { COMPUTER_USE_TOOL_SOURCE, dynamicToolSurface } from "@cocode/shared/toolActivity";
 import type {
   ToolActivityIcon,

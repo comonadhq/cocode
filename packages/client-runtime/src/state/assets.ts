@@ -7,7 +7,7 @@ import {
   type ProjectCloneSnapshot,
   WS_METHODS,
 } from "@cocode/contracts";
-import { mediaMimeTypeFromExtension } from "@cocode/shared/filePreview";
+import { mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@cocode/shared/path";
 import {
   getProjectFaviconResourceKey,
@@ -257,7 +257,7 @@ export function createProjectFaviconUrlAtomFamily(input: {
     return Atom.make((get): string | null => {
       const result = get(image);
       if (isProjectFaviconFallbackUrl(get(resolvedUrl))) return null;
-      return Option.getOrElse(AsyncResult.value(result), () => cache.peek(target));
+      return AsyncResult.getOrElse(result, () => cache.peek(target));
     }).pipe(Atom.setIdleTTL(ASSET_URL_IDLE_TTL_MS));
   });
   return (target: ProjectFaviconTarget) =>

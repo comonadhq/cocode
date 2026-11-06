@@ -15,6 +15,14 @@ export const rpcRequestDuration = Metric.timer("cocode_rpc_request_duration", {
   description: "RPC request handling duration.",
 });
 
+export const orchestrationCommandsTotal = Metric.counter("cocode_orchestration_commands_total", {
+  description: "Total orchestration commands dispatched, by outcome.",
+});
+
+export const orchestrationCommandDuration = Metric.timer("cocode_orchestration_command_duration", {
+  description: "Orchestration command handling duration, excluding thread dispatch lock wait.",
+});
+
 export const orchestrationEffectClaimsTotal = Metric.counter(
   "cocode_orchestration_effect_claims_total",
   {
@@ -85,10 +93,6 @@ export const gitCommandDuration = Metric.timer("cocode_git_command_duration", {
 
 export const terminalSessionsTotal = Metric.counter("cocode_terminal_sessions_total", {
   description: "Total terminal sessions started.",
-});
-
-export const terminalRestartsTotal = Metric.counter("cocode_terminal_restarts_total", {
-  description: "Total terminal restart requests handled.",
 });
 
 export const webhookDeliveriesTotal = Metric.counter("cocode_webhook_deliveries_total", {
@@ -186,3 +190,14 @@ export const withMetrics: {
   ): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   <A, E, R>(effect: Effect.Effect<A, E, R>, options: WithMetricsOptions): Effect.Effect<A, E, R>;
 } = dual(2, withMetricsImpl);
+
+// Shaped as an `Effect.fn` combinator: the command is the instrumented function's argument.
+export const withCommandMetrics = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  command: { readonly type: string },
+): Effect.Effect<A, E, R> =>
+  withMetrics(effect, {
+    counter: orchestrationCommandsTotal,
+    timer: orchestrationCommandDuration,
+    attributes: { commandType: command.type },
+  });

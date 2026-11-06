@@ -77,7 +77,6 @@ describe("pi CoCode MCP injection", () => {
       "--extension",
       "/tmp/cache/pi-cocode-mcp-extension.ts",
     ]);
-    assert.isFalse(permissionOnly.hasCoCodeMcp);
     assert.isUndefined(permissionOnly.env[COCODE_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[COCODE_MCP_BEARER_ENV]);
     assert.equal(permissionOnly.env[COCODE_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
@@ -115,7 +114,6 @@ describe("pi CoCode MCP injection", () => {
       "--no-extensions",
       "--no-tools",
     ]);
-    assert.isFalse(launch.hasCoCodeMcp);
     assert.deepInclude(resolvePiLaunchArgs("--mode text"), {
       ok: false,
       message: "Pi launch argument '--mode' is controlled by CoCode and cannot be overridden.",

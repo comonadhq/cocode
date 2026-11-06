@@ -5,7 +5,7 @@ import {
 import {
   audioMimeTypeFromExtension,
   mediaMimeTypeFromExtension,
-} from "@cocode/shared/filePreview";
+} from "@cocode/shared/mediaPreview";
 import { splitFilePathPosition } from "@cocode/shared/fileLinks";
 import { parseMarkdownFileLink } from "@cocode/shared/markdownLinks";
 import {

@@ -19,7 +19,6 @@ import type {
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-  ThreadRunSummary,
   ThreadRuntimeSummary,
 } from "@cocode/client-runtime/state/shell";
 import type { ThreadCheckpointSummary } from "@cocode/client-runtime/state/thread-checkpoints";

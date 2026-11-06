@@ -29,6 +29,7 @@ line to add. Set `COCODE_CHANNEL=nightly` to install the nightly train, or
 | ------------------------------------------------ | ----------------------------------------------------------------------- |
 | Start the server and open the web app            | `cocode`                                                                    |
 | Start the server without a browser               | `cocode serve`                                                              |
+| Use it from your other devices                   | `cocode up` ([details](./remote-access.md))                                 |
 | Keep it running in the background (macOS, Linux) | `cocode service install` ([details](./background-service.md))               |
 | Move to the newest release                       | `cocode update`                                                             |
 | Reclaim database space                           | `cocode doctor` ([details](./background-service.md#reclaim-database-space)) |
@@ -65,22 +66,45 @@ update it with `git pull` and a rebuild.
 Download a release from [GitHub Releases](https://github.com/pingdotgg/cocode/releases),
 or use a package manager:
 
-| Platform           | Install                            |
-| ------------------ | ---------------------------------- |
-| Windows            | `winget install CoCodeTools.CoCode`    |
-| macOS              | `brew install --cask cocode`      |
-| Debian, Ubuntu     | `sudo apt install ./CoCode-*.deb` |
-| Arch Linux         | `yay -S cocode-bin`                |
-| Arch Linux nightly | `yay -S cocode-nightly-bin`        |
+| Platform           | Install                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| Windows            | `winget install CoCodeTools.CoCode`                              |
+| macOS              | `brew install --cask cocode`                                |
+| Debian, Ubuntu     | `sudo apt install ./CoCode-*.deb`                           |
+| Arch Linux         | `yay -S cocode-bin`                                          |
+| Arch Linux nightly | `yay -S cocode-nightly-bin`                                  |
+| Nix                | `nix profile add github:NixOS/nixpkgs/nixos-unstable#cocode` |
 
 The `.deb` updates itself like the other desktop builds. It asks for your
 password to install each update. If your desktop has no password prompt, the
 update fails. Download the new `.deb` and install it the same way.
 
+### Nix (nixpkgs)
+
+CoCode is maintained in [nixpkgs](https://github.com/NixOS/nixpkgs/tree/nixos-unstable/pkgs/by-name/cocode/cocode).
+The command above installs from `nixos-unstable` and requires Nix 2.30 or later with
+`nix-command` and `flakes` enabled. Launch the desktop app with `cocode-desktop`;
+the package also includes the `cocode` command.
+
+On NixOS, you can instead add the package to your system configuration, using
+a nixpkgs revision that includes `cocode`:
+
+```nix
+environment.systemPackages = [ pkgs.cocode ];
+```
+
+Apply the change with `sudo nixos-rebuild switch`. For Home Manager, add
+`pkgs.cocode` to `home.packages` and run `home-manager switch`.
+
+Update a profile installation with `nix profile upgrade cocode`. For NixOS or
+Home Manager, update your configuration's nixpkgs input or channel and rebuild.
+Nix manages both the desktop app and the bundled
+`cocode` command; use Nix to update them instead of the in-app updater or `cocode update`.
+
 ### The `cocode` command
 
 The desktop app includes the `cocode` command-line tool. To run it from any
-terminal, open **Settings → General → About** and choose **Install** next to
+terminal, open **Settings → About** and choose **Install** next to
 **cocode command**. On macOS and Linux it adds a `cocode` link to a folder on your
 `PATH`; on Windows it adds the app's command folder to your `PATH`. Open a new
 terminal afterwards. **Remove** takes it off again. If you already have `cocode`
@@ -88,7 +112,7 @@ from npm, it stays as it is.
 
 ### Windows Subsystem for Linux
 
-Choose a WSL distro in **Settings → Connections** to run agents and projects
+Choose a WSL distro in **Settings → Sharing & access** to run agents and projects
 there. Install the provider CLIs inside that distro. CoCode installs its own
 server runtime there automatically; the first launch after an app update can
 take longer.
@@ -114,7 +138,7 @@ Install CoCode from the
 The phone connects to a server on another machine. Follow
 [remote access](./remote-access.md) to link it through CoCode Connect or a pairing URL.
 
-Store links and QR codes are also available in **Settings → General → Mobile app**
+Store links and QR codes are also available in **Settings → About → Mobile app**
 on web and desktop. The store apps work with both stable and Nightly servers. Test builds are optional:
 
 - **iPhone and iPad:** TestFlight is invite-only.
@@ -144,6 +168,7 @@ computer.
 | Antigravity | Install and sign in with Google from CoCode's provider settings.                                                                                         |
 | Pi          | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
 | Muse Code   | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
+| fx          | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                        |
 
 Provider CLIs must be on the server's `PATH`. If CoCode cannot find one, set its
 **Binary path** in provider settings, especially when using a version manager.
@@ -172,8 +197,8 @@ their original values.
 
 For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 [Claude](./providers-claude.md), [OpenCode](./providers-opencode.md),
-[Antigravity](./providers-antigravity.md), [Pi](./providers-pi.md), and
-[Muse Code](./providers-muse.md).
+[Antigravity](./providers-antigravity.md), [Pi](./providers-pi.md),
+[Muse Code](./providers-muse.md), and [fx](./providers-fx.md).
 
 ## Next steps
 

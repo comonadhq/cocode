@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@cocode/contracts";
 import {
+  resolveCoCodeMcpSummaryAction,
   resolveCoCodeMcpToolDefinition,
   type CoCodeMcpToolDefinition,
   type CoCodeMcpToolSummaryAction,
@@ -17,7 +18,7 @@ import {
 import { classifyMarkdownImageSource } from "@cocode/client-runtime/markdown-images";
 import { resolveMediaSource } from "@cocode/client-runtime/media-source";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
-import { isWorkspaceImagePreviewPath } from "@cocode/shared/filePreview";
+import { isWorkspaceImagePreviewPath } from "@cocode/shared/mediaPreview";
 import { formatTokens } from "@cocode/shared/usageFormat";
 import { classifyToolActivity } from "@cocode/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@cocode/shared/toolOutput";
@@ -143,6 +144,16 @@ function workEntryToolName(
   return resolveCoCodeMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
+function workEntryToolInput(
+  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+): unknown {
+  const item = entry.structuredPayload;
+  const data = asRecord(entry.toolData);
+  return item?.type === "dynamic_tool"
+    ? item.input
+    : (data?.arguments ?? data?.input ?? data?.rawInput);
+}
+
 function workEntryToolOutput(
   entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
 ): unknown {
@@ -219,7 +230,10 @@ export function resolveWorkEntryToolPresentation(
   >,
   fallbackStatus?: "inProgress" | "completed",
 ) {
-  const definition = resolveCoCodeMcpToolDefinition(workEntryToolName(entry));
+  const definition = resolveCoCodeMcpToolDefinition(
+    workEntryToolName(entry),
+    workEntryToolInput(entry),
+  );
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
   return resolveCoCodeMcpToolPresentation(
     definition,
@@ -232,10 +246,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-function nonEmptyString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
@@ -268,9 +278,9 @@ function workEntryIndicatesToolFailureFromOutput(
   }
   const item = entry.structuredPayload;
   if (item?.type === "command_execution") {
-    if (item.outputIndicatesFailure || (item.exitCode !== undefined && item.exitCode !== 0)) {
-      return true;
-    }
+    // The exit code outranks text in the output or the command itself.
+    if (item.exitCode !== undefined) return item.exitCode !== 0;
+    if (item.outputIndicatesFailure) return true;
     if (item.output && toolOutputIndicatesFailure(item.output.slice(0, 32_768))) {
       return true;
     }
@@ -287,17 +297,6 @@ export function workEntryIndicatesToolFailure(entry: WorkLogPresentationEntry): 
 
 export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
   return workEntryIndicatesToolFailureFromOutput(entry, false);
-}
-
-export function workEntryIndicatesToolSuccess(entry: WorkLogPresentationEntry): boolean {
-  return (
-    workLogEntryIsToolLike(entry) &&
-    !workEntryIndicatesToolFailure(entry) &&
-    entry.tone !== "thinking" &&
-    entry.toolLifecycleStatus !== "idle" &&
-    entry.toolLifecycleStatus !== "inProgress" &&
-    entry.toolLifecycleStatus !== "stopped"
-  );
 }
 
 function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean {
@@ -458,16 +457,8 @@ function toolGroupActionLabel(action: ToolGroupAction, count: number): string {
 }
 
 function cocodeToolSummaryCall(entry: WorkLogPresentationEntry): CoCodeToolSummaryCall {
-  const item = entry.structuredPayload;
-  const data =
-    entry.toolData !== null && typeof entry.toolData === "object"
-      ? (entry.toolData as Record<string, unknown>)
-      : undefined;
   return {
-    input:
-      item?.type === "dynamic_tool"
-        ? item.input
-        : (data?.arguments ?? data?.input ?? data?.rawInput),
+    input: workEntryToolInput(entry),
     output: workEntryToolOutput(entry),
     outcome:
       entry.toolLifecycleStatus === "failed" ||
@@ -545,7 +536,10 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const cocodeAction = resolveCoCodeMcpToolDefinition(workEntryToolName(entry))?.summaryAction ?? null;
+    const cocodeAction = resolveCoCodeMcpSummaryAction(
+      workEntryToolName(entry),
+      cocodeToolSummaryCall(entry).input,
+    );
     if (entry.toolSource && cocodeAction === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;

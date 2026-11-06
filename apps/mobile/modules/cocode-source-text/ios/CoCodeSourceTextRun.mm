@@ -6,7 +6,7 @@
 
 using namespace facebook::react;
 
-@interface CoCodeSourceTextRun () <RCTT3SourceTextRunViewProtocol>
+@interface CoCodeSourceTextRun () <RCTCoCodeSourceTextRunViewProtocol>
 
 @end
 

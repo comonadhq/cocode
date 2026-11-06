@@ -1,7 +1,7 @@
 # CoCode Connect Relay
 
 > [!NOTE]
-> Sign in to CoCode Connect from the app under Settings > Connections.
+> Sign in to CoCode Connect from the app under Settings > Sharing & access.
 
 The relay is the hosted control plane for CoCode Connect. It helps clients discover and connect to
 remote environments, manages the cloud-side records needed for those connections, and delivers
@@ -160,6 +160,9 @@ The `production` GitHub environment must define these Actions secrets:
 - `CLERK_SECRET_KEY`
 - `APNS_PRIVATE_KEY`
 - `FCM_SERVICE_ACCOUNT` when Android push is enabled
+- `T3CHAT_LINK_SECRET`, optional, shared with CoCode Chat's `COCODE_LINK_SECRET`. Without it the
+  CoCode Chat account link is off. Local and preview stages can set `T3CHAT_URL` to point
+  at another CoCode Chat deployment; production uses `https://cocode.chat`.
 
 The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
 are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
