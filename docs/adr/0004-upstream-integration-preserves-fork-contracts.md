@@ -74,7 +74,7 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Eight branches state integration contracts.
+Nine branches state integration contracts.
 
 - Migrations: ids 77 to 84, four installed identities, and four upstream operations.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
@@ -84,6 +84,7 @@ Eight branches state integration contracts.
 - Context: four policy booleans and two preparation phases for an ordinary prompt.
 - Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
 - Tool schemas: two value shapes and independent optional, nullable, nested, and JSON fallback flags.
+- PR size: zero to two records, test membership, eleven boundary line counts, stream completion, process failure, and label publication.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -218,6 +219,34 @@ The branch represents optionality and nullability independently, including flat 
 It hides JSON encoding, arbitrary recursive schemas, and decoder implementation.
 The marked schema control compares the real advertised output and the decoder's nullable distinction.
 The branch makes no claim about model behavior.
+
+### D7. Review size uses complete counts from trusted code
+
+The size workflow consumes every Git numstat record without buffering the complete output.
+It waits for successful process completion before using the accumulated count.
+Mixed changes exclude test lines, and changes with only test lines use their full count.
+Process failure prevents label publication.
+
+[criterion:INT-PR-SIZE] Size labels use complete diff counts and retain mixed and test-only classification. Failed or partial Git output cannot publish a label.
+
+`sumNumstat` maps Git arguments to `Promise<number>` and rejects a failed process.
+It reads repository data through a child process.
+The pure `resolveSizeLabel` maps complete counts to a label name.
+Label publication then writes GitHub metadata.
+No new composition operator, functor, or monad is declared.
+
+`ReadAll` and `ReadNonTest` represent incremental accumulation.
+`FinishAll` and `FinishNonTest` require complete input before classification.
+`FailSize` represents process rejection, and `PublishSize` represents the selected label.
+The four size invariants compare prefixes, completion, failure, and the final result.
+The branch abstracts parsed row contributions and does not establish Git correctness or operating-system memory bounds.
+The marked control executes the embedded script with real subprocess output above the previous buffer limit.
+It also checks mixed changes, test-only changes, empty output, and failed output before any label API call.
+
+The `pull_request_target` job executes the base workflow and reads PR commits only as passive Git data.
+It does not install or execute PR code.
+A workflow repair in a PR takes effect only after the default branch receives it.
+This trust boundary remains unchanged.
 
 ## Alternatives considered
 

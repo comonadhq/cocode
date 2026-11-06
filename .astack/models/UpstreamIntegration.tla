@@ -16,8 +16,9 @@ Selection == INSTANCE IntegrationSelection WITH state <- state
 Context == INSTANCE IntegrationContext WITH state <- state
 Devices == INSTANCE IntegrationDeviceDiscovery WITH state <- state
 ToolSchema == INSTANCE IntegrationToolSchema WITH state <- state
+PrSize == INSTANCE IntegrationPrSize WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -33,6 +34,7 @@ Init == branch \in Branches
              [] branch = "context" -> Context!Init
              [] branch = "devices" -> Devices!Init
              [] branch = "toolSchema" -> ToolSchema!Init
+             [] branch = "prSize" -> PrSize!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -48,6 +50,7 @@ Next == UNCHANGED branch
              [] branch = "context" -> Context!Next
              [] branch = "devices" -> Devices!Next
              [] branch = "toolSchema" -> ToolSchema!Next
+             [] branch = "prSize" -> PrSize!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -64,6 +67,7 @@ TypeOK == branch \in Branches
                [] branch = "context" -> Context!TypeOK
                [] branch = "devices" -> Devices!TypeOK
                [] branch = "toolSchema" -> ToolSchema!TypeOK
+               [] branch = "prSize" -> PrSize!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -125,4 +129,8 @@ DiscoveryFailurePreservesCatalog == IF branch = "devices" THEN Devices!Discovery
 SchemaNullPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaNullPreserved ELSE TRUE
 SchemaValuesPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaValuesPreserved ELSE TRUE
 SchemaRequiredPreserved == IF branch = "toolSchema" THEN ToolSchema!SchemaRequiredPreserved ELSE TRUE
+SizePrefixExact == IF branch = "prSize" THEN PrSize!SizePrefixExact ELSE TRUE
+SizeCountsComplete == IF branch = "prSize" THEN PrSize!SizeCountsComplete ELSE TRUE
+FailedSizeHasNoLabel == IF branch = "prSize" THEN PrSize!FailedSizeHasNoLabel ELSE TRUE
+SizeLabelExact == IF branch = "prSize" THEN PrSize!SizeLabelExact ELSE TRUE
 =============================================================================

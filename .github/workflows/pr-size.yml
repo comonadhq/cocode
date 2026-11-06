@@ -137,7 +137,9 @@ jobs:
           PR_SIZE_LABELS_JSON: ${{ needs.prepare-config.outputs.labels_json }}
         with:
           script: |
-            const { execFileSync } = require("node:child_process");
+            const { execFileSync, spawn } = require("node:child_process");
+            const { once } = require("node:events");
+            const { createInterface } = require("node:readline");
 
             const issueNumber = context.payload.pull_request.number;
             const baseSha = context.payload.pull_request.base.sha;
@@ -157,19 +159,29 @@ jobs:
               ":(glob,exclude)**/*.integration.*",
             ];
 
-            const sumNumstat = (text) =>
-              text
-                .split("\n")
-                .filter(Boolean)
-                .reduce((total, line) => {
-                  const [insertionsRaw = "0", deletionsRaw = "0"] = line.split("\t");
-                  const additions =
-                    insertionsRaw === "-" ? 0 : Number.parseInt(insertionsRaw, 10) || 0;
-                  const deletions =
-                    deletionsRaw === "-" ? 0 : Number.parseInt(deletionsRaw, 10) || 0;
-
-                  return total + additions + deletions;
-                }, 0);
+            const sumNumstat = async (args) => {
+              const child = spawn("git", args, { stdio: ["ignore", "pipe", "inherit"] });
+              const completion = once(child, "close").then(([code, signal]) => {
+                if (code !== 0) throw new Error(`git diff failed (${signal ?? code})`);
+              });
+              const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+              let total = 0;
+              await Promise.all([
+                (async () => {
+                  for await (const line of lines) {
+                    if (!line) continue;
+                    const [insertionsRaw = "0", deletionsRaw = "0"] = line.split("\t");
+                    const additions =
+                      insertionsRaw === "-" ? 0 : Number.parseInt(insertionsRaw, 10) || 0;
+                    const deletions =
+                      deletionsRaw === "-" ? 0 : Number.parseInt(deletionsRaw, 10) || 0;
+                    total += additions + deletions;
+                  }
+                })(),
+                completion,
+              ]);
+              return total;
+            };
 
             const resolveSizeLabel = (totalChangedLines) => {
               if (totalChangedLines < 10) {
@@ -229,18 +241,10 @@ jobs:
               `${baseSha}...${resolvedHeadSha}`,
             ];
 
-            const totalChangedLines = sumNumstat(
-              execFileSync(
-                "git",
-                diffArgs,
-                { encoding: "utf8" },
-              ),
-            );
-            const nonTestChangedLines = sumNumstat(
-              execFileSync("git", [...diffArgs, "--", ".", ...testExcludePathspecs], {
-                encoding: "utf8",
-              }),
-            );
+            const totalChangedLines = await sumNumstat(diffArgs);
+            const nonTestChangedLines = await sumNumstat([
+              ...diffArgs, "--", ".", ...testExcludePathspecs,
+            ]);
             const testChangedLines = Math.max(0, totalChangedLines - nonTestChangedLines);
 
             const changedLines = nonTestChangedLines === 0 ? testChangedLines : nonTestChangedLines;
