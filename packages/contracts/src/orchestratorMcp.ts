@@ -506,7 +506,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Start a new provider session without the thread's earlier context, like /clear. Never steers.",
+        "Start a new provider session without replaying the earlier thread transcript, like /clear. Enabled shared context stays available. Never steers.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
@@ -670,7 +670,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   freshSession: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Runs share one thread but each starts a fresh session without earlier runs' context. Unbound: the first run makes the thread.",
+        "Runs share one thread, but each starts without replaying earlier run transcripts. Enabled shared context stays available. When unbound, the first run creates the thread.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
