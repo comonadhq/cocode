@@ -263,6 +263,7 @@
     {
       "criterion": "SC-SCANREPLAY",
       "controls": [
+        "sc-import-upload-quarantine",
         "sc-scanreplay-immutable-view",
         "sc-scanreplay-preview-restart",
         "sc-scanreplay-service-selection",
@@ -394,6 +395,7 @@
     {
       "criterion": "SC-RECONCILE",
       "controls": [
+        "sc-import-upload-quarantine",
         "sc-reconcile-queued-classes",
         "sc-reconcile-publication-gate",
         "sc-noenv-stale-pause-queue",

@@ -19,10 +19,12 @@ import {
   DayDreamRunId,
   ContentDigest,
   BindingView,
+  ImportGrant,
   type InputOutcome,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
-import { entityKey } from "./sync.ts";
+import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
+import { entityKey, type CachedEntity } from "./sync.ts";
 import * as Crypto from "effect/Crypto";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
@@ -1342,6 +1344,276 @@ it.effect(
         "/v1/shared-context/environment/snapshot",
         "/v1/shared-context/environment/snapshot",
       ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(["provider-root", "project-link", "active"] as const)(
+  "reconciles %s imports without blocking other sources [control:sc-import-upload-quarantine]",
+  (revoked) => {
+    const stagedUnits: string[] = [];
+    const publications: PublicationEnvelope[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 2,
+            headChangeId: "change-two",
+          }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "changes",
+            epoch: 1,
+            through: 2,
+            throughChangeId: "change-two",
+            head: 2,
+            headChangeId: "change-two",
+            entries: [],
+          }),
+        );
+      if (request.path.endsWith("/chunks")) {
+        const item = staged(request.body).manifest;
+        stagedUnits.push(item.sourceUnitId);
+        return Promise.resolve(
+          item.origin._tag === "import" && item.origin.importGrantId === "grant-revoked"
+            ? Response.json(
+                {
+                  _tag: "SharedContextUploadRejectedError",
+                  code: "upload_rejected",
+                  reason: "policy",
+                  traceId: "trace",
+                },
+                { status: 409 },
+              )
+            : Response.json({ staged: true }),
+        );
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        publications.push(envelope);
+        if (envelope.batch._tag !== "captured" && envelope.batch._tag !== "imported")
+          return Promise.reject(new Error("Expected source publication"));
+        return Promise.resolve(
+          Response.json({
+            accountRevision: 3,
+            replayed: false,
+            items: envelope.batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      return Promise.reject(new Error("Unexpected fixture endpoint"));
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const unit = yield* captured;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const imports = yield* Effect.forEach(["revoked", "allowed"] as const, (label) =>
+        Effect.gen(function* () {
+          const grant = yield* Schema.decodeEffect(ImportGrant)({
+            importGrantId: `grant-${label}`,
+            environmentId,
+            bindingId: "binding-one",
+            previewId: `preview-${label}`,
+            rootId: `root-${label}`,
+            sharedProjectId: label === "revoked" ? "project-import" : "project-one",
+            selections: [
+              {
+                artifactKey: `artifact-${label}`,
+                revision: unit.manifest.contentDigest,
+                fingerprint: unit.manifest.contentDigest,
+                ranges: [{ first: 0, last: 0 }],
+                sourceKind: "memory",
+              },
+            ],
+            generation: 1,
+            state: "authorized",
+            grantedBy: unit.accountId,
+          });
+          const selection = grant.selections[0];
+          if (selection === undefined) throw new Error("Missing fixture selection");
+          const artifact = {
+            artifactKey: selection.artifactKey,
+            rootId: grant.rootId,
+            relativePath: "selected.md",
+            format: "markdown" as const,
+            parserVersion: "selected-markdown-v1" as const,
+            sourceKind: "memory" as const,
+            revision: selection.revision,
+            byteLength: unit.manifest.byteLength,
+          };
+          const bound = bindGrant(
+            [
+              {
+                previewId: grant.previewId,
+                environmentId,
+                bindingId: grant.bindingId,
+                accountId: unit.accountId,
+                sharedProjectId: grant.sharedProjectId,
+                generation: grant.generation,
+                reviewedText: unit.body.text,
+                fingerprint: selection.fingerprint,
+                artifact,
+                parsed: parseArtifact(artifact, new TextEncoder().encode(unit.body.text)),
+              },
+            ],
+            grant,
+          );
+          if (bound.kind !== "bound" || bound.units[0] === undefined)
+            throw new Error("Fixture import is not bound");
+          const imported = bound.units[0];
+          return {
+            grant,
+            unit: {
+              ...unit,
+              manifest: manifest({
+                ...unit.manifest,
+                sourceUnitId: imported.sourceUnitId,
+                sharedProjectId: grant.sharedProjectId,
+                range: imported.range,
+                sourceClass: "imported-artifact",
+                origin: {
+                  _tag: "import",
+                  environmentId,
+                  importGrantId: grant.importGrantId,
+                  previewId: grant.previewId,
+                  rootId: grant.rootId,
+                  artifactKey: imported.artifactKey,
+                  artifactRevision: imported.revision,
+                  sourceFingerprint: imported.fingerprint,
+                  importGeneration: grant.generation,
+                },
+              }),
+            },
+          };
+        }),
+      );
+      const denied = imports[0];
+      const allowed = imports[1];
+      if (denied === undefined || allowed === undefined) throw new Error("Missing fixture import");
+      yield* store.commitCapture({
+        throughSequence: 2,
+        units:
+          revoked === "active"
+            ? [allowed.unit]
+            : [
+                denied.unit,
+                { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
+              ],
+        gaps: [],
+      });
+      const entities: CachedEntity[] = [
+        {
+          key: entityKey({ _tag: "controls" }),
+          changedAt: revision(2),
+          entity: hydrated({
+            ...controls,
+            controls: {
+              ...controls.controls,
+              providerRoots: imports.map(({ grant }) => ({
+                rootId: grant.rootId,
+                environmentId,
+                kind: "configured",
+                canonicalPath: `/fixture/${grant.rootId}`,
+                originLabel: grant.rootId,
+                state:
+                  grant.importGrantId === denied.grant.importGrantId && revoked === "provider-root"
+                    ? "revoked"
+                    : "active",
+              })),
+            },
+          }),
+        },
+        ...imports.map(({ grant }) => ({
+          key: entityKey({ _tag: "import-grant", importGrantId: grant.importGrantId }),
+          changedAt: revision(2),
+          entity: hydrated({
+            _tag: "import-grant",
+            grant: {
+              ...grant,
+              state:
+                grant.importGrantId === denied.grant.importGrantId && revoked === "provider-root"
+                  ? "revoked"
+                  : "authorized",
+            },
+          }),
+        })),
+        ...imports.map(({ grant }) => {
+          const local = localProjectId(
+            grant.sharedProjectId === denied.grant.sharedProjectId
+              ? "local-import"
+              : "local-project",
+          );
+          return {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: local }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: local,
+                sharedProjectId: grant.sharedProjectId,
+                generation: 1,
+                state:
+                  grant.sharedProjectId === denied.grant.sharedProjectId &&
+                  revoked === "project-link"
+                    ? "unlinked"
+                    : "active",
+                captureEnabled: true,
+                captureChangedAt: 1,
+              },
+            }),
+          };
+        }),
+      ];
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities,
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      if (revoked === "active") {
+        expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      } else {
+        const rejected = yield* Workers.uploadOnce;
+        expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 2, caughtUp: true });
+        const published = yield* Workers.uploadOnce;
+        expect({ rejected, published }).toEqual({
+          rejected: { kind: "held", reason: "grant-mismatch" },
+          published: { kind: "published", items: 1 },
+        });
+        expect(
+          (yield* store.retainedHistory({ accountId: unit.accountId })).sources.find(
+            (source) => source.sourceUnitId === denied.unit.manifest.sourceUnitId,
+          )?.origin,
+        ).toEqual(denied.unit.manifest.origin);
+      }
+      expect(stagedUnits).toEqual([
+        revoked === "active" ? allowed.unit.manifest.sourceUnitId : "z-active",
+      ]);
+      expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
+        revoked === "active" ? "imported" : "captured",
+      ]);
+      expect(
+        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
+      ).toEqual({ pending: 0, held: [], rejected: revoked === "active" ? 0 : 1 });
     }).pipe(Effect.provide(layer));
   },
 );

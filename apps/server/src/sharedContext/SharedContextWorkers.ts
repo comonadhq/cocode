@@ -8,6 +8,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { OrchestrationV2DomainEventJson, ProviderDriverKind } from "@cocode/contracts";
 import {
@@ -16,7 +17,6 @@ import {
   IdempotencyKey,
   type InputOutcome,
   PublicationEnvelope,
-  type ProjectLink,
   type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
@@ -30,6 +30,7 @@ import type {
   SyncCursor,
   SnapshotRequest,
   SnapshotPage,
+  BindingView,
 } from "@cocode/contracts/sharedContext";
 import {
   entityKey,
@@ -48,6 +49,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { readCaptureHeader } from "./SharedContextCapturePolicy.ts";
 import { capture } from "./SharedContextCapture.ts";
 import * as RoutineStore from "./SharedContextRoutineStore.ts";
+import type { CacheSnapshot } from "./brief.ts";
 
 export type CaptureStep =
   | { readonly kind: "captured"; readonly throughSequence: number; readonly units: number }
@@ -412,24 +414,57 @@ export const syncOnce: Effect.Effect<
   Effect.withSpan("SharedContextWorkers.syncOnce"),
 );
 
-const captureUploadRejection = (
+const uploadRejection = (
   manifest: SourceUnitManifest,
-  bindingId: BindingId,
-  links: ReadonlyArray<ProjectLink>,
+  binding: BindingView,
+  cache: CacheSnapshot,
 ): PublicationRejection | null => {
   const origin = manifest.origin;
-  if (origin._tag !== "capture") return null;
-  if (origin.bindingId !== bindingId) return "grant-mismatch";
-  const link = links.find(
-    (link) =>
-      link.environmentId === origin.environmentId &&
-      link.localProjectId === origin.localProjectId &&
-      link.state === "active",
-  );
-  if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
-    return "link-inactive";
-  if (link.generation !== origin.linkGeneration) return "link-generation-stale";
-  return link.captureEnabled ? null : "capture-disabled-after-capture";
+  switch (origin._tag) {
+    case "capture": {
+      if (origin.bindingId !== binding.bindingId) return "grant-mismatch";
+      const link = cache.links.find(
+        (link) =>
+          link.environmentId === origin.environmentId &&
+          link.localProjectId === origin.localProjectId &&
+          link.state === "active",
+      );
+      if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
+        return "link-inactive";
+      if (link.generation !== origin.linkGeneration) return "link-generation-stale";
+      return link.captureEnabled ? null : "capture-disabled-after-capture";
+    }
+    case "import": {
+      const grant = cache.importGrants?.find(
+        (grant) => grant.importGrantId === origin.importGrantId,
+      );
+      if (
+        grant === undefined ||
+        grant.bindingId !== binding.bindingId ||
+        grant.environmentId !== binding.environmentId ||
+        grant.grantedBy !== binding.accountId ||
+        verifyImportManifest(grant, manifest) !== "matches" ||
+        !cache.controls.providerRoots.some(
+          (root) =>
+            root.rootId === grant.rootId &&
+            root.environmentId === binding.environmentId &&
+            root.state === "active",
+        ) ||
+        !cache.links.some(
+          (link) =>
+            link.environmentId === binding.environmentId &&
+            link.sharedProjectId === manifest.sharedProjectId &&
+            link.state === "active",
+        )
+      )
+        return "grant-mismatch";
+      return null;
+    }
+    default: {
+      const unhandled: never = origin;
+      return unhandled;
+    }
+  }
 };
 
 export const uploadOnce: Effect.Effect<
@@ -488,7 +523,7 @@ export const uploadOnce: Effect.Effect<
       return { kind: "held", reason: "policy" } satisfies UploadStep;
     const decisions = candidates.map((item) => ({
       item,
-      rejection: captureUploadRejection(item.manifest, binding.bindingId, cached.links),
+      rejection: uploadRejection(item.manifest, binding, cached),
     }));
     const rejections = decisions.flatMap(({ item, rejection }) =>
       rejection === null
