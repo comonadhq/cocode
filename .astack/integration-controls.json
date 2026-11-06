@@ -44,7 +44,8 @@
     "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
     "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
     "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
-    "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts"
+    "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
+    "apps/server/src/device/DeviceService.test.ts"
   ],
   "links": [
     {
@@ -667,6 +668,10 @@
     {
       "criterion": "INT-FRESH-CONTEXT",
       "controls": ["int-fresh-shared-context", "sc-binding-exact", "sc-budget-total-envelope"]
+    },
+    {
+      "criterion": "INT-DEVICE-DISCOVERY",
+      "controls": ["int-device-unused-simulators", "int-device-catalog-failure"]
     }
   ],
   "exemptions": []

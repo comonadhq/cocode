@@ -47,6 +47,116 @@ const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown
 const decodeBootError = Schema.decodeUnknownSync(Schema.fromJsonString(DeviceBootError));
 const encodeBootError = Schema.encodeSync(Schema.fromJsonString(DeviceBootError));
 
+it.effect(
+  "lists unused iOS simulators without replacing known devices [control:int-device-unused-simulators]",
+  () =>
+    Effect.gen(function* () {
+      const known = {
+        id: "used-iphone",
+        name: "Known iPhone",
+        version: "iOS 27.1",
+        platform: "ios" as const,
+        booted: true,
+        physical: false,
+      };
+      const android = {
+        id: "physical-android",
+        name: "Pixel",
+        version: "Android 16",
+        platform: "android" as const,
+        booted: true,
+        physical: true,
+      };
+      const operations = makeDeviceHubOperations({
+        hostId: LOCAL_DEVICE_HOST_ID,
+        origin: "http://device.test",
+        http: HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json(
+                request.url.endsWith("/grid/api")
+                  ? {
+                      devices: [
+                        {
+                          device: known.id,
+                          name: "Catalog iPhone",
+                          runtime: "iOS-27-1",
+                          state: "Shutdown",
+                        },
+                        {
+                          device: "unused-iphone",
+                          name: "New iPhone",
+                          runtime: "iOS-27-1",
+                          state: "Shutdown",
+                        },
+                        {
+                          device: "unused-watch",
+                          name: "New Watch",
+                          runtime: "watchOS-27-0",
+                          state: "Shutdown",
+                        },
+                      ],
+                    }
+                  : { simulators: [known], emulators: [android] },
+              ),
+            ),
+          ),
+        ),
+        run: () => Effect.die("iOS discovery uses the device hub"),
+        platformAvailable: (platform) => Effect.succeed(platform === "ios"),
+      });
+
+      expect((yield* operations.list).devices).toEqual([
+        known,
+        android,
+        {
+          id: "unused-iphone",
+          name: "New iPhone",
+          version: "iOS 27.1",
+          platform: "ios",
+          booted: false,
+          physical: false,
+        },
+      ]);
+    }),
+);
+
+it.effect(
+  "retains inventory on iOS catalog failure and skips unsupported discovery [control:int-device-catalog-failure]",
+  () =>
+    Effect.gen(function* () {
+      const { service, devices, listing, androidAvailable, iosAvailable } = yield* fixture();
+      yield* Ref.set(androidAvailable, false);
+      const known = {
+        id: DeviceId.make("iphone"),
+        name: "iPhone",
+        version: "iOS 27.1",
+        platform: "ios" as const,
+        booted: true,
+        physical: false,
+      };
+      devices.push(known);
+      const expected = [{ ...known, hostId: LOCAL_DEVICE_HOST_ID }];
+      expect((yield* service.configure({ enabled: true })).devices).toEqual(expected);
+
+      devices.length = 0;
+      listing.iosFails = true;
+      const failed = yield* service.list;
+      expect(failed.devices).toEqual(expected);
+      expect(failed.hostStatuses.local?.status).toBe("failed");
+
+      listing.iosFails = false;
+      const recovered = yield* service.list;
+      expect(recovered.devices).toEqual([]);
+      expect(recovered.hostStatuses.local?.status).toBe("ready");
+
+      yield* Ref.set(iosAvailable, false);
+      listing.iosFails = true;
+      expect((yield* service.list).hostStatuses.local?.status).toBe("ready");
+    }).pipe(Effect.scoped),
+);
+
 it.effect.each([400, 500])(
   "distinguishes screenshot HTTP rejection (%s) from transport failure",
   (status) =>
@@ -106,7 +216,7 @@ const fixture = Effect.fn("fixture")(function* (
   const androidAvailable = yield* Ref.make(true);
   const iosAvailable = yield* Ref.make(true);
   const encoderResult = yield* Ref.make({ code: 0, stdout: " V....D libx264", stderr: "" });
-  const listing = { hangs: false, requested: yield* Deferred.make<void>() };
+  const listing = { hangs: false, iosFails: false, requested: yield* Deferred.make<void>() };
   let booted = false;
   let shutDown = false;
   const connection = { online: true, kind: "local" as "local" | "ssh", failShutdown: false };
@@ -170,6 +280,14 @@ const fixture = Effect.fn("fixture")(function* (
       }
       if (request.url.endsWith("/grid/api/start")) {
         return HttpClientResponse.fromWeb(request, Response.json({ ok: true }));
+      }
+      if (request.url.endsWith("/grid/api")) {
+        return HttpClientResponse.fromWeb(
+          request,
+          listing.iosFails
+            ? new Response("Catalog unavailable", { status: 503 })
+            : Response.json({ devices: [] }),
+        );
       }
       if (listing.hangs) {
         return yield* Deferred.succeed(listing.requested, undefined).pipe(
@@ -1027,6 +1145,9 @@ it.effect.each(["shutdown", "close"] as const)(
       const http = HttpClient.make((request) =>
         Effect.sync(() => {
           const path = new URL(request.url).pathname;
+          if (path === "/vendor/serve-sim/grid/api") {
+            return HttpClientResponse.fromWeb(request, Response.json({ devices: [] }));
+          }
           if (path === "/api/devices") {
             return HttpClientResponse.fromWeb(
               request,
@@ -1202,24 +1323,26 @@ it.effect("leaves a session its host leases to every thread open when one thread
     const deviceId = DeviceId.make("33333333-3333-3333-3333-333333333333");
     const http = HttpClient.make((request) =>
       Effect.sync(() =>
-        new URL(request.url).pathname === "/api/devices"
-          ? HttpClientResponse.fromWeb(
-              request,
-              Response.json({
-                emulators: [],
-                simulators: [
-                  {
-                    id: deviceId,
-                    name: "iPhone",
-                    platform: "ios",
-                    version: "26",
-                    physical: false,
-                    booted: true,
-                  },
-                ],
-              }),
-            )
-          : HttpClientResponse.fromWeb(request, Response.json({ ok: true, id: deviceId })),
+        new URL(request.url).pathname === "/vendor/serve-sim/grid/api"
+          ? HttpClientResponse.fromWeb(request, Response.json({ devices: [] }))
+          : new URL(request.url).pathname === "/api/devices"
+            ? HttpClientResponse.fromWeb(
+                request,
+                Response.json({
+                  emulators: [],
+                  simulators: [
+                    {
+                      id: deviceId,
+                      name: "iPhone",
+                      platform: "ios",
+                      version: "26",
+                      physical: false,
+                      booted: true,
+                    },
+                  ],
+                }),
+              )
+            : HttpClientResponse.fromWeb(request, Response.json({ ok: true, id: deviceId })),
       ),
     );
     const run = () => Effect.succeed({ code: 0, stdout: "", stderr: "" });
@@ -1309,6 +1432,9 @@ it.effect.each([
         Effect.sync(() => {
           const path = new URL(request.url).pathname;
           paths.push(path);
+          if (path === "/vendor/serve-sim/grid/api") {
+            return HttpClientResponse.fromWeb(request, Response.json({ devices: [] }));
+          }
           if (path === "/api/devices") {
             return HttpClientResponse.fromWeb(
               request,
@@ -1426,7 +1552,7 @@ it.effect.each([LOCAL_DEVICE_HOST_ID, "ssh-fixture"])(
           origin: "http://device.test",
           http,
           run,
-          platformAvailable: () => Effect.succeed(true),
+          platformAvailable: (platform) => Effect.succeed(platform === "android"),
         }),
         helpers: { serveSimAxSettings: null, serveSimCli: null },
         run,

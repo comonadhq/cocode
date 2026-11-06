@@ -14,8 +14,9 @@ Capture == INSTANCE IntegrationCapture WITH state <- state
 Questionnaire == INSTANCE IntegrationQuestionnaire WITH state <- state
 Selection == INSTANCE IntegrationSelection WITH state <- state
 Context == INSTANCE IntegrationContext WITH state <- state
+Devices == INSTANCE IntegrationDeviceDiscovery WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -29,6 +30,7 @@ Init == branch \in Branches
              [] branch = "questionnaire" -> Questionnaire!Init
              [] branch = "selection" -> Selection!Init
              [] branch = "context" -> Context!Init
+             [] branch = "devices" -> Devices!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -42,6 +44,7 @@ Next == UNCHANGED branch
              [] branch = "questionnaire" -> Questionnaire!Next
              [] branch = "selection" -> Selection!Next
              [] branch = "context" -> Context!Next
+             [] branch = "devices" -> Devices!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -56,6 +59,7 @@ TypeOK == branch \in Branches
                [] branch = "questionnaire" -> Questionnaire!TypeOK
                [] branch = "selection" -> Selection!TypeOK
                [] branch = "context" -> Context!TypeOK
+             [] branch = "devices" -> Devices!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -110,4 +114,8 @@ CancellationNeverAnswered == IF branch = "questionnaire" THEN Questionnaire!Canc
 ExclusionsStayOut == IF branch = "selection" THEN Selection!ExclusionsStayOut ELSE TRUE
 FreshTranscriptExcluded == IF branch = "context" THEN Context!FreshTranscriptExcluded ELSE TRUE
 EligibleSharedContextRetained == IF branch = "context" THEN Context!EligibleSharedContextRetained ELSE TRUE
+AvailableIosListed == IF branch = "devices" THEN Devices!AvailableIosListed ELSE TRUE
+HubEntriesRetained == IF branch = "devices" THEN Devices!HubEntriesRetained ELSE TRUE
+OnlyAvailablePlatformsListed == IF branch = "devices" THEN Devices!OnlyAvailablePlatformsListed ELSE TRUE
+DiscoveryFailurePreservesCatalog == IF branch = "devices" THEN Devices!DiscoveryFailurePreservesCatalog ELSE TRUE
 =============================================================================

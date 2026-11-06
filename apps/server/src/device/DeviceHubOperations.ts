@@ -35,6 +35,16 @@ const HubDeviceList = Schema.Struct({
     Schema.Array(Schema.Struct({ message: Schema.String, error: Schema.optional(Schema.String) })),
   ),
 });
+const IosSimulatorCatalog = Schema.Struct({
+  devices: Schema.Array(
+    Schema.Struct({
+      device: Schema.String,
+      name: Schema.String,
+      runtime: Schema.String,
+      state: Schema.String,
+    }),
+  ),
+});
 const HubActionResult = Schema.Struct({
   ok: Schema.Boolean,
   id: Schema.optional(Schema.String),
@@ -137,6 +147,28 @@ export const makeDeviceHubOperations = (options: {
     }
     const hubList = listed.value;
     const devices: Array<HostDevice> = [...hubList.simulators, ...hubList.emulators];
+    if (yield* options.platformAvailable("ios")) {
+      const catalog = yield* hubJson(
+        HttpClientRequest.get(`${origin}${vendorPrefix("ios")}/grid/api`),
+        IosSimulatorCatalog,
+        "list",
+      );
+      for (const device of catalog.devices) {
+        if (
+          !device.runtime.startsWith("iOS-") ||
+          devices.some((known) => known.platform === "ios" && known.id === device.device)
+        )
+          continue;
+        devices.push({
+          id: device.device,
+          name: device.name,
+          version: `iOS ${device.runtime.slice(4).replaceAll("-", ".")}`,
+          platform: "ios",
+          booted: device.state.toLowerCase() === "booted",
+          physical: false,
+        });
+      }
+    }
     const androidAvailable = yield* options.platformAvailable("android");
     const warnings = hubList.errors?.filter(
       (error) =>

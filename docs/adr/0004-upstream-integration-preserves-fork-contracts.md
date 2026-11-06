@@ -74,7 +74,7 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Six branches state integration contracts.
+Seven branches state integration contracts.
 
 - Migrations: ids 77 to 84, four installed identities, and four upstream operations.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
@@ -82,6 +82,7 @@ Six branches state integration contracts.
 - Questionnaire: two requests with two owners and two options, where labels can collide.
 - Selection: one row for each of the five audit decisions.
 - Context: four policy booleans and two preparation phases for an ordinary prompt.
+- Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -171,6 +172,30 @@ The model does not establish code correspondence or all upstream behavior.
 The independent branches do not establish cross-branch interleavings.
 Bulk selected code and read-only dependency references carry selection relations only.
 Native clients and external services need separate runtime verification.
+
+### D5. Available simulators do not need a previous boot
+
+The device hub's primary inventory excludes iOS simulators without usage timestamps.
+DeviceHubOperations supplements that inventory from the existing serve-sim full catalog when iOS is available.
+It retains primary descriptors, adds missing iOS simulators, and excludes other catalog platforms.
+A failed full-catalog request returns a typed discovery failure.
+DeviceService preserves its prior catalog and reports the failed host.
+Discovery does not close a session or change its owner.
+
+[criterion:INT-DEVICE-DISCOVERY] Successful discovery includes unused available iOS simulators and retains primary devices. A catalog failure preserves prior devices and reports failure.
+
+`DeviceOperations.list` returns a typed Effect of the host catalog or DeviceOperationError.
+The adapter parses vendor fields at the HTTP edge.
+Its network reads introduce no device boot or session cancellation.
+The existing Android path retains its command effect.
+This operation uses Effect's existing sequencing and declares no new algebraic operator.
+
+`Discover` models the primary catalog union with the full catalog's iOS subset when the host supports iOS.
+`DiscoveryFailed` models the unchanged catalog with a failed phase.
+`AvailableIosListed`, `HubEntriesRetained`, `OnlyAvailablePlatformsListed`, and `DiscoveryFailurePreservesCatalog` state those finite safety claims.
+The branch assumes a coherent vendor snapshot and abstracts HTTP decoding failures as the failed phase.
+It makes no claim about native UI behavior or the AgentDevice ownership lock.
+The device adapter control exercises the real typed list interface.
 
 ## Alternatives considered
 

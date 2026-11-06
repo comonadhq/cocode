@@ -699,6 +699,46 @@
       "path": "vite.config.ts",
       "obligation": "INT-SELECTION",
       "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "apps/server/src/device/DeviceHubOperations.ts",
+      "obligation": "INT-DEVICE-DISCOVERY",
+      "modelRefs": [
+        "AvailableIosListed",
+        "HubEntriesRetained",
+        "OnlyAvailablePlatformsListed",
+        "DiscoveryFailurePreservesCatalog"
+      ]
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.test.ts",
+      "obligation": "INT-DEVICE-DISCOVERY",
+      "modelRefs": [
+        "AvailableIosListed",
+        "HubEntriesRetained",
+        "OnlyAvailablePlatformsListed",
+        "DiscoveryFailurePreservesCatalog"
+      ]
+    },
+    {
+      "path": "apps/server/src/device/DeviceMultiHost.test.ts",
+      "obligation": "INT-DEVICE-DISCOVERY",
+      "modelRefs": [
+        "AvailableIosListed",
+        "HubEntriesRetained",
+        "OnlyAvailablePlatformsListed",
+        "DiscoveryFailurePreservesCatalog"
+      ]
+    },
+    {
+      "path": ".astack/models/IntegrationDeviceDiscovery.tla",
+      "obligation": "INT-DEVICE-DISCOVERY",
+      "modelRefs": [
+        "AvailableIosListed",
+        "HubEntriesRetained",
+        "OnlyAvailablePlatformsListed",
+        "DiscoveryFailurePreservesCatalog"
+      ]
     }
   ],
   "domain": {
@@ -802,6 +842,22 @@
       {
         "name": "Accepted command receipts correspond to command commits, including empty commits",
         "modelRef": "ReceiptMatchesCommit"
+      },
+      {
+        "name": "Successful discovery includes every available full-catalog iOS entry when iOS is supported",
+        "modelRef": "AvailableIosListed"
+      },
+      {
+        "name": "Supplemental discovery retains primary hub devices",
+        "modelRef": "HubEntriesRetained"
+      },
+      {
+        "name": "The supplemental catalog contributes only supported iOS entries",
+        "modelRef": "OnlyAvailablePlatformsListed"
+      },
+      {
+        "name": "A typed discovery failure preserves the prior catalog",
+        "modelRef": "DiscoveryFailurePreservesCatalog"
       }
     ],
     "adrs": [
@@ -820,6 +876,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D5"
       }
     ],
     "controls": {
@@ -887,14 +947,15 @@
         "SC-ROLLOUT",
         "INT-COMMIT-LIFECYCLE",
         "INT-QUESTIONNAIRE-LIFECYCLE",
-        "INT-FRESH-CONTEXT"
+        "INT-FRESH-CONTEXT",
+        "INT-DEVICE-DISCOVERY"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog."
     },
     "objects": [
       {
@@ -1043,7 +1104,9 @@
       "dispatchWithReceiptEffect records an accepted no-op receipt when the command has no event or effect batch.",
       "Capture reads persisted events behind its durable cursor and never reads a wire projection.",
       "Installed migration ids stay fixed and upstream operations take later ids.",
-      "Only accepted audit rows enter the branch."
+      "Only accepted audit rows enter the branch.",
+      "DeviceHubOperations lists available iOS simulators without a previous-boot requirement and retains primary hub metadata.",
+      "A full-catalog failure leaves DeviceService prior devices intact and reports a failed host."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
@@ -1197,6 +1260,20 @@
           "symbol": "replayCommandReceipt"
         },
         "modelAction": "Replay"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/device/DeviceHubOperations.ts",
+          "symbol": "makeDeviceHubOperations"
+        },
+        "modelAction": "Discover"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/device/DeviceService.ts",
+          "symbol": "setHostStatus"
+        },
+        "modelAction": "DiscoveryFailed"
       }
     ],
     "omitted": [
@@ -1206,7 +1283,8 @@
       "Crypto authority controls exercise exact accounts, grants, signatures, and replay outcomes. They do not prove algorithms.",
       "The selection relation covers selected artifacts only. It makes no application behavior claim for bulk source or read-only references.",
       "The commit branch covers accepted commands and one receipt-free append transaction. Rejected command receipt paths and sequence selection remain outside it.",
-      "Event, header, and effect flags denote whole accepted batch presence, not row counts. Eligible header requirements abstract identity, active account partition, source classification, and existing thread checks."
+      "Event, header, and effect flags denote whole accepted batch presence, not row counts. Eligible header requirements abstract identity, active account partition, source classification, and existing thread checks.",
+      "The device branch assumes a coherent grid snapshot. It does not establish vendor correctness, native UI behavior, session locks, or concurrent device creation."
     ]
   },
   "model": {
@@ -1224,10 +1302,11 @@
       ".astack/models/IntegrationCapture.tla",
       ".astack/models/IntegrationQuestionnaire.tla",
       ".astack/models/IntegrationSelection.tla",
-      ".astack/models/IntegrationContext.tla"
+      ".astack/models/IntegrationContext.tla",
+      ".astack/models/IntegrationDeviceDiscovery.tla"
     ],
     "bounds": [
-      "The root selects one of twelve independent branches. It does not compose cross-branch transitions.",
+      "The root selects one of thirteen independent branches. It does not compose cross-branch transitions.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "Migrations use ids 77 to 84, four installed identities and four upstream operations.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1236,7 +1315,8 @@
       "Context uses fresh, enabled, bound, and fits booleans with pending and prepared phases for an ordinary prompt.",
       "Commit uses two command ids, two threads, one receipt-free append transaction, one open transaction, and batch counts up to two.",
       "Accepted event and effect batch presence vary independently. A header batch is required only for eligible capture sources in an accepted event batch.",
-      "The model counts abstract batches, not event, header, or outbox rows. It includes empty accepted command commits and receipt-free append commits."
+      "The model counts abstract batches, not event, header, or outbox rows. It includes empty accepted command commits and receipt-free append commits.",
+      "Devices use four abstract IDs, primary and grid subsets, one iOS support flag, and pending, listed, or failed discovery phases."
     ],
     "fairness": [],
     "invariants": [
@@ -1293,7 +1373,11 @@
       "EligibleSharedContextRetained",
       "EventsCommitWithBatch",
       "ReceiptOwnerStable",
-      "ReplyMatchesReceiptOwner"
+      "ReplyMatchesReceiptOwner",
+      "AvailableIosListed",
+      "HubEntriesRetained",
+      "OnlyAvailablePlatformsListed",
+      "DiscoveryFailurePreservesCatalog"
     ],
     "properties": []
   },
@@ -1321,6 +1405,7 @@
     "Bulk selected source and read-only dependency references carry an artifact selection relation, not a behavior proof.",
     "The commit branch models accepted commands and a receipt-free append transaction. Independent batch-presence flags do not imply a row-per-event or effect-per-event rule.",
     "The model hides uncommitted SQL reservation rows. Accepted command receipts become visible at Commit; rejected receipt paths and sequence selection remain outside the branch.",
-    "The commit branch models new outbox batch publication. It does not model individual cancellation status changes; the linked cancellation control verifies their actual commit order."
+    "The commit branch models new outbox batch publication. It does not model individual cancellation status changes; the linked cancellation control verifies their actual commit order.",
+    "The device branch compares catalog membership and failure retention. Implementation controls check exact display metadata, state decoding, and typed HTTP failures."
   ]
 }
