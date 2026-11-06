@@ -94,7 +94,7 @@ const Discovery = Schema.Struct({
 const OAuthError = Schema.Struct({ error: Schema.String });
 const JWKS_CACHE_TTL_MS = 10 * 60 * 1000;
 const IdTokenClaims = Schema.Struct({
-  sub: Schema.String,
+  sub: Schema.NonEmptyString,
   nonce: Schema.optionalKey(Schema.Unknown),
   email: Schema.optionalKey(Schema.Unknown),
 });

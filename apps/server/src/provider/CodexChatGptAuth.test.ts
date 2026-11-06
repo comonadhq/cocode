@@ -730,16 +730,26 @@ it.effect(
       }),
     ),
 );
-it.effect("rejects invalid ID token nonce without saving credentials", () =>
-  provision(
-    Effect.gen(function* () {
-      const h = yield* makeHarness;
-      h.setInvalidNonce();
-      yield* h.signIn;
-      assert.include((yield* h.phase("failed")).message!, "could not be verified");
-      assert.isTrue(Option.isNone(yield* h.auth.read));
-    }),
-  ),
+it.effect.each(["nonce", "subject"] as const)(
+  "rejects invalid ID token %s without saving credentials",
+  (invalidClaim) =>
+    provision(
+      Effect.gen(function* () {
+        const h = yield* makeHarness;
+        if (invalidClaim === "nonce") h.setInvalidNonce();
+        else h.setIdentity("", "hidden@example.test");
+        yield* h.signIn;
+        const terminal = yield* h.auth.controller.subscribe("owner").pipe(
+          Stream.filter((state) => state.phase === "succeeded" || state.phase === "failed"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        assert.strictEqual(terminal.phase, "failed");
+        assert.strictEqual(terminal.message, "ChatGPT sign-in could not be verified. Start again.");
+        assert.deepEqual(h.storedRecords(), []);
+        assert.isTrue(Option.isNone(yield* h.auth.read));
+      }),
+    ),
 );
 it.effect("retains identity after declined sharing but never admits inference", () =>
   provision(
