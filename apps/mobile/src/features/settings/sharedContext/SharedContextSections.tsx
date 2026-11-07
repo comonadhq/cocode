@@ -154,67 +154,78 @@ export function AttentionSection({
 
 export function RecordsSection({
   records,
+  selected,
+  loading,
   pending,
   onIntent,
   onFilter,
   onPage,
 }: Controls & {
   readonly records: SharedContextPage.Records;
+  readonly selected: SharedContextPage.RecordFilter;
+  readonly loading: string;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly onPage: (after: RecordId | null) => void;
 }) {
+  const settled = selected === records.filter;
   return (
     <SettingsSection title={records.title}>
       <View className="px-4 py-3">
         <SegmentedControl
           variant="card"
           options={records.filters}
-          selected={records.filter}
+          selected={selected}
           onSelect={onFilter}
         />
       </View>
-      {records.rows.map((row) => (
-        <DetailRow
-          key={row.key}
-          separated
-          title={row.text}
-          status={{ label: row.kindLabel, tone: row.tone }}
-          notes={[row.scopeLabel, row.provenance]}
-          accessory={
-            row.more.length === 0 ? null : (
-              <MoreMenu
-                name={row.moreName}
-                actions={row.more}
-                disabled={pending}
-                onIntent={onIntent}
-              />
-            )
-          }
-        >
-          {row.decisions.length === 0
-            ? null
-            : row.decisions.map((action, index) => (
-                <IntentPill
-                  key={action.name}
-                  intent={action.intent}
-                  name={action.name}
-                  primary={index === 0}
-                  disabled={pending}
-                  onIntent={onIntent}
-                />
-              ))}
-        </DetailRow>
-      ))}
-      {records.empty === null ? null : <EmptyRow text={records.empty} separated />}
-      {records.paging === null ? null : (
-        <PagingRow
-          paging={records.paging}
-          disabled={pending}
-          onFirst={() => onPage(null)}
-          onNext={() => {
-            if (records.paging?.next) onPage(records.paging.next.after);
-          }}
-        />
+      {settled ? (
+        <>
+          {records.rows.map((row) => (
+            <DetailRow
+              key={row.key}
+              separated
+              title={row.text}
+              status={{ label: row.kindLabel, tone: row.tone }}
+              notes={[row.scopeLabel, row.provenance]}
+              accessory={
+                row.more.length === 0 ? null : (
+                  <MoreMenu
+                    name={row.moreName}
+                    actions={row.more}
+                    disabled={pending}
+                    onIntent={onIntent}
+                  />
+                )
+              }
+            >
+              {row.decisions.length === 0
+                ? null
+                : row.decisions.map((action, index) => (
+                    <IntentPill
+                      key={action.name}
+                      intent={action.intent}
+                      name={action.name}
+                      primary={index === 0}
+                      disabled={pending}
+                      onIntent={onIntent}
+                    />
+                  ))}
+            </DetailRow>
+          ))}
+          {records.empty === null ? null : <EmptyRow text={records.empty} separated />}
+          {records.paging === null ? null : (
+            <PagingRow
+              paging={records.paging}
+              disabled={pending}
+              onFirst={() => onPage(null)}
+              onNext={() => {
+                if (records.paging?.next) onPage(records.paging.next.after);
+              }}
+            />
+          )}
+        </>
+      ) : (
+        <DetailRow live separated title={loading} />
       )}
       <ActionRow
         label={records.addMemory.label}

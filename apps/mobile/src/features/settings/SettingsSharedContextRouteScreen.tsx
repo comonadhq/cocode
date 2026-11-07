@@ -173,7 +173,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const linked = useManagedRelayEnvironments();
   const environments = useSharedContextEnvironments(linked.data ?? []);
   const threads = useThreadShells();
-  const [filter, setFilter] = useState<SharedContextPage.RecordFilter>("all");
+  const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
+  const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
     {
@@ -188,13 +189,17 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           : null,
       checks: state.checks.statuses,
     },
-    filter,
+    loaded,
     view,
   );
   const pending = view.pending || view.refreshing || state.pending;
+  const refreshing = SharedContextPage.describeView(
+    { ...view, refreshing: true },
+    hasCloudPublicConfig(),
+  );
   const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, view.data);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {
-    setFilter(next);
+    setRequested(next);
     sharedContextAccount.filterRecords(
       appAtomRegistry,
       view.session,
@@ -223,6 +228,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     records: (
       <RecordsSection
         records={page.records}
+        selected={requested ?? loaded}
+        loading={refreshing.title}
         pending={pending}
         onIntent={run}
         onFilter={changeFilter}
