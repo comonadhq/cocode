@@ -6,3 +6,4 @@
 | [0002](./0002-agent-skills-use-the-existing-tracker-and-domain-docs.md)   | Agent skills use the existing tracker and domain documents | Accepted |
 | [0003](./0003-shared-context-uses-account-authority-through-the-relay.md) | Shared context uses account authority through the relay    | Accepted |
 | [0004](./0004-upstream-integration-preserves-fork-contracts.md)           | The upstream integration preserves fork contracts          | Accepted |
+| [0005](./0005-release-uploads-exclude-api-tests.md)                       | Release uploads exclude API tests                          | Accepted |

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0005-release-uploads-exclude-api-tests.md"],
+  "tests": [".astack/release-upload.check.mjs"],
+  "links": [{ "criterion": "RELEASE-UPLOAD-MEMBERSHIP", "controls": ["release-upload-membership"] }]
+}
