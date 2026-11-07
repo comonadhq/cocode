@@ -82,8 +82,19 @@ const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function*
   return server.address.port;
 });
 
+export interface RowsWrittenAfter {
+  readonly migration: string;
+  readonly statements: ReadonlyArray<string>;
+}
+
+const runInTransaction = (client: PgClient.PgClient, statements: ReadonlyArray<string>) =>
+  client.withTransaction(
+    Effect.forEach(statements, (statement) => client.unsafe(statement), { discard: true }),
+  );
+
 const applyMigrations = Effect.fn("PgliteRelayDb.applyMigrations")(function* (
   client: PgClient.PgClient,
+  rows: RowsWrittenAfter | undefined,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -91,20 +102,18 @@ const applyMigrations = Effect.fn("PgliteRelayDb.applyMigrations")(function* (
   for (const name of (yield* fs.readDirectory(directory)).toSorted()) {
     if ((yield* fs.stat(path.join(directory, name))).type !== "Directory") continue;
     const migration = yield* fs.readFileString(path.join(directory, name, "migration.sql"));
-    yield* client.withTransaction(
-      Effect.forEach(
-        migration
-          .split("--> statement-breakpoint")
-          .map((statement) => statement.trim())
-          .filter((statement) => statement.length > 0),
-        (statement) => client.unsafe(statement),
-        { discard: true },
-      ),
+    yield* runInTransaction(
+      client,
+      migration
+        .split("--> statement-breakpoint")
+        .map((statement) => statement.trim())
+        .filter((statement) => statement.length > 0),
     );
+    if (name === rows?.migration) yield* runInTransaction(client, rows.statements);
   }
 });
 
-const makeRelayDb = Effect.gen(function* () {
+const makeRelayDb = Effect.fn("PgliteRelayDb.make")(function* (rows: RowsWrittenAfter | undefined) {
   const pglite = yield* Effect.acquireRelease(
     Effect.promise(() => PGlite.create()),
     (database) => Effect.promise(() => database.close()),
@@ -116,12 +125,15 @@ const makeRelayDb = Effect.gen(function* () {
     password: Redacted.make("pglite"),
     prepare: false,
   });
-  yield* applyMigrations(client);
+  yield* applyMigrations(client, rows);
   return yield* PgDrizzle.makeWithDefaults().pipe(Effect.provideService(PgClient.PgClient, client));
 });
 
-export const layerMigrated = RelayDb.RelayTransactions.layer.pipe(
-  Layer.provideMerge(Layer.effect(RelayDb.RelayDb, makeRelayDb)),
-  Layer.orDie,
-  Layer.provide([NodeServices.layer, Reactivity.layer]),
-);
+export const layerMigratedWith = (rows: RowsWrittenAfter | undefined) =>
+  RelayDb.RelayTransactions.layer.pipe(
+    Layer.provideMerge(Layer.effect(RelayDb.RelayDb, makeRelayDb(rows))),
+    Layer.orDie,
+    Layer.provide([NodeServices.layer, Reactivity.layer]),
+  );
+
+export const layerMigrated = layerMigratedWith(undefined);
