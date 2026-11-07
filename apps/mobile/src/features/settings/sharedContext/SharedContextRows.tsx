@@ -1,6 +1,6 @@
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
-import type { ReactNode } from "react";
-import { View } from "react-native";
+import { useEffect, type ReactNode } from "react";
+import { AccessibilityInfo, Platform, View } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { ControlPill } from "../../../components/ui/ControlPill";
@@ -26,6 +26,26 @@ export function StatusLabel({ status }: { readonly status: SharedContextPage.Sta
   );
 }
 
+function useVoiceOverAnnouncement(text: string, live: boolean) {
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- announces live text to VoiceOver, which ignores accessibilityLiveRegion
+  useEffect(() => {
+    if (live && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+  }, [text, live]);
+}
+
+export function StatusFootnote({ text }: { readonly text: string }) {
+  useVoiceOverAnnouncement(text, true);
+  return (
+    <AppText
+      textRole="footnote"
+      accessibilityLiveRegion="polite"
+      className="px-2 text-foreground-muted"
+    >
+      {text}
+    </AppText>
+  );
+}
+
 export function DetailRow(props: {
   readonly title: string;
   readonly description?: string | null;
@@ -37,6 +57,7 @@ export function DetailRow(props: {
   readonly live?: boolean;
   readonly children?: ReactNode;
 }) {
+  useVoiceOverAnnouncement(props.title, props.live === true);
   return (
     <View
       className={cn(

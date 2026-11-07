@@ -10,7 +10,6 @@ import { useNavigation } from "@react-navigation/native";
 import { Fragment, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
@@ -29,7 +28,7 @@ import {
   SharedContextFlowNotice,
   SharedContextFlowSheet,
 } from "./sharedContext/SharedContextFlowSheet";
-import { DetailRow } from "./sharedContext/SharedContextRows";
+import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
 import {
   AttentionSection,
   DayDreamSection,
@@ -311,15 +310,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <AppText
-        textRole="footnote"
-        accessibilityLiveRegion="polite"
-        className="px-2 text-foreground-muted"
-      >
-        {SharedContextPage.checkedStatus(view, (at) =>
+      <StatusFootnote
+        text={SharedContextPage.checkedStatus(view, (at) =>
           DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
         )}
-      </AppText>
+      />
       <SharedContextFlowNotice state={state} flow={flow} />
       {SharedContextPage.SECTION_ORDER.map((key) => (
         <Fragment key={key}>{sections[key]}</Fragment>
