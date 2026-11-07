@@ -1,0 +1,324 @@
+import type {
+  RecordRef,
+  RecordScope,
+  SharedProjectId,
+  SharedRecord,
+  SharedRecordKind,
+  UserControlCommand,
+} from "@cocode/contracts/sharedContext";
+import type { PanelAction, PanelForm } from "../sharedContextPanel.ts";
+import type { SharedContextAccountData } from "../sharedContextState.ts";
+import {
+  RECORD_FILTERS,
+  type RecordFilter,
+  type RecordRow,
+  type Records,
+  type Tone,
+} from "./model.ts";
+import {
+  SECTION_TITLES,
+  choice,
+  control,
+  field,
+  formAction,
+  named,
+  paging,
+  plural,
+  type Names,
+} from "./shared.ts";
+
+const RECORD_EMPTY = {
+  review:
+    "Nothing to review. Day dream and imports create suggestions. Nothing changes until you decide.",
+  memories:
+    "No memories yet. Memories appear after day dream reviews captured work, after an import, or when you add one.",
+  plans: "No plans yet. A plan appears after you accept a plan proposal.",
+  all: "No shared records yet.",
+} satisfies Record<RecordFilter, string>;
+
+const isRecordFilter = (value: string): value is RecordFilter => value in RECORD_FILTERS;
+
+const shorten = (text: string) => {
+  const line = text.split("\n")[0] ?? text;
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
+const ref = (record: SharedRecord): RecordRef => ({
+  recordId: record.recordId,
+  revision: record.revision,
+});
+
+type MemoryTarget =
+  | { readonly kind: "new" }
+  | { readonly kind: "project"; readonly sharedProjectId: SharedProjectId }
+  | {
+      readonly kind: "replace";
+      readonly scope: RecordScope;
+      readonly statement: string;
+      readonly supersedes: RecordRef;
+    };
+
+export function memoryForm(target: MemoryTarget, data: SharedContextAccountData): PanelForm {
+  const base = {
+    description: "Your memory takes priority over generated suggestions in its scope.",
+    submitLabel: "Save memory",
+  };
+  switch (target.kind) {
+    case "new": {
+      const projects = data.overview.sharedProjects;
+      return {
+        ...base,
+        title: "Add a memory",
+        fields: [
+          field("statement", "Memory", "", "multiline"),
+          choice(
+            "scope",
+            "Applies to",
+            [
+              { value: "personal", label: "Personal" },
+              ...projects.map((project) => ({
+                value: `project:${project.sharedProjectId}`,
+                label: project.name,
+              })),
+            ],
+            "personal",
+          ),
+        ],
+        command: (values) => ({
+          _tag: "correct-memory",
+          scope:
+            values.scope === "personal"
+              ? { _tag: "personal" }
+              : {
+                  _tag: "project",
+                  sharedProjectId: projects.find(
+                    (project) => `project:${project.sharedProjectId}` === values.scope,
+                  )?.sharedProjectId,
+                },
+          statement: values.statement,
+          supersedes: null,
+        }),
+      };
+    }
+    case "project":
+      return {
+        ...base,
+        title: "Add a project memory",
+        fields: [field("statement", "Memory", "", "multiline")],
+        command: (values) => ({
+          _tag: "correct-memory",
+          scope: { _tag: "project", sharedProjectId: target.sharedProjectId },
+          statement: values.statement,
+          supersedes: null,
+        }),
+      };
+    case "replace":
+      return {
+        ...base,
+        title: "Correct this memory",
+        fields: [field("statement", "Memory", target.statement, "multiline")],
+        command: (values) => ({
+          _tag: "correct-memory",
+          scope: target.scope,
+          statement: values.statement,
+          supersedes: target.supersedes,
+        }),
+      };
+    default: {
+      const unhandled: never = target;
+      return unhandled;
+    }
+  }
+}
+
+export function buildRecords(
+  data: SharedContextAccountData,
+  filter: RecordFilter,
+  names: Names,
+): Records {
+  const kinds: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
+  const rows = data.records
+    .filter((record) => kinds.includes(record.body._tag))
+    .map((record) => recordRow(record, data, names));
+  return {
+    title: SECTION_TITLES.records,
+    filterName: `${SECTION_TITLES.records} filter`,
+    filter,
+    filters: Object.keys(RECORD_FILTERS)
+      .filter(isRecordFilter)
+      .map((value) => ({ value, label: RECORD_FILTERS[value].label })),
+    rows,
+    empty: rows.length === 0 ? RECORD_EMPTY[filter] : null,
+    addMemory: formAction("Add memory", memoryForm({ kind: "new" }, data)),
+    paging: paging("memories and plans", rows.length, data.nextRecords),
+  };
+}
+
+function recordRow(record: SharedRecord, data: SharedContextAccountData, names: Names): RecordRow {
+  const body = record.body;
+  const provenance = {
+    user: "Added by you",
+    routine: "From day dream",
+    import: "Imported",
+  }[record.author._tag];
+  const row = (
+    kindLabel: string,
+    scopeLabel: string,
+    text: string,
+    tone: Tone,
+    decisions: ReadonlyArray<PanelAction>,
+    more: ReadonlyArray<PanelAction>,
+  ): RecordRow => {
+    const title = shorten(text);
+    const action = (intent: PanelAction) => named(`${intent.label}: ${title}`, intent);
+    return {
+      key: record.recordId,
+      kind: body._tag,
+      kindLabel,
+      scopeLabel,
+      text,
+      provenance,
+      tone,
+      decisions: decisions.map(action),
+      more: more.map(action),
+      moreName: `More actions: ${title}`,
+    };
+  };
+  const remove: PanelAction = {
+    kind: "delete",
+    label: "Delete",
+    scope: { _tag: "record", recordId: record.recordId },
+  };
+  switch (body._tag) {
+    case "memory":
+      return row(
+        "Memory",
+        names.scope(body.scope),
+        body.claim,
+        "neutral",
+        [],
+        [
+          formAction(
+            "Correct",
+            memoryForm(
+              {
+                kind: "replace",
+                scope: body.scope,
+                statement: body.claim,
+                supersedes: ref(record),
+              },
+              data,
+            ),
+          ),
+          { kind: "forget", label: "Forget", record: ref(record) },
+          ...body.evidence.map((evidence, index): PanelAction => ({
+            kind: "query",
+            label: `Evidence ${index + 1}`,
+            query: { _tag: "source", sourceUnitId: evidence.sourceUnitId },
+          })),
+          remove,
+        ],
+      );
+    case "correction":
+      return row(
+        "Your memory",
+        names.scope(body.scope),
+        body.statement,
+        "info",
+        [],
+        [
+          formAction(
+            "Change",
+            memoryForm(
+              {
+                kind: "replace",
+                scope: body.scope,
+                statement: body.statement,
+                supersedes: ref(record),
+              },
+              data,
+            ),
+          ),
+          remove,
+        ],
+      );
+    case "accepted-plan":
+      return row(
+        "Accepted plan",
+        names.project(body.sharedProjectId),
+        body.items.map((item) => item.text).join("\n"),
+        "success",
+        [],
+        [remove],
+      );
+    case "plan-proposal": {
+      const project = names.project(body.sharedProjectId);
+      const decide = (decision: "accept" | "reject"): UserControlCommand => ({
+        _tag: "decide-proposal",
+        proposal: ref(record),
+        sharedProjectId: body.sharedProjectId,
+        decision,
+      });
+      const accept = body.baseAccepted === null ? "Accept plan" : "Accept change";
+      return row(
+        "Plan proposal",
+        project,
+        body.items.map((item) => item.text).join("\n"),
+        "warning",
+        [
+          control(
+            accept,
+            decide("accept"),
+            `Accept this plan for ${project}? Agents in linked checkouts see the new plan.`,
+          ),
+          control("Reject", decide("reject")),
+        ],
+        [],
+      );
+    }
+    case "progress":
+      return row(
+        "Progress",
+        names.project(body.sharedProjectId),
+        `${body.planItemKey}: ${body.state === "done" ? "Done" : "In progress"}`,
+        "neutral",
+        [],
+        [remove],
+      );
+    case "working-snapshot":
+      return row(
+        "Work snapshot",
+        `${names.project(body.workScope.sharedProjectId)} · ${body.workScope.label}`,
+        body.gaps.length === 0
+          ? body.summary
+          : `${body.summary}\n${plural(body.gaps.length, "history gap", "history gaps")}`,
+        "neutral",
+        [],
+        [remove],
+      );
+    case "review-item": {
+      const resolve = (
+        resolution: "accept-candidate" | "keep-current" | "dismiss",
+      ): UserControlCommand => ({ _tag: "resolve-review", reviewItem: ref(record), resolution });
+      return row(
+        "Suggestion",
+        names.scope(body.scope),
+        body.candidate,
+        "warning",
+        [
+          control(
+            "Accept",
+            resolve("accept-candidate"),
+            "Use this suggestion for the displayed scope?",
+          ),
+          control("Keep current", resolve("keep-current")),
+          control("Dismiss", resolve("dismiss")),
+        ],
+        [],
+      );
+    }
+    default: {
+      const unhandled: never = body;
+      return unhandled;
+    }
+  }
+}
