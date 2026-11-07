@@ -5,6 +5,7 @@ import {
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
+import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
 import { Fragment, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -106,9 +107,7 @@ function AccountState({ view }: { readonly view: AccountView }) {
       ) : null;
     case "ready":
     case "refreshing":
-      return view.kind === "ready" ? (
-        <ReadyPage key={view.sessionKey} view={view} title={state.title} />
-      ) : null;
+      return view.kind === "ready" ? <ReadyPage key={view.sessionKey} view={view} /> : null;
     default: {
       const unhandled: never = state;
       return unhandled;
@@ -169,7 +168,7 @@ function EnableState({
   );
 }
 
-function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: string }) {
+function ReadyPage({ view }: { readonly view: ReadyView }) {
   const { flow, state } = useSharedContextFlow(view.session);
   const linked = useManagedRelayEnvironments();
   const environments = useSharedContextEnvironments(linked.data ?? []);
@@ -286,7 +285,9 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         accessibilityLiveRegion="polite"
         className="px-2 text-foreground-muted"
       >
-        {title}
+        {SharedContextPage.checkedStatus(view, (at) =>
+          DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        )}
       </AppText>
       <SharedContextFlowNotice state={state} flow={flow} />
       {SharedContextPage.SECTION_ORDER.map((key) => (

@@ -323,11 +323,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     { ...view, refreshing: true },
     configured,
   ).title;
-  const checked = view.refreshing
-    ? refreshingTitle
-    : SharedContextPage.LABELS.checked(
-        formatShortTimestamp(DateTime.formatIso(view.checkedAt), timestampFormat),
-      );
+  const checked = SharedContextPage.checkedStatus(view, (at) =>
+    formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
+  );
   const check = (targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) => {
     shared.remember(opener);
     void shared.flow.checkEnvironments(targets);

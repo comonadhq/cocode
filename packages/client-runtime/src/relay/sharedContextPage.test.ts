@@ -157,16 +157,24 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("[control:sc-state-view-titles] SCP-STATE-1 and SCP-STATE-2 give each view kind its own title and keep a refresh on the ready page", () => {
+  it("[control:sc-state-view-titles] SCP-STATE-1, SCP-STATE-2 and SCP-STATE-4 give each view kind its own title, keep a refresh on the ready page and say when it last checked the account", () => {
     const base = { session, sessionKey: "session-a", pending: false };
-    const loaded = { recordKinds: [], checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z") };
+    const ready: Extract<SharedContextAccountView, { readonly kind: "ready" }> = {
+      ...base,
+      kind: "ready",
+      data: account(),
+      recordKinds: [],
+      checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z"),
+      refreshing: false,
+    };
+    const refreshing = { ...ready, refreshing: true };
     const views: ReadonlyArray<SharedContextAccountView> = [
       { kind: "signed-out" },
       { ...base, kind: "loading" },
       { ...base, kind: "failed", message: "The relay is unreachable." },
       { ...base, kind: "disabled" },
-      { ...base, ...loaded, kind: "ready", data: account(), refreshing: false },
-      { ...base, ...loaded, kind: "ready", data: account(), refreshing: true },
+      ready,
+      refreshing,
     ];
     const states = views.map((view) => Page.describeView(view, true));
     expect(states.map((state) => state.kind)).toEqual([
@@ -183,6 +191,9 @@ describe("shared context page model", () => {
     expect(Page.describeView({ kind: "signed-out" }, false)).toMatchObject({
       signInBlocked: "Shared context is unavailable because account services are not configured.",
     });
+    expect([ready, refreshing].map((view) => Page.checkedStatus(view, DateTime.formatIso))).toEqual(
+      ["Checked 2026-06-20T00:00:00.000Z", "Refreshing shared context…"],
+    );
   });
 
   it("[control:sc-state-distinct-labels] SCP-STATE-3 labels each capture, link and deletion state in words, not only by tone", () => {

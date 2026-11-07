@@ -1,7 +1,14 @@
+import type * as DateTime from "effect/DateTime";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 import type { Page, PageContext, RecordFilter, ViewState } from "./sharedContextPage/model.ts";
-import { LIMIT_PROMISE, formAction, knownProjects, namesFor } from "./sharedContextPage/shared.ts";
+import {
+  LABELS,
+  LIMIT_PROMISE,
+  formAction,
+  knownProjects,
+  namesFor,
+} from "./sharedContextPage/shared.ts";
 import { buildAttention, buildHistory, buildSummary } from "./sharedContextPage/account.ts";
 import { buildRecords } from "./sharedContextPage/records.ts";
 import { buildDestinations, buildProjects } from "./sharedContextPage/projects.ts";
@@ -16,6 +23,7 @@ export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
 export { chooseDestinations } from "./sharedContextPage/projects.ts";
 
 const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
+const REFRESHING = "Refreshing shared context…";
 
 export function isDangerous(action: PanelAction): boolean {
   return (
@@ -56,13 +64,20 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
       };
     case "ready":
       return view.refreshing
-        ? { kind: "refreshing", title: "Refreshing shared context…" }
+        ? { kind: "refreshing", title: REFRESHING }
         : { kind: "ready", title: "Shared context is on" };
     default: {
       const unhandled: never = view;
       return unhandled;
     }
   }
+}
+
+export function checkedStatus(
+  view: Extract<SharedContextAccountView, { readonly kind: "ready" }>,
+  formatTime: (at: DateTime.Utc) => string,
+): string {
+  return view.refreshing ? REFRESHING : LABELS.checked(formatTime(view.checkedAt));
 }
 
 export function buildPage(
