@@ -36,6 +36,7 @@ import * as Schema from "effect/Schema";
 import {
   capacityForm,
   exposureKey,
+  recordScopeName,
   type PanelAction,
   type PanelChoice,
   type PanelContext,
@@ -570,20 +571,7 @@ function namesFor(
     destinationLabel(target, context.destinationTitle(target));
   const destination = (target: ExposureTarget) =>
     `“${title(target)}” on ${environment(target.environmentId)}`;
-  const scope = (value: RecordScope) => {
-    switch (value._tag) {
-      case "personal":
-        return "Personal";
-      case "project":
-        return project(value.sharedProjectId);
-      case "work":
-        return `${project(value.sharedProjectId)} · selected work`;
-      default: {
-        const unhandled: never = value;
-        return unhandled;
-      }
-    }
-  };
+  const scope = (value: RecordScope) => recordScopeName(value, project);
   return { environment, project, checkout, title, destination, scope };
 }
 type Names = ReturnType<typeof namesFor>;

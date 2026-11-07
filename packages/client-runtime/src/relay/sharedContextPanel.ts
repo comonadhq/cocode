@@ -13,6 +13,7 @@ import {
   type ProjectLink,
   type RecordRef,
   type RecordScope,
+  type SharedProjectId,
   type SharedRecord,
   type WorkScopeId,
 } from "@cocode/contracts/sharedContext";
@@ -1157,12 +1158,31 @@ const runState = (
   }
 };
 
+export function recordScopeName(
+  scope: RecordScope,
+  project: (id: SharedProjectId) => string,
+): string {
+  switch (scope._tag) {
+    case "personal":
+      return "Personal";
+    case "project":
+      return project(scope.sharedProjectId);
+    case "work":
+      return `${project(scope.sharedProjectId)} · selected work`;
+    default: {
+      const unhandled: never = scope;
+      return unhandled;
+    }
+  }
+}
+
 export function previewResult(
   result: AccountQueryResult,
   data: SharedContextAccountData,
   request?: ControlRequest,
+  subject?: SharedRecord,
 ): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
-  const preview = accountPreview(result, data);
+  const preview = accountPreview(result, data, subject);
   if (request === undefined) return preview;
   const command = request.command;
   const sameRef = (left: RecordRef, right: RecordRef) =>
@@ -1236,9 +1256,16 @@ function deletionIdentity(scope: DeletionScope): string {
 function accountPreview(
   result: AccountQueryResult,
   data: SharedContextAccountData,
+  subject: SharedRecord | undefined,
 ): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
+  const known = subject === undefined ? data.records : [subject, ...data.records];
+  const find = (record: RecordRef) =>
+    known.find((candidate) => candidate.recordId === record.recordId);
+  const project = (id: SharedProjectId) =>
+    data.overview.sharedProjects.find((item) => item.sharedProjectId === id)?.name ??
+    "Shared project";
   const recordName = (record: RecordRef) => {
-    const item = data.records.find((candidate) => candidate.recordId === record.recordId);
+    const item = find(record);
     return item?.body._tag === "memory"
       ? item.body.claim
       : item?.body._tag === "correction"
@@ -1248,10 +1275,22 @@ function accountPreview(
           : "Related shared record";
   };
   switch (result._tag) {
-    case "forget-preview":
+    case "forget-preview": {
+      const memory = find(result.preview.record)?.body;
       return {
         title: "Forget this memory?",
-        text: `${recordName(result.preview.record)}\n\n${result.preview.units.length} supporting source units will be excluded from automatic use.\n${result.preview.collateral.map((item) => `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "keeps other support" : "will remain without evidence"}`).join("\n")}`,
+        text: [
+          recordName(result.preview.record),
+          ...(memory?._tag === "memory"
+            ? [`Applies to: ${recordScopeName(memory.scope, project)}`]
+            : []),
+          "",
+          `${result.preview.units.length} supporting source units will be excluded from automatic use.`,
+          ...result.preview.collateral.map(
+            (item) =>
+              `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "keeps other support" : "will remain without evidence"}`,
+          ),
+        ].join("\n"),
         confirm: control(
           "Forget memory",
           {
@@ -1263,6 +1302,7 @@ function accountPreview(
           true,
         ),
       };
+    }
     case "deletion-preview":
       return {
         title: "Delete this shared history?",

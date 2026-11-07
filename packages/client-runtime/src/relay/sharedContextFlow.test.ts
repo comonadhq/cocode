@@ -3,8 +3,11 @@ import {
   AccountOverview,
   AccountQueryResult,
   ControlReceipt,
+  ControlRequest,
   DeletionScope,
   RecordRef,
+  SharedProject,
+  SharedRecord,
   UserControlCommand,
   type AccountId,
   type AccountQuery,
@@ -29,6 +32,13 @@ const decodeResult = Schema.decodeSync(AccountQueryResult);
 const decodeReceipt = Schema.decodeUnknownSync(ControlReceipt);
 const decodeCommand = Schema.decodeSync(UserControlCommand);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
+const decodeRecord = Schema.decodeSync(SharedRecord);
+const decodeRequest = Schema.decodeSync(ControlRequest);
+const project = Schema.decodeSync(SharedProject)({
+  sharedProjectId: "project-a",
+  name: "CoCode",
+  changedAt: 1,
+});
 const envA = EnvironmentId.make("env-a");
 const envB = EnvironmentId.make("env-b");
 const envC = EnvironmentId.make("env-c");
@@ -135,7 +145,10 @@ describe("shared context flow", () => {
   it.each([
     {
       intent: { kind: "forget", label: "Forget", record },
-      preview: { _tag: "forget-preview", record },
+      queries: [
+        { _tag: "forget-preview", record },
+        { _tag: "record", recordId: "record-a" },
+      ],
       answer: {
         _tag: "forget-preview",
         preview: { record, units: [], collateral: [], digest: "a".repeat(64) },
@@ -145,7 +158,7 @@ describe("shared context flow", () => {
     },
     {
       intent: { kind: "delete", label: "Delete", scope: recordScope },
-      preview: { _tag: "deletion-preview", scope: recordScope },
+      queries: [{ _tag: "deletion-preview", scope: recordScope }],
       answer: {
         _tag: "deletion-preview",
         preview: { scope: recordScope, unitCount: 2, derived: [], digest: "b".repeat(64) },
@@ -155,14 +168,14 @@ describe("shared context flow", () => {
     },
   ] as const)(
     "[control:sc-destroy-fresh-preview] $intent.kind confirms only the digest of a fresh preview and drops Confirm when it goes stale",
-    async ({ intent, preview, answer, title, confirm }) => {
+    async ({ intent, queries, answer, title, confirm }) => {
       const { flow, sent } = harness({
         query: async () => success(decodeResult(answer)),
         control: async () => success(receipt({ _tag: "rejected", reason: "stale-preview" })),
       });
       await flow.run(intent, data);
       const review = flow.getSnapshot().step;
-      expect(sent.queries).toEqual([preview]);
+      expect(sent.queries).toEqual(queries);
       expect(sent.controls).toEqual([]);
       expect(review).toMatchObject({
         kind: "review",
@@ -185,6 +198,74 @@ describe("shared context flow", () => {
       });
     },
   );
+
+  it("SCP-REQ-1 shows the memory text and scope when an agent asks to forget a memory that is not loaded", async () => {
+    const memory = decodeRecord({
+      recordId: "record-a",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "project", sharedProjectId: "project-a" },
+        claim: "Build the relay HTTP app once per isolate.",
+        basis: "repository-observation",
+        evidence: [],
+      },
+    });
+    const request = decodeRequest({
+      requestId: "request-a",
+      proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "claudeAgent" },
+      environmentId: "env-a",
+      command: { _tag: "forget-memory", record, previewDigest: "a".repeat(64) },
+      state: "pending",
+      changedAt: 1,
+    });
+    const unloaded: SharedContextAccountData = {
+      ...data,
+      overview: { ...data.overview, sharedProjects: [project], pendingRequests: [request] },
+    };
+    const { flow, sent } = harness({
+      query: async (query) =>
+        success(
+          decodeResult(
+            query._tag === "record"
+              ? { _tag: "record", record: memory }
+              : {
+                  _tag: "forget-preview",
+                  preview: {
+                    record,
+                    units: [{ sourceUnitId: "unit-a" }, { sourceUnitId: "unit-b" }],
+                    collateral: [],
+                    digest: "a".repeat(64),
+                  },
+                },
+          ),
+        ),
+    });
+
+    await flow.run(
+      { kind: "query", label: "Review", query: { _tag: "forget-preview", record }, request },
+      unloaded,
+    );
+
+    expect(flow.getSnapshot().step).toEqual({
+      kind: "review",
+      title: "Forget this memory?",
+      text: "Build the relay HTTP app once per isolate.\nApplies to: CoCode\n\n2 supporting source units will be excluded from automatic use.",
+      confirm: {
+        kind: "control",
+        label: "Approve reviewed request",
+        command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
+        destructive: true,
+      },
+      destructive: true,
+    });
+    expect(sent.queries).toEqual([
+      { _tag: "forget-preview", record },
+      { _tag: "record", recordId: "record-a" },
+    ]);
+  });
 
   it("[control:sc-destroy-confirm-consequence] sends a confirmed control only after Confirm", async () => {
     const unlink = decodeCommand({
@@ -330,12 +411,13 @@ describe("shared context flow", () => {
       });
       const preview = success(
         decodeResult({
-          _tag: "forget-preview",
-          preview: { record, units: [], collateral: [], digest: "a".repeat(64) },
+          _tag: "deletion-preview",
+          preview: { scope: recordScope, unitCount: 2, derived: [], digest: "b".repeat(64) },
         }),
       );
+      const remove = { kind: "delete", label: "Delete", scope: recordScope } as const;
 
-      const refreshed = flow.run({ kind: "forget", label: "Forget", record }, data);
+      const refreshed = flow.run(remove, data);
       setManagedRelaySession(registry, {
         accountId: "account-a",
         readClerkToken: async () => "token-2",
@@ -344,10 +426,10 @@ describe("shared context flow", () => {
       await refreshed;
       expect(flow.getSnapshot().step).toMatchObject({
         kind: "review",
-        title: "Forget this memory?",
+        title: "Delete this shared history?",
       });
 
-      const switched = flow.run({ kind: "forget", label: "Forget", record }, data);
+      const switched = flow.run(remove, data);
       const checking = flow.checkEnvironments([access(envA)], [projectOnA]);
       setManagedRelaySession(registry, {
         accountId: "account-b",
@@ -365,7 +447,7 @@ describe("shared context flow", () => {
         checks: idleChecks,
       });
 
-      await flow.run({ kind: "forget", label: "Forget", record }, data);
+      await flow.run(remove, data);
       await flow.checkEnvironments([access(envA)], [projectOnA]);
       expect(sent.queries).toHaveLength(2);
       expect(sent.statuses).toEqual([[envA, projectA]]);

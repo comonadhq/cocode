@@ -299,13 +299,22 @@ async function runIntent(
     case "delete":
     case "query": {
       if (data === null) return { step: from, notice: null };
-      const result = await ports.query(previewQuery(intent));
+      const query = previewQuery(intent);
+      const [result, subject] = await Promise.all([
+        ports.query(query),
+        query._tag === "forget-preview"
+          ? ports.query({ _tag: "record", recordId: query.record.recordId })
+          : null,
+      ]);
       if (result._tag === "Failure")
         return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      if (subject?._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(subject)) };
       const preview = previewResult(
         result.value,
         data,
         intent.kind === "query" ? intent.request : undefined,
+        subject?.value._tag === "record" ? subject.value.record : undefined,
       );
       return {
         step: {
