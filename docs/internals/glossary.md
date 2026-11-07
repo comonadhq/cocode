@@ -105,3 +105,7 @@ The binding includes a generation that separates revoked access from later acces
 **Publication claim**: Temporary shared authority that permits one eligible environment to submit a routine result at its current generation.
 
 **Publication receipt**: The durable result that binds one logical publication to its effects and per-input outcomes.
+
+## Release delivery
+
+**Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
