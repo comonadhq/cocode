@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0006-relay-builds-its-http-app-once-per-isolate.md"],
+  "tests": [".astack/relay-router.check.mjs"],
+  "links": [
+    { "criterion": "RELAY-ROUTER-ONCE-PER-ISOLATE", "controls": ["relay-router-once-per-isolate"] }
+  ]
+}

@@ -481,7 +481,7 @@ export const layer = Api.make(
       ).pipe(Effect.withSpan("relay.cron.prune_expired_state"), Effect.provide(layerRuntime)),
     );
 
-    const fetch = Layer.merge(
+    const buildFetch = Layer.merge(
       Layer.mergeAll(
         HttpApiBuilder.layer(RelayApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(layerApp),
@@ -518,7 +518,9 @@ export const layer = Api.make(
       ),
     );
 
-    return { fetch };
+    // Alchemy runs a `fetch` Effect on every request. Init runs once per isolate, and also at plan time,
+    // so only the deployed bundle builds the router here.
+    return { fetch: globalThis.__ALCHEMY_RUNTIME__ ? yield* buildFetch : buildFetch };
   }).pipe(
     Effect.provide(
       Layer.empty.pipe(
