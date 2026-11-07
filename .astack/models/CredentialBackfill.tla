@@ -11,11 +11,12 @@ vars == <<credentialKey, credentialRevoked, credentialMinted, ownerBefore, owner
 
 NoUser == "no-user"
 NoLink == "no-link"
-Times == 1..2
+Times == 1..3
+UnlinkRaceMargin == 1
 
 Claimants(c) == {u \in Users :
                    /\ linkKey[u] # NoLink
-                   /\ (linkLive[u] \/ linkRevoked[u] >= credentialMinted[c])}
+                   /\ (linkLive[u] \/ linkRevoked[u] >= credentialMinted[c] - UnlinkRaceMargin)}
 
 SoleLiveClaimant(c, u) == /\ Claimants(c) = {u}
                           /\ linkLive[u]
@@ -39,7 +40,7 @@ Backfill == /\ runs < 2
                        /\ \A v \in Users \ {u} :
                             \/ linkKey[v] = NoLink
                             \/ /\ ~linkLive[v]
-                               /\ linkRevoked[v] < credentialMinted[c]
+                               /\ linkRevoked[v] < credentialMinted[c] - UnlinkRaceMargin
                  IN IF /\ owner[c] = NoUser
                        /\ ~credentialRevoked[c]
                        /\ \E u \in Users : LinkBinds(u)

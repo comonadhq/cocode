@@ -79,7 +79,7 @@
     "terms": ["Shared context binding", "Relay"],
     "invariants": [
       {
-        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account has a link on that environment that is live or was revoked at or after the mint",
+        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account has a link on that environment that is live or was revoked at most 10 minutes before the mint, or later",
         "modelRef": "UniqueLiveLinkBinds"
       },
       {
@@ -105,7 +105,7 @@
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link on that environment, with any key, that is live or was revoked at or after the credential was minted."
+      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link on that environment, with any key, that is live or was revoked at most 10 minutes before the credential was minted, or later."
     },
     "objects": [
       {
@@ -187,7 +187,7 @@
       "The account overview reports a backfilled environment as bound.",
       "authenticateBound returns the backfilled account for that credential.",
       "An environment still needs a fresh link when another account has a live link on it, with any key.",
-      "An environment still needs a fresh link when another account unlinked it at or after the mint of its credential.",
+      "An environment still needs a fresh link when another account unlinked it at most 10 minutes before the mint of its credential, or later.",
       "A credential that already has an account keeps it."
     ],
     "deletionTest": "Deleting the migration leaves every legacy credential with no account, so the relay keeps answering relink-required to each environment linked before shared context.",
@@ -207,6 +207,10 @@
       {
         "name": "Count only the live links of other accounts",
         "rejectedBecause": "An account can mint the credential and then unlink while another link stays live. That other account would then get a credential that it did not mint."
+      },
+      {
+        "name": "Count only the links of other accounts revoked at or after the mint",
+        "rejectedBecause": "Before shared context, a link request wrote the link and minted the credential in two statements. An unlink by the minting account between them shows a revocation a few milliseconds before the mint, so another account with a live link would get the credential."
       },
       {
         "name": "Count only the links of other accounts that have the key of the credential",
@@ -251,7 +255,8 @@
     "config": ".astack/models/CredentialBackfill.cfg",
     "dependencies": [],
     "bounds": [
-      "Two credentials, two accounts, two keys, and two instants for mints and revocations in one environment.",
+      "Two credentials, two accounts, two keys, and three instants for mints and revocations in one environment.",
+      "UnlinkRaceMargin is one instant and stands for the 10 minute margin of the migration, so the model has revocations inside and outside the margin.",
       "The migration runs at most twice, so the model also shows that a second run changes nothing."
     ],
     "fairness": [],
@@ -272,6 +277,7 @@
   "limits": [
     "This finite safety model describes the backfill rule for one environment. It does not examine the SQL text.",
     "The control runs the SQL in PGlite. It does not run against the production Supabase Postgres.",
-    "Whether production rows match the modeled states needs a read of production data after the owner grants the deploy."
+    "Whether production rows match the modeled states needs a read of production data after the owner grants the deploy.",
+    "The 10 minute margin assumes that one link request wrote its link and minted its credential less than 10 minutes apart."
   ]
 }

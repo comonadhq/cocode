@@ -26,6 +26,7 @@ const enableSharedContext = Schema.decodeSync(ControlEnvelope)({
 });
 const legacyToken = "t3env_legacy_secret";
 const keyReplacedToken = "t3env_key_replaced_secret";
+const unlinkRaceToken = "t3env_unlink_race_secret";
 const tokenHash = (token: string) => Base64Url.encode(sha256(new TextEncoder().encode(token)));
 const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
   migration: "20261105185842_shared_context",
@@ -45,7 +46,9 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
       ('account-one', 'env-unlinked-new-id', 'key-unlinked', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-28T00:00:00Z', '2026-10-28T00:00:00Z'),
       ('account-one', 'env-owned', 'key-owned', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'),
-      ('account-two', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-03T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-03T00:00:00Z')`,
+      ('account-two', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-03T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-03T00:00:00Z'),
+      ('account-one', 'env-unlink-race', 'key-unlink-race', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-09T00:00:00.000Z', '2026-10-09T00:00:00.000Z'),
+      ('account-two', 'env-unlink-race', 'key-unlink-race', 'https://e.test', 'wss://e.test', 'manual', '2026-10-10T00:00:00.002Z', '2026-10-10T00:00:00.000Z', '2026-10-10T00:00:00.002Z')`,
     `INSERT INTO relay_environment_credentials
       (credential_id, user_id, environment_id, environment_public_key, credential_hash,
        revoked_at, created_at, updated_at)
@@ -57,7 +60,8 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
       ('rotated', NULL, 'env-rotated', 'key-old', 'hash-rotated', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('unlinked', NULL, 'env-unlinked', 'key-unlinked', 'hash-unlinked', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('owned', 'account-two', 'env-owned', 'key-owned', 'hash-owned', NULL, '2026-11-06T13:00:00Z', '2026-11-06T13:00:00Z'),
-      ('minter-unlinked', NULL, 'env-minter-unlinked', 'key-minter-unlinked', 'hash-minter-unlinked', NULL, '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
+      ('minter-unlinked', NULL, 'env-minter-unlinked', 'key-minter-unlinked', 'hash-minter-unlinked', NULL, '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z'),
+      ('unlink-race', NULL, 'env-unlink-race', 'key-unlink-race', '${tokenHash(unlinkRaceToken)}', NULL, '2026-10-10T00:00:00.005Z', '2026-10-10T00:00:00.005Z')`,
   ],
 });
 const backfillLayer = Layer.mergeAll(EnvironmentCredentials.layer, SharedContextLedger.layer).pipe(
@@ -143,6 +147,7 @@ describe("shared-context environment authority", () => {
           })),
           legacy: yield* credentials.authenticateBound(legacyToken),
           keyReplaced: yield* credentials.authenticateBound(keyReplacedToken),
+          unlinkRace: yield* credentials.authenticateBound(unlinkRaceToken),
           owners: yield* db
             .select({
               credentialId: relayEnvironmentCredentials.credentialId,
@@ -158,6 +163,7 @@ describe("shared-context environment authority", () => {
             { environmentId: "env-owned", state: "relink-required" },
             { environmentId: "env-rotated", state: "relink-required" },
             { environmentId: "env-shared", state: "relink-required" },
+            { environmentId: "env-unlink-race", state: "relink-required" },
             { environmentId: "env-unlinked", state: "revoked" },
             { environmentId: "env-unlinked-new-id", state: "relink-required" },
           ],
@@ -171,6 +177,7 @@ describe("shared-context environment authority", () => {
             },
           },
           keyReplaced: { kind: "relink-required" },
+          unlinkRace: { kind: "relink-required" },
           owners: [
             { credentialId: "key-replaced", userId: null },
             { credentialId: "legacy", userId: "account-one" },
@@ -179,6 +186,7 @@ describe("shared-context environment authority", () => {
             { credentialId: "owned", userId: "account-two" },
             { credentialId: "rotated", userId: null },
             { credentialId: "shared", userId: null },
+            { credentialId: "unlink-race", userId: null },
             { credentialId: "unlinked", userId: null },
           ],
         });
