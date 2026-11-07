@@ -143,20 +143,17 @@ describe("shared context account controls", () => {
       },
       qualification: { catalogEntry: "synthetic-test-only", evidenceDigest: "c".repeat(64) },
     });
+    const checked = (accountId: string, model: string) =>
+      decodeStatus({
+        projectId: "checkout-a",
+        localProjects: [],
+        distillOffers: [{ ...offer, model }],
+        availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 1 },
+        link: { kind: "unlinked" },
+        uploads: { pending: 0, rejected: 0, held: [] },
+      });
     const status = (accountId: string, model: string) =>
-      new Map([
-        [
-          environmentId,
-          decodeStatus({
-            projectId: "checkout-a",
-            localProjects: [],
-            distillOffers: [{ ...offer, model }],
-            availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 1 },
-            link: { kind: "unlinked" },
-            uploads: { pending: 0, rejected: 0, held: [] },
-          }),
-        ],
-      ]);
+      new Map([[environmentId, checked(accountId, model)]]);
     const withOffer = { ...context, checks: status("account-a", "local-test") };
     const first = buildPage(data, withOffer, "memories").dayDream;
     expect(first).toMatchObject({
@@ -164,6 +161,27 @@ describe("shared context account controls", () => {
       runNow: null,
       edit: { label: "Schedule and model" },
     });
+    const twice = buildPage(
+      data,
+      {
+        ...context,
+        checks: new Map([
+          [environmentId, checked("account-a", "local-test")],
+          [EnvironmentId.make("env-b"), checked("account-a", "local-test")],
+        ]),
+      },
+      "memories",
+    ).dayDream;
+    expect(twice.offers).toEqual({
+      kind: "available",
+      count: 1,
+      summary: "1 qualified model found.",
+    });
+    if (twice.edit.kind !== "form") throw new Error("Schedule and model is not a form");
+    expect(twice.edit.form.fields[2]?.choices?.map((option) => option.label)).toEqual([
+      "No model",
+      "Pi · local-test",
+    ]);
     const profile = {
       driver: offer.driver,
       model: offer.model,

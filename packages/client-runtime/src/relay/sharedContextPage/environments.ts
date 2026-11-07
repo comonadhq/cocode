@@ -1,6 +1,5 @@
 import type {
   AccountId,
-  DistillOffer,
   DistillProfile,
   EnvironmentBindingView,
   ImportGrant,
@@ -206,7 +205,7 @@ export function buildImports(
   };
 }
 
-const sameProfile = (offer: DistillOffer, profile: DistillProfile) =>
+const sameProfile = (offer: DistillProfile, profile: DistillProfile) =>
   offer.driver === profile.driver &&
   offer.model === profile.model &&
   json(offer.bounds) === json(profile.bounds) &&
@@ -245,25 +244,30 @@ export function buildDayDream(
 ): DayDream {
   const routine = data.overview.controls.routine;
   const profile = routine.profile;
-  const offers = [...context.checks.values()].flatMap((status) =>
-    status.availability.kind === "active" &&
-    status.availability.accountId === data.overview.accountId
-      ? status.distillOffers
-      : [],
-  );
+  const offers = [
+    ...new Map(
+      [...context.checks.values()]
+        .flatMap((status) =>
+          status.availability.kind === "active" &&
+          status.availability.accountId === data.overview.accountId
+            ? status.distillOffers
+            : [],
+        )
+        .map((offer): [string, DistillProfile] => {
+          const offered = {
+            driver: offer.driver,
+            model: offer.model,
+            bounds: offer.bounds,
+            qualification: offer.qualification,
+          };
+          return [json(offered), offered];
+        }),
+    ).values(),
+  ];
   const exact = profile !== null && offers.some((offer) => sameProfile(offer, profile));
   const profiles: ReadonlyArray<DistillProfile> = [
-    ...offers.map((offer) => ({
-      driver: offer.driver,
-      model: offer.model,
-      bounds: offer.bounds,
-      qualification: offer.qualification,
-    })),
-    ...(profile !== null &&
-    profile.qualification !== null &&
-    !offers.some((offer) => sameProfile(offer, profile))
-      ? [profile]
-      : []),
+    ...offers,
+    ...(profile !== null && profile.qualification !== null && !exact ? [profile] : []),
   ];
   const off = (label: string, blocker: string | null): DayDream["status"] => ({
     label,
