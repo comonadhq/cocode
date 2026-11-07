@@ -11,6 +11,7 @@ import {
   type ProjectLink,
   type RecordRef,
   type RecordScope,
+  type RunState,
   type SharedProjectId,
   type SharedRecord,
   type WorkScopeId,
@@ -280,13 +281,11 @@ export function workScopePage(
   });
 }
 
-const runState = (
-  state: Extract<AccountQueryResult, { readonly _tag: "run" }>["run"]["state"],
-): string => {
+export const runState = (state: RunState): string => {
   switch (state._tag) {
     case "pending":
       return {
-        "routine-disabled": "Waiting: day dream is disabled",
+        "routine-disabled": "Waiting: day dream is off",
         "no-profile": "Waiting: no model selected",
         "unqualified-profile": "Waiting: model qualification required",
         "no-eligible-environment": "Waiting for an eligible environment",

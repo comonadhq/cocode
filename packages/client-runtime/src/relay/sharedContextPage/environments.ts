@@ -15,6 +15,7 @@ import {
   control,
   field,
   json,
+  runState,
   type PanelAction,
   type PanelChoice,
   type PanelContext,
@@ -213,31 +214,17 @@ const sameProfile = (offer: DistillProfile, profile: DistillProfile) =>
   json(offer.bounds) === json(profile.bounds) &&
   json(offer.qualification) === json(profile.qualification);
 
-function runStatus(state: RunState): Status {
-  switch (state._tag) {
-    case "pending":
-      return {
-        label: {
-          "routine-disabled": "Waiting: day dream is off",
-          "no-profile": "Waiting: no model selected",
-          "unqualified-profile": "Waiting: model qualification required",
-          "no-eligible-environment": "Waiting for an eligible environment",
-          "recovery-hold": "Waiting for account recovery checks",
-        }[state.reason],
-        tone: "warning",
-      };
-    case "claimed":
-      return { label: "Running on an eligible environment", tone: "info" };
-    case "published":
-      return { label: "Completed", tone: "success" };
-    case "cancelled":
-      return { label: "Cancelled", tone: "neutral" };
-    default: {
-      const unhandled: never = state;
-      return unhandled;
-    }
-  }
-}
+const RUN_TONES = {
+  pending: "warning",
+  claimed: "info",
+  published: "success",
+  cancelled: "neutral",
+} satisfies Record<RunState["_tag"], Tone>;
+
+const runStatus = (state: RunState): Status => ({
+  label: runState(state),
+  tone: RUN_TONES[state._tag],
+});
 
 export function buildDayDream(
   data: SharedContextAccountData,
