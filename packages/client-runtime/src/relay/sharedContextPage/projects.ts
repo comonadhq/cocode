@@ -327,6 +327,18 @@ export function buildDestinations(
   };
 }
 
+function nothingToChoose(environments: ReadonlyArray<EnvironmentAccess>): string {
+  if (environments.length === 0) return "Link an environment to your account first.";
+  const offline = environments
+    .filter((environment) => !environment.connected)
+    .map((environment) => `${environment.name} is offline.`);
+  const lead =
+    offline.length === environments.length
+      ? "No environment is connected."
+      : "No threads or scheduled tasks yet.";
+  return [lead, ...offline].join(" ");
+}
+
 export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
   readonly environments: ReadonlyArray<EnvironmentAccess>;
@@ -350,7 +362,7 @@ export function chooseDestinations(input: {
       more: null,
       empty:
         input.candidates.length === 0
-          ? "No threads or scheduled tasks yet."
+          ? nothingToChoose(input.environments)
           : `No thread or scheduled task matches “${query}”.`,
     };
   const grants = new Map(

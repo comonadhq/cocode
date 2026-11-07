@@ -1009,4 +1009,19 @@ describe("shared context page model", () => {
       empty: "No thread or scheduled task matches “zzz”.",
     });
   });
+
+  it("SCP-OFFLINE-1 names offline environments when the destination chooser has nothing to list", () => {
+    const input = { candidates: [], links: [], exposures: [], query: "", cap: 50 };
+    expect(
+      [
+        [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
+        [place(macbook, "MacBook Pro", "offline"), place(meulyn, "meulyn", "offline")],
+        [],
+      ].map((environments) => Page.chooseDestinations({ ...input, environments }).empty),
+    ).toEqual([
+      "No threads or scheduled tasks yet. meulyn is offline.",
+      "No environment is connected. MacBook Pro is offline. meulyn is offline.",
+      "Link an environment to your account first.",
+    ]);
+  });
 });
