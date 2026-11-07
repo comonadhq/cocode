@@ -120,7 +120,7 @@ export function buildProjects(
             ? { label: "Replaced by a newer link", tone: "neutral" }
             : { label: "Unlinked", tone: "neutral" },
         detail:
-          "History from this checkout stays until you delete it. Relink is not available yet.",
+          "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
       };
     const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
     const snapshot =
