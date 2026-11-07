@@ -619,7 +619,10 @@ function LocalCheckRow(props: {
       live
       title={props.local.status.label}
       description={props.local.detail}
-      notes={[clearHeld?.blocked ?? null]}
+      notes={[
+        ...props.local.held.map((item) => `${item.reason}: ${item.count}`),
+        clearHeld?.blocked ?? null,
+      ]}
     >
       {clearHeld === null ? null : (
         <Button
