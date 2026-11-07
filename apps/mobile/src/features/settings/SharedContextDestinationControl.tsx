@@ -74,12 +74,7 @@ function Destination({
         flow={flow}
         data={view.data}
         session={view.session}
-        context={{
-          environments: environments.access,
-          projects: environments.projects,
-          exposures: [],
-          offers: [],
-        }}
+        context={{ projects: environments.projects }}
       />
     </>
   );

@@ -16,7 +16,6 @@ import type {
   SharedContextPreviewEntry,
   SharedContextPreviewResult,
   SharedContextPreviewTextResult,
-  SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -81,32 +80,6 @@ export function importTargets(
   });
 }
 
-export function withStatus(
-  context: PanelContext,
-  environmentId: EnvironmentId,
-  status: SharedContextStatusResult | null,
-  accountId: string,
-): PanelContext {
-  if (status === null) return context;
-  const projects = new Map(
-    context.projects.map((project) => [
-      encode([project.environmentId, project.localProjectId]),
-      project,
-    ]),
-  );
-  for (const project of status.localProjects) {
-    const key = encode([environmentId, project.localProjectId]);
-    projects.set(key, { ...projects.get(key), ...project, environmentId });
-  }
-  return {
-    ...context,
-    projects: [...projects.values()],
-    offers:
-      status.availability.kind === "active" && status.availability.accountId === accountId
-        ? status.distillOffers
-        : [],
-  };
-}
 const decodeSelection = Schema.decodeUnknownResult(ImportSelection);
 const decodeControl = Schema.decodeUnknownResult(UserControlCommand);
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -268,30 +241,6 @@ export function checkedText(
       }),
     );
   return Result.succeed(response);
-}
-
-export function statusText(status: SharedContextStatusResult): string {
-  switch (status.availability.kind) {
-    case "signed-out":
-      return "This environment is not linked to an account.";
-    case "relink-required":
-      return "Link this environment to your account again before sharing new work.";
-    case "held":
-      return "Local shared data is held. Relink this environment or clear the held local data.";
-    case "active": {
-      const modes = {
-        "snapshot-needed": "Preparing account history",
-        reconciling: "Checking current account settings",
-        current: "In sync",
-        "relay-unreachable": "Offline, changes waiting",
-      };
-      return `${modes[status.availability.mode]}. ${status.uploads.pending} uploads pending, ${status.uploads.rejected} rejected, ${status.uploads.held.reduce((sum, held) => sum + held.count, 0)} held.`;
-    }
-    default: {
-      const unhandled: never = status.availability;
-      return unhandled;
-    }
-  }
 }
 
 export interface ImportApprovalPorts {

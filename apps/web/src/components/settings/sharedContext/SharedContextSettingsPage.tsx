@@ -237,7 +237,7 @@ function DisabledPage({
           pending={shared.state.pending}
           origin={shared.origin}
           session={view.session}
-          importContext={{ environments: [], projects: [], exposures: [], offers: [] }}
+          importContext={{ projects: [] }}
           links={[]}
           environments={[]}
           onRun={(intent) => void shared.run(intent, null)}
@@ -450,7 +450,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           pending={flowState.pending}
           origin={shared.origin}
           session={view.session}
-          importContext={{ environments, projects, exposures: [], offers: [] }}
+          importContext={{ projects }}
           links={data.overview.links}
           environments={environments}
           onRun={(intent) => void shared.run(intent, data)}

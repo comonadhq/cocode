@@ -52,7 +52,6 @@ import {
 
 export type Tone = "success" | "warning" | "error" | "info" | "neutral";
 
-/** @public */
 export const RECORD_FILTERS = {
   review: { label: "To review", kinds: ["review-item", "plan-proposal"] },
   memories: { label: "Memories", kinds: ["memory", "correction"] },
@@ -634,7 +633,6 @@ function namesFor(
 }
 type Names = ReturnType<typeof namesFor>;
 
-/** @public */
 export function isDangerous(action: PanelAction): boolean {
   return (
     action.kind === "delete" ||

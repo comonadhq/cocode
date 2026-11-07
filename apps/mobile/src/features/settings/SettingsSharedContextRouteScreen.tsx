@@ -163,12 +163,7 @@ function EnableState({
         flow={flow}
         data={null}
         session={view.session}
-        context={{
-          environments: environments.access,
-          projects: environments.projects,
-          exposures: [],
-          offers: [],
-        }}
+        context={{ projects: environments.projects }}
       />
     </>
   );
@@ -302,12 +297,7 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         flow={flow}
         data={view.data}
         session={view.session}
-        context={{
-          environments: environments.access,
-          projects: environments.projects,
-          exposures: [],
-          offers: [],
-        }}
+        context={{ projects: environments.projects }}
       />
     </>
   );
