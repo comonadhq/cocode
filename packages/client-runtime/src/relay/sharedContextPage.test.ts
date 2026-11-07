@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { createManagedRelaySession } from "./managedRelayState.ts";
+import type { EnvironmentAccess } from "./sharedContextFlow.ts";
 import { buildControl } from "./sharedContextPanel.ts";
 import * as Page from "./sharedContextPage.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
@@ -66,8 +67,14 @@ const account = (
 const place = (
   environmentId: EnvironmentId,
   name: string,
-  access: Page.EnvironmentAccess = "settings-access",
-): Page.PageEnvironment => ({ environmentId, name, access });
+  access: "offline" | "no-settings-access" | "settings-access" = "settings-access",
+): EnvironmentAccess => ({
+  environmentId,
+  name,
+  connected: access !== "offline",
+  canWriteSettings: access === "settings-access",
+  canReadFiles: true,
+});
 
 const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
   environments: [place(macbook, "MacBook Pro")],
@@ -232,7 +239,7 @@ describe("shared context page model", () => {
     {
       access: "settings-access",
       blocked: null,
-      targets: [{ environmentId: macbook, projectId: checkout }],
+      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
     },
   ] as const)(
     "SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
@@ -254,7 +261,7 @@ describe("shared context page model", () => {
       expect(page.imports.folders[0]?.review?.blocked).toBe(blocked);
       expect(page.environments.rows[0]?.check).toEqual(
         blocked === null
-          ? { kind: "ready", label: "Check", name: "Check MacBook Pro", projectId: checkout }
+          ? { kind: "ready", label: "Check", name: "Check MacBook Pro", target: targets[0] }
           : { kind: "blocked", label: "Check", name: "Check MacBook Pro", reason: blocked },
       );
       expect(page.dayDream.findModels.targets).toEqual(targets);
@@ -521,7 +528,7 @@ describe("shared context page model", () => {
     );
     expect(page.dayDream.findModels).toEqual({
       label: "Find qualified models",
-      targets: [{ environmentId: macbook, projectId: checkout }],
+      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
       skipped: [
         { environmentId: meulyn, reason: "No project on meulyn." },
         { environmentId: studio, reason: "Studio is offline." },

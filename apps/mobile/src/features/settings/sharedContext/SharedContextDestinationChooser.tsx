@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { SharedContextPage } from "@cocode/client-runtime/relay";
+import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ExposureGrant } from "@cocode/contracts/sharedContext";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -31,7 +31,7 @@ const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<Envir
 );
 
 export function SharedContextDestinationChooser(props: {
-  readonly environments: ReadonlyArray<SharedContextPage.PageEnvironment>;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly pending: boolean;
   readonly onIntent: RunIntent;
@@ -40,7 +40,7 @@ export function SharedContextDestinationChooser(props: {
   const [query, setQuery] = useState("");
   const threads = useThreadShells();
   const connected = props.environments
-    .filter((environment) => environment.access !== "offline")
+    .filter((environment) => environment.connected)
     .map((environment) => environment.environmentId);
   const tasks = useAtomValue(scheduledTaskCandidates(connected));
   const choices = SharedContextPage.chooseDestinations({

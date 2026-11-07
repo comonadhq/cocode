@@ -33,6 +33,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as Schema from "effect/Schema";
+import type { CheckTarget, EnvironmentAccess } from "./sharedContextFlow.ts";
 import {
   capacityForm,
   exposureKey,
@@ -85,16 +86,10 @@ export interface Toggle {
 
 export type LiveAction = RowAction & { readonly blocked: string | null };
 
-export type EnvironmentAccess = "offline" | "no-settings-access" | "settings-access";
-
-export interface PageEnvironment {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  readonly access: EnvironmentAccess;
-}
+type Reach = "offline" | "no-settings-access" | "settings-access";
 
 export interface PageContext {
-  readonly environments: ReadonlyArray<PageEnvironment>;
+  readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly projects: PanelContext["projects"];
   readonly destinationTitle: (target: ExposureTarget) => string | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
@@ -345,10 +340,7 @@ export type OfferState =
 
 export interface FindModels {
   readonly label: string;
-  readonly targets: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-  }>;
+  readonly targets: ReadonlyArray<CheckTarget>;
   readonly skipped: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly reason: string;
@@ -376,7 +368,7 @@ export type EnvironmentCheck =
       readonly kind: "ready";
       readonly label: string;
       readonly name: string;
-      readonly projectId: ProjectId;
+      readonly target: CheckTarget;
     }
   | {
       readonly kind: "blocked";
@@ -578,13 +570,19 @@ const destinationLabel = (target: ExposureTarget, title: string | null) => {
   return title.trim() === "" ? `Untitled ${kind}` : title;
 };
 
-const environmentLabel = (environments: ReadonlyArray<PageEnvironment>, id: EnvironmentId) =>
+const environmentLabel = (environments: ReadonlyArray<EnvironmentAccess>, id: EnvironmentId) =>
   environments.find((item) => item.environmentId === id)?.name ??
   `Unknown environment · ${id.slice(0, 8)}`;
 
-function accessBlocker(environments: ReadonlyArray<PageEnvironment>, id: EnvironmentId) {
+function reach(environments: ReadonlyArray<EnvironmentAccess>, id: EnvironmentId): Reach {
+  const environment = environments.find((item) => item.environmentId === id);
+  if (environment === undefined || !environment.connected) return "offline";
+  return environment.canWriteSettings ? "settings-access" : "no-settings-access";
+}
+
+function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id: EnvironmentId) {
   const name = environmentLabel(environments, id);
-  const access = environments.find((item) => item.environmentId === id)?.access ?? "offline";
+  const access = reach(environments, id);
   switch (access) {
     case "offline":
       return `${name} is offline.`;
@@ -1376,9 +1374,7 @@ function buildProjects(
               item.body.workScope.sharedProjectId === link.sharedProjectId &&
               item.body.workScope.workScopeId === selected,
           );
-    const offline =
-      (context.environments.find((item) => item.environmentId === link.environmentId)?.access ??
-        "offline") === "offline";
+    const offline = reach(context.environments, link.environmentId) === "offline";
     return {
       ...common,
       state: "active",
@@ -1489,7 +1485,7 @@ function buildProjects(
 function destinationRow(
   target: ExposureTarget,
   title: string,
-  environments: ReadonlyArray<PageEnvironment>,
+  environments: ReadonlyArray<EnvironmentAccess>,
   enabled: boolean,
 ): DestinationRow {
   const environment = environmentLabel(environments, target.environmentId);
@@ -1544,7 +1540,7 @@ function buildDestinations(
 
 export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
-  readonly environments: ReadonlyArray<PageEnvironment>;
+  readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly query: string;
   readonly cap: number;
@@ -1838,9 +1834,7 @@ function buildDayDream(
                 "No checked environment offers the selected model. Day dream never falls back to another model.",
               );
   const targets = environments.rows.flatMap((row) =>
-    row.binding === "bound" && row.check.kind === "ready"
-      ? [{ environmentId: row.key, projectId: row.check.projectId }]
-      : [],
+    row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
   );
   return {
     title: SECTION_TITLES.dayDream,
@@ -2025,7 +2019,7 @@ function buildEnvironments(
     offline: { label: "Offline", tone: "neutral" },
     "no-settings-access": { label: "Connected without settings access", tone: "warning" },
     "settings-access": { label: "Connected", tone: "success" },
-  } satisfies Record<EnvironmentAccess, Status>;
+  } satisfies Record<Reach, Status>;
   const rows = overview.environments.map((binding): EnvironmentRow => {
     const id = binding.environmentId;
     const name = names.environment(id);
@@ -2037,7 +2031,7 @@ function buildEnvironments(
             kind: "ready",
             label: "Check",
             name: `Check ${name}`,
-            projectId: project.localProjectId,
+            target: { environmentId: id, name, projectId: project.localProjectId },
           }
         : {
             kind: "blocked",
@@ -2065,10 +2059,7 @@ function buildEnvironments(
       name,
       binding: binding.state,
       status: bindingStatus[binding.state],
-      connection:
-        connection[
-          context.environments.find((item) => item.environmentId === id)?.access ?? "offline"
-        ],
+      connection: connection[reach(context.environments, id)],
       detail: detail[binding.state],
       check,
       local: localCheck(context.checks.get(id), overview.accountId, name, blocked),

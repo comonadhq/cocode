@@ -5,7 +5,6 @@ import {
   type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId, SharedRecordKind } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
@@ -264,7 +263,7 @@ function loadedFilter(kinds: ReadonlyArray<SharedRecordKind>): SharedContextPage
 
 function ReadyPage({ view }: { readonly view: ReadyView }) {
   const registry = useContext(RegistryContext);
-  const { access, environments } = useSharedContextEnvironments();
+  const environments = useSharedContextEnvironments();
   const localProjects = useProjects();
   const threads = useQuietThreadShells();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -276,7 +275,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const [choosing, setChoosing] = useState(false);
   const data = view.data;
   const exposures = data.overview.controls.exposures;
-  const connected = access.filter((environment) => environment.connected);
+  const connected = environments.filter((environment) => environment.connected);
   const taskEnvironments = connected
     .map((environment) => environment.environmentId)
     .filter((id) =>
@@ -329,16 +328,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     : SharedContextPage.LABELS.checked(
         formatShortTimestamp(DateTime.formatIso(view.checkedAt), timestampFormat),
       );
-  const check = (targets: ReadonlyArray<EnvironmentId>, opener: HTMLElement) => {
+  const check = (targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) => {
     shared.remember(opener);
-    void shared.flow.checkEnvironments(
-      access.filter((environment) => targets.includes(environment.environmentId)),
-      projects,
-    );
+    void shared.flow.checkEnvironments(targets);
   };
-  const failures = [...flowState.checks.skipped.values()]
-    .filter((skip) => skip.reason === "failed")
-    .map((skip) => skip.text);
+  const failures = [...flowState.checks.failed.values()];
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
     setRecordsAfter(null);
@@ -406,12 +400,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         dayDream={page.dayDream}
         checking={flowState.checks.running}
         failures={failures}
-        onFindModels={(opener) =>
-          check(
-            page.dayDream.findModels.targets.map((target) => target.environmentId),
-            opener,
-          )
-        }
+        onFindModels={(opener) => check(page.dayDream.findModels.targets, opener)}
         {...controls}
       />
     ),
@@ -419,9 +408,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <EnvironmentsSection
         environments={page.environments}
         checking={flowState.checks.running}
-        onCheck={(environmentId, opener) => check([environmentId], opener)}
+        onCheck={(target, opener) => check([target], opener)}
         onClearHeld={(environmentId, opener) => {
-          const environment = access.find((item) => item.environmentId === environmentId);
+          const environment = environments.find((item) => item.environmentId === environmentId);
           const status = flowState.checks.statuses.get(environmentId);
           const intent =
             environment === undefined || status === undefined
@@ -463,7 +452,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           session={view.session}
           importContext={{ environments, projects, exposures: [], offers: [] }}
           links={data.overview.links}
-          environments={access}
+          environments={environments}
           onRun={(intent) => void shared.run(intent, data)}
           onSubmit={(values) => void shared.submit(values)}
           onClose={shared.flow.close}

@@ -48,7 +48,7 @@ function Destination({
   const environments = useSharedContextEnvironments([]);
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label }],
-    environments: environments.page,
+    environments: environments.access,
     exposures: view.data.overview.controls.exposures,
     query: "",
     cap: 1,
@@ -75,7 +75,7 @@ function Destination({
         data={view.data}
         session={view.session}
         context={{
-          environments: environments.page,
+          environments: environments.access,
           projects: environments.projects,
           exposures: [],
           offers: [],

@@ -62,7 +62,7 @@ export function SharedContextDestinationChooser({
 }: {
   readonly title: string;
   readonly description: string;
-  readonly environments: ReadonlyArray<SharedContextPage.PageEnvironment>;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly connected: ReadonlyArray<EnvironmentId>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly origin: RefObject<Origin | null>;

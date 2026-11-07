@@ -54,7 +54,7 @@ function Destination({
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
   const submit = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
-  const { environments } = useSharedContextEnvironments();
+  const environments = useSharedContextEnvironments();
   const [busy, setBusy] = useState(false);
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label }],

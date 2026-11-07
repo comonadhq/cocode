@@ -7,6 +7,7 @@ import type {
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
+import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { ImportApprovalPorts } from "./sharedContextLocal.ts";
 import {
@@ -17,7 +18,6 @@ import {
   workScopePage,
   workScopeQuery,
   type PanelAction,
-  type PanelContext,
   type PanelForm,
 } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
@@ -28,6 +28,19 @@ export interface EnvironmentAccess {
   readonly connected: boolean;
   readonly canWriteSettings: boolean;
   readonly canReadFiles: boolean;
+}
+
+export interface PairedEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly connection: Pick<EnvironmentConnectionPresentation, "phase">;
+  readonly serverConfig: object | null;
+}
+
+export interface CheckTarget {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly projectId: ProjectId;
 }
 
 export type Intent =
@@ -64,22 +77,10 @@ export interface Notice {
   readonly text: string;
 }
 
-const skipTexts = {
-  offline: (name: string) => `${name} is offline`,
-  "no-permission": (name: string) => `This connection cannot change settings on ${name}`,
-  "no-project": (name: string) => `No project on ${name}`,
-  failed: (name: string) => `Could not check ${name}. Try again.`,
-} satisfies Record<string, (name: string) => string>;
-
-export type SkipReason = keyof typeof skipTexts;
-
 export interface EnvironmentChecks {
   readonly running: boolean;
   readonly statuses: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
-  readonly skipped: ReadonlyMap<
-    EnvironmentId,
-    { readonly reason: SkipReason; readonly text: string }
-  >;
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
 }
 
 export interface FlowState {
@@ -118,18 +119,13 @@ type Checked =
       readonly kind: "status";
       readonly status: SharedContextStatusResult;
     }
-  | {
-      readonly environmentId: EnvironmentId;
-      readonly kind: "skipped";
-      readonly reason: SkipReason;
-      readonly text: string;
-    };
+  | { readonly environmentId: EnvironmentId; readonly kind: "failed"; readonly text: string };
 
 const idle: FlowState = {
   step: null,
   notice: null,
   pending: false,
-  checks: { running: false, statuses: new Map(), skipped: new Map() },
+  checks: { running: false, statuses: new Map(), failed: new Map() },
 };
 
 const failure = (error: unknown): Notice => ({
@@ -178,36 +174,59 @@ export function createFlow(ports: FlowPorts) {
     close() {
       if (!state.pending) set({ ...state, step: null, notice: null });
     },
-    async checkEnvironments(
-      environments: ReadonlyArray<EnvironmentAccess>,
-      projects: PanelContext["projects"],
-    ) {
+    async checkEnvironments(targets: ReadonlyArray<CheckTarget>) {
       if (state.checks.running || !ports.isCurrent()) return;
       set({ ...state, checks: { ...state.checks, running: true } });
-      const checked = await Promise.all(
-        environments.map((environment) => checkEnvironment(environment, projects, ports)),
-      );
+      const checked = await Promise.all(targets.map((target) => checkEnvironment(target, ports)));
       if (!ports.isCurrent()) {
         set(idle);
         return;
       }
       const statuses = new Map(state.checks.statuses);
-      const skipped = new Map(state.checks.skipped);
+      const failed = new Map(state.checks.failed);
       for (const item of checked) {
         if (item.kind === "status") {
           statuses.set(item.environmentId, item.status);
-          skipped.delete(item.environmentId);
+          failed.delete(item.environmentId);
         } else {
           statuses.delete(item.environmentId);
-          skipped.set(item.environmentId, { reason: item.reason, text: item.text });
+          failed.set(item.environmentId, item.text);
         }
       }
-      set({ ...state, checks: { running: false, statuses, skipped } });
+      set({ ...state, checks: { running: false, statuses, failed } });
     },
   };
 }
 
 export type Flow = ReturnType<typeof createFlow>;
+
+export function environmentAccess(input: {
+  readonly paired: ReadonlyArray<PairedEnvironment>;
+  readonly settingsWrite: ReadonlySet<EnvironmentId>;
+  readonly filesystemRead: ReadonlySet<EnvironmentId>;
+  readonly linked: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>;
+}): ReadonlyArray<EnvironmentAccess> {
+  const paired = input.paired.map((environment): EnvironmentAccess => ({
+    environmentId: environment.environmentId,
+    name: environment.label,
+    connected: environment.connection.phase === "connected" && environment.serverConfig !== null,
+    canWriteSettings: input.settingsWrite.has(environment.environmentId),
+    canReadFiles: input.filesystemRead.has(environment.environmentId),
+  }));
+  const known = new Set(paired.map((environment) => environment.environmentId));
+  return [
+    ...paired,
+    ...input.linked
+      .filter((record) => !known.has(record.environmentId))
+      .map((record): EnvironmentAccess => ({
+        environmentId: record.environmentId,
+        name: record.label,
+        connected: false,
+        canWriteSettings: false,
+        canReadFiles: false,
+      })),
+  ];
+}
 
 export function clearHeldData(
   environment: EnvironmentAccess,
@@ -402,27 +421,15 @@ async function clearHeld(
       };
 }
 
-async function checkEnvironment(
-  environment: EnvironmentAccess,
-  projects: PanelContext["projects"],
-  ports: FlowPorts,
-): Promise<Checked> {
-  const skip = (reason: SkipReason): Checked => ({
-    environmentId: environment.environmentId,
-    kind: "skipped",
-    reason,
-    text: skipTexts[reason](environment.name),
-  });
-  if (!environment.connected) return skip("offline");
-  if (!environment.canWriteSettings) return skip("no-permission");
-  const project = projects.find((item) => item.environmentId === environment.environmentId);
-  if (project === undefined) return skip("no-project");
-  const result = await ports
-    .status(environment.environmentId, project.localProjectId)
-    .catch(() => null);
-  return result?._tag === "Success" && result.value.projectId === project.localProjectId
-    ? { environmentId: environment.environmentId, kind: "status", status: result.value }
-    : skip("failed");
+async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<Checked> {
+  const result = await ports.status(target.environmentId, target.projectId).catch(() => null);
+  return result?._tag === "Success" && result.value.projectId === target.projectId
+    ? { environmentId: target.environmentId, kind: "status", status: result.value }
+    : {
+        environmentId: target.environmentId,
+        kind: "failed",
+        text: `Could not check ${target.name}. Try again.`,
+      };
 }
 
 function uncheck(checks: EnvironmentChecks, environmentId: EnvironmentId): EnvironmentChecks {

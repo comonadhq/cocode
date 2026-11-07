@@ -164,7 +164,7 @@ function EnableState({
         data={null}
         session={view.session}
         context={{
-          environments: environments.page,
+          environments: environments.access,
           projects: environments.projects,
           exposures: [],
           offers: [],
@@ -183,7 +183,7 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
   const page = SharedContextPage.buildPage(
     view.data,
     {
-      environments: environments.page,
+      environments: environments.access,
       projects: environments.projects,
       destinationTitle: (target) =>
         target._tag === "thread"
@@ -206,11 +206,6 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
       SharedContextPage.RECORD_FILTERS[next].kinds,
     );
   };
-  const check = (environmentIds: ReadonlyArray<EnvironmentId>) =>
-    void flow.checkEnvironments(
-      environments.access.filter((access) => environmentIds.includes(access.environmentId)),
-      environments.projects,
-    );
   const clearHeld = (environmentId: EnvironmentId) => {
     const access = environments.access.find((item) => item.environmentId === environmentId);
     const status = state.checks.statuses.get(environmentId);
@@ -247,7 +242,7 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         onIntent={run}
         chooser={
           <SharedContextDestinationChooser
-            environments={environments.page}
+            environments={environments.access}
             exposures={view.data.overview.controls.exposures}
             pending={pending}
             onIntent={run}
@@ -270,14 +265,10 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         running={state.checks.running}
         skipped={[
           ...page.dayDream.findModels.skipped.map((skip) => skip.reason),
-          ...[...state.checks.skipped.values()]
-            .filter((skip) => skip.reason === "failed")
-            .map((skip) => skip.text),
+          ...state.checks.failed.values(),
         ]}
         onIntent={run}
-        onFindModels={() =>
-          check(page.dayDream.findModels.targets.map((target) => target.environmentId))
-        }
+        onFindModels={() => void flow.checkEnvironments(page.dayDream.findModels.targets)}
       />
     ),
     environments: (
@@ -285,9 +276,9 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         environments={page.environments}
         pending={pending}
         running={state.checks.running}
-        skipped={state.checks.skipped}
+        failed={state.checks.failed}
         onIntent={run}
-        onCheck={(environmentId) => check([environmentId])}
+        onCheck={(target) => void flow.checkEnvironments([target])}
         clearHeld={clearHeld}
       />
     ),
@@ -312,7 +303,7 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         data={view.data}
         session={view.session}
         context={{
-          environments: environments.page,
+          environments: environments.access,
           projects: environments.projects,
           exposures: [],
           offers: [],

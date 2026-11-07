@@ -1,4 +1,4 @@
-import type { SharedContextFlow, SharedContextPage } from "@cocode/client-runtime/relay";
+import { SharedContextFlow } from "@cocode/client-runtime/relay";
 import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@cocode/contracts";
 import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
 
@@ -11,36 +11,13 @@ export function useSharedContextEnvironments(linked: ReadonlyArray<RelayClientEn
   const projects = useProjects();
   const settingsWrite = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
   const filesystemRead = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
-  const access: ReadonlyArray<SharedContextFlow.EnvironmentAccess> = environments.map(
-    (environment) => ({
-      environmentId: environment.environmentId,
-      name: environment.label,
-      connected: environment.connection.phase === "connected",
-      canWriteSettings: settingsWrite.has(environment.environmentId),
-      canReadFiles: filesystemRead.has(environment.environmentId),
-    }),
-  );
-  const page: ReadonlyArray<SharedContextPage.PageEnvironment> = [
-    ...access.map((environment): SharedContextPage.PageEnvironment => ({
-      environmentId: environment.environmentId,
-      name: environment.name,
-      access: !environment.connected
-        ? "offline"
-        : environment.canWriteSettings
-          ? "settings-access"
-          : "no-settings-access",
-    })),
-    ...linked
-      .filter((record) => !access.some((known) => known.environmentId === record.environmentId))
-      .map((record): SharedContextPage.PageEnvironment => ({
-        environmentId: record.environmentId,
-        name: record.label,
-        access: "offline",
-      })),
-  ];
   return {
-    access,
-    page,
+    access: SharedContextFlow.environmentAccess({
+      paired: environments,
+      settingsWrite,
+      filesystemRead,
+      linked,
+    }),
     projects: projects.map((project) => ({
       environmentId: project.environmentId,
       localProjectId: project.id,

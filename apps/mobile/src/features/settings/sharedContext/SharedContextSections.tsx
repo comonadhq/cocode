@@ -1,4 +1,4 @@
-import type { SharedContextPage } from "@cocode/client-runtime/relay";
+import type { SharedContextFlow, SharedContextPage } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
 import { useState, type ReactNode } from "react";
@@ -542,15 +542,15 @@ export function EnvironmentsSection({
   environments,
   pending,
   running,
-  skipped,
+  failed,
   onIntent,
   onCheck,
   clearHeld,
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
   readonly running: boolean;
-  readonly skipped: ReadonlyMap<EnvironmentId, { readonly text: string }>;
-  readonly onCheck: (environmentId: EnvironmentId) => void;
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => (() => void) | null;
 }) {
   return (
@@ -564,7 +564,7 @@ export function EnvironmentsSection({
               row.connection.label,
               row.detail,
               row.check.kind === "blocked" ? row.check.reason : null,
-              skipped.get(row.key)?.text ?? null,
+              failed.get(row.key) ?? null,
             ]}
           >
             <ControlPill
@@ -572,7 +572,9 @@ export function EnvironmentsSection({
               label={row.check.label}
               accessibilityLabel={row.check.name}
               disabled={pending || running || row.check.kind === "blocked"}
-              onPress={() => onCheck(row.key)}
+              onPress={() => {
+                if (row.check.kind === "ready") onCheck(row.check.target);
+              }}
             />
             {row.unlink.map((action) => (
               <IntentPill

@@ -47,7 +47,15 @@ const data: SharedContextAccountData = {
 };
 const environmentId = EnvironmentId.make("env-a");
 const context: PageContext = {
-  environments: [{ environmentId, name: "MacBook Pro", access: "settings-access" }],
+  environments: [
+    {
+      environmentId,
+      name: "MacBook Pro",
+      connected: true,
+      canWriteSettings: true,
+      canReadFiles: true,
+    },
+  ],
   projects: [],
   destinationTitle: () => null,
   checks: new Map(),

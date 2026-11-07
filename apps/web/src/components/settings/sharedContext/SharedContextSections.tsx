@@ -839,7 +839,7 @@ export function EnvironmentsSection({
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
   readonly checking: boolean;
-  readonly onCheck: (environmentId: EnvironmentId, opener: HTMLElement) => void;
+  readonly onCheck: (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => void;
   readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
 }) {
   return (
@@ -890,7 +890,9 @@ export function EnvironmentsSection({
                   aria-label={check.name}
                   aria-busy={checking}
                   disabled={controls.busy || checking || check.kind === "blocked"}
-                  onClick={(event) => onCheck(row.key, event.currentTarget)}
+                  onClick={(event) => {
+                    if (check.kind === "ready") onCheck(check.target, event.currentTarget);
+                  }}
                 >
                   {check.label}
                 </Button>

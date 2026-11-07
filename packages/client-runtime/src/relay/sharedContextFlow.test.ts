@@ -21,10 +21,13 @@ import { managedRelaySessionAtom, setManagedRelaySession } from "./managedRelayS
 import {
   clearHeldData,
   createFlow,
+  environmentAccess,
   folderPicker,
+  type CheckTarget,
   type EnvironmentAccess,
   type FlowPorts,
 } from "./sharedContextFlow.ts";
+import { buildPage } from "./sharedContextPage.ts";
 import { capacityForm } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
@@ -92,7 +95,7 @@ const heldStatus = (projectId: string) =>
     link: { kind: "unlinked" },
     uploads: { pending: 0, rejected: 0, held: [{ reason: "relink", count: 2 }] },
   });
-const idleChecks = { running: false, statuses: new Map(), skipped: new Map() };
+const idleChecks = { running: false, statuses: new Map(), failed: new Map() };
 
 const success = <A>(value: A): AtomCommandResult<A, unknown> => AsyncResult.success(value);
 
@@ -140,6 +143,7 @@ const access = (
   ...overrides,
 });
 const projectOnA = { environmentId: envA, localProjectId: projectA, name: "Project A" };
+const targetA: CheckTarget = { environmentId: envA, name: "ENV-A", projectId: projectA };
 
 describe("shared context flow", () => {
   it.each([
@@ -295,7 +299,7 @@ describe("shared context flow", () => {
 
   it("[control:sc-destroy-clear-held] clears held data after a destructive confirm and forgets the stale check", async () => {
     const { flow, sent } = harness();
-    await flow.checkEnvironments([access(envA)], [projectOnA]);
+    await flow.checkEnvironments([targetA]);
     const status = flow.getSnapshot().checks.statuses.get(envA);
     if (status === undefined) throw new Error("no status");
     expect(clearHeldData(access(envA, { canWriteSettings: false }), status)).toBeNull();
@@ -430,7 +434,7 @@ describe("shared context flow", () => {
       });
 
       const switched = flow.run(remove, data);
-      const checking = flow.checkEnvironments([access(envA)], [projectOnA]);
+      const checking = flow.checkEnvironments([targetA]);
       setManagedRelaySession(registry, {
         accountId: "account-b",
         readClerkToken: async () => "token-3",
@@ -448,7 +452,7 @@ describe("shared context flow", () => {
       });
 
       await flow.run(remove, data);
-      await flow.checkEnvironments([access(envA)], [projectOnA]);
+      await flow.checkEnvironments([targetA]);
       expect(sent.queries).toHaveLength(2);
       expect(sent.statuses).toEqual([[envA, projectA]]);
       expect(sent.controls).toEqual([]);
@@ -476,9 +480,25 @@ describe("shared context flow", () => {
       { environmentId: envC, localProjectId: ProjectId.make("project-c"), name: "Project C" },
       { environmentId: envE, localProjectId: projectE, name: "Project E" },
     ];
+    const bound: SharedContextAccountData = {
+      ...data,
+      overview: {
+        ...data.overview,
+        environments: environments.map((environment) => ({
+          environmentId: environment.environmentId,
+          state: "bound",
+          lastSyncedRevision: null,
+        })),
+      },
+    };
+    const findModels = buildPage(
+      bound,
+      { environments, projects, destinationTitle: () => null, checks: new Map() },
+      "memories",
+    ).dayDream.findModels;
 
-    const first = flow.checkEnvironments(environments, projects);
-    const second = flow.checkEnvironments(environments, projects);
+    const first = flow.checkEnvironments(findModels.targets);
+    const second = flow.checkEnvironments(findModels.targets);
     expect(flow.getSnapshot().checks.running).toBe(true);
     answer.resolve(success(heldStatus(projectA)));
     await Promise.all([first, second]);
@@ -487,19 +507,81 @@ describe("shared context flow", () => {
       [envA, projectA],
       [envE, projectE],
     ]);
+    expect(findModels.skipped).toEqual([
+      {
+        environmentId: envB,
+        reason: "Connect to ENV-B with settings access to use this.",
+      },
+      { environmentId: envC, reason: "ENV-C is offline." },
+      { environmentId: envD, reason: "No project on ENV-D." },
+    ]);
     expect(flow.getSnapshot().checks).toEqual({
       running: false,
       statuses: new Map([[envA, heldStatus(projectA)]]),
-      skipped: new Map([
-        [
-          envB,
-          { reason: "no-permission", text: "This connection cannot change settings on ENV-B" },
-        ],
-        [envC, { reason: "offline", text: "ENV-C is offline" }],
-        [envD, { reason: "no-project", text: "No project on ENV-D" }],
-        [envE, { reason: "failed", text: "Could not check ENV-E. Try again." }],
-      ]),
+      failed: new Map([[envE, "Could not check ENV-E. Try again."]]),
     });
+  });
+
+  it("SCP-OFFLINE-2 maps paired and relay-only environments to one access list", () => {
+    expect(
+      environmentAccess({
+        paired: [
+          {
+            environmentId: envA,
+            label: "MacBook Pro",
+            connection: { phase: "connected" },
+            serverConfig: {},
+          },
+          {
+            environmentId: envB,
+            label: "meulyn",
+            connection: { phase: "connected" },
+            serverConfig: null,
+          },
+          {
+            environmentId: envC,
+            label: "Studio",
+            connection: { phase: "reconnecting" },
+            serverConfig: {},
+          },
+        ],
+        settingsWrite: new Set([envA, envB]),
+        filesystemRead: new Set([envA]),
+        linked: [
+          { environmentId: envA, label: "Relay label of MacBook Pro" },
+          { environmentId: envD, label: "Old Mac" },
+        ],
+      }),
+    ).toEqual([
+      {
+        environmentId: envA,
+        name: "MacBook Pro",
+        connected: true,
+        canWriteSettings: true,
+        canReadFiles: true,
+      },
+      {
+        environmentId: envB,
+        name: "meulyn",
+        connected: false,
+        canWriteSettings: true,
+        canReadFiles: false,
+      },
+      {
+        environmentId: envC,
+        name: "Studio",
+        connected: false,
+        canWriteSettings: false,
+        canReadFiles: false,
+      },
+      {
+        environmentId: envD,
+        name: "Old Mac",
+        connected: false,
+        canWriteSettings: false,
+        canReadFiles: false,
+      },
+    ]);
   });
 
   it.each([
