@@ -1,0 +1,156 @@
+import { useAtomValue } from "@effect/atom-react";
+import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
+import type { EnvironmentId } from "@cocode/contracts";
+import type { ExposureGrant } from "@cocode/contracts/sharedContext";
+import { CalendarClockIcon, MessageSquareIcon } from "lucide-react";
+import { AsyncResult } from "effect/reactivity";
+import { type RefObject, useState } from "react";
+
+import { useQuietThreadShells } from "../../../state/entities";
+import { environmentAtomList, environmentIdsKey } from "../../../state/environmentAtomList";
+import { serverEnvironment } from "../../../state/server";
+import { Badge } from "../../ui/badge";
+import { Button } from "../../ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
+import { Input } from "../../ui/input";
+import { type Origin, useReturnFocus } from "./SharedContextFlowDialog";
+
+const CHOICE_CAP = 40;
+
+const scheduledTaskListsAtom = environmentAtomList(
+  "web-shared-context-scheduled-tasks",
+  (environmentId) => serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+);
+
+export function useScheduledTaskCandidates(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlyArray<SharedContextPage.DestinationCandidate> {
+  const lists = useAtomValue(scheduledTaskListsAtom(environmentIdsKey(environmentIds)));
+  return lists.flatMap((list, index) => {
+    const environmentId = environmentIds[index];
+    const tasks = AsyncResult.getOrElse(list, () => null)?.tasks ?? [];
+    return environmentId === undefined
+      ? []
+      : tasks.map(
+          (task) =>
+            ({
+              target: { _tag: "scheduled-task", environmentId, scheduledTaskId: task.id },
+              title: task.title,
+            }) satisfies SharedContextPage.DestinationCandidate,
+        );
+  });
+}
+
+export function SharedContextDestinationChooser({
+  title,
+  description,
+  environments,
+  connected,
+  exposures,
+  origin,
+  onChoose,
+  onClose,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly environments: ReadonlyArray<SharedContextPage.PageEnvironment>;
+  readonly connected: ReadonlyArray<EnvironmentId>;
+  readonly exposures: ReadonlyArray<ExposureGrant>;
+  readonly origin: RefObject<Origin | null>;
+  readonly onChoose: (intent: SharedContextFlow.Intent) => void;
+  readonly onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  useReturnFocus(origin);
+  const tasks = useScheduledTaskCandidates(connected);
+  const threads = useQuietThreadShells();
+  const choices = SharedContextPage.chooseDestinations({
+    candidates: [
+      ...tasks,
+      ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
+        target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
+        title: thread.title,
+      })),
+    ],
+    environments,
+    exposures,
+    query,
+    cap: CHOICE_CAP,
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup finalFocus={false}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <Input
+            type="search"
+            autoFocus
+            aria-label="Search threads and scheduled tasks"
+            placeholder="Search threads and scheduled tasks"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {choices.empty === null ? null : (
+            <p role="status" className="text-sm text-muted-foreground">
+              {choices.empty}
+            </p>
+          )}
+          {choices.groups.map((group) => (
+            <div
+              key={group.environmentId}
+              role="group"
+              aria-label={group.label}
+              className="space-y-0.5"
+            >
+              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
+              {group.options.map((option) => (
+                <Button
+                  key={option.key}
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  disabled={option.sharing.checked}
+                  onClick={() => onChoose(option.sharing.intent)}
+                >
+                  {option.kind === "thread" ? <MessageSquareIcon /> : <CalendarClockIcon />}
+                  <span className="min-w-0 flex-1 truncate text-start">{option.label}</span>
+                  <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                    {option.kindLabel}
+                  </span>
+                  {option.sharing.checked ? (
+                    <Badge variant="success">{option.status.label}</Badge>
+                  ) : null}
+                </Button>
+              ))}
+            </div>
+          ))}
+          {choices.more === null ? null : (
+            <p role="status" className="text-xs text-muted-foreground">
+              {choices.more}
+            </p>
+          )}
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button size="sm" variant="outline" />}>Cancel</DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

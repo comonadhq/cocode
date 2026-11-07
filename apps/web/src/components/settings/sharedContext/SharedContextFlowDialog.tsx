@@ -1,0 +1,386 @@
+import {
+  SharedContextFlow,
+  SharedContextPanel,
+  type ManagedRelaySession,
+} from "@cocode/client-runtime/relay";
+import type { EnvironmentId } from "@cocode/contracts";
+import type { ProjectLink, ProviderRootGrant } from "@cocode/contracts/sharedContext";
+import { FolderIcon } from "lucide-react";
+import { type RefObject, useEffect, useState } from "react";
+
+import { filesystemEnvironment } from "../../../state/filesystem";
+import { useEnvironmentQuery } from "../../../state/query";
+import { Button } from "../../ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
+import { Input } from "../../ui/input";
+import { Label } from "../../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
+import { Textarea } from "../../ui/textarea";
+import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
+
+export interface Origin {
+  readonly opener: HTMLElement | null;
+  readonly section: HTMLElement | null;
+}
+
+export function returnFocus(origin: Origin | null) {
+  const target = origin?.opener?.isConnected ? origin.opener : (origin?.section ?? null);
+  if (target?.isConnected) target.focus({ preventScroll: true });
+}
+
+export function useReturnFocus(origin: RefObject<Origin | null>) {
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Moves DOM focus back to the opener after this dialog unmounts.
+  useEffect(() => () => returnFocus(origin.current), [origin]);
+}
+
+interface FlowDialogProps {
+  readonly step: SharedContextFlow.Step;
+  readonly notice: SharedContextFlow.Notice | null;
+  readonly pending: boolean;
+  readonly origin: RefObject<Origin | null>;
+  readonly session: ManagedRelaySession;
+  readonly importContext: SharedContextPanel.PanelContext;
+  readonly links: ReadonlyArray<ProjectLink>;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+  readonly onRun: (intent: SharedContextFlow.Intent) => void;
+  readonly onSubmit: (values: Readonly<Record<string, string>>) => void;
+  readonly onClose: () => void;
+}
+
+export function SharedContextFlowDialog(props: FlowDialogProps) {
+  const { origin, onClose } = props;
+  useReturnFocus(origin);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup finalFocus={false} showCloseButton={!props.pending}>
+        <FlowStep {...props} />
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function FlowStep(props: FlowDialogProps) {
+  const { step } = props;
+  switch (step.kind) {
+    case "form":
+      return (
+        <FlowForm
+          key={step.form.key ?? step.form.title}
+          form={step.form}
+          more={step.more}
+          {...props}
+        />
+      );
+    case "confirm":
+    case "review":
+      return (
+        <>
+          <DialogHeader>
+            <DialogTitle>{step.title}</DialogTitle>
+            {step.kind === "confirm" ? <DialogDescription>{step.text}</DialogDescription> : null}
+          </DialogHeader>
+          {step.kind === "review" || props.notice !== null ? (
+            <DialogPanel>
+              {step.kind === "review" ? <PagedText key={step.text} text={step.text} /> : null}
+              <NoticeLine notice={props.notice} />
+            </DialogPanel>
+          ) : null}
+          <DialogFooter>
+            <CancelButton pending={props.pending} />
+            {step.confirm === null ? null : (
+              <Button
+                size="sm"
+                variant={step.destructive ? "destructive" : "default"}
+                disabled={props.pending}
+                onClick={() => {
+                  if (step.confirm !== null) props.onRun(step.confirm);
+                }}
+              >
+                {step.confirm.label}
+              </Button>
+            )}
+          </DialogFooter>
+        </>
+      );
+    case "scan":
+      return <ScanStep root={step.root} {...props} />;
+    default: {
+      const unhandled: never = step;
+      return unhandled;
+    }
+  }
+}
+
+function CancelButton({ pending }: { readonly pending: boolean }) {
+  return (
+    <DialogClose disabled={pending} render={<Button size="sm" variant="outline" />}>
+      Cancel
+    </DialogClose>
+  );
+}
+
+function NoticeLine({ notice }: { readonly notice: SharedContextFlow.Notice | null }) {
+  if (notice === null) return null;
+  return notice.tone === "error" ? (
+    <p role="alert" className="text-sm text-destructive-foreground">
+      {notice.text}
+    </p>
+  ) : (
+    <p role="status" className="text-sm text-muted-foreground">
+      {notice.text}
+    </p>
+  );
+}
+
+function FlowForm({
+  form,
+  more,
+  notice,
+  pending,
+  environments,
+  onRun,
+  onSubmit,
+}: FlowDialogProps & {
+  readonly form: SharedContextPanel.PanelForm;
+  readonly more: SharedContextPanel.PanelAction | null;
+}) {
+  const [values, setValues] = useState(() => SharedContextPanel.initialValues(form));
+  const change = (name: string, value: string) =>
+    setValues((current) => ({ ...current, [name]: value }));
+  const environment = form.fields.some((field) => field.name === "environment")
+    ? (values.environment ?? "")
+    : null;
+  return (
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(values);
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{form.title}</DialogTitle>
+        <DialogDescription>{form.description}</DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <fieldset disabled={pending} className="min-w-0 space-y-4">
+          {form.fields.map((field) => (
+            <FormField
+              key={field.name}
+              field={field}
+              value={values[field.name] ?? ""}
+              onChange={(value) => change(field.name, value)}
+              picker={
+                field.name === "path" && environment !== null
+                  ? SharedContextFlow.folderPicker(environments, environment)
+                  : null
+              }
+            />
+          ))}
+        </fieldset>
+        <NoticeLine notice={notice} />
+      </DialogPanel>
+      <DialogFooter>
+        <CancelButton pending={pending} />
+        {more === null ? null : (
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => onRun(more)}>
+            {more.label}
+          </Button>
+        )}
+        <Button size="sm" type="submit" disabled={pending}>
+          {form.submitLabel}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function FormField({
+  field,
+  value,
+  picker,
+  onChange,
+}: {
+  readonly field: SharedContextPanel.PanelField;
+  readonly value: string;
+  readonly picker: SharedContextFlow.FolderPicker | null;
+  readonly onChange: (value: string) => void;
+}) {
+  const id = `shared-context-field-${field.name}`;
+  const hint = picker?.kind === "typed" ? picker.reason : null;
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{field.label}</Label>
+      {field.kind === "choice" ? (
+        <Select
+          id={id}
+          value={value === "" ? null : value}
+          items={field.choices ?? []}
+          onValueChange={(next) => onChange(next ?? "")}
+        >
+          <SelectTrigger aria-label={field.label}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {(field.choices ?? []).map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      ) : field.kind === "multiline" ? (
+        <Textarea
+          id={id}
+          value={value}
+          required={field.required}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <Input
+          id={id}
+          type={field.kind === "number" ? "number" : field.kind === "time" ? "time" : "text"}
+          value={value}
+          required={field.required}
+          aria-describedby={hint === null ? undefined : `${id}-hint`}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      {hint === null ? null : (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
+      {picker?.kind === "browse" ? (
+        <FolderSuggestions
+          environmentId={picker.environmentId}
+          path={value}
+          label={field.label}
+          onChoose={onChange}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function FolderSuggestions({
+  environmentId,
+  path,
+  label,
+  onChoose,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
+  readonly label: string;
+  readonly onChoose: (path: string) => void;
+}) {
+  const partialPath = path.trim() === "" ? "~/" : path.trim();
+  const browse = useEnvironmentQuery(
+    filesystemEnvironment.browse({ environmentId, input: { partialPath } }),
+  );
+  const entries = (browse.data?.entries ?? []).slice(0, 8);
+  if (browse.error !== null) return <p className="text-xs text-muted-foreground">{browse.error}</p>;
+  if (entries.length === 0) return null;
+  return (
+    <div role="group" aria-label={label} className="flex flex-col gap-0.5 pt-1">
+      {entries.map((entry) => (
+        <Button
+          key={entry.fullPath}
+          size="xs"
+          variant="ghost"
+          className="justify-start"
+          onClick={() => onChoose(entry.fullPath)}
+        >
+          <FolderIcon className="size-3.5" />
+          <span className="truncate">{entry.fullPath}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function PagedText({ text }: { readonly text: string }) {
+  const [page, setPage] = useState(0);
+  const pages = SharedContextPanel.reviewTextPages(text);
+  return (
+    <div className="space-y-2">
+      <div className="whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-3 text-sm">
+        {pages[page] ?? ""}
+      </div>
+      {pages.length > 1 ? (
+        <div className="flex items-center gap-2">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={page === 0}
+            onClick={() => setPage(page - 1)}
+          >
+            Previous
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {page + 1} / {pages.length}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={page + 1 >= pages.length}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ScanStep({
+  root,
+  session,
+  importContext,
+  links,
+}: FlowDialogProps & { readonly root: ProviderRootGrant }) {
+  const [message, setMessage] = useState("");
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Review import · {root.originLabel}</DialogTitle>
+        <DialogDescription>
+          Files stay local until you approve this exact selection. Check reviewed text for secrets.
+          Imported memories and plans stay suggestions.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <SharedContextImportReview
+          session={session}
+          root={root}
+          context={importContext}
+          links={links}
+          onMessage={setMessage}
+        />
+        {message === "" ? null : (
+          <p role="status" className="text-sm">
+            {message}
+          </p>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose render={<Button size="sm" variant="outline" />}>Close</DialogClose>
+      </DialogFooter>
+    </>
+  );
+}

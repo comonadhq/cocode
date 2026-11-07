@@ -333,11 +333,6 @@ export function SharedContextImportReview({
   }
   return (
     <div className="space-y-4">
-      <h3 className="font-medium">Review import · {root.originLabel}</h3>
-      <p className="text-sm text-muted-foreground">
-        Files stay local until you approve this exact selection. Check reviewed text for secrets.
-        Imported memories and plans stay suggestions.
-      </p>
       <Select
         value={targetId}
         onValueChange={(value) => {
