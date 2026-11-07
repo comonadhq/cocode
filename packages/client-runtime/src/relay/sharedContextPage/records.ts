@@ -27,7 +27,19 @@ const RECORD_EMPTY = {
   all: "No shared records yet.",
 } satisfies Record<RecordFilter, string>;
 
-const isRecordFilter = (value: string): value is RecordFilter => value in RECORD_FILTERS;
+const isRecordFilter = (value: string): value is RecordFilter =>
+  Object.hasOwn(RECORD_FILTERS, value);
+const FILTER_KEYS = Object.keys(RECORD_FILTERS).filter(isRecordFilter);
+
+export function loadedFilter(kinds: ReadonlyArray<SharedRecordKind>): RecordFilter {
+  const match = FILTER_KEYS.find((filter) => {
+    const expected: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
+    return (
+      expected.length === kinds.length && expected.every((kind, index) => kinds[index] === kind)
+    );
+  });
+  return match ?? "all";
+}
 
 const shorten = (text: string) => {
   const line = text.split("\n")[0] ?? text;
@@ -135,9 +147,7 @@ export function buildRecords(
     title: SECTION_TITLES.records,
     filterName: `${SECTION_TITLES.records} filter`,
     filter,
-    filters: Object.keys(RECORD_FILTERS)
-      .filter(isRecordFilter)
-      .map((value) => ({ value, label: RECORD_FILTERS[value].label })),
+    filters: FILTER_KEYS.map((value) => ({ value, label: RECORD_FILTERS[value].label })),
     rows,
     empty:
       rows.length > 0 ? null : after === null ? RECORD_EMPTY[filter] : "No records on this page.",

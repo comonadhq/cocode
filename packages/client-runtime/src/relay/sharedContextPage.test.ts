@@ -7,6 +7,7 @@ import {
   ImportGrantId,
   RecordId,
   SharedRecord,
+  SharedRecordKind,
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "vite-plus/test";
@@ -759,6 +760,21 @@ describe("shared context page model", () => {
     );
     expect(page.records.rows[0]?.decisions[0]?.name).toBe("Accept: Use pnpm.");
   });
+
+  it.each([
+    { kinds: ["review-item", "plan-proposal"], filter: "review" },
+    {
+      kinds: ["accepted-plan", "plan-proposal", "progress", "working-snapshot"],
+      filter: "plans",
+    },
+    { kinds: SharedRecordKind.literals, filter: "all" },
+    { kinds: ["accepted-plan"], filter: "all" },
+  ] as const)(
+    "SCP-FILTER-1 names the loaded kinds $kinds as the $filter filter on every client",
+    ({ kinds, filter }) => {
+      expect(Page.loadedFilter(kinds)).toBe(filter);
+    },
+  );
 
   it("offers First on every later page, also an empty one, and no pager on a single first page", () => {
     const later = Page.buildPage(account(), context(), "memories", laterPages);

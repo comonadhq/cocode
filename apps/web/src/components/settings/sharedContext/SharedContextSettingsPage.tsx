@@ -5,7 +5,6 @@ import {
   type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { SharedRecordKind } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
 import {
@@ -249,18 +248,6 @@ function DisabledPage({
   );
 }
 
-const isRecordFilter = (value: string): value is SharedContextPage.RecordFilter =>
-  Object.hasOwn(SharedContextPage.RECORD_FILTERS, value);
-
-function loadedFilter(kinds: ReadonlyArray<SharedRecordKind>): SharedContextPage.RecordFilter {
-  const match = Object.entries(SharedContextPage.RECORD_FILTERS).find(
-    ([, filter]) =>
-      filter.kinds.length === kinds.length &&
-      filter.kinds.every((kind, index) => kinds[index] === kind),
-  );
-  return match !== undefined && isRecordFilter(match[0]) ? match[0] : "all";
-}
-
 function ReadyPage({ view }: { readonly view: ReadyView }) {
   const registry = useContext(RegistryContext);
   const environments = useSharedContextEnvironments();
@@ -289,7 +276,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     name: project.title,
     path: project.workspaceRoot,
   }));
-  const loaded = loadedFilter(view.recordKinds);
+  const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const selected = requested ?? loaded;
   const page = SharedContextPage.buildPage(
     data,

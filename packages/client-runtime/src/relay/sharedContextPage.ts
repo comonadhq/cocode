@@ -27,6 +27,7 @@ import {
 export * from "./sharedContextPage/model.ts";
 export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
 export { chooseDestinations } from "./sharedContextPage/projects.ts";
+export { loadedFilter } from "./sharedContextPage/records.ts";
 
 const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
 const REFRESHING = "Refreshing shared context…";
