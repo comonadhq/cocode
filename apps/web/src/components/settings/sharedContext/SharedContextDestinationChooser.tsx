@@ -9,7 +9,6 @@ import { type RefObject, useState } from "react";
 import { useQuietThreadShells } from "../../../state/entities";
 import { environmentAtomList, environmentIdsKey } from "../../../state/environmentAtomList";
 import { serverEnvironment } from "../../../state/server";
-import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import {
   Dialog,
@@ -22,6 +21,7 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
+import { Switch } from "../../ui/switch";
 import { type Origin, useReturnFocus } from "./SharedContextFlowDialog";
 
 const CHOICE_CAP = 40;
@@ -121,23 +121,22 @@ export function SharedContextDestinationChooser({
             >
               <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
               {group.options.map((option) => (
-                <Button
-                  key={option.key}
-                  size="sm"
-                  variant="ghost"
-                  className="w-full justify-start"
-                  disabled={option.sharing.checked}
-                  onClick={() => onChoose(option.sharing.intent)}
-                >
-                  {option.kind === "thread" ? <MessageSquareIcon /> : <CalendarClockIcon />}
-                  <span className="min-w-0 flex-1 truncate text-start">{option.label}</span>
-                  <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                    {option.kindLabel}
+                <div key={option.key} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                  {option.kind === "thread" ? (
+                    <MessageSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <CalendarClockIcon className="size-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {option.kindLabel} · {option.status.label}
                   </span>
-                  {option.sharing.checked ? (
-                    <Badge variant="success">{option.status.label}</Badge>
-                  ) : null}
-                </Button>
+                  <Switch
+                    checked={option.sharing.checked}
+                    aria-label={option.sharing.name}
+                    onCheckedChange={() => onChoose(option.sharing.intent)}
+                  />
+                </div>
               ))}
             </div>
           ))}

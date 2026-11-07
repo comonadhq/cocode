@@ -12,6 +12,7 @@ import type {
   PageContext,
   Projects,
   RowAction,
+  Status,
 } from "./model.ts";
 import {
   SECTION_TITLES,
@@ -246,23 +247,32 @@ export function buildProjects(
   };
 }
 
+function sharingStatus(enabled: boolean, byDefault: boolean): Status {
+  if (byDefault)
+    return enabled
+      ? { label: "Sharing on by default", tone: "success" }
+      : { label: "Not shared", tone: "neutral" };
+  return enabled
+    ? { label: "Sharing on", tone: "success" }
+    : { label: "Sharing off", tone: "neutral" };
+}
+
 function destinationRow(
   target: ExposureTarget,
   title: string,
   environments: ReadonlyArray<EnvironmentAccess>,
-  enabled: boolean,
+  grant: ExposureGrant | undefined,
 ): DestinationRow {
   const environment = environmentLabel(environments, target.environmentId);
   const place = `“${title}” on ${environment}`;
+  const enabled = grant?.enabled ?? target._tag === "thread";
   return {
     key: exposureKey(target),
     kind: target._tag,
     kindLabel: target._tag === "thread" ? "Thread" : "Scheduled task",
     label: title,
     environment,
-    status: enabled
-      ? { label: "Receives context", tone: "success" }
-      : { label: "Not shared", tone: "neutral" },
+    status: sharingStatus(enabled, grant === undefined),
     sharing: {
       checked: enabled,
       name: `Sharing for ${place}`,
@@ -283,21 +293,17 @@ export function buildDestinations(
   names: Names,
 ): Destinations {
   const rows = data.overview.controls.exposures.map((exposure) =>
-    destinationRow(
-      exposure.target,
-      names.title(exposure.target),
-      context.environments,
-      exposure.enabled,
-    ),
+    destinationRow(exposure.target, names.title(exposure.target), context.environments, exposure),
   );
   return {
     title: SECTION_TITLES.destinations,
-    meaning: "Threads and scheduled tasks receive shared context only after you turn sharing on.",
+    meaning:
+      "Threads in a linked project receive shared context unless you turn sharing off. Scheduled tasks and guest-shared threads receive it only after you turn sharing on.",
     add: "Add destination",
     rows,
     empty:
       rows.length === 0
-        ? "No destinations. Add a thread or scheduled task to share context with it."
+        ? "No sharing changes yet. Add a thread or scheduled task to change its sharing."
         : null,
   };
 }
@@ -327,10 +333,8 @@ export function chooseDestinations(input: {
           ? "No threads or scheduled tasks yet."
           : `No thread or scheduled task matches “${query}”.`,
     };
-  const receiving = new Set(
-    input.exposures
-      .filter((exposure) => exposure.enabled)
-      .map((exposure) => exposureKey(exposure.target)),
+  const grants = new Map(
+    input.exposures.map((exposure) => [exposureKey(exposure.target), exposure]),
   );
   const groups = new Map<EnvironmentId, DestinationRow[]>();
   for (const candidate of matches.slice(0, input.cap)) {
@@ -340,7 +344,7 @@ export function chooseDestinations(input: {
         candidate.target,
         destinationLabel(candidate.target, candidate.title),
         input.environments,
-        receiving.has(exposureKey(candidate.target)),
+        grants.get(exposureKey(candidate.target)),
       ),
     );
     groups.set(candidate.target.environmentId, options);

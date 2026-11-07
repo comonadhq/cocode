@@ -714,7 +714,7 @@ describe("shared context page model", () => {
     expect(page.records.rows[0]?.decisions[0]?.name).toBe("Accept: Use pnpm.");
   });
 
-  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment and marks the ones that receive context", () => {
+  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment and marks threads on by default and scheduled tasks off until the owner turns sharing on", () => {
     const threads = Array.from({ length: 611 }, (_, index) => ({
       target: {
         _tag: "thread",
@@ -740,6 +740,11 @@ describe("shared context page model", () => {
           enabled: true,
           changedAt: 1,
         }),
+        decodeExposure({
+          target: { _tag: "thread", environmentId: "env-a", threadId: "thread-2" },
+          enabled: false,
+          changedAt: 1,
+        }),
       ],
       cap: 50,
     };
@@ -748,33 +753,57 @@ describe("shared context page model", () => {
       ["MacBook Pro", 50],
     ]);
     expect(all.more).toBe("563 more. Search to narrow the list.");
-    expect(all.groups[0]?.options.slice(0, 2)).toMatchObject([
+    expect(all.groups[0]?.options.slice(0, 3)).toMatchObject([
       {
         label: "Thread 0",
-        status: { label: "Not shared" },
+        status: { label: "Sharing on by default" },
         sharing: {
-          checked: false,
-          intent: {
-            kind: "control",
-            command: { _tag: "set-exposure", enabled: true },
-            confirmation:
-              "Turn sharing on for “Thread 0” on MacBook Pro? It can then receive eligible shared context from your account archive.",
-          },
+          checked: true,
+          intent: { label: "Turn sharing off", command: { _tag: "set-exposure", enabled: false } },
         },
       },
       {
         label: "Thread 1",
-        status: { label: "Receives context" },
+        status: { label: "Sharing on" },
         sharing: { checked: true, intent: { command: { _tag: "set-exposure", enabled: false } } },
       },
+      {
+        label: "Thread 2",
+        status: { label: "Sharing off" },
+        sharing: {
+          checked: false,
+          intent: {
+            kind: "control",
+            label: "Turn sharing on",
+            command: { _tag: "set-exposure", enabled: true },
+            confirmation:
+              "Turn sharing on for “Thread 2” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+          },
+        },
+      },
     ]);
+    expect(all.groups[0]?.options[0]?.sharing.intent).not.toHaveProperty("confirmation");
     expect(all.groups[0]?.options[1]?.sharing.intent).not.toHaveProperty("confirmation");
     const audit = Page.chooseDestinations({ ...input, query: " AUDIT " });
     expect(audit).toMatchObject({
       groups: [
         {
           label: "meulyn",
-          options: [{ label: "Nightly dependency audit", kindLabel: "Scheduled task" }],
+          options: [
+            {
+              label: "Nightly dependency audit",
+              kindLabel: "Scheduled task",
+              status: { label: "Not shared" },
+              sharing: {
+                checked: false,
+                intent: {
+                  command: { _tag: "set-exposure", enabled: true },
+                  confirmation:
+                    "Turn sharing on for “Nightly dependency audit” on meulyn? It can then receive eligible shared context from your account archive.",
+                },
+              },
+            },
+          ],
         },
       ],
       more: null,
