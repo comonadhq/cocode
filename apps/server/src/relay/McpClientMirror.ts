@@ -2,14 +2,10 @@ import {
   RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS,
   RelayMcpClientSnapshot,
 } from "@cocode/contracts/relay";
-import {
-  normalizeRelayIssuer,
-  RELAY_MCP_CLIENTS_PUBLISH_TYP,
-  signRelayJwt,
-} from "@cocode/shared/relayJwt";
+import { normalizeRelayIssuer, RELAY_MCP_CLIENTS_PUBLISH_TYP } from "@cocode/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -25,7 +21,7 @@ import * as McpClients from "../auth/McpClients.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { readRelayConnection, RELAY_ISSUER_SECRET } from "../cloud/config.ts";
-import { getOrCreateEnvironmentKeyPairFromSecretStore } from "../cloud/environmentKeys.ts";
+import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import { makeRelayEnvironmentClient } from "./relayEnvironmentClient.ts";
@@ -55,7 +51,8 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const mcpClients = yield* McpClients.McpClients;
   const sessions = yield* SessionStore.SessionStore;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
+  const signingKey = yield* EnvironmentSigningKey;
   const publishRequests = yield* Queue.dropping<void>(1);
   const requestPublish = Queue.offer(publishRequests, undefined).pipe(Effect.asVoid);
 
@@ -69,7 +66,6 @@ const make = Effect.gen(function* () {
         onNone: () => connection.url,
         onSome: (bytes) => new TextDecoder().decode(bytes),
       });
-      const { privateKey } = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);
       const environmentId = yield* serverEnvironment.getEnvironmentId;
       const clients = yield* mcpClients.list;
       const now = yield* DateTime.now;
@@ -77,14 +73,13 @@ const make = Effect.gen(function* () {
         generatedAt: now,
         clients: clients.slice(0, RELAY_MCP_CLIENT_SNAPSHOT_MAX_CLIENTS),
       });
-      const proof = yield* signRelayJwt({
-        privateKey,
+      const proof = yield* signingKey.sign({
         typ: RELAY_MCP_CLIENTS_PUBLISH_TYP,
         payload: {
           iss: `cocode-env:${environmentId}`,
           aud: normalizeRelayIssuer(issuer),
           sub: environmentId,
-          jti: yield* crypto.randomUUIDv4(),
+          jti: yield* random.uuidV4(),
           iat: epochSeconds(now),
           exp: epochSeconds(DateTime.addDuration(now, PUBLISH_PROOF_TTL)),
           environmentId,

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { RelayListMcpClientsResponse } from "@cocode/contracts/relay";
 import { RELAY_MCP_CLIENTS_PUBLISH_TYP, signRelayJwt } from "@cocode/shared/relayJwt";
@@ -63,7 +64,7 @@ const layer = McpClientSnapshots.layer.pipe(
     }),
   ),
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
-  Layer.provide(NodeServices.layer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 const makeKeys = Effect.promise(async () => {

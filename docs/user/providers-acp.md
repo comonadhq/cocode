@@ -100,7 +100,9 @@ including when another client performs the import.
 
 The thread keeps the native session's title and last-update value as provider metadata without
 overwriting a title you set in CoCode. Agents that report ACP context usage drive the composer's
-context meter and cumulative cost metadata. Text resources and links render as assistant output;
+context meter and cumulative cost metadata. The meter is off by default; see
+[commands and skills](./composer.md#commands-and-skills) to enable it on web and desktop.
+Text resources and links render as assistant output;
 binary resources, images, and audio that CoCode cannot render yet appear as explicit placeholders
 instead of disappearing.
 
@@ -126,9 +128,9 @@ remain agent-specific.
 
 ## Checkpoints
 
-Checkpoint rollback restores your files as usual. ACP agents cannot rewind their own conversation,
-so the next turn after a rollback starts a fresh agent session that no longer remembers the
-conversation from before the checkpoint.
+Checkpoint rollback restores your files as usual. ACP agents cannot rewind their
+conversation. CoCode starts a new agent session on the next turn. Enabled shared
+context stays available.
 
 Registry instances are not used for CoCode's app-owned text generation, such as thread titles, commit
 messages, branch names, or pull request descriptions. Configure a text-generation-capable provider

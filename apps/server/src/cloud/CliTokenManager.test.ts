@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -126,6 +127,7 @@ const provideRefreshManager = (
           secrets,
           Layer.mock(ExternalLauncher.ExternalLauncher)({}),
           NodeServices.layer,
+          NodeCrypto.layer,
         ),
       ),
       Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: TEST_ENV }))),
@@ -285,71 +287,79 @@ it.effect("refreshes a Supabase session with a JSON body", () =>
   }),
 );
 
-it.layer(NodeServices.layer)("CliTokenManager.deviceAuthorizationLogin", (it) => {
-  it.effect("requests a device code, shows it, and polls until Clerk grants the token", () =>
-    Effect.gen(function* () {
-      const server: DeviceFlowServer = {
-        requests: [],
-        tokenReplies: [oauthError("authorization_pending"), tokenGranted],
-      };
-      const prompts: Array<CliTokenManager.DeviceAuthorizationPrompt> = [];
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "CliTokenManager.deviceAuthorizationLogin",
+  (it) => {
+    it.effect(
+      "requests a device code, shows it, and polls until CoCode Connect grants the token",
+      () =>
+        Effect.gen(function* () {
+          const server: DeviceFlowServer = {
+            requests: [],
+            tokenReplies: [oauthError("authorization_pending"), tokenGranted],
+          };
+          const prompts: Array<CliTokenManager.DeviceAuthorizationPrompt> = [];
 
-      const fiber = yield* CliTokenManager.deviceAuthorizationLogin((prompt) =>
-        Effect.sync(() => {
-          prompts.push(prompt);
+          const fiber = yield* CliTokenManager.deviceAuthorizationLogin((prompt) =>
+            Effect.sync(() => {
+              prompts.push(prompt);
+            }),
+          ).pipe(Effect.provide(layerDeviceFlow(server)), provideTestEnv, Effect.forkChild);
+
+          yield* TestClock.adjust(Duration.seconds(10));
+          const { token, identity } = yield* Fiber.join(fiber);
+
+          assert.deepEqual(prompts, [
+            {
+              verificationUri: "https://accounts.example.test/device",
+              verificationUriComplete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
+              userCode: "BCDF-GHJK",
+              expiresIn: Duration.seconds(600),
+            },
+          ]);
+          assert.equal(token.accessToken, "access-token-1");
+          assert.equal(token.refreshToken, "refresh-token-1");
+          assert.equal(token.identity, "theo@example.test");
+          assert.equal(identity, "theo@example.test");
+
+          const authorization = server.requests[0]!;
+          assert.equal(authorization.url, "https://relay.example.test/cli/device");
+          assert.equal(authorization.params.get("client_id"), "cocode-cli");
+          assert.equal(authorization.params.get("scope"), "openid profile email offline_access");
+
+          const polls = tokenRequests(server.requests);
+          assert.lengthOf(polls, 2);
+          for (const poll of polls) {
+            assert.equal(poll.url, "https://relay.example.test/cli/oauth/token");
+            assert.equal(
+              poll.params.get("grant_type"),
+              "urn:ietf:params:oauth:grant-type:device_code",
+            );
+            assert.equal(poll.params.get("device_code"), "device-code-1");
+            assert.equal(poll.params.get("client_id"), "cocode-cli");
+          }
         }),
-      ).pipe(Effect.provide(layerDeviceFlow(server)), provideTestEnv, Effect.forkChild);
+    );
 
-      yield* TestClock.adjust(Duration.seconds(10));
-      const { token, identity } = yield* Fiber.join(fiber);
+    it.effect("fails with a denied error when the user rejects the request", () =>
+      Effect.gen(function* () {
+        const server: DeviceFlowServer = {
+          requests: [],
+          tokenReplies: [oauthError("access_denied")],
+        };
 
-      assert.deepEqual(prompts, [
-        {
-          verificationUri: "https://accounts.example.test/device",
-          verificationUriComplete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
-          userCode: "BCDF-GHJK",
-          expiresIn: Duration.seconds(600),
-        },
-      ]);
-      assert.equal(token.accessToken, "access-token-1");
-      assert.equal(token.refreshToken, "refresh-token-1");
-      assert.equal(token.identity, "theo@example.test");
-      assert.equal(identity, "theo@example.test");
+        const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
+          Effect.provide(layerDeviceFlow(server)),
+          provideTestEnv,
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(Duration.seconds(5));
+        const result = yield* Fiber.join(fiber);
 
-      const authorization = server.requests[0]!;
-      assert.equal(authorization.url, "https://relay.example.test/cli/device");
-      assert.equal(authorization.params.get("client_id"), "cocode-cli");
-      assert.equal(authorization.params.get("scope"), "openid profile email offline_access");
-
-      const polls = tokenRequests(server.requests);
-      assert.lengthOf(polls, 2);
-      for (const poll of polls) {
-        assert.equal(poll.url, "https://relay.example.test/cli/oauth/token");
-        assert.equal(poll.params.get("grant_type"), "urn:ietf:params:oauth:grant-type:device_code");
-        assert.equal(poll.params.get("device_code"), "device-code-1");
-        assert.equal(poll.params.get("client_id"), "cocode-cli");
-      }
-    }),
-  );
-
-  it.effect("fails with a denied error when the user rejects the request", () =>
-    Effect.gen(function* () {
-      const server: DeviceFlowServer = {
-        requests: [],
-        tokenReplies: [oauthError("access_denied")],
-      };
-
-      const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
-        Effect.provide(layerDeviceFlow(server)),
-        provideTestEnv,
-        Effect.flip,
-        Effect.forkChild,
-      );
-      yield* TestClock.adjust(Duration.seconds(5));
-      const result = yield* Fiber.join(fiber);
-
-      assert.instanceOf(result, CliTokenManager.CloudCliAuthorizationDeniedError);
-      assert.lengthOf(tokenRequests(server.requests), 1);
-    }),
-  );
-});
+        assert.instanceOf(result, CliTokenManager.CloudCliAuthorizationDeniedError);
+        assert.lengthOf(tokenRequests(server.requests), 1);
+      }),
+    );
+  },
+);

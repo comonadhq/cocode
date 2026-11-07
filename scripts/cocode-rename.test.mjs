@@ -94,6 +94,10 @@ it("renames files and is idempotent on a fixture tree", () => {
       NodePath.join(root, ".repos", "effect", "keep.ts"),
       'export const id = "t3code";\n',
     );
+    for (const directory of [".cocode", "Pods"]) {
+      NodeFS.mkdirSync(NodePath.join(root, directory));
+      NodeFS.writeFileSync(NodePath.join(root, directory, "cache.txt"), "T3 Code\n");
+    }
 
     const first = rewriteTree(root, rules);
     NodeAssert.equal(first.changed.length > 0, true);
@@ -116,6 +120,12 @@ it("renames files and is idempotent on a fixture tree", () => {
       NodeFS.readFileSync(NodePath.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts"), "utf8"),
       'export const name = "cocode";\n',
     );
+    for (const directory of [".cocode", "Pods"]) {
+      NodeAssert.equal(
+        NodeFS.readFileSync(NodePath.join(root, directory, "cache.txt"), "utf8"),
+        "T3 Code\n",
+      );
+    }
 
     const second = rewriteTree(root, rules);
     NodeAssert.deepEqual(second, { changed: [], renamed: [] });

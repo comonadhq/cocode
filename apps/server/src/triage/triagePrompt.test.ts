@@ -74,6 +74,7 @@ const contextInput = {
     logsDir: "/home/u/.cocode/userdata/logs",
     serviceLogPath: "/home/u/.cocode/userdata/logs/boot-service.log",
     desktopBackendLogGlob: "/home/u/.cocode/userdata/logs/server-child*.log*",
+    relayClientLogPath: "/home/u/.cocode/userdata/logs/relay-client.ndjson",
     serverTracePath: "/home/u/.cocode/userdata/logs/server.trace.ndjson",
     providerEventLogPath: "/home/u/.cocode/userdata/logs/provider/events.log",
     terminalLogsDir: "/home/u/.cocode/userdata/logs/terminals",

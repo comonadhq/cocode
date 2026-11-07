@@ -41,3 +41,7 @@ export function resolveCompatibleRuntimeMode(
       : runtimeModeOptions;
   return { modes, mode: modes.includes(runtimeMode) ? runtimeMode : (modes[0] ?? runtimeMode) };
 }
+
+export function resolveRuntimeModeOptions(modes: ReadonlyArray<RuntimeMode>) {
+  return modes.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
+}

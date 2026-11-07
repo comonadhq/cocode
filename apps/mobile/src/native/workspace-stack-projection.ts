@@ -150,3 +150,8 @@ export function reconcileStackScreens<T extends { readonly key: string }>(
   });
   return screens;
 }
+
+export function isPresentedRoute(options: { readonly presentation?: string } | undefined) {
+  const presentation = options?.presentation;
+  return presentation !== undefined && presentation !== "card";
+}

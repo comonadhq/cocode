@@ -30,7 +30,12 @@ export const removeCloudEnvironments = createRuntimeCommand(connectionAtomRuntim
     );
     // Backup failure must retain local file owners so a later sign-in can retry.
     yield* Effect.tryPromise({
-      try: () => archiveCloudComposerDrafts(accountId, environmentIds),
+      try: () =>
+        archiveCloudComposerDrafts(
+          accountId,
+          environmentIds,
+          [...entries.values()].map((entry) => entry.target.environmentId),
+        ),
       catch: (cause) =>
         new CloudDraftArchiveError({
           environmentCount: environmentIds.size,

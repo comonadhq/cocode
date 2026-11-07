@@ -72,9 +72,10 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
          !self.isSessionInUse else {
          return
 diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
+index 3194a8ebd1b91793d03a1692c563b5d2e83c2738..e7e713199f776b60093b75da782197427cf2000d 100644
 --- a/src/AudioModule.types.ts
 +++ b/src/AudioModule.types.ts
-@@ -27,6 +27,8 @@
+@@ -24,6 +24,8 @@ import type { AudioStream } from './AudioStream.types';
   */
  export declare class NativeAudioModule extends NativeModule {
    setIsAudioActiveAsync(active: boolean): Promise<void>;
@@ -83,7 +84,7 @@ diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
    setAudioModeAsync(category: Partial<AudioMode>): Promise<void>;
    requestRecordingPermissionsAsync(): Promise<PermissionResponse>;
    requestNotificationPermissionsAsync(): Promise<PermissionResponse>;
-@@ -175,8 +175,9 @@
+@@ -175,8 +177,9 @@ export declare class AudioPlayer extends SharedObject<AudioEvents> {
 
    /**
     * Pauses the player.
@@ -95,9 +96,10 @@ diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
    /**
     * Replaces the current audio source with a new one.
 diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
+index 0d63c9b949cfae7a101902fc3bb70fcf46094f68..b590f9654bbf74b5052b71e31b7ed6d3d0050aa4 100644
 --- a/build/AudioModule.types.d.ts
 +++ b/build/AudioModule.types.d.ts
-@@ -6,6 +6,8 @@
+@@ -8,6 +8,8 @@ import type { AudioStream } from './AudioStream.types';
   */
  export declare class NativeAudioModule extends NativeModule {
      setIsAudioActiveAsync(active: boolean): Promise<void>;
@@ -106,7 +108,7 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
      setAudioModeAsync(category: Partial<AudioMode>): Promise<void>;
      requestRecordingPermissionsAsync(): Promise<PermissionResponse>;
      requestNotificationPermissionsAsync(): Promise<PermissionResponse>;
-@@ -135,8 +135,9 @@
+@@ -135,8 +137,9 @@ export declare class AudioPlayer extends SharedObject<AudioEvents> {
      play(): void;
      /**
       * Pauses the player.

@@ -93,7 +93,12 @@ function tool(
   return { displayName, labels, icon, summaryAction };
 }
 
-const COCODE_MCP_SERVER_ALIASES = new Set<string>(["cocode", ...LEGACY_MCP_SERVER_NAMES]);
+const COCODE_MCP_SERVER_ALIASES = new Set<string>([
+  "cocode",
+  "cocode-direct",
+  "cocode_direct",
+  ...LEGACY_MCP_SERVER_NAMES,
+]);
 
 const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -101,8 +106,18 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     "link-pr",
     "pull-request",
   ),
+  link_pull_requests: tool(
+    ["Link", "Linking", "Linked", "pull requests"],
+    "link-pr",
+    "pull-request",
+  ),
   unlink_pull_request: tool(
     ["Unlink", "Unlinking", "Unlinked", "a pull request"],
+    "unlink-pr",
+    "pull-request",
+  ),
+  unlink_pull_requests: tool(
+    ["Unlink", "Unlinking", "Unlinked", "pull requests by state"],
     "unlink-pr",
     "pull-request",
   ),
@@ -141,10 +156,7 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Cancel", "Canceling", "Requested cancellation of", "a delegated task"],
     "task-cancel",
   ),
-  schedule_task: tool(
-    ["Schedule", "Scheduling", "Scheduled", "a recurring task"],
-    "schedule-create",
-  ),
+  schedule_task: tool(["Schedule", "Scheduling", "Scheduled", "a task"], "schedule-create"),
   list_scheduled_tasks: tool(["List", "Listing", "Listed", "scheduled tasks"], "schedule-list"),
   update_scheduled_task: tool(
     ["Update", "Updating", "Updated", "a scheduled task"],
@@ -411,15 +423,29 @@ function normalizeCoCodeMcpToolLabel(value: string): string {
 
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
 const COCODE_MCP_NAMESPACE = new RegExp(
-  `^(?<server>${LEGACY_MCP_NAMESPACE_PATTERN})(?:[.:/]|\\s*·\\s*)(?<tool>.+)$`,
+  `^(?<server>(?:cocode[-_]direct|${LEGACY_MCP_NAMESPACE_PATTERN}))(?:[.:/]|\\s*·\\s*)(?<tool>.+)$`,
   "i",
 );
 const COCODE_MCP_PREFIXED = new RegExp(
-  `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})(?:__|[-_.:/ ])(?<tool>.+)$`,
+  `^(?:mcp[-_]{1,2})?(?:(?:${LEGACY_MCP_PREFIX_PATTERN})(?:[-_]direct)?)(?:__|[-_.:/ ])(?<tool>.+)$`,
   "i",
 );
+const toolNameCache = new Map<string, string | null>();
+const TOOL_NAME_CACHE_LIMIT = 10_000;
+const TOOL_NAME_CACHE_MAX_KEY_LENGTH = 256;
 
 function resolveCoCodeMcpToolName(value: string): string | null {
+  if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseCoCodeMcpToolName(value);
+  const cached = toolNameCache.get(value);
+  if (cached !== undefined) return cached;
+  const name = parseCoCodeMcpToolName(value);
+  if (toolNameCache.size >= TOOL_NAME_CACHE_LIMIT) toolNameCache.clear();
+  toolNameCache.set(value, name);
+  return name;
+}
+
+// ACP tool prefixes vary; match loosely but require a known display-name entry.
+function parseCoCodeMcpToolName(value: string): string | null {
   const label = normalizeCoCodeMcpToolLabel(value);
   // `cocode_queue` is a tool name. The legacy `cocode` prefix would otherwise
   // split it on the underscore and look up `queue`.

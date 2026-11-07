@@ -23,7 +23,7 @@ export const resolveSymlinkTarget = Effect.fn("symlink.resolveSymlinkTarget")(fu
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   let current = path.resolve(filePath);
-  for (let hop = 0; hop < MAX_SYMLINK_HOPS; hop++) {
+  for (let hop = 0; hop <= MAX_SYMLINK_HOPS; hop++) {
     const link = yield* fs.readLink(current).pipe(
       Effect.asSome,
       Effect.catchIf(isNotASymlink, () => Effect.succeedNone),

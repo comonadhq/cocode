@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -16,7 +16,7 @@ import {
 const userToken = (sub: string, role = "authenticated", aud = "authenticated") => {
   const encode = (value: unknown) =>
     btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-  return `${encode({ alg: "none" })}.${encode({ sub, role, aud })}.signature`;
+  return `${encode({ alg: "ES256", typ: "JWT" })}.${encode({ sub, role, aud })}.c2lnbmF0dXJl`;
 };
 
 const client = (
@@ -143,10 +143,7 @@ describe("shared context account state", () => {
         yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
         const keys: string[] = [];
         let random = 0;
-        const crypto = Crypto.make({
-          randomBytes: (size) => new Uint8Array(size).fill(++random),
-          digest: (_algorithm, bytes) => Effect.succeed(bytes),
-        });
+        const secureRandom = SecureRandom.make((size) => new Uint8Array(size).fill(++random));
         const relay = client(
           () => Effect.succeed({ _tag: "not-enabled" }),
           (input) => {
@@ -165,7 +162,7 @@ describe("shared context account state", () => {
         const runtime = Atom.runtime(
           Layer.mergeAll(
             Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
-            Layer.succeed(Crypto.Crypto, crypto),
+            Layer.succeed(SecureRandom.SecureRandom, secureRandom),
           ),
         );
         const manager = createSharedContextAccountManager(runtime);

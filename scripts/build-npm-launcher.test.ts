@@ -78,7 +78,14 @@ const readBody = (request: NodeHttp.IncomingMessage) =>
     request.on("end", () => resolve(body));
   });
 
-const serveFakeRelease = Effect.fn("test.serveFakeRelease")(function* (root: string) {
+const serveFakeRelease = Effect.fn("test.serveFakeRelease")(function* (
+  root: string,
+  executable = `#!/bin/sh
+if [ "$1" = "--version" ] && [ -z "$COCODE_NPM_LAUNCHER_PATH" ]; then echo "${VERSION}"; exit 0; fi
+echo "stub $* launcher=$COCODE_NPM_LAUNCHER_PATH"
+exit 7
+`,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const key = `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`;
@@ -87,14 +94,11 @@ const serveFakeRelease = Effect.fn("test.serveFakeRelease")(function* (root: str
   yield* fs.makeDirectory(path.join(root, "release", stem, "node_modules/native"), {
     recursive: true,
   });
-  yield* fs.writeFileString(
-    path.join(root, "release", stem, "cocode"),
-    '#!/bin/sh\necho "stub $* launcher=$COCODE_NPM_LAUNCHER_PATH"\nexit 7\n',
-  );
+  yield* fs.writeFileString(path.join(root, "release", stem, "cocode"), executable);
   yield* fs.chmod(path.join(root, "release", stem, "cocode"), 0o755);
   const tar = yield* run("tar", ["-czf", archiveName, stem], {
     cwd: path.join(root, "release"),
-    env: { PATH: process.env.PATH },
+    env: { PATH: (yield* HostProcess.Environment).PATH },
   });
   assert.equal(tar.exitCode, 0, tar.stderr);
   const archive = yield* fs.readFile(path.join(root, "release", archiveName));
@@ -176,7 +180,7 @@ const buildAndUnpack = Effect.fn("test.buildAndUnpack")(function* (root: string)
   yield* fs.makeDirectory(installed);
   const unpack = yield* run("tar", ["-xzf", output.tarball, "-C", installed], {
     cwd: root,
-    env: { PATH: process.env.PATH },
+    env: { PATH: (yield* HostProcess.Environment).PATH },
   });
   assert.equal(unpack.exitCode, 0, unpack.stderr);
   const packageDir = path.join(installed, "package");
@@ -213,7 +217,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         const relay = yield* serveFakeRelay();
         const home = path.join(root, "home");
         const signedOut = {
-          PATH: process.env.PATH,
+          PATH: (yield* HostProcess.Environment).PATH,
           COCODE_HOME: home,
           COCODE_RELEASES_URL: release.feedUrl,
           COCODE_RELAY_URL: relay.url,
@@ -431,7 +435,7 @@ syncBuiltinESMExports();
         const result = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,
           env: {
-            PATH: process.env.PATH,
+            PATH: (yield* HostProcess.Environment).PATH,
             COCODE_HOME: path.join(root, "home"),
             COCODE_RELEASES_URL: release.feedUrl,
             COCODE_RELAY_URL: relay.url,
@@ -494,7 +498,7 @@ ${"musl" in host ? "process.report.getReport = () => ({ header: {} });" : ""}
           const result = yield* run(process.execPath, ["--import", hook, launcher, "--version"], {
             cwd: root,
             env: {
-              PATH: process.env.PATH,
+              PATH: (yield* HostProcess.Environment).PATH,
               COCODE_HOME: path.join(root, `${name}-home`),
               COCODE_RELEASES_URL: release.feedUrl,
               COCODE_RELAY_URL: relay.url,
@@ -522,7 +526,7 @@ ${"musl" in host ? "process.report.getReport = () => ({ header: {} });" : ""}
           const result = yield* run(process.execPath, [launcher, "--version"], {
             cwd: root,
             env: {
-              PATH: process.env.PATH,
+              PATH: (yield* HostProcess.Environment).PATH,
               COCODE_HOME: path.join(root, `${name}-home`),
               [name]: "http://cocode.example.test",
             },
@@ -531,5 +535,41 @@ ${"musl" in host ? "process.report.getReport = () => ({ header: {} });" : ""}
           assert.include(result.stderr, `${name} must be an https URL`, name);
         }
       }),
+  );
+
+  it.effect("does not publish a release whose executable cannot start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      for (const { executable, detail } of [
+        { executable: "#!/cocode-test-missing-loader\n", detail: "ENOENT" },
+        {
+          executable: '#!/bin/sh\necho "runtime loader failed" >&2\nexit 42\n',
+          detail: "runtime loader failed",
+        },
+      ]) {
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-npm-validation-" });
+        const { launcher } = yield* buildAndUnpack(root);
+        const release = yield* serveFakeRelease(root, executable);
+        const home = path.join(root, "home");
+        const result = yield* run(process.execPath, [launcher, "serve"], {
+          cwd: root,
+          env: {
+            PATH: (yield* HostProcess.Environment).PATH,
+            COCODE_HOME: home,
+            COCODE_ACCESS_TOKEN: ENV_TOKEN,
+            COCODE_RELEASES_URL: release.feedUrl,
+          },
+        });
+        assert.equal(result.exitCode, 1);
+        assert.deepStrictEqual(yield* fs.readDirectory(path.join(home, "runtime/versions")), []);
+        assert.include(result.stderr, "could not run CoCode");
+        assert.include(result.stderr, detail);
+        assert.deepStrictEqual(release.feedAuthorizations, [
+          `Bearer ${ENV_TOKEN}`,
+          `Bearer ${ENV_TOKEN}`,
+        ]);
+      }
+    }),
   );
 });

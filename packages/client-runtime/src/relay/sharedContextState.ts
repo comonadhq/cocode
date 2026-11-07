@@ -11,7 +11,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import * as Cause from "effect/Cause";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
@@ -55,10 +55,9 @@ const userToken = Effect.fn("SharedContextAccount.userToken")(function* (
   yield* requireCurrent(registry, session);
   const token = yield* session.readClerkToken();
   if (token === null) return yield* new SharedContextSessionError({ reason: "sign-in-required" });
-  const claims = yield* Effect.try({
-    try: () => decodeRelayJwt(token),
-    catch: () => new SharedContextSessionError({ reason: "sign-in-required" }),
-  });
+  const claims = yield* decodeRelayJwt(token).pipe(
+    Effect.mapError(() => new SharedContextSessionError({ reason: "sign-in-required" })),
+  );
   if (
     claims.sub !== session.accountId ||
     claims.role !== "authenticated" ||
@@ -134,7 +133,7 @@ const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
 
 export function createSharedContextAccountManager(
-  runtime: Atom.AtomRuntime<ManagedRelayClient | Crypto.Crypto>,
+  runtime: Atom.AtomRuntime<ManagedRelayClient | SecureRandom.SecureRandom>,
 ) {
   const sessionKeys = new WeakMap<ManagedRelaySession, string>();
   const pendingRequests = new WeakMap<ManagedRelaySession, Map<string, IdempotencyKey>>();
@@ -242,8 +241,8 @@ export function createSharedContextAccountManager(
       pendingRequests.set(input.session, requests);
       let idempotencyKey = requests.get(key);
       if (idempotencyKey === undefined) {
-        const crypto = yield* Crypto.Crypto;
-        idempotencyKey = decodeRequestId(yield* crypto.randomUUIDv4());
+        const random = yield* SecureRandom.SecureRandom;
+        idempotencyKey = decodeRequestId(yield* random.uuidV4());
         requests.set(key, idempotencyKey);
       }
       const busy = pendingAtom(input.session);

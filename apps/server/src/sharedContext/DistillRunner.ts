@@ -18,7 +18,7 @@ import {
 } from "@cocode/shared/sharedContext/routine";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -313,7 +313,7 @@ const completeBundle = (entries: readonly [IndexedInput, ...IndexedInput[]]) => 
 
 const make = Effect.gen(function* () {
   const drivers = yield* Distill.DistillDrivers;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const lock = yield* Semaphore.make(1);
   const inspect = Effect.fn("DistillRunner.inspect")(function* (profile: DistillProfile | null) {
     const key = profile?.driver ?? fallbackDriver;
@@ -503,15 +503,18 @@ const make = Effect.gen(function* () {
         ),
         Effect.flatMap((output) =>
           Effect.forEach(output.candidates, (candidate) =>
-            crypto.digest("SHA-256", encoder.encode(encodeJson(claimIdentity(candidate)))).pipe(
-              Effect.map((hash) => ({
-                candidate,
-                claimFingerprint: decodeDigest(Hex.encode(hash)),
-              })),
-              Effect.mapError(
-                (cause) => new Distill.DistillUnavailableError({ reason: "process-failed", cause }),
+            digests
+              .digest(Digest.sha256, encoder.encode(encodeJson(claimIdentity(candidate))))
+              .pipe(
+                Effect.map((hash) => ({
+                  candidate,
+                  claimFingerprint: decodeDigest(Hex.encode(hash)),
+                })),
+                Effect.mapError(
+                  (cause) =>
+                    new Distill.DistillUnavailableError({ reason: "process-failed", cause }),
+                ),
               ),
-            ),
           ),
         ),
         Effect.match({

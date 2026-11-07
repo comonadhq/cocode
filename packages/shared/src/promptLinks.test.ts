@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -5,10 +6,12 @@ import {
   parseNewThreadLink,
   parseThreadLinkPrompt,
   promptLinkAppPath,
+  promptLinkDeepLink,
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
 import { LEGACY_APP_SCHEME, UPSTREAM_REPOSITORY_NAME } from "./legacyNames.ts";
+import { hostedThreadLink } from "./threadLinks.ts";
 
 describe("sanitizeLinkedPrompt", () => {
   it("removes characters a reader cannot see and counts them", () => {
@@ -106,6 +109,18 @@ describe("link round trips", () => {
     );
   });
 
+  it("opens a copied thread link in the app at that thread", () => {
+    const link = hostedThreadLink({
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("mcp:1"),
+    });
+    const path = promptLinkAppPath(link);
+    expect(path).toBe("/env-1/mcp%3A1");
+    const deepLink = promptLinkDeepLink(path!);
+    expect(deepLink).toBe("cocode://threads/env-1/mcp%3A1");
+    expect(promptLinkAppPath(deepLink)).toBe(path);
+  });
+
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cocode://new?prompt=hi")).toBe("/new?prompt=hi");
     expect(promptLinkAppPath(`${LEGACY_APP_SCHEME}://new?prompt=hi`)).toBe("/new?prompt=hi");
@@ -113,6 +128,14 @@ describe("link round trips", () => {
     expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
+    expect(promptLinkAppPath("https://code.comonad.co.uk/threads/env-1/thread-1")).toBe(
+      "/env-1/thread-1",
+    );
+    expect(promptLinkAppPath("https://code.comonad.co.uk/threads/env-1/thread-1?prompt=go")).toBe(
+      "/env-1/thread-1?prompt=go",
+    );
+    expect(promptLinkAppPath("https://code.comonad.co.uk/env-1/thread-1")).toBeNull();
+    expect(promptLinkAppPath("https://code.comonad.co.uk/threads/env-1")).toBeNull();
     expect(promptLinkAppPath("https://code.comonad.co.uk/settings/general")).toBeNull();
     expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
     expect(promptLinkAppPath("cocode://app/index.html")).toBeNull();

@@ -12,3 +12,9 @@ Two branches carry upstream:
 The allow-list in `scripts/cocode-rename.rules.json` keeps the upstream remote URL, the MIT copyright line, and the Blacksmith `github.repository == 'pingdotgg/t3code'` checks in CI. Release and EAS workflows are not those checks. They target `vahaah/cocode`.
 
 Merge `upstream-cocode` into the fork branch when you want upstream code. Do not commit the codemod's output by hand on top of an upstream merge.
+
+For audited selective imports, record the raw upstream range in the integration commit.
+Build the merge base from the previously integrated raw upstream commit with the rename script.
+Apply the new audit exclusions to the incoming snapshot.
+Use that genuine renamed baseline explicitly when the synthetic ancestry has a different base.
+This keeps earlier fork exclusions visible as differences against upstream source.

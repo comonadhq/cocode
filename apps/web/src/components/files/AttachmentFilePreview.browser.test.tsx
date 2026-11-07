@@ -5,9 +5,18 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
-const { refresh, assetUrlState } = vi.hoisted(() => ({
-  refresh: vi.fn<() => Promise<string | null>>(),
-  assetUrlState: vi.fn<() => import("~/assets/assetUrls").AssetUrlState>(),
+// Prepare the real worker before tests; Vite's worker transform adds a large inline source map.
+const { refresh, assetUrlState, pdfWorkerUrl } = await vi.hoisted(async () => {
+  const { default: source } = await import("pdfjs-dist/build/pdf.worker.min.mjs?raw");
+  return {
+    refresh: vi.fn<() => Promise<string | null>>(),
+    assetUrlState: vi.fn<() => import("~/assets/assetUrls").AssetUrlState>(),
+    pdfWorkerUrl: URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+  };
+});
+
+vi.mock(import("pdfjs-dist/build/pdf.worker.min.mjs?url"), () => ({
+  default: pdfWorkerUrl,
 }));
 
 vi.mock(import("~/assets/assetUrls"), async (original) => ({
@@ -15,6 +24,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   useAssetUrlRefresh: () => refresh,
   useAssetUrlState: assetUrlState,
 }));
+
 // The real source view highlights through a worker pool; the text it receives is what matters here.
 // Never load the original: its highlighter graph can outlast waitFor on a cold CI browser.
 vi.mock(import("./ReadOnlySourcePreview"), () => ({
@@ -1182,7 +1192,7 @@ it.each([
       scenario === "renamed XML" ? "word/footnotes.dat" : "word/footnotes.xml",
       `<w:footnotes>${"<w:p/>".repeat(50_001)}</w:footnotes>`,
     );
-  const file = await archive.generateAsync({ type: "blob", compression: "DEFLATE" });
+  const file = await archive.generateAsync({ type: "blob", compression: "STORE" });
   const src = URL.createObjectURL(file);
   try {
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
@@ -1356,7 +1366,7 @@ async function expandedWordFixture(role: (typeof EXPANDED_WORD_ROLES)[number]) {
       `<w:footnotes xmlns:w="${ns}" padding="${"x".repeat(32_000)}">${Array.from({ length: 200 }, (_, id) => `<w:footnote w:id="${id}">${text("omitted payload")}</w:footnote>`).join("")}</w:footnotes>`,
     );
   }
-  return archive.generateAsync({ type: "blob", compression: "DEFLATE" });
+  return archive.generateAsync({ type: "blob", compression: "STORE" });
 }
 
 // Rendering starts a Word engine worker per case, which compiles about 30 MB of WebAssembly and
@@ -1567,7 +1577,7 @@ it.each([false, true])(
         `<c r="A1" t="inlineStr"><is><t><![CDATA[${content}]]></t></is></c>`,
       ),
     );
-    const file = await archive.generateAsync({ type: "blob", compression: "DEFLATE" });
+    const file = await archive.generateAsync({ type: "blob", compression: "STORE" });
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
       type: "module",
     });
@@ -1821,7 +1831,6 @@ it.each([60, 100])("prepares all %i pages of a table-heavy Word report", async (
     `<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
   archive.file(
     "word/document.xml",
-    // Four rows: 10×5 tables at 100 pages do not finish inside the 15s test budget.
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${Array.from({ length: pages }, (_, page) => paragraph(`page ${page + 1}`) + `<w:tbl>${Array.from({ length: 4 }, () => `<w:tr>${Array.from({ length: 5 }, () => `<w:tc><w:tcPr><w:tcW w:w="1800"/></w:tcPr>${paragraph("report entry")}</w:tc>`).join("")}</w:tr>`).join("")}</w:tbl>`).join("")}</w:body></w:document>`,
   );
   archive.file(
@@ -2445,7 +2454,7 @@ function planningPdf(
   return new Blob([source], { type: "application/pdf" });
 }
 
-async function workspacePdfPreview() {
+async function workspacePdfPreview(documentPath: string) {
   assetUrlState.mockReset();
   const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
   const native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
@@ -2469,7 +2478,7 @@ async function workspacePdfPreview() {
         [original, updated, shorter, shrunk, single].forEach(URL.revokeObjectURL),
     };
   })();
-  const preview = (src: string, mutation: string, path = "/repo/planning.pdf") => {
+  const preview = (src: string, mutation: string, path = documentPath) => {
     assetUrlState.mockReturnValue({
       _tag: "Success",
       url: `${src}#preview`,
@@ -2518,7 +2527,7 @@ function pdfScroll(screen: Screen) {
 }
 
 it("keeps workspace PDF scroll and zoom after reloads on one pdf.js worker, and clears its fonts on close", async () => {
-  using fixture = await workspacePdfPreview();
+  using fixture = await workspacePdfPreview("/repo/reload-planning.pdf");
   const { preview, urls } = fixture;
   const workers: Worker[] = [];
   const terminated: number[] = [];
@@ -2604,7 +2613,7 @@ it("keeps workspace PDF scroll and zoom after reloads on one pdf.js worker, and 
 });
 
 it("clamps workspace PDF scroll when pages shrink or disappear", async () => {
-  using fixture = await workspacePdfPreview();
+  using fixture = await workspacePdfPreview("/repo/clamp-planning.pdf");
   const { preview, urls } = fixture;
   await using screen = await render(preview(urls.original, "one"));
   await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();

@@ -14,7 +14,7 @@ import {
 } from "@cocode/shared/sharedContext/capture";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -45,12 +45,12 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
     SourceCapture.SourceCaptureError | SharedContextStoreError | PlatformError.PlatformError,
     | SharedContextStore.SharedContextStore
     | ServerEnvironment.ServerEnvironmentIdentity
-    | Crypto.Crypto
+    | Digest.Digest
     | SqlClient.SqlClient
   > {
     const store = yield* SharedContextStore.SharedContextStore;
     const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const crypto = yield* Crypto.Crypto;
+    const digests = yield* Digest.Digest;
     if (
       !Number.isSafeInteger(input.ordinal) ||
       input.ordinal < 0 ||
@@ -85,8 +85,8 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
           : scopeFromHost(stamp, input.hostScope);
     const observation = input.header?.observation ?? input.observation;
     const digest = (bytes: Uint8Array) =>
-      crypto
-        .digest("SHA-256", bytes)
+      digests
+        .digest(Digest.sha256, bytes)
         .pipe(Effect.map((hash) => ContentDigest.make(Hex.encode(hash))));
     const encoder = new TextEncoder();
     const positionKey = SourceStreamKey.make(
@@ -277,7 +277,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const store = yield* SharedContextStore.SharedContextStore;
     const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const crypto = yield* Crypto.Crypto;
+    const digests = yield* Digest.Digest;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     return SourceCapture.SourceCapture.of({
@@ -296,7 +296,7 @@ export const layer = Layer.effect(
         }).pipe(
           Effect.provideService(SharedContextStore.SharedContextStore, store),
           Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, identity),
-          Effect.provideService(Crypto.Crypto, crypto),
+          Effect.provideService(Digest.Digest, digests),
           Effect.provideService(SqlClient.SqlClient, sql),
         );
       }),

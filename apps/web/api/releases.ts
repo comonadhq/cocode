@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 // Release feed for the private repo, for signed-in allowed users only (Supabase
 // Bearer token). Redirects to assets via COCODE_RELEASES_GITHUB_TOKEN. Routes:
 // /releases/latest, /releases/index.json?page=N,
@@ -18,13 +19,12 @@ interface GitHubRelease {
   readonly assets: ReadonlyArray<{ readonly id: number; readonly name: string }>;
 }
 
-class HttpError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+class HttpError extends Schema.TaggedError<HttpError>()("HttpError", {
+  status: Schema.Number,
+  message: Schema.String,
+}) {}
+
+const isHttpError = Schema.is(HttpError);
 
 function repository(): string {
   return process.env.COCODE_RELEASES_REPOSITORY?.trim() || "vahaah/cocode";
@@ -32,7 +32,7 @@ function repository(): string {
 
 function githubHeaders(accept = "application/vnd.github+json"): Record<string, string> {
   const token = process.env.COCODE_RELEASES_GITHUB_TOKEN?.trim();
-  if (!token) throw new HttpError(503, "Release feed is not configured.");
+  if (!token) throw new HttpError({ status: 503, message: "Release feed is not configured." });
   return {
     Accept: accept,
     Authorization: `Bearer ${token}`,
@@ -67,14 +67,19 @@ async function fetchGitHub<T>(path: string): Promise<T> {
   const response = await fetch(`${GITHUB_API}/repos/${repository()}${path}`, {
     headers: githubHeaders(),
   });
-  if (response.status === 404) throw new HttpError(404, "Not found.");
-  if (!response.ok) throw new HttpError(502, `GitHub returned HTTP ${response.status}.`);
+  if (response.status === 404) throw new HttpError({ status: 404, message: "Not found." });
+  if (!response.ok)
+    throw new HttpError({ status: 502, message: `GitHub returned HTTP ${response.status}.` });
   return (await response.json()) as T;
 }
 
 async function assetRedirect(release: GitHubRelease, file: string): Promise<Response> {
   const asset = release.assets.find((candidate) => candidate.name === file);
-  if (!asset) throw new HttpError(404, `${release.tag_name} has no asset named ${file}.`);
+  if (!asset)
+    throw new HttpError({
+      status: 404,
+      message: `${release.tag_name} has no asset named ${file}.`,
+    });
   const response = await fetch(`${GITHUB_API}/repos/${repository()}/releases/assets/${asset.id}`, {
     headers: githubHeaders("application/octet-stream"),
     redirect: "manual",
@@ -94,7 +99,10 @@ async function assetRedirect(release: GitHubRelease, file: string): Promise<Resp
   }
   const location = response.headers.get("location");
   if (response.status < 300 || response.status >= 400 || !location) {
-    throw new HttpError(502, `GitHub returned HTTP ${response.status} for ${file}.`);
+    throw new HttpError({
+      status: 502,
+      message: `GitHub returned HTTP ${response.status} for ${file}.`,
+    });
   }
   // The signed URL expires within minutes, so never let a cache keep it.
   return new Response(null, {
@@ -131,7 +139,7 @@ function jwksKey(): JWTVerifyGetKey {
 
 /** Throws 401 unless the request carries a valid access token of an allowed user. */
 async function authorize(request: Request): Promise<void> {
-  const unauthorized = new HttpError(401, "Sign in required.");
+  const unauthorized = new HttpError({ status: 401, message: "Sign in required." });
   const header = request.headers.get("authorization") ?? "";
   const token = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
   if (!token) throw unauthorized;
@@ -166,7 +174,8 @@ export async function handleReleaseRequest(request: Request): Promise<Response> 
     }
     if (path === "index.json") {
       const page = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
-      if (!Number.isInteger(page) || page < 1 || page > 50) throw new HttpError(400, "Bad page.");
+      if (!Number.isInteger(page) || page < 1 || page > 50)
+        throw new HttpError({ status: 400, message: "Bad page." });
       const releases = await github<GitHubRelease[]>(`/releases?per_page=100&page=${page}`);
       // Keep every entry so a full page stays 100 long; clients skip drafts and other channels.
       const index = releases.map(({ tag_name, draft, prerelease }) => ({
@@ -187,7 +196,7 @@ export async function handleReleaseRequest(request: Request): Promise<Response> 
       const release = await github<GitHubRelease>(
         version ? `/releases/tags/v${version}` : "/releases/latest",
       );
-      if (release.draft) throw new HttpError(404, "Not found.");
+      if (release.draft) throw new HttpError({ status: 404, message: "Not found." });
       return await assetRedirect(release, file);
     }
     if (
@@ -197,12 +206,12 @@ export async function handleReleaseRequest(request: Request): Promise<Response> 
       FILE_PATTERN.test(segments[2]!)
     ) {
       const release = await github<GitHubRelease>(`/releases/tags/${segments[1]}`);
-      if (release.draft) throw new HttpError(404, "Not found.");
+      if (release.draft) throw new HttpError({ status: 404, message: "Not found." });
       return await assetRedirect(release, segments[2]!);
     }
-    throw new HttpError(404, "Not found.");
+    throw new HttpError({ status: 404, message: "Not found." });
   } catch (error) {
-    if (error instanceof HttpError) return text(error.status, error.message);
+    if (isHttpError(error)) return text(error.status, error.message);
     return text(502, "Release feed error.");
   }
 }

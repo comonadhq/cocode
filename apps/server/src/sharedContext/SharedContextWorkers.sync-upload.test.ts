@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, type EnvironmentId } from "@cocode/contracts";
@@ -25,7 +26,7 @@ import {
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
 import { entityKey, type CachedEntity } from "./sync.ts";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
@@ -62,7 +63,7 @@ const hydrated = Schema.decodeUnknownSync(HydratedEntity);
 const staged = Schema.decodeUnknownSync(StagedChunk);
 const publication = Schema.decodeUnknownSync(PublicationEnvelope);
 const recordId = Schema.decodeSync(RecordId);
-const routineProfile = Schema.decodeUnknownSync(DistillProfile)({
+const routineProfile = Schema.decodeSync(DistillProfile)({
   driver: "pi",
   model: "fixture/model",
   qualification: { catalogEntry: "synthetic:worker", evidenceDigest: "a".repeat(64) },
@@ -125,7 +126,7 @@ const workerLayer = (
     Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
     Layer.provideMerge(persistence),
     Layer.provideMerge(config),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 };
 const link = Effect.gen(function* () {
@@ -139,10 +140,10 @@ const link = Effect.gen(function* () {
 const captured = Effect.gen(function* () {
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const body = maskCredentials("password=secret\n", { detectors: [], marks: [] });
   const bytes = new TextEncoder().encode(body.text);
-  const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+  const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   return {
     accountId: accountId("account-one"),
     body,
@@ -474,7 +475,7 @@ it.effect(
       }),
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "cocode-routine-restart-" }).pipe(
-          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     );

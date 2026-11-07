@@ -294,6 +294,7 @@ jobs:
           name: cli-mac-arm64
           path: release-cli/*
           if-no-files-found: error
+          compression-level: 0
 
       - name: Build desktop artifact
         shell: bash
@@ -311,7 +312,6 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
           COCODE_PASSKEY_RP_DOMAINS: ${{ vars.COCODE_PASSKEY_RP_DOMAINS }}
-          COCODE_CLERK_PASSKEY_RP_DOMAINS: ${{ vars.CLERK_PASSKEY_RP_DOMAINS }}
         run: |
           set -euo pipefail
           key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
@@ -430,3 +430,4 @@ jobs:
           name: desktop-mac-arm64
           path: release-publish/*
           if-no-files-found: error
+          compression-level: 0

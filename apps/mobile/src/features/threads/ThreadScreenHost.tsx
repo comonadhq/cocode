@@ -7,11 +7,13 @@ import {
   type ReactNode,
 } from "react";
 import { View } from "react-native";
+
+import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ThreadDetailScreen, type ThreadDetailScreenProps } from "./ThreadDetailScreen";
 
 type ThreadScreenContent =
   | { readonly props: ThreadDetailScreenProps }
-  | { readonly fallback: ReactNode };
+  | { readonly fallback: ReactNode; readonly header?: ReactNode };
 
 function createThreadScreenStore() {
   let current: ThreadScreenContent | null = null;
@@ -32,17 +34,28 @@ function createThreadScreenStore() {
 }
 const ThreadScreenContext = createContext<ReturnType<typeof createThreadScreenStore> | null>(null);
 
+function useThreadScreenStore() {
+  const store = useContext(ThreadScreenContext);
+  if (store === null) throw new Error("Thread screen store is missing.");
+  return store;
+}
+
 function ThreadScreenOutlet() {
-  const store = useContext(ThreadScreenContext)!;
+  const store = useThreadScreenStore();
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (content === null) return null;
   return "props" in content ? (
     <>
       {content.props.header}
-      <ThreadDetailScreen {...content.props} />
+      <ScreenContent surface="canvas">
+        <ThreadDetailScreen {...content.props} />
+      </ScreenContent>
     </>
   ) : (
-    content.fallback
+    <>
+      {content.header}
+      <ScreenContent surface="canvas">{content.fallback}</ScreenContent>
+    </>
   );
 }
 
@@ -61,7 +74,7 @@ export function ThreadScreenHost({ children }: { readonly children: ReactNode })
 }
 
 export function ThreadScreenBinding(props: ThreadDetailScreenProps) {
-  const store = useContext(ThreadScreenContext)!;
+  const store = useThreadScreenStore();
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the route's thread screen props to the external store the outlet reads
   useLayoutEffect(() => {
     store.publish({ props });
@@ -69,11 +82,17 @@ export function ThreadScreenBinding(props: ThreadDetailScreenProps) {
   return null;
 }
 
-export function ThreadScreenFallback({ children }: { readonly children: ReactNode }) {
-  const store = useContext(ThreadScreenContext)!;
+export function ThreadScreenFallback({
+  children,
+  header,
+}: {
+  readonly children: ReactNode;
+  readonly header?: ReactNode;
+}) {
+  const store = useThreadScreenStore();
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes the fallback content to the external store the outlet reads
   useLayoutEffect(() => {
-    store.publish({ fallback: children });
+    store.publish({ fallback: children, header });
   });
   return null;
 }

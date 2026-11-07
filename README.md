@@ -2,7 +2,7 @@
 
 CoCode is Comonad's agent harness. The hosted web app is [https://code.comonad.co.uk](https://code.comonad.co.uk). Desktop and mobile (`uk.co.comonad.cocode`) talk to a CoCode server on your machine. Sign-in is Supabase email OTP. Remote access goes through Comonad's relay.
 
-It drives the provider CLIs already installed on that machine: Claude Code, Codex, Cursor, Grok Build, OpenCode, and Google Antigravity.
+It drives the provider CLIs already installed on that machine: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, and fx.
 
 This repository is Comonad's fork. The MIT license and its copyright notice stay in `LICENSE`. Upstream history is mirrored on `upstream/main` and renamed onto `upstream-cocode`. See [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
 

@@ -13,7 +13,8 @@ import {
 import { stableStringify } from "@cocode/shared/relaySigning";
 import { and, asc, eq, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as Signature from "effect/crypto/Signature";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -73,9 +74,7 @@ export class McpClientSnapshots extends Context.Service<
   }
 >()("cocode-relay/mcpClients/McpClientSnapshots") {}
 
-const decodeProof = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(RelayMcpClientsPublishProofPayload),
-);
+const SignedSnapshotPayload = Schema.toCodecJson(RelayMcpClientsPublishProofPayload);
 const encodeClients = Schema.encodeEffect(Schema.toCodecJson(Schema.Array(AuthMcpClient)));
 const decodeStoredSnapshot = Schema.decodeUnknownOption(
   Schema.toCodecJson(RelayMcpClientEnvironmentSnapshot),
@@ -94,7 +93,8 @@ const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const proofReplay = yield* DpopProofs.DpopProofReplay;
   const config = yield* RelayConfiguration.RelayConfiguration;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
+  const signature = yield* Signature.Signature;
 
   const liveLinkHoldsSnapshotKey = db
     .select({ held: sql`1` })
@@ -114,9 +114,9 @@ const make = Effect.gen(function* () {
     readonly environmentId: string;
     readonly environmentPublicKey: string;
   }) =>
-    crypto
+    digests
       .digest(
-        "SHA-256",
+        Digest.sha256,
         new TextEncoder().encode(
           stableStringify({
             environmentId: input.environmentId,
@@ -152,27 +152,22 @@ const make = Effect.gen(function* () {
       const persistenceFailed = (cause: unknown) =>
         new McpClientSnapshotPersistenceError({ operation: "publish", cause });
       const now = yield* DateTime.now;
-      const proof = yield* verifyRelayJwt({
+      const proof = yield* verifyRelayJwt(SignedSnapshotPayload, {
         publicKey: input.environmentPublicKey,
         token: input.proof,
         typ: RELAY_MCP_CLIENTS_PUBLISH_TYP,
         issuer: `cocode-env:${input.environmentId}`,
         audience: normalizeRelayIssuer(config.relayIssuer),
-        nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
       }).pipe(
         Effect.mapError((cause) =>
           invalid(
-            RelayJwtError.diagnosticCode(cause) === "ERR_JWT_EXPIRED"
+            RelayJwtError.diagnosticCode(cause) === "ClaimValidationFailed.exp.expired"
               ? "expired"
               : "invalid_signature_or_payload",
             cause,
           ),
         ),
-        Effect.flatMap((claims) =>
-          decodeProof(claims).pipe(
-            Effect.mapError((cause) => invalid("invalid_signature_or_payload", cause)),
-          ),
-        ),
+        Effect.provideService(Signature.Signature, signature),
       );
       const replayExpiresAt = DateTime.make(proof.exp * 1_000);
       if (

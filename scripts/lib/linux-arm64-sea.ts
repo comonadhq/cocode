@@ -1,6 +1,7 @@
 // TEMPORARY: Node --build-sea output for Linux arm64 cannot load on 16 KiB or 64 KiB page kernels.
 // Revert when https://github.com/nodejs/node/issues/67048 is fixed.
 import * as NodeModule from "node:module";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -30,10 +31,16 @@ const run = Effect.fn("LinuxArm64Sea.run")(function* (args: Array<string>, verbo
 // Builds the SEA blob with this Node and injects it into a copy of this Node with postject.
 export const injectLinuxArm64Sea = Effect.fn("LinuxArm64Sea.inject")(function* (input: {
   bundlePath: string;
+  cliAssetPath: string;
   outputPath: string;
   nodeVersion: string;
   verbose: boolean;
 }) {
+  if ((yield* HostProcess.Platform) !== "linux" || (yield* HostProcess.Architecture) !== "arm64") {
+    return yield* new LinuxArm64SeaError({
+      message: "Linux ARM64 executables must be built on a Linux ARM64 host.",
+    });
+  }
   // The copied execPath is the shipped runtime; vp pack only checks its own Node.
   if (process.versions.node !== input.nodeVersion) {
     return yield* new LinuxArm64SeaError({
@@ -49,11 +56,13 @@ export const injectLinuxArm64Sea = Effect.fn("LinuxArm64Sea.inject")(function* (
     configPath,
     yield* encodeJson({
       main: input.bundlePath,
+      assets: { "binMain.mjs": input.cliAssetPath },
       output: blobPath,
       mainFormat: "module",
       disableExperimentalSEAWarning: true,
       // Node SEA useCodeCache breaks import(), which the server needs.
       useCodeCache: false,
+      execArgv: ["--require-module"],
     }),
   );
   yield* run(["--experimental-sea-config", configPath], input.verbose);

@@ -1,10 +1,12 @@
 {
   "skipDirectoryNames": [
+    ".cocode",
     ".git",
     ".generated",
     ".repos",
     ".turbo",
     ".vite-plus",
+    "Pods",
     "Vendor",
     "coverage",
     "dist",

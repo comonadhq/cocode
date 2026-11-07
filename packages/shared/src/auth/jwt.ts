@@ -1,23 +1,28 @@
+import * as Schema from "effect/Schema";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
 import { SUPABASE_AUTH_AUDIENCE } from "./config.ts";
 
-export type SupabaseJwtFailure =
-  | "malformed"
-  | "expired"
-  | "issuer"
-  | "audience"
-  | "signature"
-  | "missing_subject"
-  | "not_allowlisted";
+const SupabaseJwtFailure = Schema.Literals([
+  "malformed",
+  "expired",
+  "issuer",
+  "audience",
+  "signature",
+  "missing_subject",
+  "not_allowlisted",
+]);
+export type SupabaseJwtFailure = typeof SupabaseJwtFailure.Type;
 
-export class SupabaseTokenRejected extends Error {
-  readonly reason: SupabaseJwtFailure;
-
-  constructor(reason: SupabaseJwtFailure, options?: { cause?: unknown }) {
-    super(`Supabase access token rejected (${reason}).`, options);
-    this.name = "SupabaseTokenRejected";
-    this.reason = reason;
+export class SupabaseTokenRejected extends Schema.TaggedError<SupabaseTokenRejected>()(
+  "SupabaseTokenRejected",
+  {
+    reason: SupabaseJwtFailure,
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {
+  override get message() {
+    return `Supabase access token rejected (${this.reason}).`;
   }
 }
 
@@ -66,14 +71,14 @@ export async function verifySupabaseAccessToken(input: {
     const { payload } = await jwtVerify(input.token, input.getKey, verifyOptions);
     subject = payload.sub;
   } catch (cause) {
-    throw new SupabaseTokenRejected(failureReason(cause), { cause });
+    throw new SupabaseTokenRejected({ reason: failureReason(cause), cause });
   }
   if (typeof subject !== "string" || subject.length === 0) {
-    throw new SupabaseTokenRejected("missing_subject");
+    throw new SupabaseTokenRejected({ reason: "missing_subject" });
   }
   const sub = subject.toLowerCase();
   if (!input.allowedUserIds.has(sub)) {
-    throw new SupabaseTokenRejected("not_allowlisted");
+    throw new SupabaseTokenRejected({ reason: "not_allowlisted" });
   }
   return { sub };
 }

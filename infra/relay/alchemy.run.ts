@@ -3,6 +3,7 @@ import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle";
 import * as Effect from "effect/Effect";
+import * as Config from "effect/Config";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -32,7 +33,10 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const { stage } = yield* Alchemy.Stack;
     const hyperdrive = yield* RelayDb.RelayHyperdrive;
-    const databaseUrl = process.env.DATABASE_URL?.trim();
+    const databaseUrl = yield* Config.String("DATABASE_URL").pipe(
+      Config.withDefault(""),
+      Config.map((value) => value.trim()),
+    );
     if (stage === "prod" && databaseUrl) {
       yield* Effect.tryPromise({
         try: () => applyRelayMigrations(databaseUrl),

@@ -357,7 +357,7 @@ describe("DistillRunner", () => {
             ),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect(
@@ -394,7 +394,7 @@ describe("DistillRunner", () => {
           expect(error).toMatchObject({ cause: { _tag: "SchemaError" } });
           expect(error.message).not.toContain(raw);
         }
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect(
@@ -710,7 +710,7 @@ describe("DistillRunner", () => {
         });
         expect(yield* fs.exists(log.cwd)).toBe(false);
         expect(yield* fs.exists(log.agentDir)).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("[control:sc-runner-parallelism] serializes generation across overlapping calls", () =>
@@ -816,7 +816,7 @@ describe("DistillRunner", () => {
           )).reason,
         ).toBe("restriction-unverifiable");
         expect(yield* fs.exists(fixture.logPath)).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.live(
@@ -861,7 +861,7 @@ describe("DistillRunner", () => {
           expect(yield* fs.exists(log.cwd)).toBe(false);
           expect(() => process.kill(log.pid, 0)).toThrowError(/ESRCH/);
         }
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect(

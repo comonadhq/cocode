@@ -1,5 +1,5 @@
 import { type AuthMcpClientAccess, mcpClientScopes } from "@cocode/contracts";
-import * as Data from "effect/Data";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
@@ -23,10 +23,13 @@ interface PairingCodeRequest {
 }
 
 /** Minting failed; the user can still paste a code from the other environment. */
-export class PeerPairingCodeError extends Data.TaggedError("PeerPairingCodeError")<{
-  readonly reason: "not_allowed" | "unavailable";
-  readonly cause: unknown;
-}> {
+export class PeerPairingCodeError extends Schema.TaggedError<PeerPairingCodeError>()(
+  "PeerPairingCodeError",
+  {
+    reason: Schema.Literals(["not_allowed", "unavailable"]),
+    cause: Schema.Defect(),
+  },
+) {
   override get message(): string {
     return this.reason === "not_allowed"
       ? "Your session there cannot create pairing codes. Paste a code from there instead."

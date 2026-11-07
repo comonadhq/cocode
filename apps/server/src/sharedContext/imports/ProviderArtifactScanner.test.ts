@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId } from "@cocode/contracts";
 import {
@@ -119,7 +120,11 @@ describe("ProviderArtifactScanner", () => {
           expect(result.volume.contentFilesRead).toBe(1);
         }
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -208,7 +213,7 @@ describe("ProviderArtifactScanner", () => {
           ProviderArtifactScanner.layerWithLimits({
             ...ProviderArtifactScanner.DEFAULT_SCAN_LIMITS,
             maxContentFiles: 1,
-          }).pipe(Layer.provideMerge(NodeServices.layer)),
+          }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
         ),
       ),
   );
@@ -283,7 +288,7 @@ describe("ProviderArtifactScanner", () => {
             ).toEqual(["a.md", "b.md", "c.md"]);
           }).pipe(Effect.provide(ProviderArtifactScanner.layerWithLimits(testCase.limits)));
         }
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect(
@@ -335,7 +340,7 @@ describe("ProviderArtifactScanner", () => {
             maxArtifactBytes: 8,
             maxTotalBytes: 16,
             maxDepth: 2,
-          }).pipe(Layer.provideMerge(NodeServices.layer)),
+          }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
         ),
       ),
   );
@@ -406,7 +411,11 @@ describe("ProviderArtifactScanner", () => {
         expect(result.volume.contentBytesRead).toBe(8);
         expect(result.coverage).toBe("partial");
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -488,7 +497,11 @@ describe("ProviderArtifactScanner", () => {
         );
         expect(entry.reviewedText).toBe(original);
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -583,7 +596,11 @@ describe("ProviderArtifactScanner", () => {
         ]);
         expect(unselected.volume.contentFilesRead).toBe(0);
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -650,7 +667,11 @@ describe("ProviderArtifactScanner", () => {
         });
         expect(result.limitations).toEqual(["hostile-directory-race-confinement"]);
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -689,7 +710,11 @@ describe("ProviderArtifactScanner", () => {
         expect(result.volume.contentBytesRead).toBe(18);
         expect(result.coverage).toBe("partial");
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -761,7 +786,11 @@ describe("ProviderArtifactScanner", () => {
         expect(result.volume.contentFilesRead).toBe(10);
         expect(result.coverage).toBe("partial");
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
   it.effect(
@@ -820,7 +849,11 @@ describe("ProviderArtifactScanner", () => {
           ),
         );
       }).pipe(
-        Effect.provide(ProviderArtifactScanner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+        Effect.provide(
+          ProviderArtifactScanner.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
       ),
   );
 });

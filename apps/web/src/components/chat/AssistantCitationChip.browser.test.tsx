@@ -6,7 +6,7 @@ import {
 } from "@cocode/contracts";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
@@ -22,6 +22,24 @@ vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
   useNavigate: () => vi.fn(),
   Link: (({ children }: { children: ReactNode }) => <a>{children}</a>) as never,
 }));
+vi.mock(import("~/speech/useTextFieldSpeech"), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    useTextFieldSpeech: function useTextFieldSpeech(
+      input: Parameters<typeof original.useTextFieldSpeech>[0],
+    ) {
+      const speech = original.useTextFieldSpeech(input);
+      const [open, setOpen] = useState(false);
+      return {
+        ...speech,
+        available: true,
+        start: async () => setOpen(true),
+        setup: { ...speech.setup, open, setOpen },
+      };
+    },
+  };
+});
 
 import { AssistantCitationChip } from "./AssistantCitationChip";
 
@@ -174,4 +192,17 @@ describe("citation comment popup position", () => {
     expect(rect.left).toBeGreaterThanOrEqual(0);
     expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
   });
+});
+
+it("keeps a citation draft while its voice setup dialog opens and closes", async () => {
+  using source = setup();
+  const onSave = vi.fn(() => true);
+  await using _screen = await mount(source.sourceAnchor, onSave);
+  const field = page.getByRole("textbox", { name: "Comment on selected text" });
+  await userEvent.fill(field, "Keep this draft");
+  await userEvent.click(page.getByRole("button", { name: "Start voice input", exact: true }));
+  await expect.element(page.getByRole("dialog", { name: "Set up voice input" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Close", exact: true }));
+  await expect.element(field).toHaveValue("Keep this draft");
+  expect(onSave).not.toHaveBeenCalled();
 });

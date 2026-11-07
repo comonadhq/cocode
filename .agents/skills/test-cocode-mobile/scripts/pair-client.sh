@@ -3,11 +3,11 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 <server-port> <base-dir> <mobile-origin> <agent-device-command> <target-args...>" >&2
+  echo "Usage: $0 <server-port> <base-dir> <mobile-origin> <agent-device-command> [target-args...]" >&2
   exit 2
 }
 
-[[ $# -ge 5 ]] || usage
+[[ $# -ge 4 ]] || usage
 
 server_port="$1"
 base_dir="$2"
@@ -44,7 +44,7 @@ process.stdout.write(`cocode-dev://connections/new?${query}`);
 NODE
 )"
 
-if ! "$agent_device_command" open com.cocode.cocode.dev "$deep_link" "$@" \
+if ! "$agent_device_command" open uk.co.comonad.cocode.dev "$deep_link" "$@" \
   >/dev/null 2>&1; then
   echo "AgentDevice could not open the pairing route. Check the Device panel and retry with a fresh credential." >&2
   exit 1

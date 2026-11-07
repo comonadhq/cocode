@@ -23,7 +23,7 @@ import { entityKey, type CachedEntity, type PartitionState } from "./sync.ts";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import { parseArtifact, type PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
 import * as Effect from "effect/Effect";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -95,10 +95,10 @@ const memory = (changedAt: number, claim: string, project = "project-one"): Cach
 });
 
 const capturedUnit = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const body = maskCredentials("visible output\npassword=secret\n", { detectors: [], marks: [] });
   const bytes = new TextEncoder().encode(body.text);
-  const digest = Hex.encode(yield* crypto.digest("SHA-256", bytes));
+  const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   return {
     accountId: accountId("account-one"),
     body,
@@ -129,9 +129,9 @@ const makePreview = Effect.fn("test.makeSharedContextPreview")(function* (
   text: string,
   account: AccountId,
 ) {
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const bytes = new TextEncoder().encode(text);
-  const fingerprint = contentDigest(Hex.encode(yield* crypto.digest("SHA-256", bytes)));
+  const fingerprint = contentDigest(Hex.encode(yield* digests.digest(Digest.sha256, bytes)));
   const artifact: PreviewEntry["artifact"] = {
     artifactKey: artifactKey("artifact-one"),
     rootId: rootId("root-one"),
@@ -200,7 +200,7 @@ it.effect(
       }).pipe(Effect.provide(storeLayer));
 
       assert.deepStrictEqual(reopened, states);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(
@@ -346,7 +346,7 @@ it.effect(
           (yield* store.readDelivery({ accountId: other, threadId: record.threadId }))?.state,
         ).toBe("unavailable");
       }).pipe(Effect.provide(storeLayer));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(
@@ -445,7 +445,7 @@ it.effect(
       Effect.provide(
         SharedContextStore.layer.pipe(
           Layer.provideMerge(Sqlite.layerMemory),
-          Layer.provide(NodeServices.layer),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     ),
@@ -543,7 +543,7 @@ it.effect(
         ],
         otherAccount: [],
       });
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(

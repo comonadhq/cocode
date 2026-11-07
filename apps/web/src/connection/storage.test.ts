@@ -137,7 +137,7 @@ describe("IndexedDB connection recovery", () => {
         const threadId = ThreadId.make("thread");
         expect(Option.isNone(yield* cache.loadThread(environmentId, threadId))).toBe(true);
         expect(open).toHaveBeenCalledTimes(1);
-        expect(open).toHaveBeenCalledWith(LEGACY_CONNECTION_DATABASE_NAME, 4);
+        expect(open).toHaveBeenCalledWith(LEGACY_CONNECTION_DATABASE_NAME, 5);
 
         first.dispatchEvent(new Event("close"));
         const recovered = yield* Effect.all(

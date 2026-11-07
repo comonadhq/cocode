@@ -1,0 +1,25 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "2NXKTJVY86.uk.co.comonad.cocode",
+          "2NXKTJVY86.uk.co.comonad.cocode.preview",
+          "2NXKTJVY86.uk.co.comonad.cocode.dev"
+        ],
+        "components": [
+          {
+            "/": "/threads/*"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "2NXKTJVY86.uk.co.comonad.cocode",
+      "2NXKTJVY86.uk.co.comonad.cocode.preview",
+      "2NXKTJVY86.uk.co.comonad.cocode.dev"
+    ]
+  }
+}

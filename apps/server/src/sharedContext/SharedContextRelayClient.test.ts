@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { EnvironmentId } from "@cocode/contracts";
@@ -31,7 +32,7 @@ const layerFor = (
 ) => {
   const dependencies = Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity).pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-shared-relay-" })),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
   const transport = Layer.effect(
     FetchHttpClient.Fetch,

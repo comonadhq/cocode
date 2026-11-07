@@ -22,7 +22,6 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -670,7 +669,10 @@ describe("relay managed tunnel recovery", () => {
         }),
       );
       expect(wrongAction).toMatchObject({ _tag: "Unauthorized" });
-    }).pipe(Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings)),
+    }).pipe(
+      Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings),
+      Effect.provide(NodeCryptoLayer.layerSignature),
+    ),
   );
 
   it.effect("rejects a signed registration proof for a different origin", () =>
@@ -712,7 +714,10 @@ describe("relay managed tunnel recovery", () => {
       );
 
       expect(error).toMatchObject({ _tag: "Unauthorized" });
-    }).pipe(Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings)),
+    }).pipe(
+      Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings),
+      Effect.provide(NodeCryptoLayer.layerSignature),
+    ),
   );
 
   it.effect("registers recovery for an existing tunnel without provisioning it", () => {
@@ -1393,7 +1398,7 @@ describe("relay environment unlink", () => {
         ).pipe(
           Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
           Layer.provideMerge(PgliteRelayDb.layerMigrated),
-          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
         ),
       ),
     ),
@@ -1545,7 +1550,7 @@ describe("relay MCP client snapshot routes", () => {
           Layer.provide(DpopProofs.layer),
           Layer.provide(Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings)),
           Layer.provideMerge(PgliteRelayDb.layerMigrated),
-          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
         ),
       ),
       Effect.scoped,
@@ -1707,14 +1712,14 @@ describe("relay routing fallback", () => {
         })),
       );
       expect(verified.map((input) => input.threadId)).toEqual(threadIds);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(NodeCryptoLayer.layerSignature)),
   );
 });
 
 describe("relay CORS", () => {
   const origin = "https://code.comonad.co.uk";
 
-  class HandlerFailed extends Data.TaggedError("HandlerFailed") {}
+  class HandlerFailed extends Schema.TaggedError<HandlerFailed>()("HandlerFailed", {}) {}
 
   it.effect("adds CORS headers to handler failures and defects", () =>
     Effect.gen(function* () {

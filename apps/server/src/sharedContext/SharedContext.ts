@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
@@ -316,7 +317,8 @@ const previewRanges = (entry: PreviewEntry): ReadonlyArray<UnitRange> => {
 const make = Effect.gen(function* () {
   const store = yield* Store.SharedContextStore;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const relay = yield* Relay.SharedContextRelayClient;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const scanner = yield* Scanner.ProviderArtifactScanner;
@@ -325,7 +327,7 @@ const make = Effect.gen(function* () {
   const capture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
   const services = yield* Effect.context<Effect.Services<typeof SharedContextWorkers.syncOnce>>();
   const synchronize = SharedContextWorkers.syncOnce.pipe(Effect.provide(services));
-  const newDeliveryId = crypto.randomBytes(24).pipe(
+  const newDeliveryId = random.randomBytes(24).pipe(
     Effect.map((bytes) => DeliveryId.make(`shared-context:${Hex.encode(bytes)}`)),
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "deliveryId", cause })),
   );
@@ -926,7 +928,7 @@ const make = Effect.gen(function* () {
       const bound = bindGrant(preview.entries, grant);
       if (bound.kind === "new-preview-required") return bound;
       const digest = (bytes: Uint8Array) =>
-        crypto.digest("SHA-256", bytes).pipe(
+        digests.digest(Digest.sha256, bytes).pipe(
           Effect.map((hash) => ContentDigest.make(Hex.encode(hash))),
           Effect.mapError(
             (cause) => new SharedContextStoreError({ operation: "importDigest", cause }),

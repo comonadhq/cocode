@@ -21,6 +21,8 @@ type AppVariant = "development" | "preview" | "production";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
+// Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
+process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 // The Sentry plugin is always present for production so CI and EAS fingerprints match; without a
@@ -126,6 +128,7 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
+// Copied thread links open the app. code.comonad.co.uk/.well-known lists every variant's identifiers.
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
@@ -246,7 +249,7 @@ const config: ExpoConfig = {
   },
   orientation: "portrait",
   icon: variant.assets.appIcon,
-  userInterfaceStyle: "dark",
+  userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.COCODE_MOBILE_UPDATES_ENABLED !== "0",
     url: "https://u.expo.dev/c24b4a6e-caac-4027-8770-55a66b4ee65f",
@@ -262,7 +265,7 @@ const config: ExpoConfig = {
     ...(isIosPersonalTeamBuild
       ? {}
       : { appleTeamId: repoEnv.APPLE_TEAM_ID?.trim() || BRAND_APPLE_TEAM_ID }),
-    associatedDomains: [`applinks:${BRAND_HOST}`],
+    associatedDomains: [`applinks:${BRAND_HOST}`, `webcredentials:${BRAND_HOST}`],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
     },
@@ -313,6 +316,14 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
+    intentFilters: [
+      {
+        action: "VIEW",
+        autoVerify: true,
+        data: [{ scheme: "https", host: BRAND_HOST, pathPrefix: "/threads/" }],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+    ],
   },
   web: {
     favicon: variant.assets.appIcon,

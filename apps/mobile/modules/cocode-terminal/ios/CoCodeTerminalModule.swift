@@ -16,6 +16,10 @@ public class CoCodeTerminalModule: Module {
         view.writeOutput(data, reset: reset)
       }
 
+      AsyncFunction("resetInput") { (view: CoCodeTerminalView) in
+        view.resetInputField()
+      }
+
       Prop("terminalKey") { (view: CoCodeTerminalView, terminalKey: String) in
         view.terminalKey = terminalKey
       }
