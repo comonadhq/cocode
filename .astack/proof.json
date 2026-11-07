@@ -1,261 +1,258 @@
 {
   "version": 1,
-  "change": "Exclude API tests from CoCode release uploads while retaining production sources",
-  "base": "b9a91876aa822f5f0727e710c32333508cd8df53",
+  "change": "Build the relay HTTP app once per relay isolate instead of once per request",
+  "base": "aa3c95d393eecd86c70c33c8a9584bb112998fcc",
   "scope": [
     {
+      "path": "infra/relay/src/worker.ts",
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
+      "modelRefs": [
+        "BuildRouter",
+        "ServeRequest",
+        "RouterBuiltOnce",
+        "PlanBuildsNothing",
+        "SocketsRequestScoped"
+      ]
+    },
+    {
       "path": ".astack/proof.json",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
       "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
+        "BuildRouter",
+        "ServeRequest",
+        "RouterBuiltOnce",
+        "PlanBuildsNothing",
+        "SocketsRequestScoped"
       ]
     },
     {
-      "path": ".vercelignore",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
+      "path": ".astack/models/RelayRouter.*",
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
       "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
+        "BuildRouter",
+        "ServeRequest",
+        "RouterBuiltOnce",
+        "PlanBuildsNothing",
+        "SocketsRequestScoped"
       ]
     },
     {
-      "path": ".astack/models/ReleaseUpload.*",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
-      "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
-      ]
+      "path": ".astack/relay-router*",
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
+      "modelRefs": ["BuildRouter", "ServeRequest", "RouterBuiltOnce"]
     },
     {
-      "path": ".astack/release-upload*",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
+      "path": "docs/adr/0006-relay-builds-its-http-app-once-per-isolate.md",
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
       "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
-      ]
-    },
-    {
-      "path": "docs/adr/0005-release-uploads-exclude-api-tests.md",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
-      "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
+        "BuildRouter",
+        "ServeRequest",
+        "RouterBuiltOnce",
+        "PlanBuildsNothing",
+        "SocketsRequestScoped"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
-      "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
-      ]
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
+      "modelRefs": ["BuildRouter", "RouterBuiltOnce"]
     },
     {
       "path": "docs/internals/glossary.md",
-      "obligation": "RELEASE-UPLOAD-MEMBERSHIP",
-      "modelRefs": [
-        "TestsExcluded",
-        "RequiredArtifactsRetained",
-        "OtherSourcesRetained",
-        "SelectUpload"
-      ]
+      "obligation": "RELAY-ROUTER-ONCE-PER-ISOLATE",
+      "modelRefs": ["BuildRouter", "ServeRequest"]
     }
   ],
   "domain": {
-    "context": "Release delivery",
+    "context": "CoCode Connect",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/web/vercel.ts",
-      "symbol": "config"
+      "path": "infra/relay/src/worker.ts",
+      "symbol": "Api"
     },
-    "terms": ["Release upload"],
+    "terms": ["Relay", "Relay isolate"],
     "invariants": [
       {
-        "name": "API test files do not enter the project deployment upload",
-        "modelRef": "TestsExcluded"
+        "name": "A relay isolate builds its HTTP app at most once",
+        "modelRef": "RouterBuiltOnce"
       },
       {
-        "name": "The production release handler and pnpm hook remain in the upload",
-        "modelRef": "RequiredArtifactsRetained"
+        "name": "Plan time builds no relay layer",
+        "modelRef": "PlanBuildsNothing"
       },
       {
-        "name": "Other project sources remain in the upload",
-        "modelRef": "OtherSourcesRetained"
+        "name": "Each request uses a database connection that belongs to that request",
+        "modelRef": "SocketsRequestScoped"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0005-release-uploads-exclude-api-tests.md",
+        "file": "docs/adr/0006-relay-builds-its-http-app-once-per-isolate.md",
         "decision": "D1"
       }
     ],
     "controls": {
-      "matrix": ".astack/release-upload-controls.json",
-      "criteria": ["RELEASE-UPLOAD-MEMBERSHIP"]
+      "matrix": ".astack/relay-router-controls.json",
+      "criteria": ["RELAY-ROUTER-ONCE-PER-ISOLATE"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Project source path sets map to an upload artifact that excludes API tests and retains every other source. The configuration changes no runtime domain transition."
+      "contract": "The relay layer graph maps to one built HTTP app for each relay isolate. Every route keeps its request-to-response contract and its request scope."
     },
     "objects": [
       {
-        "name": "ProjectSources",
+        "name": "RelayLayers",
         "link": {
-          "path": ".astack/models/ReleaseUpload.tla",
-          "symbol": "Sources"
+          "path": "infra/relay/src/worker.ts",
+          "symbol": "layerApp"
         }
       },
       {
-        "name": "ReleaseUpload",
+        "name": "RelayHttpApp",
         "link": {
-          "path": ".astack/models/ReleaseUpload.tla",
-          "symbol": "uploaded"
+          "path": "infra/relay/src/worker.ts",
+          "symbol": "fetch"
         }
       }
     ],
     "arrows": [
       {
-        "name": "excludeApiTests",
-        "from": "ProjectSources",
-        "to": "ReleaseUpload",
+        "name": "buildFetch",
+        "from": "RelayLayers",
+        "to": "RelayHttpApp",
         "link": {
-          "path": "docs/adr/0005-release-uploads-exclude-api-tests.md",
-          "symbol": "excludeApiTests"
+          "path": "infra/relay/src/worker.ts",
+          "symbol": "buildFetch"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Equality of uploaded source pathname sets. The separate CLI control reads the filesystem and observes membership through the real pinned upload matcher.",
+    "equality": "Equality of the route set and of the response for each request. The control observes the number of layer builds through reads of one secret binding.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. Its single document transformation has explicit membership invariants."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       }
     ],
-    "typedWitness": ".astack/release-upload.check.mjs"
+    "typedWitness": ".astack/relay-router.check.mjs"
   },
   "abstraction": {
-    "hides": "The deployment input-selection rule keeps API tests out of Vercel function discovery without moving or deleting the checkout tests.",
+    "hides": "The relay Worker builds its HTTP app in the isolate init in the deployed bundle, and keeps per-request resources in the request scope.",
     "callersKnow": [
-      "The project upload contains the production release handler, pnpm hook, and client sources.",
-      "Direct and nested API test files stay in the checkout and do not enter the upload.",
-      "The control requires the exact Vercel CLI version that the release workflow invokes."
+      "Clients get the same routes and responses as before.",
+      "Each request still opens its own Hyperdrive connection.",
+      "Plan time does not build relay layers.",
+      "Cron and queue handlers still build their layers for each event."
     ],
-    "deletionTest": "Deleting the upload rule exposes API tests to Vercel function discovery. Moving tests elsewhere would copy a deployment constraint into source organization.",
+    "deletionTest": "Deleting the runtime build returns an unbuilt fetch Effect, which Alchemy runs on every request, so every request rebuilds all relay layers.",
     "alternatives": [
       {
-        "name": "Increase paid build capacity",
-        "rejectedBecause": "It retains API tests as deployment function inputs and adds cost."
+        "name": "Cache the built app from the first request with Effect.cached",
+        "rejectedBecause": "A concurrent cold request would wait on a promise from another request, and workerd drops that continuation when the first request ends."
       },
       {
-        "name": "Delete or skip the API tests",
-        "rejectedBecause": "It loses release-feed regression coverage."
+        "name": "Only raise the Cloudflare plan CPU limit",
+        "rejectedBecause": "It is an owner decision about paid infrastructure, and it keeps the extra layer build on every request."
       },
       {
-        "name": "Reuse upstream audit selection proof",
-        "rejectedBecause": "Audit dispositions do not describe deployment upload membership."
+        "name": "Load the Scalar docs script from a CDN",
+        "rejectedBecause": "Local workerd measurements showed no change in first-request CPU time."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "docs/adr/0005-release-uploads-exclude-api-tests.md",
-          "symbol": "excludeApiTests"
+          "path": "infra/relay/src/worker.ts",
+          "symbol": "buildFetch"
         },
-        "modelAction": "SelectUpload"
+        "modelAction": "BuildRouter"
       },
       {
         "concrete": {
-          "path": ".astack/release-upload.check.mjs",
-          "symbol": "excludeApiTests"
+          "path": "infra/relay/src/http/Api.ts",
+          "symbol": "traceRelayHttpRequestWith"
         },
-        "modelAction": "SelectUpload"
+        "modelAction": "ServeRequest"
+      },
+      {
+        "concrete": {
+          "path": ".astack/relay-router.check.mjs",
+          "symbol": "buildFetch"
+        },
+        "modelAction": "BuildRouter"
       }
     ],
     "omitted": [
-      "The model assumes the API-test classification. The real CLI control separately exercises the deployed matcher and path pattern.",
-      "Remote compilation, memory consumption, signing, authentication, publication, and Apple processing remain outside the selection model.",
-      "The harness adapter exposes a private helper of the exact pinned CLI version. A CLI version change requires reviewing that adapter."
+      "The model does not represent Cloudflare CPU or memory accounting, or how Cloudflare replaces isolates.",
+      "The model assumes that the Drizzle execution memo keys connections on the request scope. Local workerd runs with Postgres checked that assumption separately.",
+      "The control counts layer builds through one secret binding read. It does not open a database connection."
     ]
   },
   "model": {
-    "module": ".astack/models/ReleaseUpload.tla",
-    "config": ".astack/models/ReleaseUpload.cfg",
+    "module": ".astack/models/RelayRouter.tla",
+    "config": ".astack/models/RelayRouter.cfg",
     "dependencies": [],
     "bounds": [
-      "Five sources: one production handler, two API test locations, one pnpm hook, and one client source.",
-      "Two phases, pending and selected. The handler and hook are source members outside the API-test set."
+      "Three requests in one relay isolate.",
+      "One phase, plan or runtime, chosen at Init."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "TestsExcluded", "RequiredArtifactsRetained", "OtherSourcesRetained"],
+    "invariants": ["TypeOK", "RouterBuiltOnce", "PlanBuildsNothing", "SocketsRequestScoped"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/ReleaseUpload.tla",
-    "action": "SelectUpload",
-    "original": "/\\ uploaded' \\cap ApiTests = {}",
-    "replacement": "",
-    "defect": "Selection can include API tests when the exclusion guard is absent.",
+    "file": ".astack/models/RelayRouter.tla",
+    "action": "ServeRequest",
+    "original": "builds' = builds",
+    "replacement": "builds' = builds + 1",
+    "defect": "Serving a request rebuilds the HTTP app, as the unbuilt fetch Effect did.",
     "expect": {
       "kind": "invariant",
-      "name": "TestsExcluded"
+      "name": "RouterBuiltOnce"
     }
   },
   "limits": [
-    "This finite safety model describes artifact membership only. It does not establish filename classification, glob parsing, compiler memory use, or a successful hosted deployment.",
-    "The real pinned CLI control measures direct and nested API test exclusions and positive production inputs. It does not compile the functions.",
-    "Existing integration models and controls remain unchanged. Their archived proof record remains separate from this change-specific contract."
+    "This finite safety model describes when the HTTP app is built and which scope owns each request connection. It does not establish Cloudflare resource accounting.",
+    "The control runs the production bundle in Node with stub bindings. It does not run workerd or Hyperdrive.",
+    "Whether this change alone stops error 1102 in production needs Cloudflare metrics after deploy."
   ]
 }

@@ -7,3 +7,4 @@
 | [0003](./0003-shared-context-uses-account-authority-through-the-relay.md) | Shared context uses account authority through the relay    | Accepted |
 | [0004](./0004-upstream-integration-preserves-fork-contracts.md)           | The upstream integration preserves fork contracts          | Accepted |
 | [0005](./0005-release-uploads-exclude-api-tests.md)                       | Release uploads exclude API tests                          | Accepted |
+| [0006](./0006-relay-builds-its-http-app-once-per-isolate.md)              | The relay builds its HTTP app once per isolate             | Accepted |

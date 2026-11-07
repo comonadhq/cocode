@@ -109,3 +109,9 @@ The binding includes a generation that separates revoked access from later acces
 ## Release delivery
 
 **Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
+
+## CoCode Connect
+
+**Relay**: The hosted CoCode Connect service that authenticates clients and environments and routes connections between them.
+
+**Relay isolate**: One running instance of the relay Worker. It serves many requests and Cloudflare can replace it at any time.
