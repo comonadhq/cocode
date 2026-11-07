@@ -137,6 +137,11 @@
       "modelRefs": ["Enter"]
     },
     {
+      "path": "apps/mobile/src/components/ui/SegmentedControl.shared.tsx",
+      "obligation": "SCP-STATE",
+      "modelRefs": ["Enter"]
+    },
+    {
       "path": "apps/mobile/src/features/settings/sharedContext/**",
       "obligation": "SCP-FLOW",
       "modelRefs": [
