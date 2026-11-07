@@ -1,7 +1,6 @@
 import type { EnvironmentId } from "@cocode/contracts";
 import {
   SharedRecordKind,
-  type AccountId,
   type ControlRequestId,
   type DayDreamRunId,
   type DeletionId,
@@ -376,8 +375,6 @@ export type LocalCheck =
 export interface ClearHeld {
   readonly label: string;
   readonly name: string;
-  readonly confirmation: string;
-  readonly accountId: AccountId;
   readonly blocked: string | null;
 }
 

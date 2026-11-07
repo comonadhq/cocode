@@ -430,13 +430,7 @@ function localCheck(
         "Local data held",
         "warning",
         `Local shared data is held: ${availability.reason}. Clearing it discards pending uploads. Cloud history stays.`,
-        {
-          label: "Clear held data",
-          name: `Clear held data on ${name}`,
-          confirmation: `Clear held local data on ${name}? Pending uploads are discarded. Cloud history stays.`,
-          accountId: availability.accountId,
-          blocked,
-        },
+        { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
       );
     case "active": {
       if (availability.accountId !== accountId)
