@@ -8,7 +8,7 @@ import { View, type TextInputInstance } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SearchField } from "../../../components/ui/SearchField";
-import { useThreadShells } from "../../../state/entities";
+import { useQuietThreadShells } from "../../../state/entities";
 import { serverEnvironment } from "../../../state/server";
 import { DetailRow, ToggleSwitch, type RunIntent } from "./SharedContextRows";
 
@@ -40,7 +40,7 @@ export function SharedContextDestinationChooser(props: {
 }) {
   const inputRef = useRef<TextInputInstance | null>(null);
   const [query, setQuery] = useState("");
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const connected = props.environments
     .filter((environment) => environment.connected)
     .map((environment) => environment.environmentId);

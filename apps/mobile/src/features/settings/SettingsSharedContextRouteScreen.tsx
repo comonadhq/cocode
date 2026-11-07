@@ -15,7 +15,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { useManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { sharedContextAccount } from "../cloud/sharedContextState";
@@ -175,7 +175,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const { flow, state } = useSharedContextFlow(view.session);
   const linked = useManagedRelayEnvironments();
   const environments = useSharedContextEnvironments(linked.data ?? []);
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const exposures = view.data.overview.controls.exposures;
   const tasks = useAtomValue(
     scheduledTaskCandidates(
