@@ -25,6 +25,7 @@
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
+    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
     "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
     "packages/client-runtime/src/relay/sharedContextState.test.ts",
@@ -601,6 +602,34 @@
         "sc-noenv-account-controls",
         "sc-rollout-client-unavailable"
       ]
+    },
+    {
+      "criterion": "SCP-DESTROY",
+      "controls": [
+        "sc-destroy-fresh-preview",
+        "sc-destroy-confirm-consequence",
+        "sc-destroy-clear-held"
+      ]
+    },
+    {
+      "criterion": "SCP-FLOW",
+      "controls": ["sc-flow-pending", "sc-flow-form-receipt"]
+    },
+    {
+      "criterion": "SCP-SWITCH",
+      "controls": ["sc-switch-flow-fence"]
+    },
+    {
+      "criterion": "SCP-PERM",
+      "controls": ["sc-perm-model-lookup", "sc-perm-folder-picker"]
+    },
+    {
+      "criterion": "SCP-FILTER",
+      "controls": ["sc-filter-record-fence"]
+    },
+    {
+      "criterion": "SCP-PERF",
+      "controls": ["sc-perf-mount-queries"]
     }
   ]
 }

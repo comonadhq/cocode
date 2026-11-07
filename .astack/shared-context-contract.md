@@ -176,3 +176,21 @@ Local, relay, and tunnel paths retain those rules.
 
 [criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner restrictions, adapter verification, and current change-specific proof.
 Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.
+
+## Shared context page
+
+[criterion:SCP-DESTROY] A destructive account action confirms with its stated consequence.
+Forget and delete confirm only the digest of a fresh preview. A stale preview removes Confirm.
+
+[criterion:SCP-FLOW] A flow step stays open through a rejected receipt or a failed call.
+While a call is pending, Escape and a second press do nothing.
+
+[criterion:SCP-SWITCH] A flow step or model check never sends or applies under another account session.
+A token refresh for the same account keeps the open step.
+
+[criterion:SCP-PERM] An environment action runs only on a connected environment where the client holds the needed scope.
+A model check calls each eligible environment once per press and names each skipped environment.
+
+[criterion:SCP-FILTER] Records of an older filter never show under a newer filter.
+
+[criterion:SCP-PERF] The page mounts with three relay queries and no status call, and it never polls.
