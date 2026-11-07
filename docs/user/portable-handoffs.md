@@ -106,7 +106,8 @@ Day dream preserves a result for each selected input.
 An unavailable model leaves the run pending.
 Briefs use saved records and recent evidence without a model call.
 
-Unlinking a project stops its shared-context delivery.
+Unlinking a project stops its capture and brief delivery. Its history stays until you delete it.
+Use **Link project** to link it again, then turn its capture back on.
 Archiving a local thread or deleting a local thread or project keeps its cloud history.
 **Delete project history** on a shared project removes its source history and records.
 **Delete account archive** under **History and deletion** removes all source history and records.
