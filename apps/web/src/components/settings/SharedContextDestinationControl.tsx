@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { type MouseEvent, useRef } from "react";
 
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { sharedContextAccount } from "../../cloud/sharedContextState";
@@ -11,10 +11,13 @@ import { SharedContextFlowDialog } from "./sharedContext/SharedContextFlowDialog
 import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
 import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
-function PageLink() {
+type OnManage = (event: MouseEvent<HTMLAnchorElement>) => void;
+
+function PageLink({ onManage }: { readonly onManage: OnManage }) {
   return (
     <Link
       to="/settings/shared-context"
+      onClick={onManage}
       className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
     >
       {SharedContextPage.LABELS.manage}
@@ -25,6 +28,7 @@ function PageLink() {
 export function SharedContextDestinationControl(props: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly onManage: OnManage;
 }) {
   const view = useAtomValue(sharedContextAccount.viewAtom);
   if (view.kind === "ready") return <Destination key={view.sessionKey} {...props} view={view} />;
@@ -33,7 +37,7 @@ export function SharedContextDestinationControl(props: {
       <p className="text-sm text-muted-foreground">
         {SharedContextPage.describeView(view, hasCloudPublicConfig()).title}
       </p>
-      <PageLink />
+      <PageLink onManage={props.onManage} />
     </div>
   );
 }
@@ -41,10 +45,12 @@ export function SharedContextDestinationControl(props: {
 function Destination({
   target,
   label,
+  onManage,
   view,
 }: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly onManage: OnManage;
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
   const environments = useSharedContextEnvironments();
@@ -64,7 +70,7 @@ function Destination({
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 space-y-0.5">
         <p className="text-sm">{row.status.label}</p>
-        <PageLink />
+        <PageLink onManage={onManage} />
       </div>
       <Switch
         ref={sharing}

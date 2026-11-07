@@ -599,7 +599,11 @@ const nightly = {
 const renderTaskSharing = () =>
   render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <SharedContextDestinationControl target={nightly} label="Nightly review" />
+      <SharedContextDestinationControl
+        target={nightly}
+        label="Nightly review"
+        onManage={() => undefined}
+      />
     </RegistryContext.Provider>,
   );
 const taskSharing = () =>
