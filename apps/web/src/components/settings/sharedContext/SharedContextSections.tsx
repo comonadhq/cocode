@@ -883,7 +883,7 @@ export function EnvironmentsSection({
               ) : null
             }
             control={
-              <>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {row.unlink.map((action) => (
                   <RowButton key={action.name} action={action} {...controls} />
                 ))}
@@ -910,7 +910,7 @@ export function EnvironmentsSection({
                 >
                   {check.label}
                 </Button>
-              </>
+              </div>
             }
           />
         );
