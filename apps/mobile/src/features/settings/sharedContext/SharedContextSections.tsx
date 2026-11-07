@@ -106,14 +106,14 @@ export function AttentionSection({
           separated={index > 0}
           title={request.title}
           description={request.description}
-          notes={[request.proposer]}
+          notes={[request.proposer, request.review?.blocked ?? null]}
         >
           {request.review === null ? null : (
             <IntentPill
               intent={request.review.intent}
               name={request.review.name}
               primary
-              disabled={pending}
+              disabled={pending || request.review.blocked !== null}
               onIntent={onIntent}
             />
           )}
