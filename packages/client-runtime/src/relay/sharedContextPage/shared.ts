@@ -99,6 +99,9 @@ export const LABELS = {
   },
 } as const;
 
+export const CAPTURE_UPLOADS =
+  "Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.";
+
 export const LIMIT_PROMISE =
   "History stays until you delete it. Reaching the limit pauses uploads. It removes nothing.";
 

@@ -24,6 +24,7 @@ import type {
   Status,
 } from "./model.ts";
 import {
+  CAPTURE_UPLOADS,
   SECTION_TITLES,
   destinationLabel,
   environmentLabel,
@@ -144,15 +145,19 @@ export function buildProjects(
       capture: {
         checked: link.captureEnabled,
         name: `Capture for ${place}`,
-        intent: control(link.captureEnabled ? "Pause capture" : "Turn on capture", {
-          _tag: "set-capture",
-          target: {
-            _tag: "link",
-            environmentId: link.environmentId,
-            localProjectId: link.localProjectId,
+        intent: control(
+          link.captureEnabled ? "Pause capture" : "Turn on capture",
+          {
+            _tag: "set-capture",
+            target: {
+              _tag: "link",
+              environmentId: link.environmentId,
+              localProjectId: link.localProjectId,
+            },
+            enabled: !link.captureEnabled,
           },
-          enabled: !link.captureEnabled,
-        }),
+          link.captureEnabled ? undefined : `Turn on capture for ${place}? ${CAPTURE_UPLOADS}`,
+        ),
       },
       workScope: {
         label:

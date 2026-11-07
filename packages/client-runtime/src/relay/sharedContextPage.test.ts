@@ -249,6 +249,47 @@ describe("shared context page model", () => {
     expect(page.history.summary).toBe("3 deletions in progress");
   });
 
+  it("asks before capture starts on a checkout and says what it uploads and that masking can miss secrets", () => {
+    const page = Page.buildPage(
+      account({ links: [link("checkout-a", "active", true), link("checkout-b", "active", false)] }),
+      context({
+        projects: [
+          { environmentId: macbook, localProjectId: checkout, name: "cocode" },
+          { environmentId: macbook, localProjectId: ProjectId.make("checkout-b"), name: "relay" },
+        ],
+      }),
+      "memories",
+      firstPages,
+    );
+    const intents = page.projects.rows[0]?.links.flatMap((row) =>
+      row.state === "active" ? [row.capture.intent] : [],
+    );
+    expect(intents).toEqual([
+      {
+        kind: "control",
+        label: "Pause capture",
+        command: {
+          _tag: "set-capture",
+          target: { _tag: "link", environmentId: "env-a", localProjectId: "checkout-a" },
+          enabled: false,
+        },
+        destructive: false,
+      },
+      {
+        kind: "control",
+        label: "Turn on capture",
+        command: {
+          _tag: "set-capture",
+          target: { _tag: "link", environmentId: "env-a", localProjectId: "checkout-b" },
+          enabled: true,
+        },
+        confirmation:
+          "Turn on capture for relay on MacBook Pro? Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.",
+        destructive: false,
+      },
+    ]);
+  });
+
   it.each([
     {
       access: "offline",

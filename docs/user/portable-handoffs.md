@@ -68,7 +68,8 @@ The page follows the order of the work:
 
 Create a shared project under **Shared projects**, then use **Link project** for each local project you want to share.
 A shared project stays until you use **Delete project history**, which removes it and unlinks its checkouts. You cannot rename it yet.
-Capture records work from linked checkouts into your private archive.
+Capture uploads conversation and tool output from linked checkouts to your private archive.
+It masks credentials that it detects, but it can miss some secrets.
 It starts when you turn it on for a linked checkout. Pausing it stops new history uploads and keeps existing history.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
 The brief includes current memories, accepted plans, and relevant work with source references.

@@ -23,6 +23,7 @@ import type {
   Summary,
 } from "./model.ts";
 import {
+  CAPTURE_UPLOADS,
   LIMIT_PROMISE,
   SECTION_TITLES,
   formAction,
@@ -36,8 +37,7 @@ import {
 
 const SHARED_CONTEXT_MEANING =
   "Shared context keeps selected memories and plans in a private account archive. Capture, imports and day dream each need their own approval.";
-const CAPTURE_MEANING =
-  "Capture records work from linked checkouts into your private archive. Pausing keeps existing history.";
+const CAPTURE_MEANING = `${CAPTURE_UPLOADS} Pausing keeps existing history.`;
 const CONTROL_TITLES = {
   "enable-shared-context": "Turn on shared context",
   "set-storage-limit": "Change archive limit",
@@ -348,7 +348,7 @@ function describeCommand(
     case "unlink-project":
       return `Unlink ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}. New capture and brief delivery stop. Retained history stays until you delete it.`;
     case "set-capture":
-      return `${command.enabled ? "Resume" : "Pause"} capture for ${command.target._tag === "account" ? "the whole account" : `${names.checkout(command.target.environmentId, command.target.localProjectId)} on ${names.environment(command.target.environmentId)}`}.`;
+      return `${command.enabled ? "Resume" : "Pause"} capture for ${command.target._tag === "account" ? "the whole account" : `${names.checkout(command.target.environmentId, command.target.localProjectId)} on ${names.environment(command.target.environmentId)}`}.${command.enabled ? ` ${CAPTURE_UPLOADS}` : ""}`;
     case "correct-memory":
       return `Save this memory for ${names.scope(command.scope)}: ${command.statement}`;
     case "reverse-suppression":
