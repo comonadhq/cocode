@@ -157,7 +157,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("SCP-STATE-1 and SCP-STATE-2 give each view kind its own title and keep a refresh on the ready page", () => {
+  it("[control:sc-state-view-titles] SCP-STATE-1 and SCP-STATE-2 give each view kind its own title and keep a refresh on the ready page", () => {
     const base = { session, sessionKey: "session-a", pending: false };
     const loaded = { recordKinds: [], checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z") };
     const views: ReadonlyArray<SharedContextAccountView> = [
@@ -185,7 +185,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("SCP-STATE-3 labels each capture, link and deletion state in words, not only by tone", () => {
+  it("[control:sc-state-distinct-labels] SCP-STATE-3 labels each capture, link and deletion state in words, not only by tone", () => {
     const data = account({
       controls: { ...baseOverview.controls, capturePaused: true },
       links: [
@@ -242,7 +242,7 @@ describe("shared context page model", () => {
       targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
     },
   ] as const)(
-    "SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
+    "[control:sc-offline-environment-gates] SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
     ({ access, blocked, targets }) => {
       const data = account({
         controls: { ...baseOverview.controls, providerRoots: [activeRoot] },
@@ -278,7 +278,7 @@ describe("shared context page model", () => {
     );
   });
 
-  it("SCP-OFFLINE-2 names unpaired environments and unknown destinations in words, never by a raw key", () => {
+  it("[control:sc-offline-unknown-names] SCP-OFFLINE-2 names unpaired environments and unknown destinations in words, never by a raw key", () => {
     const stranger = EnvironmentId.make("706cc00b-f069-4a5e-9f0e-1c2d3e4f5a6b");
     const data = account({
       environments: [
@@ -371,7 +371,7 @@ describe("shared context page model", () => {
       query: { _tag: "record", recordId: "review-a" },
     },
   ] as const)(
-    "SCP-REQ-1 sends a $kind request through a fresh preview and offers no direct approval",
+    "[control:sc-req-fresh-preview] SCP-REQ-1 sends a $kind request through a fresh preview and offers no direct approval",
     ({ command, query }) => {
       const page = Page.buildPage(
         account({ pendingRequests: [request(command)] }),
@@ -393,7 +393,7 @@ describe("shared context page model", () => {
     },
   );
 
-  it("SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
+  it("[control:sc-req-full-text] SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
     const target = {
       _tag: "thread",
       environmentId: "env-a",
@@ -423,7 +423,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("SCP-REQ-2 tells the user to reject an import request after their own import", () => {
+  it("[control:sc-req-import-reject] SCP-REQ-2 tells the user to reject an import request after their own import", () => {
     const command = {
       _tag: "authorize-import",
       environmentId: "env-a",
@@ -456,7 +456,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("SCP-REVIEW-1 lists review items under To review with their three decisions and counts them in Needs your review", () => {
+  it("[control:sc-review-to-review] SCP-REVIEW-1 lists review items under To review with their three decisions and counts them in Needs your review", () => {
     const memory = decodeRecord({
       recordId: "memory-a",
       revision: 1,
@@ -497,7 +497,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("SCP-DAYDREAM-1 checks any project on each environment and names every skipped environment", () => {
+  it("[control:sc-daydream-any-project] SCP-DAYDREAM-1 checks any project on each environment and names every skipped environment", () => {
     const studio = EnvironmentId.make("env-c");
     const laptop = EnvironmentId.make("env-d");
     const oldMac = EnvironmentId.make("env-e");
@@ -550,7 +550,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
+  it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
     const empty = Page.buildPage(account({ sharedProjects: [] }), context(), "memories");
     expect(empty.projects.link).toBeNull();
     expect(empty.projects.linkHint).toBe("Create a shared project first.");
@@ -571,7 +571,7 @@ describe("shared context page model", () => {
     expect(ready.projects).toMatchObject({ link: { kind: "form" }, linkHint: null });
   });
 
-  it("SCP-ENV-1 says relink is not available yet, offers Unlink and shows sync freshness", () => {
+  it("[control:sc-env-relink-unlink] SCP-ENV-1 says relink is not available yet, offers Unlink and shows sync freshness", () => {
     const data = account({
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
@@ -598,7 +598,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
+  it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",
       revision: 1,
@@ -633,7 +633,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("SCP-A11Y-2 gives every repeated control a name that includes its row", () => {
+  it("[control:sc-a11y-row-names] SCP-A11Y-2 gives every repeated control a name that includes its row", () => {
     const data: SharedContextAccountData = {
       ...account(
         {
@@ -714,7 +714,7 @@ describe("shared context page model", () => {
     expect(page.records.rows[0]?.decisions[0]?.name).toBe("Accept: Use pnpm.");
   });
 
-  it("SCP-PERF-2 caps destination choices, groups them by environment and marks the ones that receive context", () => {
+  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment and marks the ones that receive context", () => {
     const threads = Array.from({ length: 611 }, (_, index) => ({
       target: {
         _tag: "thread",

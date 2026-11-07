@@ -244,7 +244,7 @@ describe("settings search targets", () => {
     }
   });
 
-  it("SCP-ENTRY-2 and SCP-ENTRY-3 open the shared context page from search under any scope", () => {
+  it("[control:sc-entry-search-any-scope] SCP-ENTRY-2 and SCP-ENTRY-3 open the shared context page from search under any scope", () => {
     const result = searchSettings("day dream")[0];
     expect({ to: result?.to, hash: result?.targetId }).toEqual({
       to: "/settings/shared-context",
@@ -359,7 +359,7 @@ describe("source control host search items", () => {
 });
 
 describe("movedSettingsPath", () => {
-  it("sends old links to the page their row moved to", () => {
+  it("[control:sc-entry-old-links] sends old links to the page their row moved to", () => {
     expect(movedSettingsPath("/settings/general", "text-generation-model")).toBe(
       "/settings/threads",
     );

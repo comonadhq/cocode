@@ -195,18 +195,21 @@ it.each([
       await expect.element(limitDialog()).not.toBeInTheDocument();
     },
   },
-])("SCP-FLOW-1 leaves no backdrop or popup after $outcome", async ({ close }) => {
-  setup();
-  await using _screen = await renderPage();
-  await userEvent.click(changeLimit());
-  await expect.element(limitDialog()).toBeVisible();
+])(
+  "[control:sc-flow-no-backdrop] SCP-FLOW-1 leaves no backdrop or popup after $outcome",
+  async ({ close }) => {
+    setup();
+    await using _screen = await renderPage();
+    await userEvent.click(changeLimit());
+    await expect.element(limitDialog()).toBeVisible();
 
-  await close();
+    await close();
 
-  expect(dialogParts()).toEqual([]);
-});
+    expect(dialogParts()).toEqual([]);
+  },
+);
 
-it("SCP-FLOW-1 opens no dialog when the preview fails", async () => {
+it("[control:sc-flow-failed-preview] SCP-FLOW-1 opens no dialog when the preview fails", async () => {
   setup();
   relay.query = () => Promise.resolve(AsyncResult.failure(Cause.fail(unexpected)));
   await using _screen = await renderPage();
@@ -217,7 +220,7 @@ it("SCP-FLOW-1 opens no dialog when the preview fails", async () => {
   expect(dialogParts()).toEqual([]);
 });
 
-it("SCP-FLOW-3 Escape closes only the flow dialog, and not while it saves", async () => {
+it("[control:sc-flow-escape-scope] SCP-FLOW-3 Escape closes only the flow dialog, and not while it saves", async () => {
   setup();
   let finishSave = (_result: ControlResult) => {};
   relay.control = () =>
@@ -261,19 +264,22 @@ it.each([
     },
     dialog: () => page.getByRole("dialog", { name: "Forget this memory?" }),
   },
-])("SCP-FLOW-4 returns focus to $opener", async ({ target, open, dialog }) => {
-  setup();
-  await using _screen = await renderPage();
-  await open();
-  await expect.element(dialog()).toBeVisible();
+])(
+  "[control:sc-flow-focus-opener] SCP-FLOW-4 returns focus to $opener",
+  async ({ target, open, dialog }) => {
+    setup();
+    await using _screen = await renderPage();
+    await open();
+    await expect.element(dialog()).toBeVisible();
 
-  await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
 
-  await expect.element(dialog()).not.toBeInTheDocument();
-  await expect.element(target()).toHaveFocus();
-});
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(target()).toHaveFocus();
+  },
+);
 
-it("SCP-FLOW-4 returns focus to a button that saved without a dialog", async () => {
+it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that saved without a dialog", async () => {
   setup();
   let finishSave = (_result: ControlResult) => {};
   relay.control = () =>

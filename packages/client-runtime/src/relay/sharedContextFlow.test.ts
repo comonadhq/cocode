@@ -203,7 +203,7 @@ describe("shared context flow", () => {
     },
   );
 
-  it("SCP-REQ-1 shows the memory text and scope when an agent asks to forget a memory that is not loaded", async () => {
+  it("[control:sc-req-forget-subject] SCP-REQ-1 shows the memory text and scope when an agent asks to forget a memory that is not loaded", async () => {
     const memory = decodeRecord({
       recordId: "record-a",
       revision: 1,
@@ -522,7 +522,7 @@ describe("shared context flow", () => {
     });
   });
 
-  it("SCP-OFFLINE-2 maps paired and relay-only environments to one access list", () => {
+  it("[control:sc-offline-access-list] SCP-OFFLINE-2 maps paired and relay-only environments to one access list", () => {
     expect(
       environmentAccess({
         paired: [

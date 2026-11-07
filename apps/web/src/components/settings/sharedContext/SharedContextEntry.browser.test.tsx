@@ -57,7 +57,7 @@ it.each([
   { from: "Environments", path: "/settings/connections" },
   { from: "a machine's Providers", path: "/settings/providers?machine=remote-mac" },
 ])(
-  "pressing the Shared context sidebar item from $from leaves Settings clickable",
+  "[control:sc-entry-sidebar-clickable] pressing the Shared context sidebar item from $from leaves Settings clickable",
   async ({ path }) => {
     await page.viewport(1280, 800);
     const router = createRouter({
