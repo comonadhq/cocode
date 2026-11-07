@@ -57,5 +57,6 @@ It examines the account overview, `authenticateBound`, and the account of each c
 #### Verification
 
 The [matrix](../../.astack/credential-backfill-controls.json) links the criterion to that control.
-Deleting each clause of the `UPDATE` in turn made the control fail.
+Deleting any one clause of the `UPDATE` made the control fail, except the two environment id matches.
+Those two deletions change no row while each environment has its own public keys, as in the fixture.
 The model does not examine the SQL text, and PGlite is not the production Postgres.

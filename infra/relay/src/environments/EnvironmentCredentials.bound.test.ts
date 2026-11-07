@@ -33,6 +33,8 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
        endpoint_ws_base_url, endpoint_provider_kind, revoked_at, created_at, updated_at)
     VALUES
       ('account-one', 'env-legacy', 'key-legacy', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
+      ('account-two', 'env-legacy', 'key-legacy', 'https://e.test', 'wss://e.test', 'manual', '2026-10-25T12:00:00Z', '2026-10-20T00:00:00Z', '2026-10-25T12:00:00Z'),
+      ('account-three', 'env-legacy', 'key-legacy-other', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-shared', 'key-shared', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-two', 'env-shared', 'key-shared', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-rotated', 'key-new', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
@@ -46,6 +48,7 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
        revoked_at, created_at, updated_at)
     VALUES
       ('legacy', NULL, 'env-legacy', 'key-legacy', '${Base64Url.encode(sha256(new TextEncoder().encode(legacyToken)))}', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
+      ('legacy-old', NULL, 'env-legacy', 'key-legacy', 'hash-legacy-old', '2026-10-26T00:00:00Z', '2026-10-25T18:00:00Z', '2026-10-26T00:00:00Z'),
       ('shared', NULL, 'env-shared', 'key-shared', 'hash-shared', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('rotated', NULL, 'env-rotated', 'key-old', 'hash-rotated', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('unlinked', NULL, 'env-unlinked', 'key-unlinked', 'hash-unlinked', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
@@ -162,6 +165,7 @@ describe("shared-context environment authority", () => {
           },
           owners: [
             { credentialId: "legacy", userId: "account-one" },
+            { credentialId: "legacy-old", userId: null },
             { credentialId: "minter-unlinked", userId: null },
             { credentialId: "owned", userId: "account-two" },
             { credentialId: "rotated", userId: null },
