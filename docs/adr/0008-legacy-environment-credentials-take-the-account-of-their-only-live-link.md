@@ -13,6 +13,7 @@ So every environment linked before that deploy showed "Needs relink", and its se
 
 A link request proves that the environment holds its public key for the account that sends the request.
 Each new credential revokes the earlier live credentials for the same environment and key.
+An unlink revokes only the link of the caller, so the credential stays live while another account has a live link.
 A server with a legacy credential never received a binding, so it holds no shared context partition.
 Its next sync after the backfill creates the partition, and the user does nothing.
 
@@ -20,17 +21,20 @@ Its next sync after the backfill creates the partition, and the user does nothin
 
 The [backfill migration](../../infra/relay/migrations/postgres/20261107213229_backfill_environment_credential_users/migration.sql) changes only live credentials with no account.
 It sets the account of the only live link with the same environment and public key.
-When two or more accounts have a live link with that key, the credential keeps no account, and that environment needs a fresh link.
+Another account claims the credential when its link with that key is live, or was revoked at or after the credential was minted.
+That account can have minted the credential and then unlinked.
+When another account claims it, the credential keeps no account, and that environment needs a fresh link.
 Revoked credentials keep no account, because no reader uses a revoked credential.
 The migration never changes a credential that already has an account.
 No code treats a credential with no account as bound.
 
-[criterion:RELAY-LEGACY-CREDENTIAL-BACKFILL] After all relay migrations run, a live legacy credential gets the account of its only live link. That link has the same environment and key. A credential with an account keeps it. A legacy credential with no matching live link, or with two or more, keeps no account.
+[criterion:RELAY-LEGACY-CREDENTIAL-BACKFILL] After all relay migrations run, a live legacy credential gets the account of its only live link. That link has the same environment and key. No other account has a link with that key that is live, or that was revoked at or after the credential was minted. A credential with an account keeps it. Every other legacy credential keeps no account.
 
 #### Formal claim
 
 [CredentialBackfill.tla](../../.astack/models/CredentialBackfill.tla) models the credentials and links of one environment before and after the migration.
 The [config](../../.astack/models/CredentialBackfill.cfg) gives two credentials, two accounts, and two keys.
+The module gives two instants for mints and revocations.
 `Backfill` runs at most twice, so the model also shows that a second run changes nothing.
 `UniqueLiveLinkBinds`, `OtherLegacyStayUnbound`, and `OwnersNeverChange` state the criterion.
 A `Backfill` that overwrites an existing account must violate `OwnersNeverChange`.
@@ -45,7 +49,7 @@ All eight category laws are inapplicable.
 
 #### Implementation correspondence
 
-`Backfill` maps to the migration `UPDATE`, and `LiveLinks` maps to its join and its `NOT EXISTS` clause.
+`Backfill` maps to the migration `UPDATE`, `linkLive` maps to its join, and `Claimants` maps to its `NOT EXISTS` clause.
 The relay [migration runner](../../infra/relay/scripts/migrate-postgres.ts) applies each migration once, in name order, in one transaction.
 The [control](../../infra/relay/src/environments/EnvironmentCredentials.bound.test.ts) writes legacy rows after the shared context migration in PGlite and then applies the rest.
 It examines the account overview, `authenticateBound`, and the account of each credential.

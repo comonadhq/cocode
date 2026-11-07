@@ -11,6 +11,6 @@ WHERE c."user_id" IS NULL
     FROM "relay_environment_links" AS other
     WHERE other."environment_id" = c."environment_id"
       AND other."environment_public_key" = c."environment_public_key"
-      AND other."revoked_at" IS NULL
       AND other."user_id" <> l."user_id"
+      AND (other."revoked_at" IS NULL OR other."revoked_at" >= c."created_at")
   );

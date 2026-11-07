@@ -79,11 +79,11 @@
     "terms": ["Shared context binding", "Relay"],
     "invariants": [
       {
-        "name": "A live legacy credential with exactly one live link for its environment and key gets the account of that link",
+        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account claims it",
         "modelRef": "UniqueLiveLinkBinds"
       },
       {
-        "name": "A revoked legacy credential, or one with no or several matching live links, keeps no account",
+        "name": "A revoked legacy credential, or one with no sole live claimant, keeps no account",
         "modelRef": "OtherLegacyStayUnbound"
       },
       {
@@ -105,7 +105,7 @@
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link."
+      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link with that key that is live or was revoked at or after the credential was minted."
     },
     "objects": [
       {
@@ -187,6 +187,7 @@
       "The account overview reports a backfilled environment as bound.",
       "authenticateBound returns the backfilled account for that credential.",
       "An environment with two or more live links for the same key still needs a fresh link.",
+      "An environment still needs a fresh link when another account unlinked it at or after the mint of its credential.",
       "A credential that already has an account keeps it."
     ],
     "deletionTest": "Deleting the migration leaves every legacy credential with no account, so the relay keeps answering relink-required to each environment linked before shared context.",
@@ -202,6 +203,10 @@
       {
         "name": "Ask each user to link each environment again",
         "rejectedBecause": "Every environment linked before the deploy would need manual work, although the relay already holds the key proof for one account."
+      },
+      {
+        "name": "Count only the live links of other accounts",
+        "rejectedBecause": "An account can mint the credential and then unlink while another link stays live. That other account would then get a credential that it did not mint."
       },
       {
         "name": "Backfill revoked credentials too",
@@ -242,7 +247,7 @@
     "config": ".astack/models/CredentialBackfill.cfg",
     "dependencies": [],
     "bounds": [
-      "Two credentials, two accounts, and two keys for one environment.",
+      "Two credentials, two accounts, two keys, and two instants for mints and revocations in one environment.",
       "The migration runs at most twice, so the model also shows that a second run changes nothing."
     ],
     "fairness": [],

@@ -3,32 +3,42 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS Credentials, Users, Keys
 
-VARIABLES credentialKey, credentialRevoked, ownerBefore, owner, linkKey, linkLive, runs
+VARIABLES credentialKey, credentialRevoked, credentialMinted, ownerBefore, owner,
+          linkKey, linkLive, linkRevoked, runs
 
-vars == <<credentialKey, credentialRevoked, ownerBefore, owner, linkKey, linkLive, runs>>
+vars == <<credentialKey, credentialRevoked, credentialMinted, ownerBefore, owner,
+          linkKey, linkLive, linkRevoked, runs>>
 
 NoUser == "no-user"
 NoLink == "no-link"
+Times == 1..2
 
-LiveLinks(k) == {u \in Users : linkLive[u] /\ linkKey[u] = k}
+Claimants(c) == {u \in Users :
+                   /\ linkKey[u] = credentialKey[c]
+                   /\ (linkLive[u] \/ linkRevoked[u] >= credentialMinted[c])}
+
+SoleLiveClaimant(c, u) == Claimants(c) = {u} /\ linkLive[u]
 
 Init == /\ credentialKey \in [Credentials -> Keys]
         /\ credentialRevoked \in [Credentials -> BOOLEAN]
+        /\ credentialMinted \in [Credentials -> Times]
         /\ ownerBefore \in [Credentials -> Users \cup {NoUser}]
         /\ owner = ownerBefore
         /\ linkKey \in [Users -> Keys \cup {NoLink}]
         /\ linkLive \in [Users -> BOOLEAN]
+        /\ linkRevoked \in [Users -> Times]
         /\ runs = 0
 
 Backfill == /\ runs < 2
             /\ owner' = [c \in Credentials |->
                  IF /\ owner[c] = NoUser
                     /\ ~credentialRevoked[c]
-                    /\ Cardinality(LiveLinks(credentialKey[c])) = 1
-                 THEN CHOOSE u \in LiveLinks(credentialKey[c]) : TRUE
+                    /\ \E u \in Users : SoleLiveClaimant(c, u)
+                 THEN CHOOSE u \in Users : SoleLiveClaimant(c, u)
                  ELSE owner[c]]
             /\ runs' = runs + 1
-            /\ UNCHANGED <<credentialKey, credentialRevoked, ownerBefore, linkKey, linkLive>>
+            /\ UNCHANGED <<credentialKey, credentialRevoked, credentialMinted, ownerBefore,
+                           linkKey, linkLive, linkRevoked>>
 
 Done == /\ runs = 2
         /\ UNCHANGED vars
@@ -38,10 +48,12 @@ Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ credentialKey \in [Credentials -> Keys]
           /\ credentialRevoked \in [Credentials -> BOOLEAN]
+          /\ credentialMinted \in [Credentials -> Times]
           /\ ownerBefore \in [Credentials -> Users \cup {NoUser}]
           /\ owner \in [Credentials -> Users \cup {NoUser}]
           /\ linkKey \in [Users -> Keys \cup {NoLink}]
           /\ linkLive \in [Users -> BOOLEAN]
+          /\ linkRevoked \in [Users -> Times]
           /\ runs \in 0..2
 
 OwnersNeverChange ==
@@ -52,11 +64,11 @@ UniqueLiveLinkBinds ==
     \A c \in Credentials, u \in Users :
       (/\ ownerBefore[c] = NoUser
        /\ ~credentialRevoked[c]
-       /\ LiveLinks(credentialKey[c]) = {u}) => owner[c] = u
+       /\ SoleLiveClaimant(c, u)) => owner[c] = u
 
 OtherLegacyStayUnbound ==
   \A c \in Credentials :
     (/\ ownerBefore[c] = NoUser
-     /\ (credentialRevoked[c] \/ Cardinality(LiveLinks(credentialKey[c])) # 1)) =>
+     /\ (credentialRevoked[c] \/ ~\E u \in Users : SoleLiveClaimant(c, u))) =>
       owner[c] = NoUser
 =============================================================================

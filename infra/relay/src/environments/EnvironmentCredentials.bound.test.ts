@@ -38,7 +38,9 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
       ('account-one', 'env-rotated', 'key-new', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-unlinked', 'key-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-27T00:00:00Z', '2026-10-26T00:00:00Z', '2026-10-27T00:00:00Z'),
       ('account-one', 'env-owned', 'key-owned', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
-      ('account-two', 'env-owned', 'key-owned', 'https://e.test', 'wss://e.test', 'manual', '2026-11-06T13:00:00Z', '2026-11-06T13:00:00Z', '2026-11-06T13:00:00Z')`,
+      ('account-two', 'env-owned', 'key-owned-rotated', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-11-06T13:00:00Z', '2026-11-06T14:00:00Z'),
+      ('account-one', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'),
+      ('account-two', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-03T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-03T00:00:00Z')`,
     `INSERT INTO relay_environment_credentials
       (credential_id, user_id, environment_id, environment_public_key, credential_hash,
        revoked_at, created_at, updated_at)
@@ -47,7 +49,8 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
       ('shared', NULL, 'env-shared', 'key-shared', 'hash-shared', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('rotated', NULL, 'env-rotated', 'key-old', 'hash-rotated', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('unlinked', NULL, 'env-unlinked', 'key-unlinked', 'hash-unlinked', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
-      ('owned', 'account-two', 'env-owned', 'key-owned', 'hash-owned', NULL, '2026-11-06T13:00:00Z', '2026-11-06T13:00:00Z')`,
+      ('owned', 'account-two', 'env-owned', 'key-owned', 'hash-owned', NULL, '2026-11-06T13:00:00Z', '2026-11-06T13:00:00Z'),
+      ('minter-unlinked', NULL, 'env-minter-unlinked', 'key-minter-unlinked', 'hash-minter-unlinked', NULL, '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
   ],
 });
 const backfillLayer = Layer.mergeAll(EnvironmentCredentials.layer, SharedContextLedger.layer).pipe(
@@ -142,6 +145,7 @@ describe("shared-context environment authority", () => {
         }).toEqual({
           environments: [
             { environmentId: "env-legacy", state: "bound" },
+            { environmentId: "env-minter-unlinked", state: "relink-required" },
             { environmentId: "env-owned", state: "relink-required" },
             { environmentId: "env-rotated", state: "relink-required" },
             { environmentId: "env-shared", state: "relink-required" },
@@ -158,6 +162,7 @@ describe("shared-context environment authority", () => {
           },
           owners: [
             { credentialId: "legacy", userId: "account-one" },
+            { credentialId: "minter-unlinked", userId: null },
             { credentialId: "owned", userId: "account-two" },
             { credentialId: "rotated", userId: null },
             { credentialId: "shared", userId: null },
