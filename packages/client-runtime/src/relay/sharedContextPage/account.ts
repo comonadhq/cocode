@@ -181,7 +181,7 @@ export function buildAttention(
     review,
     empty:
       requests.length === 0 && review === null
-        ? "Nothing needs your review. Agents and day dream can only ask. You decide each request."
+        ? "No requests from agents or day dream. Agents and day dream can only ask. You decide each request."
         : null,
   };
 }
