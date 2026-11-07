@@ -688,7 +688,9 @@
         "sc-flow-focus-saved",
         "sc-flow-focus-busy",
         "sc-flow-focus-section",
-        "sc-flow-import-busy"
+        "sc-flow-import-busy",
+        "sc-flow-task-sharing",
+        "sc-flow-task-refreshing"
       ]
     },
     {

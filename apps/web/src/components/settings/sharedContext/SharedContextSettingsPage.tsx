@@ -2,26 +2,17 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   SharedContextFlow,
   SharedContextPage,
-  type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
-import {
-  Fragment,
-  type ReactNode,
-  useContext,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, type ReactNode, useContext, useState } from "react";
 
 import { requestSignInDialog } from "../../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
-import { sharedContextAccount, sharedContextLocal } from "../../../cloud/sharedContextState";
+import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatShortTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
@@ -32,13 +23,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../../ui/empty";
-import { toastManager } from "../../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import {
   SharedContextDestinationChooser,
   useScheduledTaskCandidates,
 } from "./SharedContextDestinationChooser";
-import { type Origin, SharedContextFlowDialog, returnFocus } from "./SharedContextFlowDialog";
+import { SharedContextFlowDialog } from "./SharedContextFlowDialog";
 import {
   AttentionSection,
   DayDreamSection,
@@ -52,6 +42,7 @@ import {
   SummarySection,
 } from "./SharedContextSections";
 import { useSharedContextEnvironments } from "./useSharedContextEnvironments";
+import { useSharedContextFlow } from "./useSharedContextFlow";
 
 type AccountView = SharedContextAccount.SharedContextAccountView;
 type ReadyView = Extract<AccountView, { readonly kind: "ready" }>;
@@ -135,71 +126,6 @@ function AccountState({ view }: { readonly view: AccountView }) {
       return unhandled;
     }
   }
-}
-
-function useSharedContextFlow(session: ManagedRelaySession) {
-  const registry = useContext(RegistryContext);
-  const control = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
-  const query = useAtomCommand(sharedContextAccount.query, { reportFailure: false });
-  const status = useAtomCommand(sharedContextLocal.status, { reportFailure: false });
-  const removeHeld = useAtomCommand(sharedContextLocal.removeHeld, { reportFailure: false });
-  const [flow] = useState(() =>
-    SharedContextFlow.createFlow({
-      isCurrent: () => {
-        const current = registry.get(sharedContextAccount.viewAtom);
-        return current.kind !== "signed-out" && current.session === session;
-      },
-      control: (command) => control({ session, command }),
-      query: (request) => query({ session, query: request }),
-      status: (environmentId, projectId) => status({ environmentId, input: { projectId } }),
-      removeHeld: (environmentId, accountId) => removeHeld({ environmentId, input: { accountId } }),
-    }),
-  );
-  const state = useSyncExternalStore(flow.subscribe, flow.getSnapshot);
-  const origin = useRef<Origin | null>(null);
-  const refocus = () => {
-    if (document.activeElement === null || document.activeElement === document.body)
-      returnFocus(origin.current);
-  };
-  const settle = () => {
-    const next = flow.getSnapshot();
-    if (next.step !== null) return;
-    if (next.notice !== null) toastManager.add({ type: next.notice.tone, title: next.notice.text });
-    refocus();
-  };
-  const remember = (opener: HTMLElement | null) => {
-    origin.current = { opener, section: opener?.closest("section") ?? null };
-  };
-  const run = async (intent: SharedContextFlow.Intent, data: SharedContextFlow.FlowData) => {
-    if (flow.getSnapshot().pending) return;
-    await flow.run(intent, data);
-    settle();
-  };
-  return {
-    flow,
-    state,
-    origin,
-    remember,
-    run,
-    act(
-      intent: SharedContextFlow.Intent,
-      opener: HTMLElement | null,
-      data: SharedContextFlow.FlowData,
-    ) {
-      if (flow.getSnapshot().pending) return;
-      remember(opener);
-      void run(intent, data);
-    },
-    async submit(values: Readonly<Record<string, string>>) {
-      await flow.submit(values);
-      settle();
-    },
-    async check(targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) {
-      remember(opener);
-      await flow.checkEnvironments(targets);
-      refocus();
-    },
-  };
 }
 
 function DisabledPage({

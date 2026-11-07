@@ -5,7 +5,7 @@ import {
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ScheduledTaskId } from "@cocode/contracts";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -13,6 +13,7 @@ import {
   ImportGrantId,
   SharedRecord,
   SharedRecordKind,
+  type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
 import {
   SharedContextEnvironmentError,
@@ -31,6 +32,7 @@ import { render } from "../../../../test/render";
 import type { sharedContextLocal } from "../../../cloud/sharedContextState";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { Dialog, DialogPopup } from "../../ui/dialog";
+import { SharedContextDestinationControl } from "../SharedContextDestinationControl";
 import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
 
 type Manager = SharedContextAccount.SharedContextAccountManager;
@@ -587,4 +589,44 @@ it("[control:sc-flow-import-busy] SCP-FLOW keeps the import review open while it
 
   await expect.element(review).toBeVisible();
   await expect.element(review.getByRole("button", { name: "Close" })).toBeDisabled();
+});
+
+const nightly = {
+  _tag: "scheduled-task",
+  environmentId: macbook,
+  scheduledTaskId: ScheduledTaskId.make("task-a"),
+} satisfies ExposureTarget;
+const renderTaskSharing = () =>
+  render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SharedContextDestinationControl target={nightly} label="Nightly review" />
+    </RegistryContext.Provider>,
+  );
+const taskSharing = () =>
+  page.getByRole("switch", { name: "Sharing for “Nightly review” on MacBook Pro" });
+
+it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the flow confirm step", async () => {
+  setup({ environments: [macbookAccess] });
+  const sent: Array<Parameters<typeof relay.control>[0]> = [];
+  relay.control = (input) => {
+    sent.push(input);
+    return Promise.resolve(AsyncResult.success(applied));
+  };
+  await using _screen = await renderTaskSharing();
+
+  await userEvent.click(taskSharing());
+  const confirm = page.getByRole("dialog", { name: "Turn sharing on" });
+  await userEvent.click(confirm.getByRole("button", { name: "Turn sharing on" }));
+
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(sent).toEqual([
+    { session, command: { _tag: "set-exposure", target: nightly, enabled: true } },
+  ]);
+});
+
+it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch while the account refreshes", async () => {
+  setup({ environments: [macbookAccess], view: { refreshing: true } });
+  await using _screen = await renderTaskSharing();
+
+  await expect.element(taskSharing()).toBeDisabled();
 });

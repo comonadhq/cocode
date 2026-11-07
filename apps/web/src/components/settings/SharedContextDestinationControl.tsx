@@ -1,21 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  SharedContextPage,
-  SharedContextPanel,
-  type SharedContextAccount,
-} from "@cocode/client-runtime/relay";
-import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef } from "react";
 
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { sharedContextAccount } from "../../cloud/sharedContextState";
-import { requestConfirmDialog } from "../../confirmDialog";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { Switch } from "../ui/switch";
-import { toastManager } from "../ui/toast";
+import { SharedContextFlowDialog } from "./sharedContext/SharedContextFlowDialog";
 import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
+import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
 function PageLink() {
   return (
@@ -53,9 +47,9 @@ function Destination({
   readonly label: string;
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
-  const submit = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
   const environments = useSharedContextEnvironments();
-  const [busy, setBusy] = useState(false);
+  const shared = useSharedContextFlow(view.session);
+  const sharing = useRef<HTMLElement>(null);
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label, localProjectId: null }],
     environments,
@@ -65,30 +59,7 @@ function Destination({
     cap: 1,
   }).groups[0]?.options[0];
   if (row === undefined) return null;
-  const intent = row.sharing.intent;
-  async function toggle() {
-    if (intent.kind !== "control") return;
-    const confirmation = intent.confirmation;
-    if (confirmation !== undefined) {
-      const confirmed = (await requestConfirmDialog(confirmation)) ?? window.confirm(confirmation);
-      if (!confirmed) return;
-    }
-    setBusy(true);
-    const result = await submit({ session: view.session, command: intent.command });
-    setBusy(false);
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: error instanceof Error ? error.message : intent.label,
-      });
-      return;
-    }
-    toastManager.add({
-      type: result.value.outcome._tag === "rejected" ? "error" : "success",
-      title: SharedContextPanel.receiptMessage(result.value),
-    });
-  }
+  const step = shared.state.step;
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 space-y-0.5">
@@ -96,11 +67,27 @@ function Destination({
         <PageLink />
       </div>
       <Switch
+        ref={sharing}
         checked={row.sharing.checked}
         aria-label={row.sharing.name}
-        disabled={busy || view.pending}
-        onCheckedChange={() => void toggle()}
+        disabled={shared.state.pending || view.pending || view.refreshing}
+        onCheckedChange={() => shared.act(row.sharing.intent, sharing.current, view.data)}
       />
+      {step === null ? null : (
+        <SharedContextFlowDialog
+          step={step}
+          notice={shared.state.notice}
+          pending={shared.state.pending}
+          origin={shared.origin}
+          session={view.session}
+          importContext={{ projects: [] }}
+          links={view.data.overview.links}
+          environments={environments}
+          onRun={(intent) => void shared.run(intent, view.data)}
+          onSubmit={(values) => void shared.submit(values)}
+          onClose={shared.flow.close}
+        />
+      )}
     </div>
   );
 }
