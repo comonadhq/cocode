@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@cocode/contracts";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -5,10 +6,11 @@ import {
   DistillOffer,
   SharedRecord,
 } from "@cocode/contracts/sharedContext";
+import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
-import type { PanelContext } from "./sharedContextPanel.ts";
+import { buildPage, type PageContext } from "./sharedContextPage.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const overview = Schema.decodeSync(AccountOverview)({
@@ -43,7 +45,13 @@ const data: SharedContextAccountData = {
   nextRecords: null,
   nextImportGrants: null,
 };
-const context: PanelContext = { environments: [], projects: [], exposures: [], offers: [] };
+const environmentId = EnvironmentId.make("env-a");
+const context: PageContext = {
+  environments: [{ environmentId, name: "MacBook Pro", access: "settings-access" }],
+  projects: [],
+  destinationTitle: () => null,
+  checks: new Map(),
+};
 const request = Schema.decodeSync(ControlRequest)({
   requestId: "request-a",
   proposer: { _tag: "routine", runId: "run-a" },
@@ -61,9 +69,17 @@ const decodeOffer = Schema.decodeSync(DistillOffer);
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeAccountResult = Schema.decodeSync(AccountQueryResult);
+const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
+    const pending = { ...data, overview: { ...overview, pendingRequests: [request] } };
+    const row = buildPage(pending, context, "memories").attention.requests[0];
+    expect(row?.approve).toBeNull();
+    const review = row?.review?.intent;
+    if (review?.kind !== "query" || review.request === undefined)
+      throw new Error("The deletion request has no fresh preview");
+    expect(review.query).toEqual({ _tag: "deletion-preview", scope: { _tag: "account-archive" } });
     const result = decodeResult({
       _tag: "deletion-preview",
       preview: {
@@ -73,7 +89,7 @@ describe("shared context account controls", () => {
         digest: "a".repeat(64),
       },
     });
-    expect(Panel.previewResult(result, data, request).confirm).toMatchObject({
+    expect(Panel.previewResult(result, pending, review.request).confirm).toMatchObject({
       kind: "control",
       command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
     });
@@ -86,8 +102,8 @@ describe("shared context account controls", () => {
         digest: "b".repeat(64),
       },
     });
-    expect(Panel.previewResult(changed, data, request).confirm).toBeNull();
-    expect(Panel.previewResult(changed, data).confirm).toMatchObject({
+    expect(Panel.previewResult(changed, pending, review.request).confirm).toBeNull();
+    expect(Panel.previewResult(changed, pending).confirm).toMatchObject({
       kind: "control",
       command: { _tag: "delete-scope", previewDigest: "b".repeat(64) },
     });
@@ -113,45 +129,72 @@ describe("shared context account controls", () => {
       },
       qualification: { catalogEntry: "synthetic-test-only", evidenceDigest: "c".repeat(64) },
     });
-    const withOffer = { ...context, offers: [offer] };
-    const first = Panel.buildSections(data, withOffer).find((section) => section.key === "routine");
-    expect(first?.actions.map((action) => action.label)).toEqual(["Schedule and model", "Run now"]);
-    const selected = {
+    const status = (accountId: string, model: string) =>
+      new Map([
+        [
+          environmentId,
+          decodeStatus({
+            projectId: "checkout-a",
+            localProjects: [],
+            distillOffers: [{ ...offer, model }],
+            availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 1 },
+            link: { kind: "unlinked" },
+            uploads: { pending: 0, rejected: 0, held: [] },
+          }),
+        ],
+      ]);
+    const withOffer = { ...context, checks: status("account-a", "local-test") };
+    const first = buildPage(data, withOffer, "memories").dayDream;
+    expect(first).toMatchObject({
+      enable: null,
+      runNow: null,
+      edit: { label: "Schedule and model" },
+    });
+    const profile = {
+      driver: offer.driver,
+      model: offer.model,
+      bounds: offer.bounds,
+      qualification: offer.qualification,
+    };
+    const routine = (enabled: boolean) => ({
       ...data,
       overview: {
         ...overview,
         controls: {
           ...overview.controls,
-          routine: {
-            ...overview.controls.routine,
-            profile: {
-              driver: offer.driver,
-              model: offer.model,
-              bounds: offer.bounds,
-              qualification: offer.qualification,
-            },
-          },
+          routine: { ...overview.controls.routine, enabled, profile },
         },
       },
-    };
-    const current = Panel.buildSections(selected, withOffer).find(
-      (section) => section.key === "routine",
-    );
-    expect(current?.actions.find((action) => action.label === "Enable day dream")).toMatchObject({
-      kind: "control",
-      command: {
-        _tag: "set-routine",
-        profile: { model: "local-test", qualification: offer.qualification },
-      },
     });
-    const unavailable = Panel.buildSections(selected, {
-      ...context,
-      offers: [{ ...offer, model: "other-model" }],
-    }).find((section) => section.key === "routine");
-    expect(unavailable?.actions.map((action) => action.label)).toEqual([
-      "Schedule and model",
-      "Run now",
-    ]);
+    const selected = routine(false);
+    expect(buildPage(selected, withOffer, "memories").dayDream).toMatchObject({
+      enable: {
+        kind: "control",
+        command: {
+          _tag: "set-routine",
+          enabled: true,
+          profile: { model: "local-test", qualification: offer.qualification },
+        },
+      },
+      runNow: null,
+    });
+    const unavailable = buildPage(
+      selected,
+      { ...context, checks: status("account-a", "other-model") },
+      "memories",
+    ).dayDream;
+    expect(unavailable).toMatchObject({ enable: null, runNow: null });
+    const otherAccount = buildPage(
+      selected,
+      { ...context, checks: status("account-b", "local-test") },
+      "memories",
+    ).dayDream;
+    expect(otherAccount).toMatchObject({ enable: null, offers: { kind: "none" } });
+    expect(buildPage(routine(true), withOffer, "memories").dayDream).toMatchObject({
+      enable: null,
+      disable: { kind: "control", command: { _tag: "set-routine", enabled: false } },
+      runNow: { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
+    });
   });
   it("[control:sc-workscope-client-selection] offers bounded project choices for a checkout and preserves the selected link generation", () => {
     const current = decodeOverview({
@@ -199,11 +242,12 @@ describe("shared context account controls", () => {
       }),
     );
     const linked = { ...data, overview: current, records: snapshots };
-    const rows = Panel.buildSections(linked, context).find(
-      (section) => section.key === "projects",
-    )?.rows;
-    const row = rows?.find((item) => item.actions.some((action) => action.kind === "work-scope"));
-    expect(row?.actions.find((action) => action.kind === "work-scope")).toEqual({
+    const activeLink = (account: SharedContextAccountData) => {
+      const row = buildPage(account, context, "plans").projects.rows[0]?.links[0];
+      if (row?.state !== "active") throw new Error("The active link row is missing");
+      return row;
+    };
+    expect(activeLink(linked).workScope.choose.intent).toEqual({
       kind: "work-scope",
       label: "Choose work scope",
       link,
@@ -226,26 +270,21 @@ describe("shared context account controls", () => {
       },
     });
     const offPage = { ...linked, overview: selectedOverview, records: [] };
-    const offPageRows = Panel.buildSections(offPage, context).find(
-      (section) => section.key === "projects",
-    )?.rows;
-    const offPageRow = offPageRows?.find((item) =>
-      item.actions.some((action) => action.kind === "work-scope"),
-    );
-    expect(offPageRow?.detail).toBe("Capture off\nSelected task");
-    expect(
-      offPageRow?.actions.find((action) => action.label === "Clear work selection"),
-    ).toMatchObject({
+    const offPageRow = activeLink(offPage);
+    expect(offPageRow.status.label).toBe("Capture off");
+    expect(offPageRow.workScope.label).toBe("Work scope: selected task");
+    expect(offPageRow.workScope.clear?.intent).toMatchObject({
       kind: "control",
+      label: "Clear work selection",
       command: { _tag: "set-work-scope", expectedGeneration: 2, workScopeId: null },
     });
-    const visibleRows = Panel.buildSections({ ...offPage, records: snapshots }, context).find(
-      (section) => section.key === "projects",
-    )?.rows;
-    expect(
-      visibleRows?.find((item) => item.actions.some((action) => action.kind === "work-scope"))
-        ?.detail,
-    ).toBe("Capture off\nSelected work: work-b");
+    expect(activeLink(linked).workScope).toMatchObject({
+      label: "Work scope: automatic exact-branch matching",
+      clear: null,
+    });
+    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe(
+      "Work scope: work-b",
+    );
     const action = {
       kind: "work-scope",
       label: "Choose work scope",
