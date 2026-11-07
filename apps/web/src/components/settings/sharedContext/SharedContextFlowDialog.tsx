@@ -359,8 +359,8 @@ function ScanStep({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{SharedContextPage.LABELS.reviewImport(root.originLabel)}</DialogTitle>
-        <DialogDescription>{SharedContextPage.LABELS.reviewImportDetail}</DialogDescription>
+        <DialogTitle>{SharedContextPage.LABELS.importReview.title(root.originLabel)}</DialogTitle>
+        <DialogDescription>{SharedContextPage.LABELS.importReview.detail}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <SharedContextImportReview

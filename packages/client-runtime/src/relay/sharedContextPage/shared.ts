@@ -5,9 +5,12 @@ import type {
   RecordScope,
   SharedProjectId,
 } from "@cocode/contracts/sharedContext";
+import type { SharedContextPreviewEntry } from "@cocode/contracts/sharedContextRpc";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
+import type { ImportPreview } from "../sharedContextLocal.ts";
 import {
   json,
+  mib,
   recordScopeName,
   type PanelAction,
   type PanelContext,
@@ -37,8 +40,18 @@ const isSectionKey = (value: string): value is SectionKey => value in SECTION_TI
 export const SECTION_ORDER: ReadonlyArray<SectionKey> =
   Object.keys(SECTION_TITLES).filter(isSectionKey);
 
+type SkippedOutcome = Exclude<ImportPreview["outcomes"][number]["kind"], "artifact">;
+
+const SKIPPED_OUTCOMES = {
+  limit: "Scan limit reached",
+  unreadable: "Could not read",
+  unsupported: "Unsupported format",
+  excluded: "Excluded",
+} satisfies Record<SkippedOutcome, string>;
+
 export const LABELS = {
   page: SHARED_CONTEXT,
+  manage: "Manage shared context",
   signIn: "Sign in",
   refresh: "Refresh shared context",
   checked: (time: string) => `Checked ${time}`,
@@ -49,9 +62,40 @@ export const LABELS = {
   pageOf: (page: number, pages: number) => `${page} / ${pages}`,
   search: "Search threads and scheduled tasks",
   clearSearch: "Clear search",
-  reviewImport: (folder: string) => `Review import · ${folder}`,
-  reviewImportDetail:
-    "Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions.",
+  importReview: {
+    title: (folder: string) => `Review import · ${folder}`,
+    detail:
+      "Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions.",
+    chooseProject: "Choose a linked project",
+    noProject: "Link a project in this environment before importing.",
+    build: "Build preview",
+    scanFailed: "This folder could not be reviewed. Check the environment and its settings access.",
+    unavailable: "Review is unavailable. Check the account, project link and folder approval.",
+    readFailed: "Reviewed content could not be loaded. Try again.",
+    volume: (preview: ImportPreview) =>
+      `${preview.volume.contentFilesRead} files read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
+    omitted: (preview: ImportPreview) =>
+      `${preview.omittedEntries} preview entries and ${preview.omittedOutcomes} outcomes could not fit. Use a smaller folder for a fuller review.`,
+    skipped: (path: string, kind: SkippedOutcome) => `${path}: ${SKIPPED_OUTCOMES[kind]}`,
+    previousOutcomes: "Previous outcomes",
+    nextOutcomes: "Next outcomes",
+    select: (path: string) => `Select ${path}`,
+    entry: (entry: SharedContextPreviewEntry) =>
+      `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${entry.masking.length} masked ranges`,
+    readText: "Read reviewed text",
+    firstItem: "First source item",
+    lastItem: "Last source item",
+    previousRanges: "Previous ranges",
+    nextRanges: "Next ranges",
+    previousFiles: "Previous files",
+    nextFiles: "Next files",
+    scanNext: "Scan next batch",
+    reviewedText: (path: string) => `Reviewed text · ${path}`,
+    reviewedTextName: "Immutable reviewed import text",
+    previousText: "Previous text",
+    nextText: "Next text",
+    approve: "Approve selected import",
+  },
 } as const;
 
 export const LIMIT_PROMISE =

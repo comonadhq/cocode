@@ -30,7 +30,11 @@ export function SharedContextDestinationControl(props: {
           description={state.kind === "failed" || state.kind === "signed-out" ? state.detail : null}
         />
       )}
-      <SettingsRow icon="brain" label="Shared context" target="SettingsSharedContext" />
+      <SettingsRow
+        icon="brain"
+        label={SharedContextPage.LABELS.manage}
+        target="SettingsSharedContext"
+      />
     </>
   );
 }

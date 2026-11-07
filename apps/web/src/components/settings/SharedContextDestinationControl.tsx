@@ -23,7 +23,7 @@ function PageLink() {
       to="/settings/shared-context"
       className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
     >
-      Manage shared context
+      {SharedContextPage.LABELS.manage}
     </Link>
   );
 }

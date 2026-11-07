@@ -20,6 +20,8 @@ import { Notice } from "../../components/ui/Notice";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { SettingsSection } from "./components/SettingsSection";
 
+const TEXT = SharedContextPage.LABELS.importReview;
+
 export function SharedContextImportReview({
   session,
   root,
@@ -74,13 +76,11 @@ export function SharedContextImportReview({
     if (!isCurrent() || version !== requestVersion.current) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      setMessage(
-        "This folder could not be reviewed. Check the environment and its settings access.",
-      );
+      setMessage(TEXT.scanFailed);
       return;
     }
     if (result.value.kind === "unavailable") {
-      setMessage("Review is unavailable. Check the account, project link and folder approval.");
+      setMessage(TEXT.unavailable);
       return;
     }
     setPreview(result.value);
@@ -108,7 +108,7 @@ export function SharedContextImportReview({
     if (!isCurrent()) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      setMessage("Reviewed content could not be loaded. Try again.");
+      setMessage(TEXT.readFailed);
       return;
     }
     const checked = SharedContextLocal.checkedText(entry, result.value, offset);
@@ -171,10 +171,7 @@ export function SharedContextImportReview({
     if (result.queued) setSelected({});
   }
   return (
-    <SettingsSection
-      title={SharedContextPage.LABELS.reviewImport(root.originLabel)}
-      footer={SharedContextPage.LABELS.reviewImportDetail}
-    >
+    <SettingsSection title={TEXT.title(root.originLabel)} footer={TEXT.detail}>
       <View className="gap-4 p-4">
         {message === null ? null : <Notice message={message} />}
         {targets.map((item) => (
@@ -192,51 +189,35 @@ export function SharedContextImportReview({
             }}
           />
         ))}
-        {targets.length === 0 ? (
-          <AppText>Link a project in this environment before importing.</AppText>
-        ) : null}
+        {targets.length === 0 ? <AppText>{TEXT.noProject}</AppText> : null}
         <Button
-          label="Build preview"
+          label={TEXT.build}
           disabled={busy || target === undefined || !canScan}
           onPress={() => void discover()}
         />
         {preview !== null ? (
           <>
-            <AppText>
-              {preview.volume.contentFilesRead} files read for review ·{" "}
-              {(preview.volume.reviewedBytes / 1_048_576).toFixed(1)} MiB ·{" "}
-              {preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}
-            </AppText>
+            <AppText>{TEXT.volume(preview)}</AppText>
             {preview.omittedEntries > 0 || preview.omittedOutcomes > 0 ? (
-              <AppText>
-                {preview.omittedEntries} preview entries and {preview.omittedOutcomes} outcomes
-                could not fit. Use a smaller folder for a fuller review.
-              </AppText>
+              <AppText>{TEXT.omitted(preview)}</AppText>
             ) : null}
             {preview.outcomes
               .filter((outcome) => outcome.kind !== "artifact")
               .slice(outcomePage * 20, (outcomePage + 1) * 20)
               .map((outcome) => (
                 <AppText key={`${outcome.kind}-${outcome.relativePath}`} textRole="footnote">
-                  {outcome.relativePath}:{" "}
-                  {outcome.kind === "limit"
-                    ? "Scan limit reached"
-                    : outcome.kind === "unreadable"
-                      ? "Could not read"
-                      : outcome.kind === "unsupported"
-                        ? "Unsupported format"
-                        : "Excluded"}
+                  {TEXT.skipped(outcome.relativePath, outcome.kind)}
                 </AppText>
               ))}
             {preview.outcomes.filter((outcome) => outcome.kind !== "artifact").length > 20 ? (
               <View className="flex-row gap-2">
                 <Button
-                  label="Previous outcomes"
+                  label={TEXT.previousOutcomes}
                   disabled={busy || outcomePage === 0}
                   onPress={() => setOutcomePage(outcomePage - 1)}
                 />
                 <Button
-                  label="Next outcomes"
+                  label={TEXT.nextOutcomes}
                   disabled={
                     busy ||
                     (outcomePage + 1) * 20 >=
@@ -250,14 +231,14 @@ export function SharedContextImportReview({
               <View key={entry.artifact.artifactKey} className="gap-3 border-t border-border pt-3">
                 <SelectionRow
                   title={entry.artifact.relativePath}
-                  subtitle={`${entry.sourceKind.replaceAll("-", " ")} source · ${entry.masking.length} masked ranges`}
+                  subtitle={TEXT.entry(entry)}
                   role="checkbox"
                   selected={selected[entry.artifact.artifactKey] !== undefined}
                   disabled={busy || entry.sourceKind === "unsupported" || entry.ranges.length === 0}
                   onPress={() => toggle(entry)}
                 />
                 <Button
-                  label="Read reviewed text"
+                  label={TEXT.readText}
                   disabled={busy || !canRead}
                   onPress={() =>
                     setContent({
@@ -279,9 +260,9 @@ export function SharedContextImportReview({
                       key={`${entry.artifact.artifactKey}-${entry.ranges[(rangePages[entry.artifact.artifactKey] ?? 0) * 8 + index]?.first}`}
                       className="gap-2"
                     >
-                      <AppText textRole="footnote">First source item</AppText>
+                      <AppText textRole="footnote">{TEXT.firstItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel="First source item"
+                        accessibilityLabel={TEXT.firstItem}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.first) ? String(item.first) : ""}
                         editable={!busy}
@@ -294,9 +275,9 @@ export function SharedContextImportReview({
                           )
                         }
                       />
-                      <AppText textRole="footnote">Last source item</AppText>
+                      <AppText textRole="footnote">{TEXT.lastItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel="Last source item"
+                        accessibilityLabel={TEXT.lastItem}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.last) ? String(item.last) : ""}
                         editable={!busy}
@@ -314,7 +295,7 @@ export function SharedContextImportReview({
                 {(selected[entry.artifact.artifactKey]?.length ?? 0) > 8 ? (
                   <View className="flex-row flex-wrap gap-2">
                     <Button
-                      label="Previous ranges"
+                      label={TEXT.previousRanges}
                       disabled={busy || (rangePages[entry.artifact.artifactKey] ?? 0) === 0}
                       onPress={() =>
                         setRangePages((current) => ({
@@ -325,7 +306,7 @@ export function SharedContextImportReview({
                       }
                     />
                     <Button
-                      label="Next ranges"
+                      label={TEXT.nextRanges}
                       disabled={
                         busy ||
                         ((rangePages[entry.artifact.artifactKey] ?? 0) + 1) * 8 >=
@@ -345,18 +326,18 @@ export function SharedContextImportReview({
             ))}
             <View className="flex-row flex-wrap gap-2">
               <Button
-                label="Previous files"
+                label={TEXT.previousFiles}
                 disabled={busy || page === 0}
                 onPress={() => setPage(page - 1)}
               />
               <Button
-                label="Next files"
+                label={TEXT.nextFiles}
                 disabled={busy || (page + 1) * 10 >= preview.entries.length}
                 onPress={() => setPage(page + 1)}
               />
               {preview.continuation !== null ? (
                 <Button
-                  label="Scan next batch"
+                  label={TEXT.scanNext}
                   disabled={busy}
                   onPress={() => void discover(preview.continuation ?? undefined)}
                 />
@@ -365,12 +346,12 @@ export function SharedContextImportReview({
             {content !== null ? (
               <View className="gap-3">
                 <AppText className="font-cocode-medium">
-                  Reviewed text · {content.entry.artifact.relativePath}
+                  {TEXT.reviewedText(content.entry.artifact.relativePath)}
                 </AppText>
                 <AppText selectable>{content.text}</AppText>
                 <View className="flex-row flex-wrap gap-2">
                   <Button
-                    label="Previous text"
+                    label={TEXT.previousText}
                     disabled={busy || content.previous.length === 0}
                     onPress={() => {
                       const previous = content.previous.at(-1);
@@ -379,7 +360,7 @@ export function SharedContextImportReview({
                     }}
                   />
                   <Button
-                    label="Next text"
+                    label={TEXT.nextText}
                     disabled={busy || content.next === null}
                     onPress={() => {
                       if (content.next !== null)
@@ -393,7 +374,7 @@ export function SharedContextImportReview({
               </View>
             ) : null}
             <Button
-              label="Approve selected import"
+              label={TEXT.approve}
               tone="primary"
               disabled={busy || !canQueue || Object.keys(selected).length === 0}
               onPress={() => void approve()}
