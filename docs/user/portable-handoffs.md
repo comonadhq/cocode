@@ -115,7 +115,10 @@ Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its shared-context delivery.
 Archiving a local thread or deleting a local thread or project keeps its cloud history.
-To remove cloud source history and dependent records, use **Delete** on a record, **Delete project history** on a shared project, or **Delete account archive** under **History and deletion**.
+**Delete project history** on a shared project removes its source history and records.
+**Delete account archive** under **History and deletion** removes all source history and records.
+**Delete** on a record removes that record and the captured copies of it that agents received. Its evidence stays in the archive.
 Each deletion shows a preview of what it removes before you confirm.
-Forgetting a memory also suppresses its supporting evidence until you undo that under **History and deletion**.
+**Forget** on a memory excludes the memory and its evidence from automatic use in briefs and day dream.
+Undo that under **History and deletion**.
 Content already sent to a provider remains in that provider conversation.
