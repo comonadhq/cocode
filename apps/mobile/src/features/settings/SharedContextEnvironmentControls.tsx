@@ -5,12 +5,8 @@ import {
   type ManagedRelaySession,
   type SharedContextPanel,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
 import type { ProviderRootGrant, UnitRange } from "@cocode/contracts/sharedContext";
-import type {
-  SharedContextPreviewEntry,
-  SharedContextStatusResult,
-} from "@cocode/contracts/sharedContextRpc";
+import type { SharedContextPreviewEntry } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -19,156 +15,20 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Notice } from "../../components/ui/Notice";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { SettingsSection } from "./components/SettingsSection";
-
-const projectKey = (project: SharedContextPanel.PanelContext["projects"][number]) =>
-  JSON.stringify([project.environmentId, project.localProjectId]);
-
-export function SharedContextEnvironmentStatus({
-  session,
-  context,
-  onStatus,
-}: {
-  readonly session: ManagedRelaySession;
-  readonly context: SharedContextPanel.PanelContext;
-  readonly onStatus: (environmentId: EnvironmentId, status: SharedContextStatusResult) => void;
-}) {
-  const check = useAtomCommand(sharedContextLocal.status, { reportFailure: false });
-  const remove = useAtomCommand(sharedContextLocal.removeHeld, { reportFailure: false });
-  const [selected, setSelected] = useState(
-    context.projects[0] === undefined ? "" : projectKey(context.projects[0]),
-  );
-  const [status, setStatus] = useState<SharedContextStatusResult | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const project = context.projects.find((item) => projectKey(item) === selected);
-  const canCheck = useAtomValue(
-    sharedContextLocal.status.permissionAtom(project?.environmentId ?? null),
-  );
-  const canRemove = useAtomValue(
-    sharedContextLocal.removeHeld.permissionAtom(project?.environmentId ?? null),
-  );
-  const isCurrent = () => appAtomRegistry.get(managedRelaySessionAtom) === session;
-  async function refresh() {
-    if (project === undefined || !isCurrent()) return;
-    setBusy(true);
-    setMessage(null);
-    const result = await check({
-      environmentId: project.environmentId,
-      input: { projectId: project.localProjectId },
-    });
-    if (!isCurrent()) return;
-    setBusy(false);
-    if (result._tag === "Failure") {
-      setMessage(
-        "This connection cannot check shared context. Connect with settings access or update the environment.",
-      );
-      return;
-    }
-    if (result.value.projectId !== project.localProjectId) {
-      setMessage("The project changed. Choose it again.");
-      return;
-    }
-    setStatus(result.value);
-    onStatus(project.environmentId, result.value);
-  }
-  async function clear() {
-    if (project === undefined || status?.availability.kind !== "held" || !isCurrent()) return;
-    setBusy(true);
-    const result = await remove({
-      environmentId: project.environmentId,
-      input: { accountId: status.availability.accountId },
-    });
-    if (!isCurrent()) return;
-    setBusy(false);
-    setConfirmClear(false);
-    if (result._tag === "Failure")
-      setMessage("The held local data could not be cleared. Try again.");
-    else {
-      setMessage("Held local data cleared. Cloud history stays unchanged.");
-      await refresh();
-    }
-  }
-  return (
-    <SettingsSection
-      title="Environment sharing status"
-      footer="Account controls stay available offline. Connect an environment to review imports and local upload state."
-    >
-      <View className="gap-3 p-4">
-        {context.projects.map((item) => (
-          <SelectionRow
-            key={projectKey(item)}
-            title={item.name}
-            subtitle={
-              context.environments.find(
-                (environment) => environment.environmentId === item.environmentId,
-              )?.name ?? "Environment"
-            }
-            selected={projectKey(item) === selected}
-            disabled={busy}
-            onPress={() => {
-              setSelected(projectKey(item));
-              setStatus(null);
-              setConfirmClear(false);
-            }}
-          />
-        ))}
-        <Button
-          label="Check environment"
-          disabled={busy || project === undefined || !canCheck}
-          onPress={() => void refresh()}
-        />
-        {status !== null ? <AppText>{SharedContextLocal.statusText(status)}</AppText> : null}
-        {message !== null ? <AppText accessibilityRole="alert">{message}</AppText> : null}
-        {status?.availability.kind === "held" ? (
-          <View className="gap-3">
-            {confirmClear ? (
-              <>
-                <AppText>
-                  Clear held local shared data? Pending uploads will be discarded. Cloud history
-                  stays.
-                </AppText>
-                <Button
-                  label="Clear held local data"
-                  tone="danger"
-                  disabled={busy || !canRemove}
-                  onPress={() => void clear()}
-                />
-                <Button
-                  label="Cancel"
-                  tone="text"
-                  disabled={busy}
-                  onPress={() => setConfirmClear(false)}
-                />
-              </>
-            ) : (
-              <Button
-                label="Clear held local data"
-                disabled={busy || !canRemove}
-                onPress={() => setConfirmClear(true)}
-              />
-            )}
-          </View>
-        ) : null}
-      </View>
-    </SettingsSection>
-  );
-}
 
 export function SharedContextImportReview({
   session,
   root,
   context,
   links,
-  onMessage,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
   readonly context: SharedContextPanel.PanelContext;
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
-  readonly onMessage: (message: string) => void;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -181,6 +41,7 @@ export function SharedContextImportReview({
   const [preview, setPreview] = useState<SharedContextLocal.ImportPreview | null>(null);
   const [selected, setSelected] = useState<Readonly<Record<string, ReadonlyArray<UnitRange>>>>({});
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [outcomePage, setOutcomePage] = useState(0);
   const [rangePages, setRangePages] = useState<Readonly<Record<string, number>>>({});
@@ -200,7 +61,7 @@ export function SharedContextImportReview({
     if (target === undefined || !isCurrent()) return;
     const version = ++requestVersion.current;
     setBusy(true);
-    onMessage("");
+    setMessage(null);
     const result = await scan({
       environmentId: root.environmentId,
       input: {
@@ -212,13 +73,13 @@ export function SharedContextImportReview({
     if (!isCurrent() || version !== requestVersion.current) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      onMessage(
+      setMessage(
         "This folder could not be reviewed. Check the environment and its settings access.",
       );
       return;
     }
     if (result.value.kind === "unavailable") {
-      onMessage("Review is unavailable. Check the account, project link and folder approval.");
+      setMessage("Review is unavailable. Check the account, project link and folder approval.");
       return;
     }
     setPreview(result.value);
@@ -246,12 +107,12 @@ export function SharedContextImportReview({
     if (!isCurrent()) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      onMessage("Reviewed content could not be loaded. Try again.");
+      setMessage("Reviewed content could not be loaded. Try again.");
       return;
     }
     const checked = SharedContextLocal.checkedText(entry, result.value, offset);
     if (Result.isFailure(checked)) {
-      onMessage(checked.failure.message);
+      setMessage(checked.failure.message);
       return;
     }
     setContent({
@@ -305,7 +166,7 @@ export function SharedContextImportReview({
     );
     if (!isCurrent()) return;
     setBusy(false);
-    onMessage(result.message);
+    setMessage(result.message);
     if (result.queued) setSelected({});
   }
   return (
@@ -314,6 +175,7 @@ export function SharedContextImportReview({
       footer="Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions."
     >
       <View className="gap-4 p-4">
+        {message === null ? null : <Notice message={message} />}
         {targets.map((item) => (
           <SelectionRow
             key={item.localProjectId}

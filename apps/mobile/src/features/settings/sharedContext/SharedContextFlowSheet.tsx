@@ -1,0 +1,248 @@
+import {
+  SharedContextPanel,
+  type ManagedRelaySession,
+  type SharedContextFlow,
+} from "@cocode/client-runtime/relay";
+import { useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppText, AppTextInput } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
+import { Notice } from "../../../components/ui/Notice";
+import { Sheet } from "../../../components/ui/Sheet";
+import { SettingsSection } from "../components/SettingsSection";
+import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
+
+type Step = SharedContextFlow.Step;
+
+interface FlowHost {
+  readonly state: SharedContextFlow.FlowState;
+  readonly flow: SharedContextFlow.Flow;
+  readonly data: SharedContextFlow.FlowData;
+  readonly session: ManagedRelaySession;
+  readonly context: SharedContextPanel.PanelContext;
+}
+
+export function SharedContextFlowSheet(props: FlowHost) {
+  return props.state.step === null ? null : <FlowSheet step={props.state.step} {...props} />;
+}
+
+export function SharedContextFlowNotice(props: {
+  readonly state: SharedContextFlow.FlowState;
+  readonly flow: SharedContextFlow.Flow;
+  readonly inset?: boolean;
+}) {
+  const notice = props.state.notice;
+  return props.state.step !== null || notice === null ? null : (
+    <View className={props.inset ? "px-4 pb-3" : undefined}>
+      <Notice
+        message={notice.text}
+        tone={notice.tone === "error" ? "danger" : "default"}
+        onDismiss={props.flow.close}
+      />
+    </View>
+  );
+}
+
+function FlowSheet(props: FlowHost & { readonly step: Step }) {
+  const insets = useSafeAreaInsets();
+  const { step, state, flow } = props;
+  const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, props.data);
+  return (
+    <Sheet title={stepTitle(step)} onClose={flow.close} dismissDisabled={state.pending}>
+      <ScrollView
+        className="flex-1 bg-sheet-solid"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-5 p-5"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {state.notice === null ? null : (
+          <Notice
+            message={state.notice.text}
+            tone={state.notice.tone === "error" ? "danger" : "default"}
+          />
+        )}
+        <StepBody {...props} run={run} />
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function stepTitle(step: Step): string {
+  switch (step.kind) {
+    case "form":
+      return step.form.title;
+    case "confirm":
+    case "review":
+      return step.title;
+    case "scan":
+      return step.root.originLabel;
+    default: {
+      const unhandled: never = step;
+      return unhandled;
+    }
+  }
+}
+
+function StepBody(
+  props: FlowHost & {
+    readonly step: Step;
+    readonly run: (intent: SharedContextFlow.Intent) => void;
+  },
+) {
+  const { step, state } = props;
+  switch (step.kind) {
+    case "form":
+      return (
+        <FlowForm
+          key={step.form.key ?? step.form.title}
+          form={step.form}
+          more={step.more}
+          pending={state.pending}
+          onSubmit={(values) => void props.flow.submit(values)}
+          onMore={props.run}
+        />
+      );
+    case "confirm":
+      return (
+        <View className="gap-5">
+          <AppText selectable textRole="body" className="text-foreground">
+            {step.text}
+          </AppText>
+          <Button
+            label={step.confirm.label}
+            tone={step.destructive ? "danger" : "primary"}
+            loading={state.pending}
+            fullWidth
+            onPress={() => props.run(step.confirm)}
+          />
+        </View>
+      );
+    case "review":
+      return (
+        <View className="gap-5">
+          <PagedText key={step.text} text={step.text} />
+          {step.confirm === null ? null : (
+            <Button
+              label={step.confirm.label}
+              tone={step.destructive ? "danger" : "primary"}
+              loading={state.pending}
+              fullWidth
+              onPress={() => {
+                if (step.confirm !== null) props.run(step.confirm);
+              }}
+            />
+          )}
+        </View>
+      );
+    case "scan":
+      return props.data === null ? null : (
+        <SharedContextImportReview
+          session={props.session}
+          root={step.root}
+          context={props.context}
+          links={props.data.overview.links}
+        />
+      );
+    default: {
+      const unhandled: never = step;
+      return unhandled;
+    }
+  }
+}
+
+function FlowForm(props: {
+  readonly form: SharedContextPanel.PanelForm;
+  readonly more: SharedContextPanel.PanelAction | null;
+  readonly pending: boolean;
+  readonly onSubmit: (values: Readonly<Record<string, string>>) => void;
+  readonly onMore: (intent: SharedContextPanel.PanelAction) => void;
+}) {
+  const [values, setValues] = useState(() => SharedContextPanel.initialValues(props.form));
+  const change = (name: string, value: string) =>
+    setValues((current) => ({ ...current, [name]: value }));
+  return (
+    <View className="gap-5">
+      <AppText textRole="footnote" className="text-foreground-muted">
+        {props.form.description}
+      </AppText>
+      {props.form.fields.map((field) =>
+        field.kind === "choice" ? (
+          <SettingsSection key={field.name} title={field.label}>
+            {(field.choices ?? []).map((option, index) => (
+              <ListChoiceRow
+                key={option.value}
+                label={option.label}
+                selected={values[field.name] === option.value}
+                separated={index > 0}
+                disabled={props.pending}
+                onPress={() => change(field.name, option.value)}
+              />
+            ))}
+          </SettingsSection>
+        ) : (
+          <View key={field.name} className="gap-2">
+            <AppText textRole="footnote" className="px-2 font-cocode-medium text-foreground-muted">
+              {field.label}
+            </AppText>
+            <AppTextInput
+              accessibilityLabel={field.label}
+              value={values[field.name] ?? ""}
+              onChangeText={(value) => change(field.name, value)}
+              editable={!props.pending}
+              multiline={field.kind === "multiline"}
+              keyboardType={field.kind === "number" ? "decimal-pad" : "default"}
+              autoCapitalize={field.kind === "multiline" ? "sentences" : "none"}
+              autoCorrect={field.kind === "multiline"}
+            />
+          </View>
+        ),
+      )}
+      <Button
+        label={props.form.submitLabel}
+        tone="primary"
+        loading={props.pending}
+        fullWidth
+        onPress={() => props.onSubmit(values)}
+      />
+      {props.more === null ? null : (
+        <Button
+          label={props.more.label}
+          disabled={props.pending}
+          fullWidth
+          onPress={() => {
+            if (props.more !== null) props.onMore(props.more);
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+function PagedText({ text }: { readonly text: string }) {
+  const [page, setPage] = useState(0);
+  const pages = SharedContextPanel.reviewTextPages(text);
+  return (
+    <View className="gap-3">
+      <AppText selectable textRole="body" className="text-foreground">
+        {pages[page] ?? ""}
+      </AppText>
+      {pages.length > 1 ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button label="Previous" disabled={page === 0} onPress={() => setPage(page - 1)} />
+          <AppText textRole="footnote" className="text-foreground-muted">
+            Page {page + 1} of {pages.length}
+          </AppText>
+          <Button
+            label="Next"
+            disabled={page + 1 >= pages.length}
+            onPress={() => setPage(page + 1)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}

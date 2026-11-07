@@ -1,23 +1,37 @@
 import { useAtomValue } from "@effect/atom-react";
+import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
-import { SharedContextPanel, type SharedContextAccount } from "@cocode/client-runtime/relay";
-import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import { useState } from "react";
-import { View } from "react-native";
+
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { sharedContextAccount } from "../cloud/sharedContextState";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { AppText } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
+import { SettingsRow } from "./components/SettingsRow";
+import {
+  SharedContextFlowNotice,
+  SharedContextFlowSheet,
+} from "./sharedContext/SharedContextFlowSheet";
+import { DetailRow, ToggleSwitch } from "./sharedContext/SharedContextRows";
+import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
+import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
 export function SharedContextDestinationControl(props: {
   readonly target: ExposureTarget;
   readonly label: string;
 }) {
   const view = useAtomValue(sharedContextAccount.viewAtom);
-  return view.kind === "ready" ? (
-    <Destination key={view.sessionKey} {...props} view={view} />
-  ) : (
-    <AppText>Manage shared context in Settings to enable account sharing.</AppText>
+  const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
+  return (
+    <>
+      {view.kind === "ready" ? (
+        <Destination key={view.sessionKey} {...props} view={view} />
+      ) : (
+        <DetailRow
+          live
+          title={state.title}
+          description={state.kind === "failed" || state.kind === "signed-out" ? state.detail : null}
+        />
+      )}
+      <SettingsRow icon="brain" label="Shared context" target="SettingsSharedContext" />
+    </>
   );
 }
 
@@ -30,50 +44,43 @@ function Destination({
   readonly label: string;
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
-  const submit = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
-  const [confirm, setConfirm] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const enabled = view.data.overview.controls.exposures.some(
-    (exposure) =>
-      SharedContextPanel.exposureKey(exposure.target) === SharedContextPanel.exposureKey(target) &&
-      exposure.enabled,
-  );
-  async function save() {
-    const result = await submit({
-      session: view.session,
-      command: { _tag: "set-exposure", target, enabled: !enabled },
-    });
-    setConfirm(false);
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      setMessage(
-        error instanceof Error ? error.message : "Shared context could not be changed. Try again.",
-      );
-    } else setMessage(SharedContextPanel.receiptMessage(result.value));
-  }
+  const { flow, state } = useSharedContextFlow(view.session);
+  const environments = useSharedContextEnvironments([]);
+  const row = SharedContextPage.chooseDestinations({
+    candidates: [{ target, title: label }],
+    environments: environments.page,
+    exposures: view.data.overview.controls.exposures,
+    query: "",
+    cap: 1,
+  }).groups[0]?.options[0];
+  if (row === undefined) return null;
   return (
-    <View className="gap-3 p-4">
-      <AppText>
-        Shared context is {enabled ? "on" : "off"} for {label}.
-      </AppText>
-      {confirm ? (
-        <>
-          <AppText>Allow this destination to receive eligible shared context?</AppText>
-          <Button
-            label="Allow shared context"
-            disabled={view.pending || view.refreshing}
-            onPress={() => void save()}
+    <>
+      <DetailRow
+        live
+        title={row.status.label}
+        notes={[row.environment]}
+        accessory={
+          <ToggleSwitch
+            toggle={row.sharing}
+            disabled={view.pending || view.refreshing || state.pending}
+            onIntent={(intent) => void flow.run(intent, view.data)}
           />
-          <Button label="Cancel" tone="text" onPress={() => setConfirm(false)} />
-        </>
-      ) : (
-        <Button
-          label={enabled ? "Turn sharing off" : "Allow shared context"}
-          disabled={view.pending || view.refreshing}
-          onPress={() => (enabled ? void save() : setConfirm(true))}
-        />
-      )}
-      {message === null ? null : <AppText accessibilityRole="alert">{message}</AppText>}
-    </View>
+        }
+      />
+      <SharedContextFlowNotice state={state} flow={flow} inset />
+      <SharedContextFlowSheet
+        state={state}
+        flow={flow}
+        data={view.data}
+        session={view.session}
+        context={{
+          environments: environments.page,
+          projects: environments.projects,
+          exposures: [],
+          offers: [],
+        }}
+      />
+    </>
   );
 }
