@@ -352,6 +352,8 @@ describe("shared context page model", () => {
         previewDigest: "a".repeat(64),
       },
       query: { _tag: "deletion-preview", scope: { _tag: "account-archive" } },
+      description:
+        "Delete shared history: Account archive. Review the current deletion scope and affected records before you approve.",
     },
     {
       kind: "forget-memory",
@@ -361,6 +363,8 @@ describe("shared context page model", () => {
         previewDigest: "a".repeat(64),
       },
       query: { _tag: "forget-preview", record: { recordId: "memory-a", revision: 1 } },
+      description:
+        "Forget a memory. Review the memory and what else it affects before you approve.",
     },
     {
       kind: "decide-proposal",
@@ -368,22 +372,25 @@ describe("shared context page model", () => {
         _tag: "decide-proposal",
         proposal: { recordId: "proposal-a", revision: 1 },
         sharedProjectId: "project-a",
-        decision: "accept",
+        decision: "reject",
       },
       query: { _tag: "record", recordId: "proposal-a" },
+      description:
+        "Reject the plan proposal for CoCode. Review the current proposal before you approve.",
     },
     {
       kind: "resolve-review",
       command: {
         _tag: "resolve-review",
         reviewItem: { recordId: "review-a", revision: 1 },
-        resolution: "accept-candidate",
+        resolution: "dismiss",
       },
       query: { _tag: "record", recordId: "review-a" },
+      description: "Dismiss the suggestion. Review the current suggestion before you approve.",
     },
   ] as const)(
-    "[control:sc-req-fresh-preview] SCP-REQ-1 sends a $kind request through a fresh preview and offers no direct approval",
-    ({ command, query }) => {
+    "[control:sc-req-fresh-preview] SCP-REQ-1 sends a $kind request through a fresh preview that names the requested change and offers no direct approval",
+    ({ command, query, description }) => {
       const page = Page.buildPage(
         account({ pendingRequests: [request(command)] }),
         context(),
@@ -391,6 +398,7 @@ describe("shared context page model", () => {
       );
       const row = page.attention.requests[0];
       expect(row?.proposer).toBe("Requested by Claude in “Fix relay 1102” on MacBook Pro");
+      expect(row?.description).toBe(description);
       expect(row?.approve).toBeNull();
       expect(row?.review?.intent).toMatchObject({
         kind: "query",

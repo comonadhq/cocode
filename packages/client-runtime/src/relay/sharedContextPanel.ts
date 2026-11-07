@@ -42,6 +42,7 @@ export interface PanelForm {
   readonly fields: ReadonlyArray<PanelField>;
   readonly command: (values: Readonly<Record<string, string>>) => unknown;
 }
+export type ReviewedRequest = ControlRequest & { readonly change: string };
 export type PanelAction =
   | {
       readonly kind: "control";
@@ -57,7 +58,7 @@ export type PanelAction =
       readonly kind: "query";
       readonly label: string;
       readonly query: AccountQuery;
-      readonly request?: ControlRequest;
+      readonly request?: ReviewedRequest;
     }
   | { readonly kind: "scan"; readonly label: string; readonly root: ProviderRootGrant }
   | {
@@ -325,11 +326,12 @@ export function recordScopeName(
 export function previewResult(
   result: AccountQueryResult,
   data: SharedContextAccountData,
-  request?: ControlRequest,
+  request?: ReviewedRequest,
   subject?: SharedRecord,
 ): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
   const preview = accountPreview(result, data, subject);
   if (request === undefined) return preview;
+  const text = `Requested: ${request.change}.\n\n${preview.text}`;
   const command = request.command;
   const sameRef = (left: RecordRef, right: RecordRef) =>
     left.recordId === right.recordId && left.revision === right.revision;
@@ -366,13 +368,14 @@ export function previewResult(
   if (!current || request.state !== "pending")
     return {
       ...preview,
-      text: `${preview.text}\n\nThis request changed. Reject it or review a new request.`,
+      text: `${text}\n\nThis request changed. Reject it or review a new request.`,
       confirm: null,
     };
   return {
     ...preview,
+    text,
     confirm: control(
-      "Approve reviewed request",
+      `Approve: ${request.change}`,
       { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
       undefined,
       command._tag === "delete-scope" || command._tag === "forget-memory",

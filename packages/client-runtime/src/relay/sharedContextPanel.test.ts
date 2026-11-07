@@ -97,9 +97,15 @@ describe("shared context account controls", () => {
         digest: "a".repeat(64),
       },
     });
-    expect(Panel.previewResult(result, pending, review.request).confirm).toMatchObject({
-      kind: "control",
-      command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
+    expect(Panel.previewResult(result, pending, review.request)).toEqual({
+      title: "Delete this shared history?",
+      text: "Requested: Delete shared history: Account archive.\n\n3 source units will be removed.\n\n\nThis does not delete local provider history.",
+      confirm: {
+        kind: "control",
+        label: "Approve: Delete shared history: Account archive",
+        command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
+        destructive: true,
+      },
     });
     const changed = decodeResult({
       _tag: "deletion-preview",

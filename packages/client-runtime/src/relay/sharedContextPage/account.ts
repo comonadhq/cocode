@@ -212,33 +212,46 @@ function requestRow(
       }),
     ),
   };
-  const review = (description: string, query: AccountQuery): RequestRow => ({
+  const review = (change: string, check: string, query: AccountQuery): RequestRow => ({
     ...base,
-    description,
-    review: named(`Review: ${title}`, { kind: "query", label: "Review", query, request }),
+    description: `${change}. ${check}`,
+    review: named(`Review: ${title}`, {
+      kind: "query",
+      label: "Review",
+      query,
+      request: { ...request, change },
+    }),
     approve: null,
   });
   switch (command._tag) {
     case "delete-scope":
-      return review("Review the current deletion scope and affected records before you approve.", {
-        _tag: "deletion-preview",
-        scope: command.scope,
-      });
+      return review(
+        `Delete shared history: ${deletionScope(command.scope, names)}`,
+        "Review the current deletion scope and affected records before you approve.",
+        { _tag: "deletion-preview", scope: command.scope },
+      );
     case "forget-memory":
-      return review("Review the memory and what else it affects before you approve.", {
-        _tag: "forget-preview",
-        record: command.record,
-      });
+      return review(
+        "Forget a memory",
+        "Review the memory and what else it affects before you approve.",
+        { _tag: "forget-preview", record: command.record },
+      );
     case "decide-proposal":
       return review(
-        `Review the current plan proposal for ${names.project(command.sharedProjectId)} before you approve.`,
+        `${command.decision === "accept" ? "Accept" : "Reject"} the plan proposal for ${names.project(command.sharedProjectId)}`,
+        "Review the current proposal before you approve.",
         { _tag: "record", recordId: command.proposal.recordId },
       );
     case "resolve-review":
-      return review("Review the current suggestion before you approve.", {
-        _tag: "record",
-        recordId: command.reviewItem.recordId,
-      });
+      return review(
+        {
+          "accept-candidate": "Accept the suggestion",
+          "keep-current": "Keep the current memory",
+          dismiss: "Dismiss the suggestion",
+        }[command.resolution],
+        "Review the current suggestion before you approve.",
+        { _tag: "record", recordId: command.reviewItem.recordId },
+      );
     case "authorize-import": {
       const root = data.overview.controls.providerRoots.find(
         (item) => item.rootId === command.rootId && item.state === "active",

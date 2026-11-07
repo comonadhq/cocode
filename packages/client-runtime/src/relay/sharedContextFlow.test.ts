@@ -249,17 +249,22 @@ describe("shared context flow", () => {
     });
 
     await flow.run(
-      { kind: "query", label: "Review", query: { _tag: "forget-preview", record }, request },
+      {
+        kind: "query",
+        label: "Review",
+        query: { _tag: "forget-preview", record },
+        request: { ...request, change: "Forget a memory" },
+      },
       unloaded,
     );
 
     expect(flow.getSnapshot().step).toEqual({
       kind: "review",
       title: "Forget this memory?",
-      text: "Build the relay HTTP app once per isolate.\nApplies to: CoCode\n\n2 supporting source units will be excluded from automatic use.",
+      text: "Requested: Forget a memory.\n\nBuild the relay HTTP app once per isolate.\nApplies to: CoCode\n\n2 supporting source units will be excluded from automatic use.",
       confirm: {
         kind: "control",
-        label: "Approve reviewed request",
+        label: "Approve: Forget a memory",
         command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
         destructive: true,
       },
