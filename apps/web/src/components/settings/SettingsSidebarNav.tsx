@@ -23,6 +23,7 @@ import {
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
+  LibraryBigIcon,
   MicIcon,
   PaletteIcon,
   PlugIcon,
@@ -105,6 +106,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
+  "/settings/shared-context": LibraryBigIcon,
   "/settings/access": ShieldCheckIcon,
   "/settings/mcp": PlugIcon,
   "/settings/secrets": KeyRoundIcon,
@@ -138,14 +140,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const scopeSearch = validateSettingsScopeSearch(currentSearch);
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const navPaths = SETTINGS_NAV_GROUPS.flatMap((group) => group.paths);
-  const sharedContextActive =
-    activePath === "/settings/connections" && currentHash.replace(/^#/, "") === "shared-context";
   const sectionNavigation = useSettingsSectionNavigation(
-    sharedContextActive
-      ? "shared-context"
-      : (navPaths.find((to) => activePath === to || activePath.startsWith(`${to}/`)) ??
-          navPaths[0] ??
-          ""),
+    navPaths.find((to) => activePath === to || activePath.startsWith(`${to}/`)) ??
+      navPaths[0] ??
+      "",
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -412,9 +410,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       <SidebarMenu role="presentation">
                         {group.paths.map((to) => {
                           const Icon = SETTINGS_SECTION_ICONS[to];
-                          const isActive =
-                            !sharedContextActive &&
-                            (activePath === to || activePath.startsWith(`${to}/`));
+                          const isActive = activePath === to || activePath.startsWith(`${to}/`);
                           return (
                             <SidebarMenuItem key={to} role="presentation">
                               <SidebarMenuButton
@@ -436,33 +432,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             </SidebarMenuItem>
                           );
                         })}
-                        {group.paths.includes("/settings/connections") ? (
-                          <SidebarMenuItem role="presentation">
-                            <SidebarMenuButton
-                              data-settings-section="shared-context"
-                              role="treeitem"
-                              tabIndex={sectionNavigation.tabIndexFor("shared-context")}
-                              aria-selected={sharedContextActive}
-                              aria-current={sharedContextActive ? "page" : undefined}
-                              isActive={sharedContextActive}
-                              onClick={() => {
-                                void navigate({
-                                  to: "/settings/connections",
-                                  hash: "shared-context",
-                                  replace: true,
-                                  hashScrollIntoView: false,
-                                });
-                              }}
-                            >
-                              <MessagesSquareIcon />
-                              <span
-                                className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
-                              >
-                                Shared context
-                              </span>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        ) : null}
                       </SidebarMenu>
                     </div>
                   ))}

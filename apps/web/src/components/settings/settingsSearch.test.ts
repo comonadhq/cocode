@@ -20,6 +20,7 @@ import {
   sourceControlHostSettingsSearchId,
   type SettingsSearchItem,
 } from "./settingsSearch";
+import { SECTION_IDS } from "./sharedContext/SharedContextSections";
 
 vi.mock("~/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/env")>()),
@@ -242,6 +243,19 @@ describe("settings search targets", () => {
       expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
     }
   });
+
+  it("SCP-ENTRY-2 and SCP-ENTRY-3 open the shared context page from search under any scope", () => {
+    const result = searchSettings("day dream")[0];
+    expect({ to: result?.to, hash: result?.targetId }).toEqual({
+      to: "/settings/shared-context",
+      hash: SECTION_IDS.summary,
+    });
+    expect(getSettingsSearchTargetScope(SECTION_IDS.summary)).toEqual({
+      title: "Shared context",
+      scope: null,
+    });
+    expect(movedSettingsPath("/settings/shared-context", SECTION_IDS.summary)).toBeNull();
+  });
 });
 
 describe("auto-settlement search availability", () => {
@@ -361,12 +375,16 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/storage", "")).toBe("/settings/maintenance");
     expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/devices");
     expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/labs");
+    expect(movedSettingsPath("/settings/connections", "shared-context")).toBe(
+      "/settings/shared-context",
+    );
   });
 
   it("leaves current pages alone", () => {
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
+    expect(movedSettingsPath("/settings/connections", "")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });
 });
