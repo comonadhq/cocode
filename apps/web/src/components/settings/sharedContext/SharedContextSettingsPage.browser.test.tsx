@@ -9,6 +9,7 @@ import {
   AccountOverview,
   AccountQueryResult,
   ControlReceipt,
+  ImportGrantId,
   SharedRecord,
   SharedRecordKind,
 } from "@cocode/contracts/sharedContext";
@@ -415,5 +416,72 @@ it.each([
 
     await expect.element(button).toHaveAttribute("aria-busy", "false");
     await expect.element(button).toHaveFocus();
+  },
+);
+
+const claudeHome = {
+  rootId: "root-a",
+  environmentId: macbook,
+  kind: "claude",
+  canonicalPath: "/Users/alex/.claude",
+  originLabel: "Claude home",
+  layout: "home",
+  state: "active",
+} satisfies OverviewInput["controls"]["providerRoots"][number];
+
+it.each([
+  {
+    control: "Run now",
+    section: "shared-context-day-dream",
+    before: {
+      overview: { controls: { ...controls, routine: { ...controls.routine, enabled: true } } },
+    },
+    after: {},
+    focus: async () => {
+      await userEvent.click(page.getByRole("button", { name: "Run now" }));
+      await userEvent.click(
+        page.getByRole("dialog", { name: "Run now" }).getByRole("button", { name: "Cancel" }),
+      );
+    },
+  },
+  {
+    control: "More actions: Claude home on MacBook Pro",
+    section: "shared-context-imports",
+    before: { overview: { controls: { ...controls, providerRoots: [claudeHome] } } },
+    after: {
+      overview: { controls: { ...controls, providerRoots: [{ ...claudeHome, state: "revoked" }] } },
+    },
+    focus: async () => {
+      await userEvent.click(
+        page.getByRole("button", { name: "More actions: Claude home on MacBook Pro" }),
+      );
+      await userEvent.keyboard("{Escape}");
+    },
+  },
+  {
+    control: "First page of imports",
+    section: "shared-context-imports",
+    before: { view: { importsAfter: ImportGrantId.make("grant-b") } },
+    after: {},
+    focus: () => userEvent.click(page.getByRole("button", { name: "First page of imports" })),
+  },
+] satisfies ReadonlyArray<{
+  readonly control: string;
+  readonly section: string;
+  readonly before: Parameters<typeof readyView>[0];
+  readonly after: Parameters<typeof readyView>[0];
+  readonly focus: () => Promise<void>;
+}>)(
+  "[control:sc-flow-focus-section] SCP-FLOW-4 moves focus to the section when $control leaves",
+  async ({ control, section, before, after, focus }) => {
+    setup({ ...before, environments: [macbookAccess] });
+    await using _screen = await renderPage();
+    await focus();
+    await expect.element(page.getByRole("button", { name: control })).toHaveFocus();
+
+    show(readyView(after));
+
+    await expect.element(page.getByRole("button", { name: control })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe(section));
   },
 );

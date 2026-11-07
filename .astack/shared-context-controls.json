@@ -686,7 +686,8 @@
         "sc-flow-escape-scope",
         "sc-flow-focus-opener",
         "sc-flow-focus-saved",
-        "sc-flow-focus-busy"
+        "sc-flow-focus-busy",
+        "sc-flow-focus-section"
       ]
     },
     {

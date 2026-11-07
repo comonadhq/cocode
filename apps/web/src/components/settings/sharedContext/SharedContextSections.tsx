@@ -56,16 +56,19 @@ function Note({ children, detail }: { readonly children: ReactNode; readonly det
   );
 }
 
-function useFocusFallback(sectionId: string) {
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Moves DOM focus to the section when a focused row unmounts.
-  useEffect(
-    () => () => {
+function useSectionFallback<Control extends HTMLElement>(shown = true) {
+  const control = useRef<Control>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Moves DOM focus to the section when a focused control leaves.
+  useEffect(() => {
+    if (!shown) return;
+    const section = control.current?.closest("section") ?? null;
+    return () => {
       const focused = document.activeElement;
       if (focused !== null && focused !== document.body) return;
-      document.getElementById(sectionId)?.focus({ preventScroll: true });
-    },
-    [sectionId],
-  );
+      if (section?.isConnected) section.focus({ preventScroll: true });
+    };
+  }, [shown]);
+  return control;
 }
 
 function IntentButton({
@@ -83,8 +86,10 @@ function IntentButton({
   readonly icon?: ReactNode;
   readonly disabled?: boolean | undefined;
 }) {
+  const button = useSectionFallback<HTMLButtonElement>();
   return (
     <Button
+      ref={button}
       size="xs"
       variant={dangerous(intent) ? "destructive-outline" : variant}
       aria-label={name}
@@ -145,8 +150,8 @@ function ActionMenu({
   readonly name: string;
   readonly actions: ReadonlyArray<SharedContextPage.RowAction | null>;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
   const present = actions.filter((action) => action !== null);
+  const trigger = useSectionFallback<HTMLButtonElement>(present.length > 0);
   const safe = present.filter((action) => !dangerous(action.intent));
   const risky = present.filter((action) => dangerous(action.intent));
   if (present.length === 0) return null;
@@ -196,29 +201,35 @@ function Paging<Cursor>({
   const onPage = cursor.onPage;
   return (
     <div className="flex items-center justify-end gap-1 px-3 py-2 sm:px-4">
-      {first === null ? null : (
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-label={first.name}
-          disabled={busy}
-          onClick={() => onPage(null)}
-        >
-          {first.label}
-        </Button>
-      )}
+      {first === null ? null : <PageButton page={first} busy={busy} onPress={() => onPage(null)} />}
       {next === null ? null : (
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-label={next.name}
-          disabled={busy}
-          onClick={() => onPage(next.after)}
-        >
-          {next.label}
-        </Button>
+        <PageButton page={next} busy={busy} onPress={() => onPage(next.after)} />
       )}
     </div>
+  );
+}
+
+function PageButton({
+  page,
+  busy,
+  onPress,
+}: {
+  readonly page: { readonly label: string; readonly name: string };
+  readonly busy: boolean;
+  readonly onPress: () => void;
+}) {
+  const button = useSectionFallback<HTMLButtonElement>();
+  return (
+    <Button
+      ref={button}
+      size="xs"
+      variant="ghost-muted"
+      aria-label={page.name}
+      disabled={busy}
+      onClick={onPress}
+    >
+      {page.label}
+    </Button>
   );
 }
 
@@ -334,7 +345,6 @@ function RequestRowView({
   request,
   ...controls
 }: Controls & { readonly request: SharedContextPage.RequestRow }) {
-  useFocusFallback(SECTION_IDS.attention);
   return (
     <SettingsRow
       title={request.title}
@@ -395,7 +405,6 @@ function RecordRowView({
   row,
   ...controls
 }: Controls & { readonly row: SharedContextPage.RecordRow }) {
-  useFocusFallback(SECTION_IDS.records);
   const last = row.decisions.length - 1;
   return (
     <SettingsRow
@@ -638,8 +647,8 @@ function FolderMenu({
   busy,
   onIntent,
 }: Controls & { readonly actions: ReadonlyArray<SharedContextFlow.Intent> }) {
-  const trigger = useRef<HTMLButtonElement>(null);
   const first = actions[0];
+  const trigger = useSectionFallback<HTMLButtonElement>(first?.kind === "form");
   if (first?.kind !== "form") return null;
   return (
     <Menu>
