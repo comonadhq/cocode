@@ -215,4 +215,34 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(dialog.getByRole("heading", { name: "New task" })).toBeInTheDocument();
     await expect.element(name).toHaveValue("My draft");
   });
+
+  it.each([
+    {
+      draft: "an edited",
+      rename: "Review stale issues",
+      asked: [["Discard unsaved task changes?"]],
+      path: "/",
+    },
+    { draft: "an unchanged", rename: null, asked: [], path: "/settings/shared-context" },
+  ])(
+    "asks before Manage shared context leaves $draft task draft",
+    async ({ rename, asked, path }) => {
+      setup();
+      using confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+      const dialog = page.getByRole("dialog");
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await expect.element(name).toHaveValue("Review issues");
+      if (rename !== null) await userEvent.fill(name, rename);
+
+      await userEvent.click(dialog.getByRole("link", { name: "Manage shared context" }));
+
+      await vi.waitFor(() =>
+        expect({
+          asked: confirm.mock.calls,
+          path: screen.router?.state.location.pathname,
+        }).toEqual({ asked, path }),
+      );
+    },
+  );
 });

@@ -1,0 +1,964 @@
+import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
+import type { EnvironmentId } from "@cocode/contracts";
+import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
+import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
+
+import { Badge } from "../../ui/badge";
+import { Button } from "../../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { RefreshIcon } from "../../ui/refresh-icon";
+import { Switch } from "../../ui/switch";
+import { Toggle, ToggleGroup } from "../../ui/toggle-group";
+import { FoldedSettingsSection } from "../FoldedSettingsSection";
+import { SettingsRow, SettingsSection, scrollToSettingsTarget } from "../settingsLayout";
+
+export type OnIntent = (intent: SharedContextFlow.Intent, opener: HTMLElement | null) => void;
+
+interface Controls {
+  readonly busy: boolean;
+  readonly onIntent: OnIntent;
+}
+
+export const SECTION_IDS = {
+  summary: "shared-context",
+  attention: "shared-context-attention",
+  records: "shared-context-records",
+  projects: "shared-context-projects",
+  destinations: "shared-context-destinations",
+  imports: "shared-context-imports",
+  dayDream: "shared-context-day-dream",
+  environments: "shared-context-environments",
+  history: "shared-context-history",
+} as const;
+
+const BADGE_VARIANT = {
+  success: "success",
+  warning: "warning",
+  error: "error",
+  info: "info",
+  neutral: "outline",
+} as const satisfies Record<SharedContextPage.Tone, string>;
+
+const dangerous = (intent: SharedContextFlow.Intent) =>
+  intent.kind === "clear-held" || SharedContextPage.isDangerous(intent);
+
+function StatusBadge({ status }: { readonly status: SharedContextPage.Status }) {
+  return <Badge variant={BADGE_VARIANT[status.tone]}>{status.label}</Badge>;
+}
+
+function Note({ children, detail }: { readonly children: ReactNode; readonly detail?: ReactNode }) {
+  return (
+    <div role="status" className="space-y-1 px-3 py-3 sm:px-4">
+      <p className="text-pretty text-sm text-muted-foreground">{children}</p>
+      {detail ? <p className="text-pretty text-xs text-muted-foreground">{detail}</p> : null}
+    </div>
+  );
+}
+
+function useSectionFallback<Control extends HTMLElement>(shown = true) {
+  const control = useRef<Control>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Moves DOM focus to the section when a focused control leaves.
+  useEffect(() => {
+    if (!shown) return;
+    const section = control.current?.closest("section") ?? null;
+    return () => {
+      const focused = document.activeElement;
+      if (focused !== null && focused !== document.body) return;
+      if (section?.isConnected) section.focus({ preventScroll: true });
+    };
+  }, [shown]);
+  return control;
+}
+
+function IntentButton({
+  intent,
+  name,
+  variant = "outline",
+  icon,
+  disabled = false,
+  busy,
+  onIntent,
+}: Controls & {
+  readonly intent: SharedContextFlow.Intent;
+  readonly name?: string | undefined;
+  readonly variant?: "default" | "outline" | "ghost-muted" | undefined;
+  readonly icon?: ReactNode;
+  readonly disabled?: boolean | undefined;
+}) {
+  const button = useSectionFallback<HTMLButtonElement>();
+  return (
+    <Button
+      ref={button}
+      size="xs"
+      variant={dangerous(intent) ? "destructive-outline" : variant}
+      aria-label={name}
+      disabled={busy || disabled}
+      onClick={(event) => onIntent(intent, event.currentTarget)}
+    >
+      {icon}
+      {intent.label}
+    </Button>
+  );
+}
+
+function RowButton({
+  action,
+  variant,
+  disabled,
+  ...controls
+}: Controls & {
+  readonly action: SharedContextPage.RowAction;
+  readonly variant?: "default" | "outline" | "ghost-muted";
+  readonly disabled?: boolean;
+}) {
+  return (
+    <IntentButton
+      intent={action.intent}
+      name={action.name}
+      variant={variant}
+      disabled={disabled}
+      {...controls}
+    />
+  );
+}
+
+function ToggleSwitch({
+  toggle,
+  disabled = false,
+  busy,
+  onIntent,
+}: Controls & { readonly toggle: SharedContextPage.Toggle; readonly disabled?: boolean }) {
+  const element = useRef<HTMLElement>(null);
+  return (
+    <Switch
+      ref={element}
+      checked={toggle.checked}
+      aria-label={toggle.name}
+      disabled={busy || disabled}
+      onCheckedChange={() => onIntent(toggle.intent, element.current)}
+    />
+  );
+}
+
+function ActionMenu({
+  name,
+  actions,
+  busy,
+  onIntent,
+}: Controls & {
+  readonly name: string;
+  readonly actions: ReadonlyArray<SharedContextPage.RowAction | null>;
+}) {
+  const present = actions.filter((action) => action !== null);
+  const trigger = useSectionFallback<HTMLButtonElement>(present.length > 0);
+  const safe = present.filter((action) => !dangerous(action.intent));
+  const risky = present.filter((action) => dangerous(action.intent));
+  if (present.length === 0) return null;
+  const item = (action: SharedContextPage.RowAction) => (
+    <MenuItem
+      key={action.name}
+      aria-label={action.name}
+      variant={dangerous(action.intent) ? "destructive" : "default"}
+      onClick={() => onIntent(action.intent, trigger.current)}
+    >
+      {action.intent.label}
+    </MenuItem>
+  );
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button ref={trigger} size="icon-sm" variant="ghost" disabled={busy} aria-label={name} />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {safe.map(item)}
+        {safe.length > 0 && risky.length > 0 ? <MenuSeparator /> : null}
+        {risky.map(item)}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export interface PageCursor<Cursor> {
+  readonly onPage: (after: Cursor | null) => void;
+}
+
+function Paging<Cursor>({
+  paging,
+  busy,
+  cursor,
+}: {
+  readonly paging: SharedContextPage.Paging<Cursor> | null;
+  readonly busy: boolean;
+  readonly cursor: PageCursor<Cursor>;
+}) {
+  if (paging === null) return null;
+  const { first, next } = paging;
+  const onPage = cursor.onPage;
+  return (
+    <div className="flex items-center justify-end gap-1 px-3 py-2 sm:px-4">
+      {first === null ? null : <PageButton page={first} busy={busy} onPress={() => onPage(null)} />}
+      {next === null ? null : (
+        <PageButton page={next} busy={busy} onPress={() => onPage(next.after)} />
+      )}
+    </div>
+  );
+}
+
+function PageButton({
+  page,
+  busy,
+  onPress,
+}: {
+  readonly page: { readonly label: string; readonly name: string };
+  readonly busy: boolean;
+  readonly onPress: () => void;
+}) {
+  const button = useSectionFallback<HTMLButtonElement>();
+  return (
+    <Button
+      ref={button}
+      size="xs"
+      variant="ghost-muted"
+      aria-label={page.name}
+      disabled={busy}
+      onClick={onPress}
+    >
+      {page.label}
+    </Button>
+  );
+}
+
+function Meter({
+  name,
+  fraction,
+  tone,
+}: {
+  readonly name: string;
+  readonly fraction: number;
+  readonly tone: string;
+}) {
+  return (
+    <div
+      role="meter"
+      aria-label={name}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(fraction * 100)}
+      className="mt-2 h-1.5 w-full max-w-72 overflow-hidden rounded-full bg-input/60"
+    >
+      <div
+        className={
+          tone === "error"
+            ? "h-full bg-destructive"
+            : tone === "warning"
+              ? "h-full bg-warning"
+              : "h-full bg-primary"
+        }
+        style={{ width: `${Math.max(fraction * 100, 1)}%` }}
+      />
+    </div>
+  );
+}
+
+export function SummarySection({
+  summary,
+  checked,
+  refreshing,
+  onRefresh,
+  ...controls
+}: Controls & {
+  readonly summary: SharedContextPage.Summary;
+  readonly checked: string;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
+}) {
+  const next = summary.coverage.next;
+  return (
+    <SettingsSection
+      id={SECTION_IDS.summary}
+      title={summary.title}
+      headerAction={
+        <div className="flex items-center gap-1">
+          <span role="status" className="text-xs text-muted-foreground max-sm:sr-only">
+            {checked}
+          </span>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={SharedContextPage.LABELS.refresh}
+            aria-disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={() => {
+              if (!refreshing) onRefresh();
+            }}
+          >
+            <RefreshIcon size="xs" refreshing={refreshing} />
+          </Button>
+        </div>
+      }
+    >
+      <SettingsRow
+        title={summary.coverage.label}
+        description={summary.coverage.detail}
+        status={summary.meaning}
+        control={
+          next === null ? null : <IntentButton intent={next} variant="default" {...controls} />
+        }
+      />
+      <SettingsRow
+        title={summary.capture.title}
+        description={summary.capture.meaning}
+        control={
+          <>
+            <span className="text-xs text-muted-foreground">{summary.capture.status.label}</span>
+            <ToggleSwitch toggle={summary.capture} {...controls} />
+          </>
+        }
+      />
+      <SettingsRow
+        title={summary.usage.title}
+        description={summary.usage.detail}
+        status={
+          <>
+            <StatusBadge status={summary.usage.status} />
+            {summary.usage.fraction === null ? null : (
+              <Meter
+                name={summary.usage.name}
+                fraction={summary.usage.fraction}
+                tone={summary.usage.status.tone}
+              />
+            )}
+          </>
+        }
+        control={<IntentButton intent={summary.changeLimit} {...controls} />}
+      />
+    </SettingsSection>
+  );
+}
+
+function RequestRowView({
+  request,
+  ...controls
+}: Controls & { readonly request: SharedContextPage.RequestRow }) {
+  return (
+    <SettingsRow
+      title={request.title}
+      description={request.description}
+      status={
+        <span className="flex flex-col gap-1">
+          <span>{request.proposer}</span>
+          {request.review?.blocked ? <span>{request.review.blocked}</span> : null}
+        </span>
+      }
+      control={
+        <div className="flex flex-wrap items-center gap-1.5">
+          {request.review === null ? null : (
+            <RowButton
+              action={request.review}
+              variant="default"
+              disabled={request.review.blocked !== null}
+              {...controls}
+            />
+          )}
+          {request.approve === null ? null : (
+            <RowButton action={request.approve} variant="default" {...controls} />
+          )}
+          <RowButton action={request.reject} variant="ghost-muted" {...controls} />
+        </div>
+      }
+    />
+  );
+}
+
+export function AttentionSection({
+  attention,
+  onReview,
+  ...controls
+}: Controls & {
+  readonly attention: SharedContextPage.Attention;
+  readonly onReview: (filter: SharedContextPage.RecordFilter) => void;
+}) {
+  const review = attention.review;
+  return (
+    <SettingsSection id={SECTION_IDS.attention} title={attention.title}>
+      {attention.requests.map((request) => (
+        <RequestRowView key={request.key} request={request} {...controls} />
+      ))}
+      {review === null ? null : (
+        <SettingsRow
+          title={review.label}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                onReview(review.filter);
+                scrollToSettingsTarget(SECTION_IDS.records, { highlight: false });
+              }}
+            >
+              {review.action}
+            </Button>
+          }
+        />
+      )}
+      {attention.empty === null ? null : <Note>{attention.empty}</Note>}
+    </SettingsSection>
+  );
+}
+
+function RecordRowView({
+  row,
+  ...controls
+}: Controls & { readonly row: SharedContextPage.RecordRow }) {
+  const last = row.decisions.length - 1;
+  return (
+    <SettingsRow
+      title={
+        <span className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={BADGE_VARIANT[row.tone]}>{row.kindLabel}</Badge>
+          <span className="font-normal text-muted-foreground">{row.scopeLabel}</span>
+        </span>
+      }
+      control={<ActionMenu name={row.moreName} actions={row.more} {...controls} />}
+    >
+      <div className="space-y-2 pb-2.5">
+        <p className="whitespace-pre-line text-pretty break-words text-sm text-foreground">
+          {row.text}
+        </p>
+        <p className="text-xs text-muted-foreground">{row.provenance}</p>
+        {row.decisions.length === 0 ? null : (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {row.decisions.map((action, index) => (
+              <RowButton
+                key={action.name}
+                action={action}
+                variant={index === 0 ? "default" : index === last ? "ghost-muted" : "outline"}
+                {...controls}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </SettingsRow>
+  );
+}
+
+export function RecordsSection({
+  records,
+  selected,
+  reviewCount,
+  loading,
+  onFilter,
+  cursor,
+  ...controls
+}: Controls & {
+  readonly records: SharedContextPage.Records;
+  readonly selected: SharedContextPage.RecordFilter;
+  readonly reviewCount: number;
+  readonly loading: string;
+  readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
+  readonly cursor: PageCursor<RecordId>;
+}) {
+  const settled = selected === records.filter;
+  return (
+    <SettingsSection
+      id={SECTION_IDS.records}
+      title={records.title}
+      headerAction={
+        <IntentButton
+          intent={records.addMemory}
+          variant="ghost-muted"
+          icon={<PlusIcon className="size-3" />}
+          {...controls}
+        />
+      }
+    >
+      <div className="px-3 py-2.5 sm:px-4">
+        <ToggleGroup
+          aria-label={records.filterName}
+          value={[selected]}
+          onValueChange={(value) => {
+            const next = records.filters.find((filter) => value.includes(filter.value));
+            if (next !== undefined && next.value !== selected) onFilter(next.value);
+          }}
+        >
+          {records.filters.map((filter) => (
+            <Toggle key={filter.value} value={filter.value}>
+              {filter.label}
+              {filter.value === "review" && reviewCount > 0 ? (
+                <Badge size="sm" variant="info">
+                  {reviewCount}
+                </Badge>
+              ) : null}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
+      {!settled ? (
+        <Note>{loading}</Note>
+      ) : records.empty !== null ? (
+        <Note>{records.empty}</Note>
+      ) : (
+        records.rows.map((row) => <RecordRowView key={row.key} row={row} {...controls} />)
+      )}
+      {settled ? <Paging paging={records.paging} busy={controls.busy} cursor={cursor} /> : null}
+    </SettingsSection>
+  );
+}
+
+function LinkRowView({
+  link,
+  ...controls
+}: Controls & { readonly link: SharedContextPage.LinkRow }) {
+  const place = `${link.checkout} · ${link.environment}`;
+  if (link.state !== "active")
+    return (
+      <SettingsRow
+        className="ps-7 sm:ps-8"
+        title={place}
+        description={link.path ?? undefined}
+        status={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge status={link.status} />
+            {link.detail}
+          </span>
+        }
+      />
+    );
+  return (
+    <SettingsRow
+      className="ps-7 sm:ps-8"
+      title={place}
+      description={[link.path, link.workScope.label].filter((part) => part !== null).join(" · ")}
+      status={
+        <span className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge status={link.status} />
+          {link.detail}
+        </span>
+      }
+      control={
+        <>
+          <ToggleSwitch toggle={link.capture} {...controls} />
+          <ActionMenu
+            name={link.moreName}
+            actions={[link.workScope.choose, link.workScope.clear, link.unlink]}
+            {...controls}
+          />
+        </>
+      }
+    />
+  );
+}
+
+export function ProjectsSection({
+  projects,
+  ...controls
+}: Controls & { readonly projects: SharedContextPage.Projects }) {
+  return (
+    <SettingsSection
+      id={SECTION_IDS.projects}
+      title={projects.title}
+      headerAction={
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {projects.link === null ? null : (
+            <IntentButton
+              intent={projects.link}
+              variant="ghost-muted"
+              icon={<PlusIcon className="size-3" />}
+              {...controls}
+            />
+          )}
+          <IntentButton
+            intent={projects.create}
+            variant="ghost-muted"
+            icon={<PlusIcon className="size-3" />}
+            {...controls}
+          />
+        </div>
+      }
+    >
+      {projects.empty === null ? null : <Note detail={projects.meaning}>{projects.empty}</Note>}
+      {projects.rows.map((project) => (
+        <div key={project.key}>
+          <SettingsRow
+            title={project.name}
+            description={project.summary}
+            control={
+              <ActionMenu
+                name={project.moreName}
+                actions={[project.addMemory, project.deleteHistory]}
+                {...controls}
+              />
+            }
+          />
+          {project.links.map((link) => (
+            <LinkRowView key={link.key} link={link} {...controls} />
+          ))}
+        </div>
+      ))}
+      {projects.linkHint === null || projects.empty !== null ? null : (
+        <Note>{projects.linkHint}</Note>
+      )}
+    </SettingsSection>
+  );
+}
+
+export function DestinationsSection({
+  destinations,
+  onAdd,
+  ...controls
+}: Controls & {
+  readonly destinations: SharedContextPage.Destinations;
+  readonly onAdd: (opener: HTMLElement) => void;
+}) {
+  return (
+    <SettingsSection
+      id={SECTION_IDS.destinations}
+      title={destinations.title}
+      headerAction={
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={controls.busy}
+          onClick={(event) => onAdd(event.currentTarget)}
+        >
+          <PlusIcon className="size-3" />
+          {destinations.add}
+        </Button>
+      }
+    >
+      {destinations.empty === null ? null : (
+        <Note detail={destinations.meaning}>{destinations.empty}</Note>
+      )}
+      {destinations.rows.map((row) => (
+        <SettingsRow
+          key={row.key}
+          title={row.label}
+          description={`${row.kindLabel} · ${row.environment}`}
+          control={
+            <>
+              <span className="text-xs text-muted-foreground">{row.status.label}</span>
+              <ToggleSwitch toggle={row.sharing} {...controls} />
+            </>
+          }
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function FolderMenu({
+  actions,
+  busy,
+  onIntent,
+}: Controls & { readonly actions: ReadonlyArray<SharedContextFlow.Intent> }) {
+  const first = actions[0];
+  const trigger = useSectionFallback<HTMLButtonElement>(first?.kind === "form");
+  if (first?.kind !== "form") return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={<Button ref={trigger} size="xs" variant="ghost-muted" disabled={busy} />}
+      >
+        <PlusIcon className="size-3" />
+        {first.form.submitLabel}
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {actions.map((action) => (
+          <MenuItem key={action.label} onClick={() => onIntent(action, trigger.current)}>
+            {action.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export function ImportsSection({
+  imports,
+  cursor,
+  ...controls
+}: Controls & {
+  readonly imports: SharedContextPage.Imports;
+  readonly cursor: PageCursor<ImportGrantId>;
+}) {
+  return (
+    <SettingsSection
+      id={SECTION_IDS.imports}
+      title={imports.title}
+      headerAction={<FolderMenu actions={imports.addFolder} {...controls} />}
+    >
+      {imports.empty === null ? null : <Note detail={imports.meaning}>{imports.empty}</Note>}
+      {imports.folders.map((folder) => (
+        <SettingsRow
+          key={folder.key}
+          title={`${folder.label} · ${folder.environment}`}
+          description={`${folder.path} · ${folder.source}`}
+          status={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={folder.status} />
+              {folder.review?.blocked ?? null}
+            </span>
+          }
+          control={
+            <>
+              {folder.review === null ? null : (
+                <RowButton
+                  action={folder.review}
+                  disabled={folder.review.blocked !== null}
+                  {...controls}
+                />
+              )}
+              {folder.approveAgain === null ? null : (
+                <RowButton action={folder.approveAgain} {...controls} />
+              )}
+              <ActionMenu name={folder.moreName} actions={[folder.revoke]} {...controls} />
+            </>
+          }
+        />
+      ))}
+      {imports.grants.map((grant) => (
+        <SettingsRow
+          key={grant.key}
+          title={grant.project}
+          description={grant.detail}
+          status={<StatusBadge status={grant.status} />}
+        />
+      ))}
+      <Paging paging={imports.paging} busy={controls.busy} cursor={cursor} />
+      <Note>{imports.detectionLimit}</Note>
+    </SettingsSection>
+  );
+}
+
+function offerText(offers: SharedContextPage.OfferState) {
+  switch (offers.kind) {
+    case "unchecked":
+      return offers.hint;
+    case "none":
+      return offers.reason;
+    case "available":
+      return offers.summary;
+    default: {
+      const unhandled: never = offers;
+      return unhandled;
+    }
+  }
+}
+
+export function DayDreamSection({
+  dayDream,
+  checking,
+  failures,
+  onFindModels,
+  ...controls
+}: Controls & {
+  readonly dayDream: SharedContextPage.DayDream;
+  readonly checking: boolean;
+  readonly failures: ReadonlyArray<string>;
+  readonly onFindModels: (opener: HTMLElement) => void;
+}) {
+  const status = dayDream.status;
+  const toggle = status.enabled ? dayDream.disable : dayDream.enable;
+  const find = dayDream.findModels;
+  const reasons = [...find.skipped.map((item) => item.reason), ...failures];
+  return (
+    <SettingsSection id={SECTION_IDS.dayDream} title={dayDream.title}>
+      <SettingsRow
+        title={
+          <span className="flex flex-wrap items-center gap-1.5">
+            {dayDream.title}
+            <StatusBadge status={status} />
+          </span>
+        }
+        description={dayDream.meaning}
+        status={status.blocker}
+        control={
+          <>
+            {dayDream.runNow === null ? null : (
+              <IntentButton intent={dayDream.runNow} {...controls} />
+            )}
+            {toggle === null ? (
+              <Switch checked={status.enabled} disabled aria-label={dayDream.title} />
+            ) : (
+              <ToggleSwitch
+                toggle={{ checked: status.enabled, name: dayDream.title, intent: toggle }}
+                {...controls}
+              />
+            )}
+          </>
+        }
+      />
+      <SettingsRow
+        title={dayDream.schedule}
+        description={dayDream.model ?? undefined}
+        status={dayDream.limits}
+        control={<IntentButton intent={dayDream.edit} {...controls} />}
+      />
+      <SettingsRow
+        title={offerText(dayDream.offers)}
+        description={find.blocked ?? undefined}
+        status={
+          reasons.length === 0 ? null : (
+            <ul className="space-y-0.5">
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )
+        }
+        control={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={controls.busy || checking || find.blocked !== null}
+            aria-busy={checking}
+            onClick={(event) => onFindModels(event.currentTarget)}
+          >
+            {find.label}
+          </Button>
+        }
+      />
+      {dayDream.runs.map((run) => (
+        <SettingsRow
+          key={run.key}
+          title={run.title}
+          description={run.detail}
+          status={<StatusBadge status={run.status} />}
+          control={<RowButton action={run.outcomes} variant="ghost-muted" {...controls} />}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }) {
+  if (local.kind === "unchecked") return null;
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={local.status} />
+        {local.detail}
+      </span>
+      {local.held.map((item) => (
+        <span key={item.reason}>
+          {item.reason}: {item.count}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function EnvironmentsSection({
+  environments,
+  checking,
+  onCheck,
+  onClearHeld,
+  ...controls
+}: Controls & {
+  readonly environments: SharedContextPage.Environments;
+  readonly checking: boolean;
+  readonly onCheck: (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => void;
+  readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
+}) {
+  return (
+    <SettingsSection id={SECTION_IDS.environments} title={environments.title}>
+      {environments.empty === null ? null : (
+        <Note detail={environments.meaning}>{environments.empty}</Note>
+      )}
+      {environments.rows.map((row) => {
+        const check = row.check;
+        const clear = row.local.kind === "checked" ? row.local.clearHeld : null;
+        return (
+          <SettingsRow
+            key={row.key}
+            title={
+              <span className="flex flex-wrap items-center gap-1.5">
+                {row.name}
+                <StatusBadge status={row.status} />
+                <StatusBadge status={row.connection} />
+              </span>
+            }
+            description={row.detail}
+            status={
+              row.local.kind === "checked" ? (
+                <LocalStatus local={row.local} />
+              ) : check.kind === "blocked" ? (
+                check.reason
+              ) : null
+            }
+            control={
+              <div className="flex flex-wrap items-center gap-1.5">
+                {row.unlink.map((action) => (
+                  <RowButton key={action.name} action={action} {...controls} />
+                ))}
+                {clear === null ? null : (
+                  <Button
+                    size="xs"
+                    variant="destructive-outline"
+                    aria-label={clear.name}
+                    disabled={controls.busy || clear.blocked !== null}
+                    onClick={(event) => onClearHeld(row.key, event.currentTarget)}
+                  >
+                    {clear.label}
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  aria-label={check.name}
+                  aria-busy={checking}
+                  disabled={controls.busy || checking || check.kind === "blocked"}
+                  onClick={(event) => {
+                    if (check.kind === "ready") onCheck(check.target, event.currentTarget);
+                  }}
+                >
+                  {check.label}
+                </Button>
+              </div>
+            }
+          />
+        );
+      })}
+    </SettingsSection>
+  );
+}
+
+export function HistorySection({
+  history,
+  ...controls
+}: Controls & { readonly history: SharedContextPage.History }) {
+  return (
+    <FoldedSettingsSection id={SECTION_IDS.history} title={history.title} summary={history.summary}>
+      {history.suppressions.map((row) => (
+        <SettingsRow
+          key={row.key}
+          title={row.title}
+          description={row.detail}
+          status={<StatusBadge status={row.status} />}
+          control={
+            <>
+              {row.view === null ? null : (
+                <RowButton action={row.view} variant="ghost-muted" {...controls} />
+              )}
+              {row.undo === null ? null : <RowButton action={row.undo} {...controls} />}
+            </>
+          }
+        />
+      ))}
+      {history.deletions.map((row) => (
+        <SettingsRow key={row.key} title={row.scope} status={<StatusBadge status={row.status} />} />
+      ))}
+      <SettingsRow
+        title={history.deleteArchive.label}
+        description={history.deleteArchiveDetail}
+        control={<IntentButton intent={history.deleteArchive} {...controls} />}
+      />
+    </FoldedSettingsSection>
+  );
+}

@@ -1,0 +1,111 @@
+import type * as DateTime from "effect/DateTime";
+import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
+import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
+import type {
+  Page,
+  PageContext,
+  PageCursors,
+  RecordFilter,
+  ViewState,
+} from "./sharedContextPage/model.ts";
+import {
+  LABELS,
+  LIMIT_PROMISE,
+  formAction,
+  knownProjects,
+  namesFor,
+} from "./sharedContextPage/shared.ts";
+import { buildAttention, buildHistory, buildSummary } from "./sharedContextPage/account.ts";
+import { buildRecords } from "./sharedContextPage/records.ts";
+import { buildDestinations, buildProjects } from "./sharedContextPage/projects.ts";
+import {
+  buildDayDream,
+  buildEnvironments,
+  buildImports,
+} from "./sharedContextPage/environments.ts";
+
+export * from "./sharedContextPage/model.ts";
+export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
+export { chooseDestinations } from "./sharedContextPage/projects.ts";
+export { loadedFilter } from "./sharedContextPage/records.ts";
+
+const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
+const REFRESHING = "Refreshing shared context…";
+
+export function isDangerous(action: PanelAction): boolean {
+  return (
+    action.kind === "delete" ||
+    action.kind === "forget" ||
+    (action.kind === "control" && action.destructive === true)
+  );
+}
+
+export function describeView(view: SharedContextAccountView, cloudConfigured: boolean): ViewState {
+  switch (view.kind) {
+    case "signed-out": {
+      const blocked = cloudConfigured ? null : UNAVAILABLE;
+      return {
+        kind: "signed-out",
+        title: "Sign in to use shared context",
+        detail:
+          blocked ??
+          "Shared context keeps selected memories and plans in a private account archive.",
+        signInBlocked: blocked,
+      };
+    }
+    case "loading":
+      return { kind: "loading", title: "Loading shared context…" };
+    case "failed":
+      return {
+        kind: "failed",
+        title: "Could not load shared context",
+        detail: view.message,
+        retry: "Try again",
+      };
+    case "disabled":
+      return {
+        kind: "disabled",
+        title: "Turn on shared context",
+        detail: LIMIT_PROMISE,
+        enable: formAction("Turn on", capacityForm()),
+      };
+    case "ready":
+      return view.refreshing
+        ? { kind: "refreshing", title: REFRESHING }
+        : { kind: "ready", title: "Shared context is on" };
+    default: {
+      const unhandled: never = view;
+      return unhandled;
+    }
+  }
+}
+
+export function checkedStatus(
+  view: Extract<SharedContextAccountView, { readonly kind: "ready" }>,
+  formatTime: (at: DateTime.Utc) => string,
+): string {
+  return view.refreshing ? REFRESHING : LABELS.checked(formatTime(view.checkedAt));
+}
+
+export function buildPage(
+  data: SharedContextAccountData,
+  context: PageContext,
+  filter: RecordFilter,
+  cursors: PageCursors,
+): Page {
+  const projects = knownProjects(context);
+  const names = namesFor(data, context, projects);
+  const projectSection = buildProjects(data, context, projects, names);
+  const environments = buildEnvironments(data, context, projects, names);
+  return {
+    summary: buildSummary(data, projectSection),
+    attention: buildAttention(data, context, names),
+    records: buildRecords(data, filter, cursors.recordsAfter, names),
+    projects: projectSection,
+    destinations: buildDestinations(data, context, names),
+    imports: buildImports(data, context, cursors.importsAfter, names),
+    dayDream: buildDayDream(data, context, environments),
+    environments,
+    history: buildHistory(data, names),
+  };
+}

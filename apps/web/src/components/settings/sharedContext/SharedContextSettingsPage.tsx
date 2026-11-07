@@ -1,0 +1,369 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  SharedContextFlow,
+  SharedContextPage,
+  type SharedContextAccount,
+} from "@cocode/client-runtime/relay";
+import * as DateTime from "effect/DateTime";
+import { LibraryBigIcon } from "lucide-react";
+import { Fragment, type ReactNode, useContext, useState } from "react";
+
+import { requestSignInDialog } from "../../../auth/AuthProvider";
+import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
+import { sharedContextAccount } from "../../../cloud/sharedContextState";
+import { useClientSettings } from "../../../hooks/useSettings";
+import { useProjects, useQuietThreadShells } from "../../../state/entities";
+import { formatShortTimestamp } from "../../../timestampFormat";
+import { Button } from "../../ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../../ui/empty";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
+import {
+  SharedContextDestinationChooser,
+  useScheduledTaskCandidates,
+} from "./SharedContextDestinationChooser";
+import { SharedContextFlowDialog } from "./SharedContextFlowDialog";
+import {
+  AttentionSection,
+  DayDreamSection,
+  DestinationsSection,
+  EnvironmentsSection,
+  HistorySection,
+  ImportsSection,
+  ProjectsSection,
+  RecordsSection,
+  SECTION_IDS,
+  SummarySection,
+} from "./SharedContextSections";
+import { useSharedContextEnvironments } from "./useSharedContextEnvironments";
+import { useSharedContextFlow } from "./useSharedContextFlow";
+
+type AccountView = SharedContextAccount.SharedContextAccountView;
+type ReadyView = Extract<AccountView, { readonly kind: "ready" }>;
+type DisabledView = Extract<AccountView, { readonly kind: "disabled" }>;
+type DisabledState = Extract<SharedContextPage.ViewState, { readonly kind: "disabled" }>;
+
+export function SharedContextSettingsPage() {
+  const view = useAtomValue(sharedContextAccount.viewAtom);
+  return (
+    <SettingsPageContainer>
+      <AccountState view={view} />
+    </SettingsPageContainer>
+  );
+}
+
+function AccountState({ view }: { readonly view: AccountView }) {
+  const registry = useContext(RegistryContext);
+  const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
+  if (view.kind === "ready") return <ReadyPage key={view.sessionKey} view={view} />;
+  if (view.kind === "disabled" && state.kind === "disabled")
+    return <DisabledPage key={view.sessionKey} view={view} state={state} />;
+  switch (state.kind) {
+    case "signed-out":
+      return (
+        <SettingsSection
+          id={SECTION_IDS.summary}
+          title={SharedContextPage.LABELS.page}
+          variant="plain"
+        >
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <LibraryBigIcon />
+              </EmptyMedia>
+              <EmptyTitle>{state.title}</EmptyTitle>
+              <EmptyDescription>{state.detail}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                size="sm"
+                disabled={state.signInBlocked !== null}
+                onClick={requestSignInDialog}
+              >
+                {SharedContextPage.LABELS.signIn}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </SettingsSection>
+      );
+    case "loading":
+      return (
+        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
+          <SettingsRow title={state.title} role="status" />
+        </SettingsSection>
+      );
+    case "failed":
+      return (
+        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
+          <SettingsRow
+            title={state.title}
+            description={state.detail}
+            role="alert"
+            control={
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => sharedContextAccount.refresh(registry)}
+              >
+                {state.retry}
+              </Button>
+            }
+          />
+        </SettingsSection>
+      );
+    case "disabled":
+    case "ready":
+    case "refreshing":
+      return null;
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+}
+
+function DisabledPage({
+  view,
+  state,
+}: {
+  readonly view: DisabledView;
+  readonly state: DisabledState;
+}) {
+  const shared = useSharedContextFlow(view.session);
+  const step = shared.state.step;
+  return (
+    <>
+      <SettingsSection
+        id={SECTION_IDS.summary}
+        title={SharedContextPage.LABELS.page}
+        variant="plain"
+      >
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <LibraryBigIcon />
+            </EmptyMedia>
+            <EmptyTitle>{state.title}</EmptyTitle>
+            <EmptyDescription>{state.detail}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              size="sm"
+              disabled={shared.state.pending || view.pending}
+              onClick={(event) => shared.act(state.enable, event.currentTarget, null)}
+            >
+              {state.enable.label}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </SettingsSection>
+      {step === null ? null : (
+        <SharedContextFlowDialog
+          step={step}
+          notice={shared.state.notice}
+          pending={shared.state.pending}
+          origin={shared.origin}
+          session={view.session}
+          importContext={{ projects: [] }}
+          links={[]}
+          environments={[]}
+          onRun={(intent) => void shared.run(intent, null)}
+          onSubmit={(values) => void shared.submit(values)}
+          onClose={shared.flow.close}
+        />
+      )}
+    </>
+  );
+}
+
+function ReadyPage({ view }: { readonly view: ReadyView }) {
+  const registry = useContext(RegistryContext);
+  const environments = useSharedContextEnvironments();
+  const localProjects = useProjects();
+  const threads = useQuietThreadShells();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const shared = useSharedContextFlow(view.session);
+  const flowState = shared.state;
+  const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const data = view.data;
+  const exposures = data.overview.controls.exposures;
+  const connected = environments.filter((environment) => environment.connected);
+  const taskEnvironments = connected
+    .map((environment) => environment.environmentId)
+    .filter((id) =>
+      exposures.some(
+        (exposure) =>
+          exposure.target._tag === "scheduled-task" && exposure.target.environmentId === id,
+      ),
+    );
+  const tasks = useScheduledTaskCandidates(taskEnvironments);
+  const projects = localProjects.map((project) => ({
+    environmentId: project.environmentId,
+    localProjectId: project.id,
+    name: project.title,
+    path: project.workspaceRoot,
+  }));
+  const loaded = SharedContextPage.loadedFilter(view.recordKinds);
+  const selected = requested ?? loaded;
+  const page = SharedContextPage.buildPage(
+    data,
+    {
+      environments,
+      projects,
+      checks: flowState.checks.statuses,
+      destinationTitle: (target) =>
+        target._tag === "thread"
+          ? (threads.find(
+              (thread) =>
+                thread.environmentId === target.environmentId && thread.id === target.threadId,
+            )?.title ?? null)
+          : (tasks.find(
+              (task) =>
+                task.target._tag === "scheduled-task" &&
+                task.target.environmentId === target.environmentId &&
+                task.target.scheduledTaskId === target.scheduledTaskId,
+            )?.title ?? null),
+    },
+    loaded,
+    view,
+  );
+  const busy = flowState.pending;
+  const onIntent = (intent: SharedContextFlow.Intent, opener: HTMLElement | null) =>
+    shared.act(intent, opener, data);
+  const controls = { busy, onIntent };
+  const configured = hasCloudPublicConfig();
+  const refreshingTitle = SharedContextPage.describeView(
+    { ...view, refreshing: true },
+    configured,
+  ).title;
+  const checked = SharedContextPage.checkedStatus(view, (at) =>
+    formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
+  );
+  const failures = [...flowState.checks.failed.values()];
+  const showRecords = (filter: SharedContextPage.RecordFilter) => {
+    setRequested(filter);
+    sharedContextAccount.filterRecords(
+      registry,
+      view.session,
+      SharedContextPage.RECORD_FILTERS[filter].kinds,
+    );
+  };
+  const step = flowState.step;
+  const sections = {
+    summary: (
+      <SummarySection
+        summary={page.summary}
+        checked={checked}
+        refreshing={view.refreshing}
+        onRefresh={() => sharedContextAccount.refresh(registry)}
+        {...controls}
+      />
+    ),
+    attention: <AttentionSection attention={page.attention} onReview={showRecords} {...controls} />,
+    records: (
+      <RecordsSection
+        records={page.records}
+        selected={selected}
+        reviewCount={data.overview.reviewItems}
+        loading={refreshingTitle}
+        onFilter={showRecords}
+        cursor={{
+          onPage: (after) => sharedContextAccount.recordsPage(registry, view.session, after),
+        }}
+        {...controls}
+      />
+    ),
+    projects: <ProjectsSection projects={page.projects} {...controls} />,
+    destinations: (
+      <DestinationsSection
+        destinations={page.destinations}
+        onAdd={(opener) => {
+          shared.remember(opener);
+          setChoosing(true);
+        }}
+        {...controls}
+      />
+    ),
+    imports: (
+      <ImportsSection
+        imports={page.imports}
+        cursor={{
+          onPage: (after) => sharedContextAccount.importsPage(registry, view.session, after),
+        }}
+        {...controls}
+      />
+    ),
+    dayDream: (
+      <DayDreamSection
+        dayDream={page.dayDream}
+        checking={flowState.checks.running}
+        failures={failures}
+        onFindModels={(opener) => void shared.check(page.dayDream.findModels.targets, opener)}
+        {...controls}
+      />
+    ),
+    environments: (
+      <EnvironmentsSection
+        environments={page.environments}
+        checking={flowState.checks.running}
+        onCheck={(target, opener) => void shared.check([target], opener)}
+        onClearHeld={(environmentId, opener) => {
+          const environment = environments.find((item) => item.environmentId === environmentId);
+          const status = flowState.checks.statuses.get(environmentId);
+          const intent =
+            environment === undefined || status === undefined
+              ? null
+              : SharedContextFlow.clearHeldData(environment, status);
+          if (intent !== null) onIntent(intent, opener);
+        }}
+        {...controls}
+      />
+    ),
+    history: <HistorySection history={page.history} {...controls} />,
+  } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
+  return (
+    <>
+      {SharedContextPage.SECTION_ORDER.map((key) => (
+        <Fragment key={key}>{sections[key]}</Fragment>
+      ))}
+      {choosing ? (
+        <SharedContextDestinationChooser
+          title={page.destinations.add}
+          description={page.destinations.meaning}
+          environments={environments}
+          connected={connected.map((environment) => environment.environmentId)}
+          exposures={exposures}
+          links={data.overview.links}
+          origin={shared.origin}
+          onChoose={(intent) => {
+            setChoosing(false);
+            void shared.run(intent, data);
+          }}
+          onClose={() => setChoosing(false)}
+        />
+      ) : null}
+      {step === null ? null : (
+        <SharedContextFlowDialog
+          step={step}
+          notice={flowState.notice}
+          pending={flowState.pending}
+          origin={shared.origin}
+          session={view.session}
+          importContext={{ projects }}
+          links={data.overview.links}
+          environments={environments}
+          onRun={(intent) => void shared.run(intent, data)}
+          onSubmit={(values) => void shared.submit(values)}
+          onClose={shared.flow.close}
+        />
+      )}
+    </>
+  );
+}

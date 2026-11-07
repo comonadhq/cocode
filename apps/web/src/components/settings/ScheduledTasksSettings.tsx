@@ -1,6 +1,7 @@
 import { SharedContextDestinationControl } from "./SharedContextDestinationControl";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@cocode/client-runtime/connection";
+import * as Equal from "effect/Equal";
 import { AsyncResult } from "effect/reactivity";
 import {
   Clock3Icon,
@@ -12,7 +13,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useRef, useState } from "react";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -1271,7 +1272,7 @@ function ScheduledTaskEditorForm({
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
     label: "scheduled task upsert",
   });
-  const [draft, setDraft] = useState<DraftState>(() =>
+  const [openedDraft] = useState<DraftState>(() =>
     task
       ? taskToDraft(task)
       : {
@@ -1279,6 +1280,8 @@ function ScheduledTaskEditorForm({
           projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
         },
   );
+  const [draft, setDraft] = useState(openedDraft);
+  const navigate = useNavigate();
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
     .filter(
@@ -1329,6 +1332,18 @@ function ScheduledTaskEditorForm({
         description: error instanceof Error ? error.message : String(error),
       }),
     );
+  };
+
+  const leaveForSharedContext = async () => {
+    const message = "Discard unsaved task changes?";
+    const discard = (await requestConfirmDialog(message)) ?? window.confirm(message);
+    if (discard) void navigate({ to: "/settings/shared-context" });
+  };
+  const manageSharedContext = (event: MouseEvent<HTMLAnchorElement>) => {
+    const edited = !Equal.equals(draft, openedDraft);
+    if (!saving && !edited) return;
+    event.preventDefault();
+    if (!saving) void leaveForSharedContext();
   };
 
   const submit = async () => {
@@ -1543,6 +1558,7 @@ function ScheduledTaskEditorForm({
                   scheduledTaskId: task.id,
                 }}
                 label={task.title}
+                onManage={manageSharedContext}
               />
             </Field>
           )}

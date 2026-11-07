@@ -1,6 +1,9 @@
 {
   "version": 1,
-  "specs": [".astack/shared-context-contract.md"],
+  "specs": [
+    ".astack/shared-context-contract.md",
+    "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md"
+  ],
   "tests": [
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
     "apps/server/src/mcp/toolkits/core.test.ts",
@@ -18,6 +21,9 @@
     "apps/server/src/sharedContext/imports/ProviderArtifactScanner.test.ts",
     "apps/server/src/sharedContext/sync.test.ts",
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+    "apps/web/src/components/settings/settingsSearch.test.ts",
+    "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+    "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
     "apps/web/src/hooks/useThreadActions.undo.test.ts",
     "infra/relay/scripts/shared-context-postgres.ts",
@@ -25,7 +31,9 @@
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
+    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
+    "packages/client-runtime/src/relay/sharedContextPage.test.ts",
     "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
     "packages/client-runtime/src/relay/sharedContextState.test.ts",
     "packages/provider-acp/src/server/clientTerminals.test.ts",
@@ -601,6 +609,105 @@
         "sc-noenv-account-controls",
         "sc-rollout-client-unavailable"
       ]
+    },
+    {
+      "criterion": "SCP-URL",
+      "controls": [
+        "sc-entry-sidebar-clickable",
+        "sc-entry-old-links",
+        "sc-flow-no-backdrop",
+        "sc-flow-failed-preview"
+      ]
+    },
+    {
+      "criterion": "SCP-ENTRY",
+      "controls": ["sc-entry-sidebar-clickable", "sc-entry-search-any-scope", "sc-entry-old-links"]
+    },
+    {
+      "criterion": "SCP-STATE",
+      "controls": ["sc-state-view-titles", "sc-state-distinct-labels"]
+    },
+    {
+      "criterion": "SCP-OFFLINE",
+      "controls": [
+        "sc-offline-environment-gates",
+        "sc-offline-unknown-names",
+        "sc-offline-access-list"
+      ]
+    },
+    {
+      "criterion": "SCP-REQ",
+      "controls": [
+        "sc-req-fresh-preview",
+        "sc-req-full-text",
+        "sc-req-forget-subject",
+        "sc-req-import-reject"
+      ]
+    },
+    {
+      "criterion": "SCP-REVIEW",
+      "controls": ["sc-review-to-review"]
+    },
+    {
+      "criterion": "SCP-DAYDREAM",
+      "controls": ["sc-daydream-any-project"]
+    },
+    {
+      "criterion": "SCP-PROJECT",
+      "controls": ["sc-project-stays"]
+    },
+    {
+      "criterion": "SCP-ENV",
+      "controls": ["sc-env-relink-unlink"]
+    },
+    {
+      "criterion": "SCP-COPY",
+      "controls": ["sc-copy-your-memory"]
+    },
+    {
+      "criterion": "SCP-A11Y",
+      "controls": ["sc-a11y-row-names"]
+    },
+    {
+      "criterion": "SCP-DESTROY",
+      "controls": [
+        "sc-destroy-fresh-preview",
+        "sc-destroy-confirm-consequence",
+        "sc-destroy-clear-held"
+      ]
+    },
+    {
+      "criterion": "SCP-FLOW",
+      "controls": [
+        "sc-flow-pending",
+        "sc-flow-form-receipt",
+        "sc-flow-no-backdrop",
+        "sc-flow-failed-preview",
+        "sc-flow-escape-scope",
+        "sc-flow-focus-opener",
+        "sc-flow-focus-saved",
+        "sc-flow-focus-busy",
+        "sc-flow-focus-section",
+        "sc-flow-import-busy",
+        "sc-flow-task-sharing",
+        "sc-flow-task-refreshing"
+      ]
+    },
+    {
+      "criterion": "SCP-SWITCH",
+      "controls": ["sc-switch-flow-fence"]
+    },
+    {
+      "criterion": "SCP-PERM",
+      "controls": ["sc-perm-model-lookup", "sc-perm-folder-picker", "sc-perm-request-review"]
+    },
+    {
+      "criterion": "SCP-FILTER",
+      "controls": ["sc-filter-record-fence"]
+    },
+    {
+      "criterion": "SCP-PERF",
+      "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     }
   ]
 }

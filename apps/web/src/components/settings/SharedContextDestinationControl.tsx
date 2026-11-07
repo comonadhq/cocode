@@ -1,93 +1,98 @@
 import { useAtomValue } from "@effect/atom-react";
+import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
-import { SharedContextPanel, type SharedContextAccount } from "@cocode/client-runtime/relay";
-import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { type MouseEvent, useRef } from "react";
+
+import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { sharedContextAccount } from "../../cloud/sharedContextState";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
+import { SharedContextFlowDialog } from "./sharedContext/SharedContextFlowDialog";
+import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
+import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
+
+type OnManage = (event: MouseEvent<HTMLAnchorElement>) => void;
+
+function PageLink({ onManage }: { readonly onManage: OnManage }) {
+  return (
+    <Link
+      to="/settings/shared-context"
+      onClick={onManage}
+      className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+    >
+      {SharedContextPage.LABELS.manage}
+    </Link>
+  );
+}
 
 export function SharedContextDestinationControl(props: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly onManage: OnManage;
 }) {
   const view = useAtomValue(sharedContextAccount.viewAtom);
-  return view.kind === "ready" ? (
-    <Destination key={view.sessionKey} {...props} view={view} />
-  ) : (
-    <p className="text-sm text-muted-foreground">
-      Manage shared context in Settings to enable account sharing.
-    </p>
+  if (view.kind === "ready") return <Destination key={view.sessionKey} {...props} view={view} />;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-muted-foreground">
+        {SharedContextPage.describeView(view, hasCloudPublicConfig()).title}
+      </p>
+      <PageLink onManage={props.onManage} />
+    </div>
   );
 }
 
 function Destination({
   target,
   label,
+  onManage,
   view,
 }: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly onManage: OnManage;
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
-  const submit = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
-  const [confirm, setConfirm] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const enabled = view.data.overview.controls.exposures.some(
-    (exposure) =>
-      SharedContextPanel.exposureKey(exposure.target) === SharedContextPanel.exposureKey(target) &&
-      exposure.enabled,
-  );
-  async function save() {
-    const result = await submit({
-      session: view.session,
-      command: { _tag: "set-exposure", target, enabled: !enabled },
-    });
-    setConfirm(false);
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      setMessage(
-        error instanceof Error ? error.message : "Shared context could not be changed. Try again.",
-      );
-    } else setMessage(SharedContextPanel.receiptMessage(result.value));
-  }
+  const environments = useSharedContextEnvironments();
+  const shared = useSharedContextFlow(view.session);
+  const sharing = useRef<HTMLElement>(null);
+  const row = SharedContextPage.chooseDestinations({
+    candidates: [{ target, title: label, localProjectId: null }],
+    environments,
+    exposures: view.data.overview.controls.exposures,
+    links: view.data.overview.links,
+    query: "",
+    cap: 1,
+  }).groups[0]?.options[0];
+  if (row === undefined) return null;
+  const step = shared.state.step;
   return (
-    <div className="space-y-2">
-      <p className="text-sm">
-        Shared context is {enabled ? "on" : "off"} for {label}.
-      </p>
-      {confirm ? (
-        <>
-          <p className="text-sm">Allow this destination to receive eligible shared context?</p>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={view.pending || view.refreshing}
-              onClick={() => void save()}
-            >
-              Allow shared context
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirm(false)}>
-              Cancel
-            </Button>
-          </div>
-        </>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={view.pending || view.refreshing}
-          onClick={() => (enabled ? void save() : setConfirm(true))}
-        >
-          {enabled ? "Turn sharing off" : "Allow shared context"}
-        </Button>
-      )}
-      {message === null ? null : (
-        <p role="status" className="text-sm">
-          {message}
-        </p>
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-sm">{row.status.label}</p>
+        <PageLink onManage={onManage} />
+      </div>
+      <Switch
+        ref={sharing}
+        checked={row.sharing.checked}
+        aria-label={row.sharing.name}
+        disabled={shared.state.pending || view.pending || view.refreshing}
+        onCheckedChange={() => shared.act(row.sharing.intent, sharing.current, view.data)}
+      />
+      {step === null ? null : (
+        <SharedContextFlowDialog
+          step={step}
+          notice={shared.state.notice}
+          pending={shared.state.pending}
+          origin={shared.origin}
+          session={view.session}
+          importContext={{ projects: [] }}
+          links={view.data.overview.links}
+          environments={environments}
+          onRun={(intent) => void shared.run(intent, view.data)}
+          onSubmit={(values) => void shared.submit(values)}
+          onClose={shared.flow.close}
+        />
       )}
     </div>
   );

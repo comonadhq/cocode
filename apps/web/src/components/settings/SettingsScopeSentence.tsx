@@ -49,6 +49,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
+  "/settings/shared-context",
   "/settings/access",
   "/settings/about",
 ]);

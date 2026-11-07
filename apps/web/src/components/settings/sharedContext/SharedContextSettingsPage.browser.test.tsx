@@ -1,0 +1,677 @@
+import {
+  SharedContextAccount,
+  createManagedRelaySession,
+  managedRelaySessionAtom,
+  type SharedContextFlow,
+} from "@cocode/client-runtime/relay";
+import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
+import { EnvironmentId, ProjectId, ScheduledTaskId } from "@cocode/contracts";
+import {
+  AccountOverview,
+  AccountQueryResult,
+  ControlReceipt,
+  ImportGrantId,
+  SharedRecord,
+  SharedRecordKind,
+  type ExposureTarget,
+} from "@cocode/contracts/sharedContext";
+import {
+  SharedContextEnvironmentError,
+  SharedContextPreviewResult,
+} from "@cocode/contracts/sharedContextRpc";
+import { RegistryContext } from "@effect/atom-react";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+import { type Locator, page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../../test/render";
+import type { sharedContextLocal } from "../../../cloud/sharedContextState";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { Dialog, DialogPopup } from "../../ui/dialog";
+import { SharedContextDestinationControl } from "../SharedContextDestinationControl";
+import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
+
+type Manager = SharedContextAccount.SharedContextAccountManager;
+type ControlResult = Awaited<ReturnType<Manager["control"]["run"]>>;
+type StatusRun = (typeof sharedContextLocal)["status"]["run"];
+type PreviewRun = (typeof sharedContextLocal)["preview"]["run"];
+type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
+type OverviewInput = typeof AccountOverview.Encoded;
+
+const relay = vi.hoisted(() => {
+  const state: {
+    view: Atom.Writable<SharedContextAccount.SharedContextAccountView> | undefined;
+    control: (input: Parameters<Manager["control"]["run"]>[1]) => Promise<ControlResult>;
+    query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
+    status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
+    preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
+    environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+    projects: ReadonlyArray<EnvironmentProject>;
+  } = {
+    view: undefined,
+    control: () => new Promise(() => undefined),
+    query: () => new Promise(() => undefined),
+    status: () => new Promise(() => undefined),
+    preview: () => new Promise(() => undefined),
+    environments: [],
+    projects: [],
+  };
+  return state;
+});
+
+vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom } = await import("effect/reactivity");
+  const view = Atom.make<SharedContextAccount.SharedContextAccountView>({
+    kind: "signed-out",
+  }).pipe(Atom.keepAlive);
+  relay.view = view;
+  const allowed = Atom.make(true);
+  return {
+    ...actual,
+    sharedContextAccount: {
+      ...actual.sharedContextAccount,
+      viewAtom: view,
+      control: { label: "test control", run: (_registry, input) => relay.control(input) },
+      query: { label: "test query", run: (_registry, input) => relay.query(input) },
+    },
+    sharedContextLocal: {
+      ...actual.sharedContextLocal,
+      status: {
+        ...actual.sharedContextLocal.status,
+        run: (_registry, input) => relay.status(input),
+      },
+      preview: {
+        ...actual.sharedContextLocal.preview,
+        run: (_registry, input) => relay.preview(input),
+        permissionAtom: () => allowed,
+      },
+      text: { ...actual.sharedContextLocal.text, permissionAtom: () => allowed },
+      enqueue: { ...actual.sharedContextLocal.enqueue, permissionAtom: () => allowed },
+    },
+  };
+});
+
+vi.mock(import("./useSharedContextEnvironments"), () => ({
+  useSharedContextEnvironments: () => relay.environments,
+}));
+
+vi.mock(import("../../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useProjects: () => relay.projects,
+}));
+
+const session = createManagedRelaySession({
+  accountId: "account-a",
+  readClerkToken: async () => null,
+});
+const claim = "The relay builds its HTTP app once per isolate.";
+const memory = Schema.decodeSync(SharedRecord)({
+  recordId: "memory-a",
+  revision: 1,
+  changedAt: 1,
+  author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+  body: {
+    _tag: "memory",
+    scope: { _tag: "personal" },
+    claim,
+    basis: "repository-observation",
+    evidence: [],
+  },
+});
+const candidate = "Run vp run check:changed before every push.";
+const suggestion = Schema.decodeSync(SharedRecord)({
+  recordId: "review-a",
+  revision: 1,
+  changedAt: 1,
+  author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+  body: {
+    _tag: "review-item",
+    reason: "uncertain-conflict",
+    scope: { _tag: "personal" },
+    candidate,
+    sources: [],
+    contests: null,
+  },
+});
+const controls = {
+  capturePaused: false,
+  captureChangedAt: 1,
+  routine: {
+    enabled: false,
+    schedule: { localTime: "03:00", timeZone: "Europe/London" },
+    profile: null,
+    changedAt: 1,
+  },
+  exposures: [],
+  providerRoots: [],
+} satisfies OverviewInput["controls"];
+const baseOverview = {
+  accountId: "account-a",
+  revision: 4,
+  controls,
+  sharedProjects: [],
+  links: [],
+  environments: [],
+  runs: [],
+  deletions: [],
+  suppressions: [],
+  pendingRequests: [],
+  reviewItems: 0,
+  usage: { storedBytes: 6_710_886, limitBytes: 26_214_400, state: "ok" },
+} satisfies OverviewInput;
+const macbook = EnvironmentId.make("env-a");
+const macbookAccess = {
+  environmentId: macbook,
+  name: "MacBook Pro",
+  connected: true,
+  canWriteSettings: true,
+  canReadFiles: true,
+} satisfies SharedContextFlow.EnvironmentAccess;
+const checkout = {
+  id: ProjectId.make("checkout-a"),
+  environmentId: macbook,
+  title: "cocode",
+  workspaceRoot: "/work/cocode",
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+} satisfies EnvironmentProject;
+const applied = Schema.decodeSync(ControlReceipt)({
+  actor: "account-a",
+  accountRevision: 5,
+  outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+});
+const forgetPreview = Schema.decodeSync(AccountQueryResult)({
+  _tag: "forget-preview",
+  preview: {
+    record: { recordId: "memory-a", revision: 1 },
+    units: [],
+    collateral: [],
+    digest: "a".repeat(64),
+  },
+});
+
+const unexpected = new SharedContextAccount.SharedContextSessionError({
+  reason: "unexpected-response",
+});
+
+function readyView(
+  patch: { readonly overview?: Partial<OverviewInput>; readonly view?: Partial<ReadyView> } = {},
+): ReadyView {
+  return {
+    kind: "ready",
+    session,
+    sessionKey: "session-a",
+    pending: false,
+    refreshing: false,
+    recordKinds: SharedRecordKind.literals,
+    recordsAfter: null,
+    importsAfter: null,
+    checkedAt: DateTime.makeUnsafe("2026-11-07T09:30:00.000Z"),
+    data: {
+      overview: Schema.decodeSync(AccountOverview)({ ...baseOverview, ...patch.overview }),
+      records: [memory, suggestion],
+      nextRecords: null,
+      importGrants: [],
+      nextImportGrants: null,
+    },
+    ...patch.view,
+  };
+}
+
+function show(view: ReadyView) {
+  if (relay.view === undefined) throw new Error("The account view mock did not load.");
+  appAtomRegistry.set(relay.view, view);
+}
+
+function setup(
+  patch: Parameters<typeof readyView>[0] & {
+    readonly environments?: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+    readonly projects?: ReadonlyArray<EnvironmentProject>;
+  } = {},
+) {
+  show(readyView(patch));
+  relay.control = () => Promise.resolve(AsyncResult.success(applied));
+  relay.query = () => Promise.resolve(AsyncResult.success(forgetPreview));
+  relay.status = () => new Promise(() => undefined);
+  relay.preview = () => new Promise(() => undefined);
+  appAtomRegistry.set(managedRelaySessionAtom, null);
+  relay.environments = patch.environments ?? [];
+  relay.projects = patch.projects ?? [];
+}
+
+const renderPage = (outerClosed?: () => void) =>
+  render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      {outerClosed === undefined ? (
+        <SharedContextSettingsPage />
+      ) : (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) outerClosed();
+          }}
+        >
+          <DialogPopup aria-label="Settings" showCloseButton={false}>
+            <SharedContextSettingsPage />
+          </DialogPopup>
+        </Dialog>
+      )}
+    </RegistryContext.Provider>,
+    { router: "/settings/shared-context" },
+  );
+
+const dialogParts = () =>
+  Array.from(
+    document.querySelectorAll('[data-slot="dialog-backdrop"], [data-slot="dialog-popup"]'),
+    (element) => element.getAttribute("data-slot"),
+  );
+const limitDialog = () => page.getByRole("dialog", { name: "Archive limit" });
+const changeLimit = () => page.getByRole("button", { name: "Change limit" });
+
+it.each([
+  {
+    outcome: "Cancel",
+    close: () => userEvent.click(limitDialog().getByRole("button", { name: "Cancel" })),
+  },
+  { outcome: "Escape", close: () => userEvent.keyboard("{Escape}") },
+  {
+    outcome: "success",
+    close: async () => {
+      await userEvent.click(limitDialog().getByRole("button", { name: "Save limit" }));
+      await expect.element(limitDialog()).not.toBeInTheDocument();
+    },
+  },
+])(
+  "[control:sc-flow-no-backdrop] SCP-FLOW-1 leaves no backdrop or popup after $outcome",
+  async ({ close }) => {
+    setup();
+    await using _screen = await renderPage();
+    await userEvent.click(changeLimit());
+    await expect.element(limitDialog()).toBeVisible();
+
+    await close();
+
+    expect(dialogParts()).toEqual([]);
+  },
+);
+
+it("[control:sc-flow-failed-preview] SCP-FLOW-1 opens no dialog when the preview fails", async () => {
+  setup();
+  relay.query = () => Promise.resolve(AsyncResult.failure(Cause.fail(unexpected)));
+  await using _screen = await renderPage();
+  await userEvent.click(page.getByRole("button", { name: `More actions: ${claim}` }));
+  await userEvent.click(page.getByRole("menuitem", { name: `Forget: ${claim}` }));
+
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  expect(dialogParts()).toEqual([]);
+});
+
+it("[control:sc-flow-escape-scope] SCP-FLOW-3 Escape closes only the flow dialog, and not while it saves", async () => {
+  setup();
+  let finishSave = (_result: ControlResult) => {};
+  relay.control = () =>
+    new Promise((resolve) => {
+      finishSave = resolve;
+    });
+  const outerClosed = vi.fn();
+  await using _screen = await renderPage(outerClosed);
+  await userEvent.click(changeLimit());
+  await expect.element(limitDialog()).toBeVisible();
+
+  await userEvent.click(limitDialog().getByRole("button", { name: "Save limit" }));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(limitDialog()).toBeVisible();
+  expect(outerClosed).not.toHaveBeenCalled();
+
+  finishSave(AsyncResult.failure(Cause.fail(unexpected)));
+  await expect.element(limitDialog().getByText(unexpected.message)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(limitDialog()).not.toBeInTheDocument();
+  expect(outerClosed).not.toHaveBeenCalled();
+  expect(dialogParts()).toEqual(["dialog-backdrop", "dialog-popup"]);
+
+  await userEvent.keyboard("{Escape}");
+  expect(outerClosed).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  {
+    opener: "the Change limit button",
+    target: changeLimit,
+    open: () => userEvent.click(changeLimit()),
+    dialog: limitDialog,
+  },
+  {
+    opener: "a row menu",
+    target: () => page.getByRole("button", { name: `More actions: ${claim}` }),
+    open: async () => {
+      await userEvent.click(page.getByRole("button", { name: `More actions: ${claim}` }));
+      await userEvent.click(page.getByRole("menuitem", { name: `Forget: ${claim}` }));
+    },
+    dialog: () => page.getByRole("dialog", { name: "Forget this memory?" }),
+  },
+])(
+  "[control:sc-flow-focus-opener] SCP-FLOW-4 returns focus to $opener",
+  async ({ target, open, dialog }) => {
+    setup();
+    await using _screen = await renderPage();
+    await open();
+    await expect.element(dialog()).toBeVisible();
+
+    await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(target()).toHaveFocus();
+  },
+);
+
+it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that saved without a dialog", async () => {
+  setup();
+  let finishSave = (_result: ControlResult) => {};
+  relay.control = () =>
+    new Promise((resolve) => {
+      finishSave = resolve;
+    });
+  await using _screen = await renderPage();
+  const keep = page.getByRole("button", { name: `Keep current: ${candidate}` });
+  await userEvent.click(keep);
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+
+  finishSave(AsyncResult.success(applied));
+
+  await expect.element(keep).toHaveFocus();
+});
+
+const checkable = {
+  overview: { environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }] },
+  environments: [macbookAccess],
+  projects: [checkout],
+} satisfies Parameters<typeof setup>[0];
+
+it.each([
+  {
+    control: "Find qualified models",
+    work: async (button: Locator) => {
+      let finishCheck = (_result: Awaited<ReturnType<StatusRun>>) => {};
+      relay.status = () =>
+        new Promise((resolve) => {
+          finishCheck = resolve;
+        });
+      await userEvent.click(button);
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+      finishCheck(
+        AsyncResult.failure(
+          Cause.fail(
+            new SharedContextEnvironmentError({ operation: "status", message: "Offline." }),
+          ),
+        ),
+      );
+    },
+  },
+  {
+    control: "Refresh shared context",
+    work: async (button: Locator) => {
+      await userEvent.click(button);
+      show(readyView({ ...checkable, view: { refreshing: true } }));
+      await expect.element(button).toHaveAttribute("aria-busy", "true");
+      show(readyView(checkable));
+    },
+  },
+])(
+  "[control:sc-flow-focus-busy] SCP-FLOW-4 keeps focus on $control after its work finishes",
+  async ({ control, work }) => {
+    setup(checkable);
+    await using _screen = await renderPage();
+    const button = page.getByRole("button", { name: control });
+
+    await work(button);
+
+    await expect.element(button).toHaveAttribute("aria-busy", "false");
+    await expect.element(button).toHaveFocus();
+  },
+);
+
+const claudeHome = {
+  rootId: "root-a",
+  environmentId: macbook,
+  kind: "claude",
+  canonicalPath: "/Users/alex/.claude",
+  originLabel: "Claude home",
+  layout: "home",
+  state: "active",
+} satisfies OverviewInput["controls"]["providerRoots"][number];
+
+it.each([
+  {
+    control: "Run now",
+    section: "shared-context-day-dream",
+    before: {
+      overview: { controls: { ...controls, routine: { ...controls.routine, enabled: true } } },
+    },
+    after: {},
+    focus: async () => {
+      await userEvent.click(page.getByRole("button", { name: "Run now" }));
+      await userEvent.click(
+        page.getByRole("dialog", { name: "Run now" }).getByRole("button", { name: "Cancel" }),
+      );
+    },
+  },
+  {
+    control: "More actions: Claude home on MacBook Pro",
+    section: "shared-context-imports",
+    before: { overview: { controls: { ...controls, providerRoots: [claudeHome] } } },
+    after: {
+      overview: { controls: { ...controls, providerRoots: [{ ...claudeHome, state: "revoked" }] } },
+    },
+    focus: async () => {
+      await userEvent.click(
+        page.getByRole("button", { name: "More actions: Claude home on MacBook Pro" }),
+      );
+      await userEvent.keyboard("{Escape}");
+    },
+  },
+  {
+    control: "First page of imports",
+    section: "shared-context-imports",
+    before: { view: { importsAfter: ImportGrantId.make("grant-b") } },
+    after: {},
+    focus: () => userEvent.click(page.getByRole("button", { name: "First page of imports" })),
+  },
+] satisfies ReadonlyArray<{
+  readonly control: string;
+  readonly section: string;
+  readonly before: Parameters<typeof readyView>[0];
+  readonly after: Parameters<typeof readyView>[0];
+  readonly focus: () => Promise<void>;
+}>)(
+  "[control:sc-flow-focus-section] SCP-FLOW-4 moves focus to the section when $control leaves",
+  async ({ control, section, before, after, focus }) => {
+    setup({ ...before, environments: [macbookAccess] });
+    await using _screen = await renderPage();
+    await focus();
+    await expect.element(page.getByRole("button", { name: control })).toHaveFocus();
+
+    show(readyView(after));
+
+    await expect.element(page.getByRole("button", { name: control })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe(section));
+  },
+);
+
+const memoryFile = Schema.decodeSync(SharedContextPreviewResult)({
+  kind: "preview",
+  previewId: "preview-a",
+  rootId: "root-a",
+  atRevision: 4,
+  entries: [
+    {
+      accountId: "account-a",
+      previewId: "preview-a",
+      environmentId: macbook,
+      bindingId: "binding-a",
+      sharedProjectId: "project-a",
+      generation: 1,
+      artifact: {
+        artifactKey: "artifact-a",
+        rootId: "root-a",
+        relativePath: "memory.md",
+        format: "markdown-memory",
+        parserVersion: "1",
+        byteLength: 8,
+        revision: "a".repeat(64),
+      },
+      fingerprint: "a".repeat(64),
+      reviewedMaskedText: "Review A",
+      textComplete: true,
+      maskedByteLength: 8,
+      nextTextOffset: null,
+      masking: [],
+      sourceKind: "memory",
+      ranges: [{ first: 0, last: 0 }],
+    },
+  ],
+  outcomes: [],
+  coverage: "complete",
+  continuation: null,
+  limitations: [],
+  omittedEntries: 0,
+  omittedOutcomes: 0,
+  responseMaxBytes: 131072,
+  volume: { visitedEntries: 1, contentFilesRead: 1, contentBytesRead: 8, reviewedBytes: 8 },
+});
+const importable = {
+  overview: {
+    controls: { ...controls, providerRoots: [claudeHome] },
+    sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+    links: [
+      {
+        environmentId: macbook,
+        localProjectId: checkout.id,
+        sharedProjectId: "project-a",
+        generation: 1,
+        state: "active",
+        captureEnabled: true,
+        captureChangedAt: 1,
+      },
+    ],
+  },
+  environments: [macbookAccess],
+  projects: [checkout],
+} satisfies Parameters<typeof setup>[0];
+
+async function openImportReview() {
+  appAtomRegistry.set(managedRelaySessionAtom, session);
+  relay.preview = () => Promise.resolve(AsyncResult.success(memoryFile));
+  await userEvent.click(
+    page.getByRole("button", { name: "Review files: Claude home on MacBook Pro" }),
+  );
+  const review = page.getByRole("dialog", { name: "Review import · Claude home" });
+  await userEvent.click(review.getByRole("button", { name: "Build preview" }));
+  await userEvent.click(review.getByRole("switch", { name: "Select memory.md" }));
+  return review;
+}
+
+it("[control:sc-flow-import-busy] SCP-FLOW keeps the import review open while it approves", async () => {
+  setup(importable);
+  await using _screen = await renderPage();
+  const review = await openImportReview();
+  relay.control = () => new Promise(() => undefined);
+
+  await userEvent.click(review.getByRole("button", { name: "Approve selected import" }));
+  await userEvent.keyboard("{Escape}");
+
+  await expect.element(review).toBeVisible();
+  await expect.element(review.getByRole("button", { name: "Close" })).toBeDisabled();
+});
+
+const nightly = {
+  _tag: "scheduled-task",
+  environmentId: macbook,
+  scheduledTaskId: ScheduledTaskId.make("task-a"),
+} satisfies ExposureTarget;
+const renderTaskSharing = () =>
+  render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SharedContextDestinationControl
+        target={nightly}
+        label="Nightly review"
+        onManage={() => undefined}
+      />
+    </RegistryContext.Provider>,
+  );
+const taskSharing = () =>
+  page.getByRole("switch", { name: "Sharing for “Nightly review” on MacBook Pro" });
+
+it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the flow confirm step", async () => {
+  setup({ environments: [macbookAccess] });
+  const sent: Array<Parameters<typeof relay.control>[0]> = [];
+  relay.control = (input) => {
+    sent.push(input);
+    return Promise.resolve(AsyncResult.success(applied));
+  };
+  await using _screen = await renderTaskSharing();
+
+  await userEvent.click(taskSharing());
+  const confirm = page.getByRole("dialog", { name: "Turn sharing on" });
+  await userEvent.click(confirm.getByRole("button", { name: "Turn sharing on" }));
+
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(sent).toEqual([
+    { session, command: { _tag: "set-exposure", target: nightly, enabled: true } },
+  ]);
+});
+
+it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch while the account refreshes", async () => {
+  setup({ environments: [macbookAccess], view: { refreshing: true } });
+  await using _screen = await renderTaskSharing();
+
+  await expect.element(taskSharing()).toBeDisabled();
+});
+
+it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is offline", async () => {
+  setup({
+    overview: {
+      controls: { ...controls, providerRoots: [claudeHome] },
+      sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      pendingRequests: [
+        {
+          requestId: "request-a",
+          proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "claudeAgent" },
+          environmentId: macbook,
+          command: {
+            _tag: "authorize-import",
+            environmentId: macbook,
+            previewId: "preview-a",
+            rootId: "root-a",
+            sharedProjectId: "project-a",
+            selections: [],
+          },
+          state: "pending",
+          changedAt: 1,
+        },
+      ],
+    },
+    environments: [{ ...macbookAccess, connected: false }],
+  });
+  await using _screen = await renderPage();
+  const attention = document.getElementById("shared-context-attention");
+  if (attention === null) throw new Error("The attention section did not render.");
+
+  await expect
+    .element(
+      page.getByRole("button", {
+        name: /^Review files: .+ · Import from Claude home into CoCode$/,
+      }),
+    )
+    .toBeDisabled();
+  await expect
+    .element(page.elementLocator(attention).getByText("MacBook Pro is offline.", { exact: true }))
+    .toBeVisible();
+});

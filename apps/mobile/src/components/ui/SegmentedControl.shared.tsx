@@ -76,6 +76,9 @@ export function SegmentedControl<Value extends string | number>(
             >
               <AppText
                 textRole="footnote"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
                 className={selected ? "font-cocode-bold" : "font-cocode-medium"}
                 style={{
                   color: selected ? selectedTextColor : mutedColor,

@@ -1,0 +1,439 @@
+import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type {
+  AccountId,
+  AccountQuery,
+  ProviderRootGrant,
+  UserControlCommand,
+} from "@cocode/contracts/sharedContext";
+import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as Result from "effect/Result";
+import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
+import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
+import type { ImportApprovalPorts } from "./sharedContextLocal.ts";
+import {
+  buildControl,
+  confirmed,
+  previewResult,
+  receiptMessage,
+  workScopePage,
+  workScopeQuery,
+  type PanelAction,
+  type PanelForm,
+} from "./sharedContextPanel.ts";
+import type { SharedContextAccountData } from "./sharedContextState.ts";
+
+export interface EnvironmentAccess {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly connected: boolean;
+  readonly canWriteSettings: boolean;
+  readonly canReadFiles: boolean;
+}
+
+export interface PairedEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly connection: Pick<EnvironmentConnectionPresentation, "phase">;
+  readonly serverConfig: object | null;
+}
+
+export interface CheckTarget {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly projectId: ProjectId;
+}
+
+export type Intent =
+  | PanelAction
+  | {
+      readonly kind: "clear-held";
+      readonly label: string;
+      readonly environmentId: EnvironmentId;
+      readonly name: string;
+      readonly accountId: AccountId;
+      readonly confirmed: boolean;
+    };
+
+export type Step =
+  | { readonly kind: "form"; readonly form: PanelForm; readonly more: PanelAction | null }
+  | {
+      readonly kind: "confirm";
+      readonly title: string;
+      readonly text: string;
+      readonly confirm: Intent;
+      readonly destructive: boolean;
+    }
+  | {
+      readonly kind: "review";
+      readonly title: string;
+      readonly text: string;
+      readonly confirm: PanelAction | null;
+      readonly destructive: boolean;
+    }
+  | { readonly kind: "scan"; readonly root: ProviderRootGrant };
+
+export interface Notice {
+  readonly tone: "success" | "error";
+  readonly text: string;
+}
+
+export interface EnvironmentChecks {
+  readonly running: boolean;
+  readonly statuses: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
+}
+
+export interface FlowState {
+  readonly step: Step | null;
+  readonly notice: Notice | null;
+  readonly pending: boolean;
+  readonly checks: EnvironmentChecks;
+}
+
+export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "control" | "query"> {
+  readonly status: (
+    environmentId: EnvironmentId,
+    projectId: ProjectId,
+  ) => Promise<AtomCommandResult<SharedContextStatusResult, unknown>>;
+  readonly removeHeld: (
+    environmentId: EnvironmentId,
+    accountId: AccountId,
+  ) => Promise<AtomCommandResult<void, unknown>>;
+}
+
+export type FlowData = SharedContextAccountData | null;
+
+export type FolderPicker =
+  | { readonly kind: "browse"; readonly environmentId: EnvironmentId }
+  | { readonly kind: "typed"; readonly reason: string };
+
+interface Outcome {
+  readonly step: Step | null;
+  readonly notice: Notice | null;
+  readonly cleared?: EnvironmentId;
+}
+
+type Checked =
+  | {
+      readonly environmentId: EnvironmentId;
+      readonly kind: "status";
+      readonly status: SharedContextStatusResult;
+    }
+  | { readonly environmentId: EnvironmentId; readonly kind: "failed"; readonly text: string };
+
+const idle: FlowState = {
+  step: null,
+  notice: null,
+  pending: false,
+  checks: { running: false, statuses: new Map(), failed: new Map() },
+};
+
+const failure = (error: unknown): Notice => ({
+  tone: "error",
+  text: error instanceof Error ? error.message : "The request could not finish. Try again.",
+});
+
+export function createFlow(ports: FlowPorts) {
+  let state = idle;
+  const listeners = new Set<() => void>();
+  const set = (next: FlowState) => {
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  const settle = async (work: (from: Step | null) => Promise<Outcome>) => {
+    if (state.pending || !ports.isCurrent()) return;
+    const from = state.step;
+    set({ ...state, notice: null, pending: true });
+    const outcome = await work(from).catch((error: unknown): Outcome => ({
+      step: from,
+      notice: failure(error),
+    }));
+    if (!ports.isCurrent()) {
+      set(idle);
+      return;
+    }
+    set({
+      ...state,
+      step: outcome.step,
+      notice: outcome.notice,
+      pending: false,
+      checks: outcome.cleared === undefined ? state.checks : uncheck(state.checks, outcome.cleared),
+    });
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    run: (intent: Intent, data: FlowData) => settle((from) => runIntent(intent, data, ports, from)),
+    submit: (values: Readonly<Record<string, string>>) =>
+      settle((from) => submitForm(from, values, ports)),
+    close() {
+      if (!state.pending) set({ ...state, step: null, notice: null });
+    },
+    async checkEnvironments(targets: ReadonlyArray<CheckTarget>) {
+      if (state.checks.running || !ports.isCurrent()) return;
+      set({ ...state, checks: { ...state.checks, running: true } });
+      const checked = await Promise.all(targets.map((target) => checkEnvironment(target, ports)));
+      if (!ports.isCurrent()) {
+        set(idle);
+        return;
+      }
+      const statuses = new Map(state.checks.statuses);
+      const failed = new Map(state.checks.failed);
+      for (const item of checked) {
+        if (item.kind === "status") {
+          statuses.set(item.environmentId, item.status);
+          failed.delete(item.environmentId);
+        } else {
+          statuses.delete(item.environmentId);
+          failed.set(item.environmentId, item.text);
+        }
+      }
+      set({ ...state, checks: { running: false, statuses, failed } });
+    },
+  };
+}
+
+export type Flow = ReturnType<typeof createFlow>;
+
+export function environmentAccess(input: {
+  readonly paired: ReadonlyArray<PairedEnvironment>;
+  readonly settingsWrite: ReadonlySet<EnvironmentId>;
+  readonly filesystemRead: ReadonlySet<EnvironmentId>;
+  readonly linked: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>;
+}): ReadonlyArray<EnvironmentAccess> {
+  const paired = input.paired.map((environment): EnvironmentAccess => ({
+    environmentId: environment.environmentId,
+    name: environment.label,
+    connected: environment.connection.phase === "connected" && environment.serverConfig !== null,
+    canWriteSettings: input.settingsWrite.has(environment.environmentId),
+    canReadFiles: input.filesystemRead.has(environment.environmentId),
+  }));
+  const known = new Set(paired.map((environment) => environment.environmentId));
+  return [
+    ...paired,
+    ...input.linked
+      .filter((record) => !known.has(record.environmentId))
+      .map((record): EnvironmentAccess => ({
+        environmentId: record.environmentId,
+        name: record.label,
+        connected: false,
+        canWriteSettings: false,
+        canReadFiles: false,
+      })),
+  ];
+}
+
+export function clearHeldData(
+  environment: EnvironmentAccess,
+  status: SharedContextStatusResult,
+): Intent | null {
+  if (
+    status.availability.kind !== "held" ||
+    !environment.connected ||
+    !environment.canWriteSettings
+  )
+    return null;
+  return {
+    kind: "clear-held",
+    label: "Clear held data",
+    environmentId: environment.environmentId,
+    name: environment.name,
+    accountId: status.availability.accountId,
+    confirmed: false,
+  };
+}
+
+export function folderPicker(
+  environments: ReadonlyArray<EnvironmentAccess>,
+  chosen: string,
+): FolderPicker {
+  const environment = environments.find((item) => item.environmentId === chosen);
+  if (environment === undefined)
+    return { kind: "typed", reason: "Choose an environment to browse its folders." };
+  if (!environment.connected)
+    return { kind: "typed", reason: `${environment.name} is offline. Type the folder path.` };
+  if (!environment.canReadFiles)
+    return {
+      kind: "typed",
+      reason: `This connection cannot read files on ${environment.name}. Type the folder path.`,
+    };
+  return { kind: "browse", environmentId: environment.environmentId };
+}
+
+async function runIntent(
+  intent: Intent,
+  data: FlowData,
+  ports: FlowPorts,
+  from: Step | null,
+): Promise<Outcome> {
+  switch (intent.kind) {
+    case "form":
+      return { step: { kind: "form", form: intent.form, more: null }, notice: null };
+    case "scan":
+      return { step: { kind: "scan", root: intent.root }, notice: null };
+    case "control":
+      return intent.confirmation === undefined
+        ? save(intent.command, ports, from)
+        : {
+            step: {
+              kind: "confirm",
+              title: intent.label,
+              text: intent.confirmation,
+              confirm: confirmed(intent),
+              destructive: intent.destructive === true,
+            },
+            notice: null,
+          };
+    case "clear-held":
+      return intent.confirmed
+        ? clearHeld(intent, ports, from)
+        : {
+            step: {
+              kind: "confirm",
+              title: intent.label,
+              text: `Clear held local shared data on ${intent.name}? Pending uploads will be discarded. Cloud history stays.`,
+              confirm: { ...intent, confirmed: true },
+              destructive: true,
+            },
+            notice: null,
+          };
+    case "work-scope": {
+      if (data === null) return { step: from, notice: null };
+      const result = await ports.query(workScopeQuery(intent));
+      if (result._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      const page = workScopePage(data, intent, result.value);
+      if (Result.isFailure(page)) return { step: from, notice: failure(page.failure) };
+      return {
+        step: { kind: "form", form: page.success.form, more: page.success.more ?? null },
+        notice: null,
+      };
+    }
+    case "forget":
+    case "delete":
+    case "query": {
+      if (data === null) return { step: from, notice: null };
+      const query = previewQuery(intent);
+      const [result, subject] = await Promise.all([
+        ports.query(query),
+        query._tag === "forget-preview"
+          ? ports.query({ _tag: "record", recordId: query.record.recordId })
+          : null,
+      ]);
+      if (result._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      if (subject?._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(subject)) };
+      const preview = previewResult(
+        result.value,
+        data,
+        intent.kind === "query" ? intent.request : undefined,
+        subject?.value._tag === "record" ? subject.value.record : undefined,
+      );
+      return {
+        step: {
+          kind: "review",
+          ...preview,
+          destructive: preview.confirm?.kind === "control" && preview.confirm.destructive === true,
+        },
+        notice: null,
+      };
+    }
+    default: {
+      const unhandled: never = intent;
+      return unhandled;
+    }
+  }
+}
+
+function previewQuery(
+  intent: Extract<PanelAction, { readonly kind: "forget" | "delete" | "query" }>,
+): AccountQuery {
+  switch (intent.kind) {
+    case "forget":
+      return { _tag: "forget-preview", record: intent.record };
+    case "delete":
+      return { _tag: "deletion-preview", scope: intent.scope };
+    case "query":
+      return intent.query;
+    default: {
+      const unhandled: never = intent;
+      return unhandled;
+    }
+  }
+}
+
+async function submitForm(
+  from: Step | null,
+  values: Readonly<Record<string, string>>,
+  ports: FlowPorts,
+): Promise<Outcome> {
+  if (from?.kind !== "form") return { step: from, notice: null };
+  const command = buildControl(from.form, values);
+  return Result.isFailure(command)
+    ? { step: from, notice: failure(command.failure) }
+    : save(command.success, ports, from);
+}
+
+async function save(
+  command: UserControlCommand,
+  ports: FlowPorts,
+  from: Step | null,
+): Promise<Outcome> {
+  const result = await ports.control(command);
+  if (result._tag === "Failure")
+    return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+  const text = receiptMessage(result.value);
+  const outcome = result.value.outcome;
+  if (outcome._tag !== "rejected") return { step: null, notice: { tone: "success", text } };
+  return {
+    step:
+      outcome.reason === "stale-preview" && from?.kind === "review"
+        ? { ...from, confirm: null }
+        : from,
+    notice: { tone: "error", text },
+  };
+}
+
+async function clearHeld(
+  intent: Extract<Intent, { readonly kind: "clear-held" }>,
+  ports: FlowPorts,
+  from: Step | null,
+): Promise<Outcome> {
+  const result = await ports.removeHeld(intent.environmentId, intent.accountId);
+  return result._tag === "Failure"
+    ? {
+        step: from,
+        notice: { tone: "error", text: "The held local data could not be cleared. Try again." },
+      }
+    : {
+        step: null,
+        notice: {
+          tone: "success",
+          text: "Held local data cleared. Cloud history stays unchanged.",
+        },
+        cleared: intent.environmentId,
+      };
+}
+
+async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<Checked> {
+  const result = await ports.status(target.environmentId, target.projectId).catch(() => null);
+  return result?._tag === "Success" && result.value.projectId === target.projectId
+    ? { environmentId: target.environmentId, kind: "status", status: result.value }
+    : {
+        environmentId: target.environmentId,
+        kind: "failed",
+        text: `Could not check ${target.name}. Try again.`,
+      };
+}
+
+function uncheck(checks: EnvironmentChecks, environmentId: EnvironmentId): EnvironmentChecks {
+  const statuses = new Map(checks.statuses);
+  statuses.delete(environmentId);
+  return { ...checks, statuses };
+}

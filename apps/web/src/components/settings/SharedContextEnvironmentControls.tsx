@@ -1,16 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   SharedContextLocal,
+  SharedContextPage,
   managedRelaySessionAtom,
   type ManagedRelaySession,
   type SharedContextPanel,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
 import type { ProviderRootGrant, UnitRange } from "@cocode/contracts/sharedContext";
-import type {
-  SharedContextPreviewEntry,
-  SharedContextStatusResult,
-} from "@cocode/contracts/sharedContextRpc";
+import type { SharedContextPreviewEntry } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
 import { useRef, useState } from "react";
 import { sharedContextAccount, sharedContextLocal } from "../../cloud/sharedContextState";
@@ -22,163 +19,7 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-const projectKey = (project: SharedContextPanel.PanelContext["projects"][number]) =>
-  JSON.stringify([project.environmentId, project.localProjectId]);
-
-export function SharedContextEnvironmentStatus({
-  session,
-  context,
-  onStatus,
-}: {
-  readonly session: ManagedRelaySession;
-  readonly context: SharedContextPanel.PanelContext;
-  readonly onStatus: (environmentId: EnvironmentId, status: SharedContextStatusResult) => void;
-}) {
-  const check = useAtomCommand(sharedContextLocal.status, { reportFailure: false });
-  const remove = useAtomCommand(sharedContextLocal.removeHeld, { reportFailure: false });
-  const [selected, setSelected] = useState(
-    context.projects[0] === undefined ? "" : projectKey(context.projects[0]),
-  );
-  const [status, setStatus] = useState<SharedContextStatusResult | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const project = context.projects.find((item) => projectKey(item) === selected);
-  const canCheck = useAtomValue(
-    sharedContextLocal.status.permissionAtom(project?.environmentId ?? null),
-  );
-  const canRemove = useAtomValue(
-    sharedContextLocal.removeHeld.permissionAtom(project?.environmentId ?? null),
-  );
-  const isCurrent = () => appAtomRegistry.get(managedRelaySessionAtom) === session;
-  async function refresh() {
-    if (project === undefined || !isCurrent()) return;
-    setBusy(true);
-    setMessage(null);
-    const result = await check({
-      environmentId: project.environmentId,
-      input: { projectId: project.localProjectId },
-    });
-    if (!isCurrent()) return;
-    setBusy(false);
-    if (result._tag === "Failure") {
-      setMessage(
-        "This connection cannot check shared context. Connect with settings access or update the environment.",
-      );
-      return;
-    }
-    if (result.value.projectId !== project.localProjectId) {
-      setMessage("The project changed. Choose it again.");
-      return;
-    }
-    setStatus(result.value);
-    onStatus(project.environmentId, result.value);
-  }
-  async function clear() {
-    if (project === undefined || status?.availability.kind !== "held" || !isCurrent()) return;
-    setBusy(true);
-    const result = await remove({
-      environmentId: project.environmentId,
-      input: { accountId: status.availability.accountId },
-    });
-    if (!isCurrent()) return;
-    setBusy(false);
-    setConfirmClear(false);
-    if (result._tag === "Failure")
-      setMessage("The held local data could not be cleared. Try again.");
-    else {
-      setMessage("Held local data cleared. Cloud history stays unchanged.");
-      await refresh();
-    }
-  }
-  return (
-    <section className="space-y-3">
-      <h3 className="font-medium">Environment sharing status</h3>
-      <p className="text-sm text-muted-foreground">
-        Account controls stay available while environments are offline. Connect an environment to
-        review imports and local upload state.
-      </p>
-      <Select
-        value={selected}
-        onValueChange={(value) => {
-          setSelected(value ?? "");
-          setStatus(null);
-          setConfirmClear(false);
-        }}
-        disabled={busy}
-      >
-        <SelectTrigger>
-          <SelectValue placeholder="Choose a project on an environment" />
-        </SelectTrigger>
-        <SelectPopup>
-          {context.projects.map((item) => (
-            <SelectItem key={projectKey(item)} value={projectKey(item)}>
-              {item.name} ·{" "}
-              {context.environments.find(
-                (environment) => environment.environmentId === item.environmentId,
-              )?.name ?? "Environment"}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={busy || project === undefined || !canCheck}
-        onClick={() => void refresh()}
-      >
-        Check environment
-      </Button>
-      {status !== null ? (
-        <p role="status" className="text-sm">
-          {SharedContextLocal.statusText(status)}
-        </p>
-      ) : null}
-      {message !== null ? (
-        <p role="status" className="text-sm">
-          {message}
-        </p>
-      ) : null}
-      {status?.availability.kind === "held" ? (
-        <div className="space-y-2">
-          {confirmClear ? (
-            <>
-              <p className="text-sm">
-                Clear held local shared data? Pending uploads will be discarded. Cloud history
-                stays.
-              </p>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={busy || !canRemove}
-                onClick={() => void clear()}
-              >
-                Clear held local data
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => setConfirmClear(false)}
-              >
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy || !canRemove}
-              onClick={() => setConfirmClear(true)}
-            >
-              Clear held local data
-            </Button>
-          )}
-        </div>
-      ) : null}
-    </section>
-  );
-}
+const TEXT = SharedContextPage.LABELS.importReview;
 
 export function SharedContextImportReview({
   session,
@@ -186,12 +27,14 @@ export function SharedContextImportReview({
   context,
   links,
   onMessage,
+  onBusy,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
   readonly context: SharedContextPanel.PanelContext;
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
   readonly onMessage: (message: string) => void;
+  readonly onBusy: (busy: boolean) => void;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -203,7 +46,11 @@ export function SharedContextImportReview({
   const target = targets.find((item) => item.localProjectId === targetId);
   const [preview, setPreview] = useState<SharedContextLocal.ImportPreview | null>(null);
   const [selected, setSelected] = useState<Readonly<Record<string, ReadonlyArray<UnitRange>>>>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (next: boolean) => {
+    setBusyState(next);
+    onBusy(next);
+  };
   const [page, setPage] = useState(0);
   const [outcomePage, setOutcomePage] = useState(0);
   const [rangePages, setRangePages] = useState<Readonly<Record<string, number>>>({});
@@ -235,13 +82,11 @@ export function SharedContextImportReview({
     if (!isCurrent() || version !== requestVersion.current) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      onMessage(
-        "This folder could not be reviewed. Check the environment and its settings access.",
-      );
+      onMessage(TEXT.scanFailed);
       return;
     }
     if (result.value.kind === "unavailable") {
-      onMessage("Review is unavailable. Check the account, project link and folder approval.");
+      onMessage(TEXT.unavailable);
       return;
     }
     setPreview(result.value);
@@ -269,7 +114,7 @@ export function SharedContextImportReview({
     if (!isCurrent()) return;
     setBusy(false);
     if (result._tag === "Failure") {
-      onMessage("Reviewed content could not be loaded. Try again.");
+      onMessage(TEXT.readFailed);
       return;
     }
     const checked = SharedContextLocal.checkedText(entry, result.value, offset);
@@ -333,11 +178,6 @@ export function SharedContextImportReview({
   }
   return (
     <div className="space-y-4">
-      <h3 className="font-medium">Review import · {root.originLabel}</h3>
-      <p className="text-sm text-muted-foreground">
-        Files stay local until you approve this exact selection. Check reviewed text for secrets.
-        Imported memories and plans stay suggestions.
-      </p>
       <Select
         value={targetId}
         onValueChange={(value) => {
@@ -349,8 +189,8 @@ export function SharedContextImportReview({
         }}
         disabled={busy}
       >
-        <SelectTrigger>
-          <SelectValue placeholder="Choose a linked project" />
+        <SelectTrigger aria-label={TEXT.chooseProject}>
+          <SelectValue placeholder={TEXT.chooseProject} />
         </SelectTrigger>
         <SelectPopup>
           {targets.map((item) => (
@@ -360,29 +200,22 @@ export function SharedContextImportReview({
           ))}
         </SelectPopup>
       </Select>
-      {targets.length === 0 ? (
-        <p className="text-sm">Link a project in this environment before importing.</p>
-      ) : null}
+      {targets.length === 0 ? <p className="text-sm">{TEXT.noProject}</p> : null}
       <Button
         size="sm"
         variant="outline"
         disabled={busy || target === undefined || !canScan}
         onClick={() => void discover()}
       >
-        Build preview
+        {TEXT.build}
       </Button>
       {preview !== null ? (
         <>
           <p role="status" className="text-sm">
-            {preview.volume.contentFilesRead} files read for review ·{" "}
-            {(preview.volume.reviewedBytes / 1_048_576).toFixed(1)} MiB ·{" "}
-            {preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}
+            {TEXT.volume(preview)}
           </p>
           {preview.omittedEntries > 0 || preview.omittedOutcomes > 0 ? (
-            <p className="text-sm">
-              {preview.omittedEntries} preview entries and {preview.omittedOutcomes} outcomes could
-              not fit. Use a smaller folder for a fuller review.
-            </p>
+            <p className="text-sm">{TEXT.omitted(preview)}</p>
           ) : null}
           {preview.outcomes
             .filter((outcome) => outcome.kind !== "artifact")
@@ -392,14 +225,7 @@ export function SharedContextImportReview({
                 key={`${outcome.kind}-${outcome.relativePath}`}
                 className="text-xs text-muted-foreground"
               >
-                {outcome.relativePath}:{" "}
-                {outcome.kind === "limit"
-                  ? "Scan limit reached"
-                  : outcome.kind === "unreadable"
-                    ? "Could not read"
-                    : outcome.kind === "unsupported"
-                      ? "Unsupported format"
-                      : "Excluded"}
+                {TEXT.skipped(outcome.relativePath, outcome.kind)}
               </p>
             ))}
           {preview.outcomes.filter((outcome) => outcome.kind !== "artifact").length > 20 ? (
@@ -410,7 +236,7 @@ export function SharedContextImportReview({
                 disabled={busy || outcomePage === 0}
                 onClick={() => setOutcomePage(outcomePage - 1)}
               >
-                Previous outcomes
+                {TEXT.previousOutcomes}
               </Button>
               <Button
                 size="sm"
@@ -422,7 +248,7 @@ export function SharedContextImportReview({
                 }
                 onClick={() => setOutcomePage(outcomePage + 1)}
               >
-                Next outcomes
+                {TEXT.nextOutcomes}
               </Button>
             </div>
           ) : null}
@@ -431,21 +257,17 @@ export function SharedContextImportReview({
               <div className="flex items-center justify-between gap-3">
                 <p className="break-all text-sm font-medium">{entry.artifact.relativePath}</p>
                 <Switch
-                  aria-label={`Select ${entry.artifact.relativePath}`}
+                  aria-label={TEXT.select(entry.artifact.relativePath)}
                   checked={selected[entry.artifact.artifactKey] !== undefined}
                   disabled={busy || entry.sourceKind === "unsupported" || entry.ranges.length === 0}
                   onCheckedChange={() => toggle(entry)}
                 />
               </div>
-              <p className="text-xs text-muted-foreground">
-                {entry.sourceKind === "unsupported"
-                  ? "Unsupported"
-                  : `${entry.sourceKind.replaceAll("-", " ")} source`}{" "}
-                · {entry.masking.length} masked ranges
-              </p>
+              <p className="text-xs text-muted-foreground">{TEXT.entry(entry)}</p>
               <Button
                 size="sm"
                 variant="outline"
+                aria-label={`${TEXT.readText}: ${entry.artifact.relativePath}`}
                 disabled={busy || !canRead}
                 onClick={() =>
                   setContent({
@@ -457,7 +279,7 @@ export function SharedContextImportReview({
                   })
                 }
               >
-                Read reviewed text
+                {TEXT.readText}
               </Button>
               {(selected[entry.artifact.artifactKey] ?? [])
                 .slice(
@@ -470,9 +292,10 @@ export function SharedContextImportReview({
                     className="grid grid-cols-2 gap-2"
                   >
                     <label className="space-y-1 text-xs">
-                      First source item
+                      {TEXT.firstItem}
                       <Input
                         type="number"
+                        aria-label={`${TEXT.firstItem}: ${entry.artifact.relativePath}`}
                         min={0}
                         value={Number.isFinite(item.first) ? item.first : ""}
                         disabled={busy}
@@ -487,9 +310,10 @@ export function SharedContextImportReview({
                       />
                     </label>
                     <label className="space-y-1 text-xs">
-                      Last source item
+                      {TEXT.lastItem}
                       <Input
                         type="number"
+                        aria-label={`${TEXT.lastItem}: ${entry.artifact.relativePath}`}
                         min={0}
                         value={Number.isFinite(item.last) ? item.last : ""}
                         disabled={busy}
@@ -510,6 +334,7 @@ export function SharedContextImportReview({
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`${TEXT.previousRanges}: ${entry.artifact.relativePath}`}
                     disabled={busy || (rangePages[entry.artifact.artifactKey] ?? 0) === 0}
                     onClick={() =>
                       setRangePages((current) => ({
@@ -519,11 +344,12 @@ export function SharedContextImportReview({
                       }))
                     }
                   >
-                    Previous ranges
+                    {TEXT.previousRanges}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`${TEXT.nextRanges}: ${entry.artifact.relativePath}`}
                     disabled={
                       busy ||
                       ((rangePages[entry.artifact.artifactKey] ?? 0) + 1) * 8 >=
@@ -537,7 +363,7 @@ export function SharedContextImportReview({
                       }))
                     }
                   >
-                    Next ranges
+                    {TEXT.nextRanges}
                   </Button>
                 </div>
               ) : null}
@@ -550,7 +376,7 @@ export function SharedContextImportReview({
               disabled={busy || page === 0}
               onClick={() => setPage(page - 1)}
             >
-              Previous files
+              {TEXT.previousFiles}
             </Button>
             <Button
               size="sm"
@@ -558,7 +384,7 @@ export function SharedContextImportReview({
               disabled={busy || (page + 1) * 10 >= preview.entries.length}
               onClick={() => setPage(page + 1)}
             >
-              Next files
+              {TEXT.nextFiles}
             </Button>
             {preview.continuation !== null ? (
               <Button
@@ -567,16 +393,16 @@ export function SharedContextImportReview({
                 disabled={busy}
                 onClick={() => void discover(preview.continuation ?? undefined)}
               >
-                Scan next batch
+                {TEXT.scanNext}
               </Button>
             ) : null}
           </div>
           {content !== null ? (
             <div className="space-y-2">
               <h4 className="text-sm font-medium">
-                Reviewed text · {content.entry.artifact.relativePath}
+                {TEXT.reviewedText(content.entry.artifact.relativePath)}
               </h4>
-              <Textarea readOnly value={content.text} aria-label="Immutable reviewed import text" />
+              <Textarea readOnly value={content.text} aria-label={TEXT.reviewedTextName} />
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
@@ -588,7 +414,7 @@ export function SharedContextImportReview({
                       void readPage(content.entry, previous, content.previous.slice(0, -1));
                   }}
                 >
-                  Previous text
+                  {TEXT.previousText}
                 </Button>
                 <Button
                   size="sm"
@@ -602,7 +428,7 @@ export function SharedContextImportReview({
                       ]);
                   }}
                 >
-                  Next text
+                  {TEXT.nextText}
                 </Button>
               </div>
             </div>
@@ -611,7 +437,7 @@ export function SharedContextImportReview({
             disabled={busy || !canQueue || Object.keys(selected).length === 0}
             onClick={() => void approve()}
           >
-            Approve selected import
+            {TEXT.approve}
           </Button>
         </>
       ) : null}

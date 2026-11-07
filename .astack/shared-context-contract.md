@@ -176,3 +176,53 @@ Local, relay, and tunnel paths retain those rules.
 
 [criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner restrictions, adapter verification, and current change-specific proof.
 Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.
+
+## Shared context page
+
+[ADR 0007](../docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md) records why the page keeps no state in the URL.
+
+[criterion:SCP-ENTRY] The sidebar item, settings search under any scope, and old `#shared-context` links open `/settings/shared-context`.
+No dialog backdrop remains after the press, and every Settings control still takes its click.
+
+[criterion:SCP-STATE] Each account view kind has its own title, and a refresh keeps the ready page.
+Capture, link, and deletion states have distinct labels in words, not only distinct tones.
+
+[criterion:SCP-OFFLINE] Account controls stay enabled when every environment is offline.
+An environment action shows the reason it is unavailable. An unpaired environment shows its relay label or a short identity, never a raw key.
+
+[criterion:SCP-REQ] An agent request to delete, forget, decide a plan, or resolve a review shows a fresh preview before approval.
+Every other request shows its full text first. Each request row names its proposer and environment.
+An import request tells the user to reject it after their own import.
+
+[criterion:SCP-REVIEW] Review items show under To review with Accept, Keep current, and Dismiss.
+Needs your review counts them and leads to that list.
+
+[criterion:SCP-DAYDREAM] A model check uses any project on each environment.
+An environment with no project, or with another blocker, shows its own reason.
+
+[criterion:SCP-PROJECT] Creating a shared project states that the project stays.
+Linking a project shows a hint until a shared project exists.
+
+[criterion:SCP-ENV] An environment that needs a relink states that relink is not available yet, offers Unlink, and shows its sync freshness.
+
+[criterion:SCP-COPY] "Add memory" creates a user correction, and its row shows "Your memory".
+
+[criterion:SCP-A11Y] Each repeated control name includes its row title, and each switch names its target.
+
+[criterion:SCP-DESTROY] A destructive account action confirms with its stated consequence.
+Forget and delete confirm only the digest of a fresh preview. A stale preview removes Confirm.
+
+[criterion:SCP-FLOW] A flow step stays open through a rejected receipt or a failed call.
+While a call is pending, Escape and a second press do nothing.
+Every way that a step closes leaves no backdrop or popup. Escape closes only the flow dialog, and focus returns to the opener.
+
+[criterion:SCP-SWITCH] A flow step or model check never sends or applies under another account session.
+A token refresh for the same account keeps the open step.
+
+[criterion:SCP-PERM] An environment action runs only on a connected environment where the client holds the needed scope.
+A model check calls each eligible environment once per press and names each skipped environment.
+
+[criterion:SCP-FILTER] Records of an older filter never show under a newer filter.
+
+[criterion:SCP-PERF] The page mounts with three relay queries and no status call, and it never polls.
+The destination chooser shows a capped list grouped by environment, and a search narrows it.

@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
+  | "/settings/shared-context"
   | "/settings/access"
   | "/settings/mcp"
   | "/settings/secrets"
@@ -104,6 +105,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/source-control": "Source control",
   "/settings/worktrees": "Worktrees",
   "/settings/connections": "Environments",
+  "/settings/shared-context": "Shared context",
   "/settings/access": "Sharing & access",
   "/settings/mcp": "Outside agents",
   "/settings/secrets": "Secrets",
@@ -149,6 +151,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
     heading: "Connections",
     paths: [
       "/settings/connections",
+      "/settings/shared-context",
       "/settings/access",
       "/settings/mcp",
       ...(isSecretsFeatureEnabled ? (["/settings/secrets"] as const) : []),
@@ -226,8 +229,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "shared-context",
     targetId: "shared-context",
     title: "Shared context",
-    to: "/settings/connections",
-    scope: "connections",
+    to: "/settings/shared-context",
     searchTerms: [
       "memories corrections accepted plans review import history capture day dream forget archive delete storage",
     ],
@@ -1326,6 +1328,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
+  "/settings/shared-context": null,
   "/settings/access": "connections",
   "/settings/mcp": null,
   "/settings/secrets": null,
