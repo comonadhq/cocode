@@ -5,15 +5,18 @@ import {
   type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import {
-  AuthFilesystemReadScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId, SharedRecordKind } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
-import { useContext, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useContext,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { requestSignInDialog } from "../../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
@@ -57,8 +60,6 @@ type ReadyView = Extract<AccountView, { readonly kind: "ready" }>;
 type DisabledView = Extract<AccountView, { readonly kind: "disabled" }>;
 type DisabledState = Extract<SharedContextPage.ViewState, { readonly kind: "disabled" }>;
 
-const TITLE = "Shared context";
-
 export function SharedContextSettingsPage() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
   return (
@@ -77,7 +78,11 @@ function AccountState({ view }: { readonly view: AccountView }) {
   switch (state.kind) {
     case "signed-out":
       return (
-        <SettingsSection id={SECTION_IDS.summary} title={TITLE} variant="plain">
+        <SettingsSection
+          id={SECTION_IDS.summary}
+          title={SharedContextPage.LABELS.page}
+          variant="plain"
+        >
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -92,7 +97,7 @@ function AccountState({ view }: { readonly view: AccountView }) {
                 disabled={state.signInBlocked !== null}
                 onClick={requestSignInDialog}
               >
-                Sign in
+                {SharedContextPage.LABELS.signIn}
               </Button>
             </EmptyContent>
           </Empty>
@@ -100,13 +105,13 @@ function AccountState({ view }: { readonly view: AccountView }) {
       );
     case "loading":
       return (
-        <SettingsSection id={SECTION_IDS.summary} title={TITLE}>
+        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
           <SettingsRow title={state.title} role="status" />
         </SettingsSection>
       );
     case "failed":
       return (
-        <SettingsSection id={SECTION_IDS.summary} title={TITLE}>
+        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
           <SettingsRow
             title={state.title}
             description={state.detail}
@@ -202,7 +207,11 @@ function DisabledPage({
   const step = shared.state.step;
   return (
     <>
-      <SettingsSection id={SECTION_IDS.summary} title={TITLE} variant="plain">
+      <SettingsSection
+        id={SECTION_IDS.summary}
+        title={SharedContextPage.LABELS.page}
+        variant="plain"
+      >
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -317,7 +326,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   ).title;
   const checked = view.refreshing
     ? refreshingTitle
-    : `Checked ${formatShortTimestamp(DateTime.formatIso(view.checkedAt), timestampFormat)}`;
+    : SharedContextPage.LABELS.checked(
+        formatShortTimestamp(DateTime.formatIso(view.checkedAt), timestampFormat),
+      );
   const check = (targets: ReadonlyArray<EnvironmentId>, opener: HTMLElement) => {
     shared.remember(opener);
     void shared.flow.checkEnvironments(
@@ -338,8 +349,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     );
   };
   const step = flowState.step;
-  return (
-    <>
+  const sections = {
+    summary: (
       <SummarySection
         summary={page.summary}
         checked={checked}
@@ -347,7 +358,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         onRefresh={() => sharedContextAccount.refresh(registry)}
         {...controls}
       />
-      <AttentionSection attention={page.attention} onReview={showRecords} {...controls} />
+    ),
+    attention: <AttentionSection attention={page.attention} onReview={showRecords} {...controls} />,
+    records: (
       <RecordsSection
         records={page.records}
         selected={selected}
@@ -363,7 +376,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         }}
         {...controls}
       />
-      <ProjectsSection projects={page.projects} {...controls} />
+    ),
+    projects: <ProjectsSection projects={page.projects} {...controls} />,
+    destinations: (
       <DestinationsSection
         destinations={page.destinations}
         onAdd={(opener) => {
@@ -372,6 +387,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         }}
         {...controls}
       />
+    ),
+    imports: (
       <ImportsSection
         imports={page.imports}
         cursor={{
@@ -383,6 +400,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         }}
         {...controls}
       />
+    ),
+    dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
         checking={flowState.checks.running}
@@ -395,6 +414,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         }
         {...controls}
       />
+    ),
+    environments: (
       <EnvironmentsSection
         environments={page.environments}
         checking={flowState.checks.running}
@@ -410,7 +431,14 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         }}
         {...controls}
       />
-      <HistorySection history={page.history} {...controls} />
+    ),
+    history: <HistorySection history={page.history} {...controls} />,
+  } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
+  return (
+    <>
+      {SharedContextPage.SECTION_ORDER.map((key) => (
+        <Fragment key={key}>{sections[key]}</Fragment>
+      ))}
       {choosing ? (
         <SharedContextDestinationChooser
           title={page.destinations.add}

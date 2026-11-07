@@ -134,10 +134,17 @@ export interface Page {
   readonly history: History;
 }
 
+export type SectionKey = keyof Page;
+
 export interface Summary {
+  readonly title: string;
   readonly meaning: string;
   readonly coverage: Coverage;
-  readonly capture: Toggle & { readonly meaning: string; readonly status: Status };
+  readonly capture: Toggle & {
+    readonly title: string;
+    readonly meaning: string;
+    readonly status: Status;
+  };
   readonly usage: Usage;
   readonly changeLimit: PanelAction;
 }
@@ -150,14 +157,20 @@ export type Coverage = Status & {
 
 export interface Usage {
   readonly title: string;
+  readonly name: string;
   readonly detail: string;
   readonly status: Status;
   readonly fraction: number | null;
 }
 
 export interface Attention {
+  readonly title: string;
   readonly requests: ReadonlyArray<RequestRow>;
-  readonly review: { readonly label: string; readonly filter: RecordFilter } | null;
+  readonly review: {
+    readonly label: string;
+    readonly action: string;
+    readonly filter: RecordFilter;
+  } | null;
   readonly empty: string | null;
 }
 
@@ -177,6 +190,8 @@ export interface Paging<Cursor> {
 }
 
 export interface Records {
+  readonly title: string;
+  readonly filterName: string;
   readonly filter: RecordFilter;
   readonly filters: ReadonlyArray<{ readonly value: RecordFilter; readonly label: string }>;
   readonly rows: ReadonlyArray<RecordRow>;
@@ -199,6 +214,7 @@ export interface RecordRow {
 }
 
 export interface Projects {
+  readonly title: string;
   readonly meaning: string;
   readonly create: PanelAction;
   readonly link: PanelAction | null;
@@ -211,6 +227,7 @@ export interface SharedProjectRow {
   readonly key: SharedProjectId;
   readonly name: string;
   readonly summary: string;
+  readonly moreName: string;
   readonly links: ReadonlyArray<LinkRow>;
   readonly addMemory: RowAction;
   readonly deleteHistory: RowAction;
@@ -235,10 +252,12 @@ export type LinkRow =
         readonly clear: RowAction | null;
       };
       readonly unlink: RowAction;
+      readonly moreName: string;
     })
   | (LinkBase & { readonly state: "replaced" | "unlinked"; readonly detail: string });
 
 export interface Destinations {
+  readonly title: string;
   readonly meaning: string;
   readonly add: string;
   readonly rows: ReadonlyArray<DestinationRow>;
@@ -271,6 +290,7 @@ export interface DestinationChoices {
 }
 
 export interface Imports {
+  readonly title: string;
   readonly meaning: string;
   readonly addFolder: ReadonlyArray<PanelAction>;
   readonly folders: ReadonlyArray<FolderRow>;
@@ -291,6 +311,7 @@ export interface FolderRow {
   readonly review: LiveAction | null;
   readonly revoke: RowAction | null;
   readonly approveAgain: RowAction | null;
+  readonly moreName: string;
 }
 
 export interface GrantRow {
@@ -302,6 +323,7 @@ export interface GrantRow {
 }
 
 export interface DayDream {
+  readonly title: string;
   readonly meaning: string;
   readonly status: Status & { readonly enabled: boolean; readonly blocker: string | null };
   readonly schedule: string;
@@ -343,6 +365,7 @@ export interface RunRow {
 }
 
 export interface Environments {
+  readonly title: string;
   readonly meaning: string;
   readonly rows: ReadonlyArray<EnvironmentRow>;
   readonly empty: string | null;
@@ -393,6 +416,7 @@ export interface ClearHeld {
 }
 
 export interface History {
+  readonly title: string;
   readonly summary: string;
   readonly suppressions: ReadonlyArray<SuppressionRow>;
   readonly deletions: ReadonlyArray<DeletionRow>;
@@ -419,6 +443,42 @@ export interface DeletionRow {
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const mib = 1_048_576;
+
+const SHARED_CONTEXT = "Shared context";
+
+const SECTION_TITLES = {
+  summary: SHARED_CONTEXT,
+  attention: "Needs your review",
+  records: "Memories and plans",
+  projects: "Shared projects",
+  destinations: "Sharing",
+  imports: "Imports",
+  dayDream: "Day dream",
+  environments: "Environments",
+  history: "History and deletion",
+} satisfies Record<SectionKey, string>;
+
+const isSectionKey = (value: string): value is SectionKey => value in SECTION_TITLES;
+
+export const SECTION_ORDER: ReadonlyArray<SectionKey> =
+  Object.keys(SECTION_TITLES).filter(isSectionKey);
+
+export const LABELS = {
+  page: SHARED_CONTEXT,
+  signIn: "Sign in",
+  refresh: "Refresh shared context",
+  checked: (time: string) => `Checked ${time}`,
+  cancel: "Cancel",
+  close: "Close",
+  previous: "Previous",
+  next: "Next",
+  pageOf: (page: number, pages: number) => `${page} / ${pages}`,
+  search: "Search threads and scheduled tasks",
+  clearSearch: "Clear search",
+  reviewImport: (folder: string) => `Review import · ${folder}`,
+  reviewImportDetail:
+    "Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions.",
+} as const;
 
 const SHARED_CONTEXT_MEANING =
   "Shared context keeps selected memories and plans in a private account archive. Capture, imports and day dream each need their own approval.";
@@ -701,9 +761,11 @@ function buildSummary(data: SharedContextAccountData, projects: Projects): Summa
     "uploads-paused": { label: "Uploads paused at the limit", tone: "error" },
   } satisfies Record<UsageView["state"], Status>;
   return {
+    title: SECTION_TITLES.summary,
     meaning: SHARED_CONTEXT_MEANING,
     coverage,
     capture: {
+      title: "Capture",
       checked: !paused,
       name: "Capture for the whole account",
       intent: control(paused ? "Resume capture" : "Pause capture", {
@@ -716,6 +778,7 @@ function buildSummary(data: SharedContextAccountData, projects: Projects): Summa
     },
     usage: {
       title: `${(overview.usage.storedBytes / mib).toFixed(1)} MiB stored`,
+      name: "Archive usage",
       detail:
         limit === null
           ? "No archive limit is set. History stays until you delete it."
@@ -742,8 +805,13 @@ function buildAttention(
   const review: Attention["review"] =
     count === 0
       ? null
-      : { label: `${plural(count, "suggestion", "suggestions")} to review`, filter: "review" };
+      : {
+          label: `${plural(count, "suggestion", "suggestions")} to review`,
+          action: "Review",
+          filter: "review",
+        };
   return {
+    title: SECTION_TITLES.attention,
     requests,
     review,
     empty:
@@ -1016,6 +1084,8 @@ function buildRecords(data: SharedContextAccountData, filter: RecordFilter, name
     .filter((record) => kinds.includes(record.body._tag))
     .map((record) => recordRow(record, data, names));
   return {
+    title: SECTION_TITLES.records,
+    filterName: `${SECTION_TITLES.records} filter`,
     filter,
     filters: Object.keys(RECORD_FILTERS)
       .filter(isRecordFilter)
@@ -1362,9 +1432,11 @@ function buildProjects(
               ),
       },
       unlink: unlinkAction(link, place),
+      moreName: `More actions: ${place}`,
     };
   };
   return {
+    title: SECTION_TITLES.projects,
     meaning: "A shared project collects memories and plans from the checkouts you link to it.",
     create: formAction("Create shared project", {
       title: "Create a shared project",
@@ -1394,6 +1466,7 @@ function buildProjects(
           active === 0
             ? "No linked checkouts"
             : plural(active, "linked checkout", "linked checkouts"),
+        moreName: `More actions: ${project.name}`,
         links: links.map(linkRow),
         addMemory: named(
           `Add memory to ${project.name}`,
@@ -1458,6 +1531,7 @@ function buildDestinations(
     ),
   );
   return {
+    title: SECTION_TITLES.destinations,
     meaning: "Threads and scheduled tasks receive shared context only after you turn sharing on.",
     add: "Add destination",
     rows,
@@ -1616,6 +1690,7 @@ function buildImports(data: SharedContextAccountData, context: PageContext, name
       path: root.canonicalPath,
       source: sourceLabel(root),
       state: root.state,
+      moreName: `More actions: ${title}`,
     };
     return root.state === "active"
       ? {
@@ -1655,6 +1730,7 @@ function buildImports(data: SharedContextAccountData, context: PageContext, name
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<ImportGrant["state"], Status>;
   return {
+    title: SECTION_TITLES.imports,
     meaning:
       "CoCode scans only the folder you approve. You review every file before it is imported. Imported memories and plans stay suggestions until you review them.",
     addFolder: (["claude", "codex", "configured"] as const).map((kind) =>
@@ -1767,6 +1843,7 @@ function buildDayDream(
       : [],
   );
   return {
+    title: SECTION_TITLES.dayDream,
     meaning: DAY_DREAM_MEANING,
     status,
     schedule: `${routine.schedule.localTime} · ${routine.schedule.timeZone}`,
@@ -2004,6 +2081,7 @@ function buildEnvironments(
     };
   });
   return {
+    title: SECTION_TITLES.environments,
     meaning:
       "Account controls work while your environments are offline. Check an environment to see its uploads and held data.",
     rows,
@@ -2045,6 +2123,7 @@ function buildHistory(data: SharedContextAccountData, names: Names): History {
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
   ].filter((part) => part !== null);
   return {
+    title: SECTION_TITLES.history,
     summary: parts.length === 0 ? "Nothing forgotten or being deleted" : parts.join(" · "),
     suppressions: overview.suppressions.map((suppression, index) => {
       const title = `Forgotten memory ${index + 1}`;

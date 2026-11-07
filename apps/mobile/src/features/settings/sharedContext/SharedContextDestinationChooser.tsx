@@ -31,7 +31,6 @@ const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<Envir
 );
 
 export function SharedContextDestinationChooser(props: {
-  readonly label: string;
   readonly environments: ReadonlyArray<SharedContextPage.PageEnvironment>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly pending: boolean;
@@ -62,9 +61,9 @@ export function SharedContextDestinationChooser(props: {
       <View className="px-4 py-3">
         <SearchField
           inputRef={inputRef}
-          accessibilityLabel={props.label}
-          clearAccessibilityLabel="Clear search"
-          placeholder={props.label}
+          accessibilityLabel={SharedContextPage.LABELS.search}
+          clearAccessibilityLabel={SharedContextPage.LABELS.clearSearch}
+          placeholder={SharedContextPage.LABELS.search}
           value={query}
           onChangeText={setQuery}
         />

@@ -1,4 +1,5 @@
 import {
+  SharedContextPage,
   SharedContextPanel,
   type ManagedRelaySession,
   type SharedContextFlow,
@@ -232,12 +233,16 @@ function PagedText({ text }: { readonly text: string }) {
       </AppText>
       {pages.length > 1 ? (
         <View className="flex-row flex-wrap items-center gap-2">
-          <Button label="Previous" disabled={page === 0} onPress={() => setPage(page - 1)} />
+          <Button
+            label={SharedContextPage.LABELS.previous}
+            disabled={page === 0}
+            onPress={() => setPage(page - 1)}
+          />
           <AppText textRole="footnote" className="text-foreground-muted">
-            Page {page + 1} of {pages.length}
+            {SharedContextPage.LABELS.pageOf(page + 1, pages.length)}
           </AppText>
           <Button
-            label="Next"
+            label={SharedContextPage.LABELS.next}
             disabled={page + 1 >= pages.length}
             onPress={() => setPage(page + 1)}
           />

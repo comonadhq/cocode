@@ -102,8 +102,8 @@ export function SharedContextDestinationChooser({
           <Input
             type="search"
             autoFocus
-            aria-label="Search threads and scheduled tasks"
-            placeholder="Search threads and scheduled tasks"
+            aria-label={SharedContextPage.LABELS.search}
+            placeholder={SharedContextPage.LABELS.search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -148,7 +148,9 @@ export function SharedContextDestinationChooser({
           )}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button size="sm" variant="outline" />}>Cancel</DialogClose>
+          <DialogClose render={<Button size="sm" variant="outline" />}>
+            {SharedContextPage.LABELS.cancel}
+          </DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

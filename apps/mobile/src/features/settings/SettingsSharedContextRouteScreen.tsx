@@ -6,7 +6,7 @@ import {
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText } from "../../components/ui/AppText";
@@ -53,11 +53,11 @@ export function SettingsSharedContextRouteScreen() {
   const insets = useSafeAreaInsets();
   return (
     <SettingsScreen
-      title="Shared context"
+      title={SharedContextPage.LABELS.page}
       refresh={
         view.kind === "ready"
           ? {
-              accessibilityLabel: "Refresh shared context",
+              accessibilityLabel: SharedContextPage.LABELS.refresh,
               disabled: view.refreshing,
               onPress: () => sharedContextAccount.refresh(appAtomRegistry),
             }
@@ -124,7 +124,7 @@ function SignedOutState({ state }: { readonly state: ViewState<"signed-out"> }) 
       detail={state.detail}
       action={
         <Button
-          label="Sign in"
+          label={SharedContextPage.LABELS.signIn}
           tone="primary"
           disabled={state.signInBlocked !== null}
           onPress={() => navigation.navigate("SettingsAuth")}
@@ -220,23 +220,17 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         : SharedContextFlow.clearHeldData(access, status);
     return intent === null ? null : () => run(intent);
   };
-  return (
-    <>
-      <AppText
-        textRole="footnote"
-        accessibilityLiveRegion="polite"
-        className="px-2 text-foreground-muted"
-      >
-        {title}
-      </AppText>
-      <SharedContextFlowNotice state={state} flow={flow} />
-      <SummarySection summary={page.summary} pending={pending} onIntent={run} />
+  const sections = {
+    summary: <SummarySection summary={page.summary} pending={pending} onIntent={run} />,
+    attention: (
       <AttentionSection
         attention={page.attention}
         pending={pending}
         onIntent={run}
         onFilter={changeFilter}
       />
+    ),
+    records: (
       <RecordsSection
         records={page.records}
         pending={pending}
@@ -244,14 +238,15 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         onFilter={changeFilter}
         onPage={(after) => sharedContextAccount.recordsPage(appAtomRegistry, view.session, after)}
       />
-      <ProjectsSection projects={page.projects} pending={pending} onIntent={run} />
+    ),
+    projects: <ProjectsSection projects={page.projects} pending={pending} onIntent={run} />,
+    destinations: (
       <DestinationsSection
         destinations={page.destinations}
         pending={pending}
         onIntent={run}
         chooser={
           <SharedContextDestinationChooser
-            label={page.destinations.add}
             environments={environments.page}
             exposures={view.data.overview.controls.exposures}
             pending={pending}
@@ -259,12 +254,16 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
           />
         }
       />
+    ),
+    imports: (
       <ImportsSection
         imports={page.imports}
         pending={pending}
         onIntent={run}
         onPage={(after) => sharedContextAccount.importsPage(appAtomRegistry, view.session, after)}
       />
+    ),
+    dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
         pending={pending}
@@ -280,6 +279,8 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
           check(page.dayDream.findModels.targets.map((target) => target.environmentId))
         }
       />
+    ),
+    environments: (
       <EnvironmentsSection
         environments={page.environments}
         pending={pending}
@@ -289,7 +290,22 @@ function ReadyPage({ view, title }: { readonly view: ReadyView; readonly title: 
         onCheck={(environmentId) => check([environmentId])}
         clearHeld={clearHeld}
       />
-      <HistorySection history={page.history} pending={pending} onIntent={run} />
+    ),
+    history: <HistorySection history={page.history} pending={pending} onIntent={run} />,
+  } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
+  return (
+    <>
+      <AppText
+        textRole="footnote"
+        accessibilityLiveRegion="polite"
+        className="px-2 text-foreground-muted"
+      >
+        {title}
+      </AppText>
+      <SharedContextFlowNotice state={state} flow={flow} />
+      {SharedContextPage.SECTION_ORDER.map((key) => (
+        <Fragment key={key}>{sections[key]}</Fragment>
+      ))}
       <SharedContextFlowSheet
         state={state}
         flow={flow}

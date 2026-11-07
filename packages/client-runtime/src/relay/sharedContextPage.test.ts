@@ -135,6 +135,21 @@ const session = createManagedRelaySession({
 });
 
 describe("shared context page model", () => {
+  it("D5 gives both clients one job order of titled sections", () => {
+    const page = Page.buildPage(account(), context(), "memories");
+    expect(Page.SECTION_ORDER.map((key) => page[key].title)).toEqual([
+      "Shared context",
+      "Needs your review",
+      "Memories and plans",
+      "Shared projects",
+      "Sharing",
+      "Imports",
+      "Day dream",
+      "Environments",
+      "History and deletion",
+    ]);
+  });
+
   it("SCP-STATE-1 and SCP-STATE-2 give each view kind its own title and keep a refresh on the ready page", () => {
     const base = { session, sessionKey: "session-a", pending: false };
     const loaded = { recordKinds: [], checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z") };
@@ -455,7 +470,11 @@ describe("shared context page model", () => {
       reviewItem("review-c", "Keep comments short."),
     ]);
     const page = Page.buildPage(data, context(), "review");
-    expect(page.attention.review).toEqual({ label: "3 suggestions to review", filter: "review" });
+    expect(page.attention.review).toEqual({
+      label: "3 suggestions to review",
+      action: "Review",
+      filter: "review",
+    });
     expect(page.records.rows.map((row) => row.key)).toEqual(["review-a", "review-b", "review-c"]);
     expect(page.records.rows[0]?.decisions.map((action) => action.intent)).toMatchObject([
       {
@@ -659,7 +678,9 @@ describe("shared context page model", () => {
     );
     const project = page.projects.rows[0];
     const links = project?.links.flatMap((row) =>
-      row.state === "active" ? [row.capture.name, row.unlink.name, row.workScope.choose.name] : [],
+      row.state === "active"
+        ? [row.capture.name, row.unlink.name, row.workScope.choose.name, row.moreName]
+        : [],
     );
     const names = [
       ...page.records.rows.flatMap((row) => [
@@ -670,8 +691,9 @@ describe("shared context page model", () => {
       ...(links ?? []),
       project?.addMemory.name,
       project?.deleteHistory.name,
+      project?.moreName,
       ...page.destinations.rows.map((row) => row.sharing.name),
-      ...page.imports.folders.flatMap((row) => [row.review?.name, row.revoke?.name]),
+      ...page.imports.folders.flatMap((row) => [row.review?.name, row.revoke?.name, row.moreName]),
       page.records.paging?.first.name,
       page.records.paging?.next?.name,
       page.imports.paging?.first.name,

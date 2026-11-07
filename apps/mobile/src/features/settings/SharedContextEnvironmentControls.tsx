@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   SharedContextLocal,
+  SharedContextPage,
   managedRelaySessionAtom,
   type ManagedRelaySession,
   type SharedContextPanel,
@@ -171,8 +172,8 @@ export function SharedContextImportReview({
   }
   return (
     <SettingsSection
-      title={`Review import · ${root.originLabel}`}
-      footer="Files stay local until you approve this exact selection. Check reviewed text for secrets. Imported memories and plans stay suggestions."
+      title={SharedContextPage.LABELS.reviewImport(root.originLabel)}
+      footer={SharedContextPage.LABELS.reviewImportDetail}
     >
       <View className="gap-4 p-4">
         {message === null ? null : <Notice message={message} />}

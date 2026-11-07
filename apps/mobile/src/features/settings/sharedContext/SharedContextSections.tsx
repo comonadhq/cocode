@@ -24,18 +24,6 @@ import {
   type RunIntent,
 } from "./SharedContextRows";
 
-const SECTION_TITLES = {
-  summary: "Shared context",
-  attention: "Needs your review",
-  records: "Memories and plans",
-  projects: "Shared projects",
-  destinations: "Sharing",
-  imports: "Imports",
-  dayDream: "Day dream",
-  environments: "Environments",
-  history: "History and deletion",
-} as const;
-
 interface Controls {
   readonly pending: boolean;
   readonly onIntent: RunIntent;
@@ -68,7 +56,7 @@ export function SummarySection({
   onIntent,
 }: Controls & { readonly summary: SharedContextPage.Summary }) {
   return (
-    <SettingsSection title={SECTION_TITLES.summary} footer={summary.meaning}>
+    <SettingsSection title={summary.title} footer={summary.meaning}>
       <DetailRow title={summary.coverage.label} description={summary.coverage.detail}>
         {summary.coverage.next === null ? null : (
           <IntentPill
@@ -81,7 +69,7 @@ export function SummarySection({
       </DetailRow>
       <DetailRow
         separated
-        title={summary.capture.name}
+        title={summary.capture.title}
         description={summary.capture.meaning}
         status={summary.capture.status}
         accessory={<ToggleSwitch toggle={summary.capture} disabled={pending} onIntent={onIntent} />}
@@ -93,7 +81,7 @@ export function SummarySection({
         status={summary.usage.status}
       >
         {summary.usage.fraction === null ? null : (
-          <Progress className="w-full" value={summary.usage.fraction} label={summary.usage.title} />
+          <Progress className="w-full" value={summary.usage.fraction} label={summary.usage.name} />
         )}
         <IntentPill intent={summary.changeLimit} disabled={pending} onIntent={onIntent} />
       </DetailRow>
@@ -111,7 +99,7 @@ export function AttentionSection({
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
 }) {
   return (
-    <SettingsSection title={SECTION_TITLES.attention}>
+    <SettingsSection title={attention.title}>
       {attention.requests.map((request, index) => (
         <DetailRow
           key={request.key}
@@ -176,7 +164,7 @@ export function RecordsSection({
   readonly onPage: (after: RecordId | null) => void;
 }) {
   return (
-    <SettingsSection title={SECTION_TITLES.records}>
+    <SettingsSection title={records.title}>
       <View className="px-4 py-3">
         <SegmentedControl
           variant="card"
@@ -243,7 +231,7 @@ export function ProjectsSection({
   onIntent,
 }: Controls & { readonly projects: SharedContextPage.Projects }) {
   return (
-    <SettingsSection title={SECTION_TITLES.projects} footer={projects.meaning}>
+    <SettingsSection title={projects.title} footer={projects.meaning}>
       {projects.rows.map((project, index) => (
         <View key={project.key} className={index > 0 ? "border-t border-border-subtle" : undefined}>
           <DetailRow
@@ -251,7 +239,7 @@ export function ProjectsSection({
             description={project.summary}
             accessory={
               <MoreMenu
-                name={project.deleteHistory.name}
+                name={project.moreName}
                 actions={[project.deleteHistory]}
                 disabled={pending}
                 onIntent={onIntent}
@@ -349,7 +337,7 @@ export function DestinationsSection({
 }) {
   const [choosing, setChoosing] = useState(false);
   return (
-    <SettingsSection title={SECTION_TITLES.destinations} footer={destinations.meaning}>
+    <SettingsSection title={destinations.title} footer={destinations.meaning}>
       {destinations.rows.map((row, index) => (
         <DetailRow
           key={row.key}
@@ -403,7 +391,7 @@ export function ImportsSection({
   readonly onPage: (after: ImportGrantId | null) => void;
 }) {
   return (
-    <SettingsSection title={SECTION_TITLES.imports} footer={imports.meaning}>
+    <SettingsSection title={imports.title} footer={imports.meaning}>
       {imports.folders.map((folder, index) => (
         <DetailRow
           key={folder.key}
@@ -488,13 +476,13 @@ export function DayDreamSection({
   const toggle = dayDream.status.enabled ? dayDream.disable : dayDream.enable;
   const offers = dayDream.offers;
   return (
-    <SettingsSection title={SECTION_TITLES.dayDream} footer={dayDream.meaning}>
+    <SettingsSection title={dayDream.title} footer={dayDream.meaning}>
       <DetailRow
         title={dayDream.status.label}
         description={dayDream.status.blocker}
         accessory={
           <ThemedSwitch
-            accessibilityLabel={SECTION_TITLES.dayDream}
+            accessibilityLabel={dayDream.title}
             accessibilityHint={dayDream.status.blocker ?? undefined}
             disabled={pending || toggle === null}
             value={dayDream.status.enabled}
@@ -566,7 +554,7 @@ export function EnvironmentsSection({
   readonly clearHeld: (environmentId: EnvironmentId) => (() => void) | null;
 }) {
   return (
-    <SettingsSection title={SECTION_TITLES.environments} footer={environments.meaning}>
+    <SettingsSection title={environments.title} footer={environments.meaning}>
       {environments.rows.map((row, index) => (
         <View key={row.key} className={index > 0 ? "border-t border-border-subtle" : undefined}>
           <DetailRow
@@ -643,13 +631,13 @@ export function HistorySection({
     <SettingsSection>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={`${SECTION_TITLES.history}, ${history.summary}`}
+        accessibilityLabel={`${history.title}, ${history.summary}`}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         className="bg-grouped-card"
       >
         <ListRowLayout
-          label={SECTION_TITLES.history}
+          label={history.title}
           description={history.summary}
           accessory={<Chevron open={open} />}
         />

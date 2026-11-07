@@ -222,11 +222,19 @@ function Paging<Cursor>({
   );
 }
 
-function Meter({ fraction, tone }: { readonly fraction: number; readonly tone: string }) {
+function Meter({
+  name,
+  fraction,
+  tone,
+}: {
+  readonly name: string;
+  readonly fraction: number;
+  readonly tone: string;
+}) {
   return (
     <div
       role="meter"
-      aria-label="Archive usage"
+      aria-label={name}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(fraction * 100)}
@@ -262,7 +270,7 @@ export function SummarySection({
   return (
     <SettingsSection
       id={SECTION_IDS.summary}
-      title="Shared context"
+      title={summary.title}
       headerAction={
         <Button
           size="xs"
@@ -287,7 +295,7 @@ export function SummarySection({
         }
       />
       <SettingsRow
-        title="Capture"
+        title={summary.capture.title}
         description={summary.capture.meaning}
         control={
           <>
@@ -303,7 +311,11 @@ export function SummarySection({
           <>
             <StatusBadge status={summary.usage.status} />
             {summary.usage.fraction === null ? null : (
-              <Meter fraction={summary.usage.fraction} tone={summary.usage.status.tone} />
+              <Meter
+                name={summary.usage.name}
+                fraction={summary.usage.fraction}
+                tone={summary.usage.status.tone}
+              />
             )}
           </>
         }
@@ -348,7 +360,7 @@ export function AttentionSection({
 }) {
   const review = attention.review;
   return (
-    <SettingsSection id={SECTION_IDS.attention} title="Needs your review">
+    <SettingsSection id={SECTION_IDS.attention} title={attention.title}>
       {attention.requests.map((request) => (
         <RequestRowView key={request.key} request={request} {...controls} />
       ))}
@@ -364,7 +376,7 @@ export function AttentionSection({
                 scrollToSettingsTarget(SECTION_IDS.records, { highlight: false });
               }}
             >
-              Review
+              {review.action}
             </Button>
           }
         />
@@ -432,7 +444,7 @@ export function RecordsSection({
   return (
     <SettingsSection
       id={SECTION_IDS.records}
-      title="Memories and plans"
+      title={records.title}
       headerAction={
         <IntentButton
           intent={records.addMemory}
@@ -444,7 +456,7 @@ export function RecordsSection({
     >
       <div className="px-3 py-2.5 sm:px-4">
         <ToggleGroup
-          aria-label="Memories and plans filter"
+          aria-label={records.filterName}
           value={[selected]}
           onValueChange={(value) => {
             const next = records.filters.find((filter) => value.includes(filter.value));
@@ -509,7 +521,7 @@ function LinkRowView({
         <>
           <ToggleSwitch toggle={link.capture} {...controls} />
           <ActionMenu
-            name={`More actions: ${place}`}
+            name={link.moreName}
             actions={[link.workScope.choose, link.workScope.clear, link.unlink]}
             {...controls}
           />
@@ -526,7 +538,7 @@ export function ProjectsSection({
   return (
     <SettingsSection
       id={SECTION_IDS.projects}
-      title="Shared projects"
+      title={projects.title}
       headerAction={
         <div className="flex flex-wrap items-center justify-end gap-1">
           {projects.link === null ? null : (
@@ -554,7 +566,7 @@ export function ProjectsSection({
             description={project.summary}
             control={
               <ActionMenu
-                name={`More actions: ${project.name}`}
+                name={project.moreName}
                 actions={[project.addMemory, project.deleteHistory]}
                 {...controls}
               />
@@ -583,7 +595,7 @@ export function DestinationsSection({
   return (
     <SettingsSection
       id={SECTION_IDS.destinations}
-      title="Sharing"
+      title={destinations.title}
       headerAction={
         <Button
           size="xs"
@@ -654,7 +666,7 @@ export function ImportsSection({
   return (
     <SettingsSection
       id={SECTION_IDS.imports}
-      title="Imports"
+      title={imports.title}
       headerAction={<FolderMenu actions={imports.addFolder} {...controls} />}
     >
       {imports.empty === null ? null : <Note detail={imports.meaning}>{imports.empty}</Note>}
@@ -681,11 +693,7 @@ export function ImportsSection({
               {folder.approveAgain === null ? null : (
                 <RowButton action={folder.approveAgain} {...controls} />
               )}
-              <ActionMenu
-                name={`More actions: ${folder.label} · ${folder.environment}`}
-                actions={[folder.revoke]}
-                {...controls}
-              />
+              <ActionMenu name={folder.moreName} actions={[folder.revoke]} {...controls} />
             </>
           }
         />
@@ -736,11 +744,11 @@ export function DayDreamSection({
   const find = dayDream.findModels;
   const reasons = [...find.skipped.map((item) => item.reason), ...failures];
   return (
-    <SettingsSection id={SECTION_IDS.dayDream} title="Day dream">
+    <SettingsSection id={SECTION_IDS.dayDream} title={dayDream.title}>
       <SettingsRow
         title={
           <span className="flex flex-wrap items-center gap-1.5">
-            Day dream
+            {dayDream.title}
             <StatusBadge status={status} />
           </span>
         }
@@ -752,10 +760,10 @@ export function DayDreamSection({
               <IntentButton intent={dayDream.runNow} {...controls} />
             )}
             {toggle === null ? (
-              <Switch checked={status.enabled} disabled aria-label="Day dream" />
+              <Switch checked={status.enabled} disabled aria-label={dayDream.title} />
             ) : (
               <ToggleSwitch
-                toggle={{ checked: status.enabled, name: "Day dream", intent: toggle }}
+                toggle={{ checked: status.enabled, name: dayDream.title, intent: toggle }}
                 {...controls}
               />
             )}
@@ -835,7 +843,7 @@ export function EnvironmentsSection({
   readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
 }) {
   return (
-    <SettingsSection id={SECTION_IDS.environments} title="Environments">
+    <SettingsSection id={SECTION_IDS.environments} title={environments.title}>
       {environments.empty === null ? null : (
         <Note detail={environments.meaning}>{environments.empty}</Note>
       )}
@@ -900,11 +908,7 @@ export function HistorySection({
   ...controls
 }: Controls & { readonly history: SharedContextPage.History }) {
   return (
-    <FoldedSettingsSection
-      id={SECTION_IDS.history}
-      title="History and deletion"
-      summary={history.summary}
-    >
+    <FoldedSettingsSection id={SECTION_IDS.history} title={history.title} summary={history.summary}>
       {history.suppressions.map((row) => (
         <SettingsRow
           key={row.key}

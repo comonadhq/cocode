@@ -1,5 +1,6 @@
 import {
   SharedContextFlow,
+  SharedContextPage,
   SharedContextPanel,
   type ManagedRelaySession,
 } from "@cocode/client-runtime/relay";
@@ -128,7 +129,7 @@ function FlowStep(props: FlowDialogProps) {
 function CancelButton({ pending }: { readonly pending: boolean }) {
   return (
     <DialogClose disabled={pending} render={<Button size="sm" variant="outline" />}>
-      Cancel
+      {SharedContextPage.LABELS.cancel}
     </DialogClose>
   );
 }
@@ -329,10 +330,10 @@ function PagedText({ text }: { readonly text: string }) {
             disabled={page === 0}
             onClick={() => setPage(page - 1)}
           >
-            Previous
+            {SharedContextPage.LABELS.previous}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {page + 1} / {pages.length}
+            {SharedContextPage.LABELS.pageOf(page + 1, pages.length)}
           </span>
           <Button
             size="xs"
@@ -340,7 +341,7 @@ function PagedText({ text }: { readonly text: string }) {
             disabled={page + 1 >= pages.length}
             onClick={() => setPage(page + 1)}
           >
-            Next
+            {SharedContextPage.LABELS.next}
           </Button>
         </div>
       ) : null}
@@ -358,11 +359,8 @@ function ScanStep({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Review import · {root.originLabel}</DialogTitle>
-        <DialogDescription>
-          Files stay local until you approve this exact selection. Check reviewed text for secrets.
-          Imported memories and plans stay suggestions.
-        </DialogDescription>
+        <DialogTitle>{SharedContextPage.LABELS.reviewImport(root.originLabel)}</DialogTitle>
+        <DialogDescription>{SharedContextPage.LABELS.reviewImportDetail}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <SharedContextImportReview
@@ -379,7 +377,9 @@ function ScanStep({
         )}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button size="sm" variant="outline" />}>Close</DialogClose>
+        <DialogClose render={<Button size="sm" variant="outline" />}>
+          {SharedContextPage.LABELS.close}
+        </DialogClose>
       </DialogFooter>
     </>
   );
