@@ -12,6 +12,7 @@ import {
 import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
@@ -118,16 +119,27 @@ interface SharedContextSessionView {
   readonly pending: boolean;
 }
 
+interface RecordsRequest {
+  readonly kinds: ReadonlyArray<SharedRecordKind>;
+  readonly after: RecordId | null;
+}
+
+interface LoadedAccount {
+  readonly data: SharedContextAccountData;
+  readonly recordKinds: ReadonlyArray<SharedRecordKind>;
+  readonly checkedAt: DateTime.Utc;
+}
+
 export type SharedContextAccountView =
   | { readonly kind: "signed-out" }
   | (SharedContextSessionView & { readonly kind: "loading" })
   | (SharedContextSessionView & { readonly kind: "failed"; readonly message: string })
   | (SharedContextSessionView & { readonly kind: "disabled" })
-  | (SharedContextSessionView & {
-      readonly kind: "ready";
-      readonly data: SharedContextAccountData;
-      readonly refreshing: boolean;
-    });
+  | (SharedContextSessionView &
+      LoadedAccount & {
+        readonly kind: "ready";
+        readonly refreshing: boolean;
+      });
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
@@ -146,7 +158,9 @@ export function createSharedContextAccountManager(
     return key;
   };
   const pendingAtom = Atom.family((_session: ManagedRelaySession) => Atom.make(0));
-  const pageAtom = Atom.family((_session: ManagedRelaySession) => Atom.make<RecordId | null>(null));
+  const recordsAtom = Atom.family((_session: ManagedRelaySession) =>
+    Atom.make<RecordsRequest>({ kinds: SharedRecordKind.literals, after: null }),
+  );
   const importPageAtom = Atom.family((_session: ManagedRelaySession) =>
     Atom.make<ImportGrantId | null>(null),
   );
@@ -154,7 +168,7 @@ export function createSharedContextAccountManager(
     runtime
       .atom((get) => {
         get(managedRelaySessionAtom);
-        const after = get(pageAtom(session));
+        const recordsRequest = get(recordsAtom(session));
         const importAfter = get(importPageAtom(session));
         return Effect.gen(function* () {
           const overview = yield* querySharedContextAccount(get.registry, session, {
@@ -168,8 +182,8 @@ export function createSharedContextAccountManager(
               querySharedContextAccount(get.registry, session, {
                 _tag: "records",
                 sharedProjectId: null,
-                kinds: SharedRecordKind.literals,
-                after,
+                kinds: recordsRequest.kinds,
+                after: recordsRequest.after,
                 limit: 50,
               }),
               querySharedContextAccount(get.registry, session, {
@@ -184,12 +198,16 @@ export function createSharedContextAccountManager(
           if (records._tag !== "records" || imports._tag !== "import-grants")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
           return {
-            overview: overview.overview,
-            records: records.records,
-            nextRecords: records.next,
-            importGrants: imports.grants,
-            nextImportGrants: imports.next,
-          } satisfies SharedContextAccountData;
+            data: {
+              overview: overview.overview,
+              records: records.records,
+              nextRecords: records.next,
+              importGrants: imports.grants,
+              nextImportGrants: imports.next,
+            },
+            recordKinds: recordsRequest.kinds,
+            checkedAt: yield* DateTime.now,
+          } satisfies LoadedAccount;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
@@ -218,7 +236,7 @@ export function createSharedContextAccountManager(
       case "Success":
         return result.value === null
           ? { ...base, kind: "disabled" }
-          : { ...base, kind: "ready", data: result.value, refreshing: result.waiting };
+          : { ...base, ...result.value, kind: "ready", refreshing: result.waiting };
       default: {
         const unhandled: never = result;
         return unhandled;
@@ -288,7 +306,16 @@ export function createSharedContextAccountManager(
       session: ManagedRelaySession,
       after: RecordId | null,
     ) {
-      if (registry.get(managedRelaySessionAtom) === session) registry.set(pageAtom(session), after);
+      if (registry.get(managedRelaySessionAtom) === session)
+        registry.update(recordsAtom(session), (request) => ({ ...request, after }));
+    },
+    filterRecords(
+      registry: AtomRegistry.AtomRegistry,
+      session: ManagedRelaySession,
+      kinds: ReadonlyArray<SharedRecordKind>,
+    ) {
+      if (registry.get(managedRelaySessionAtom) === session)
+        registry.set(recordsAtom(session), { kinds, after: null });
     },
   };
 }

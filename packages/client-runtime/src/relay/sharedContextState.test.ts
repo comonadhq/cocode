@@ -1,16 +1,29 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import { ControlReceipt, UserControlCommand } from "@cocode/contracts/sharedContext";
+import { TestClock } from "effect/testing";
+import {
+  AccountQueryResult,
+  ControlReceipt,
+  RecordId,
+  SharedRecordKind,
+  UserControlCommand,
+  type AccountQuery,
+} from "@cocode/contracts/sharedContext";
 import * as ManagedRelay from "./managedRelay.ts";
 import { createManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
 import {
   createSharedContextAccountManager,
   querySharedContextAccount,
+  type SharedContextAccountManager,
+  type SharedContextAccountView,
 } from "./sharedContextState.ts";
 
 const userToken = (sub: string, role = "authenticated", aud = "authenticated") => {
@@ -51,6 +64,77 @@ const receipt = Schema.decodeSync(ControlReceipt)({
   accountRevision: 1,
   outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
 });
+const decodeResult = Schema.decodeSync(AccountQueryResult);
+const overviewResult = decodeResult({
+  _tag: "overview",
+  overview: {
+    accountId: "account-a",
+    revision: 1,
+    controls: {
+      capturePaused: false,
+      captureChangedAt: 1,
+      routine: {
+        enabled: false,
+        schedule: { localTime: "02:00", timeZone: "Europe/London" },
+        profile: null,
+        changedAt: 1,
+      },
+      exposures: [],
+      providerRoots: [],
+    },
+    sharedProjects: [],
+    links: [],
+    environments: [],
+    runs: [],
+    deletions: [],
+    suppressions: [],
+    pendingRequests: [],
+    reviewItems: 0,
+    usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+  },
+});
+const noGrants = decodeResult({ _tag: "import-grants", grants: [], next: null });
+const oldCursor = Schema.decodeSync(RecordId)("old-cursor");
+const staleRevision = Schema.decodeSync(ControlReceipt)({
+  actor: "account-a",
+  accountRevision: 2,
+  outcome: { _tag: "rejected", reason: "stale-revision" },
+});
+const correctionsResult = (recordId: string) =>
+  decodeResult({
+    _tag: "records",
+    records: [
+      {
+        recordId,
+        revision: 1,
+        changedAt: 1,
+        author: { _tag: "user", accountId: "account-a" },
+        body: {
+          _tag: "correction",
+          scope: { _tag: "personal" },
+          statement: recordId,
+          supersedes: null,
+        },
+      },
+    ],
+    next: null,
+  });
+type RecordsQuery = Extract<AccountQuery, { readonly _tag: "records" }>;
+type ReadyView = Extract<SharedContextAccountView, { readonly kind: "ready" }>;
+const MEMORY_KINDS = ["memory", "correction"] as const satisfies ReadonlyArray<SharedRecordKind>;
+
+const accountSession = () =>
+  createManagedRelaySession({
+    accountId: "account-a",
+    readClerkToken: async () => userToken("account-a"),
+  });
+
+const settledView = (registry: AtomRegistry.AtomRegistry, manager: SharedContextAccountManager) =>
+  AtomRegistry.toStream(registry, manager.viewAtom).pipe(
+    Stream.filter((view): view is ReadyView => view.kind === "ready" && !view.refreshing),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+  );
 
 describe("shared context account state", () => {
   it.effect(
@@ -232,6 +316,142 @@ describe("shared context account state", () => {
           _tag: "SharedContextSessionError",
           reason: "session-changed",
         });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-filter-record-fence] never shows records of an older filter under a newer one",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const requests: Array<{
+          readonly query: RecordsQuery;
+          readonly answer: PromiseWithResolvers<AccountQueryResult>;
+        }> = [];
+        const waiters: Array<{ readonly count: number; readonly resolve: () => void }> = [];
+        const requested = (count: number) =>
+          Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                if (requests.length >= count) resolve();
+                else waiters.push({ count, resolve });
+              }),
+          );
+        const relay = client((input) => {
+          switch (input.query._tag) {
+            case "overview":
+              return Effect.succeed(overviewResult);
+            case "import-grants":
+              return Effect.succeed(noGrants);
+            case "records": {
+              const answer = Promise.withResolvers<AccountQueryResult>();
+              requests.push({ query: input.query, answer });
+              for (const waiter of waiters) if (requests.length >= waiter.count) waiter.resolve();
+              return Effect.promise(() => answer.promise);
+            }
+            default:
+              return Effect.die("unused");
+          }
+        });
+        const manager = createSharedContextAccountManager(
+          Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
+              Layer.succeed(
+                SecureRandom.SecureRandom,
+                SecureRandom.make((size) => new Uint8Array(size)),
+              ),
+            ),
+          ),
+        );
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const seen: Array<SharedContextAccountView> = [];
+        const unmount = registry.subscribe(manager.viewAtom, (view) => seen.push(view), {
+          immediate: true,
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        yield* requested(1);
+        manager.recordsPage(registry, session, oldCursor);
+        yield* requested(2);
+        manager.filterRecords(registry, session, MEMORY_KINDS);
+        requests[0]?.answer.resolve(correctionsResult("old-filter"));
+        requests[1]?.answer.resolve(correctionsResult("old-filter-page"));
+        yield* requested(3);
+        requests[2]?.answer.resolve(correctionsResult("new-filter"));
+        const ready = yield* settledView(registry, manager);
+
+        expect(requests.map(({ query }) => [query.kinds, query.after])).toEqual([
+          [SharedRecordKind.literals, null],
+          [SharedRecordKind.literals, "old-cursor"],
+          [MEMORY_KINDS, null],
+        ]);
+        expect(ready.recordKinds).toEqual(MEMORY_KINDS);
+        expect(ready.data.records.map((record) => record.recordId)).toEqual(["new-filter"]);
+        const shown = seen.flatMap((view) =>
+          view.kind === "ready" ? view.data.records.map((record) => record.recordId) : [],
+        );
+        expect([...new Set(shown)]).toEqual(["new-filter"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-perf-mount-queries] mounts with three relay queries, never polls, and stamps a new check time when a rejected control refreshes",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const queries: Array<AccountQuery["_tag"]> = [];
+        const relay = client(
+          (input) =>
+            Effect.sync(() => {
+              queries.push(input.query._tag);
+              return input.query._tag === "overview"
+                ? overviewResult
+                : input.query._tag === "records"
+                  ? correctionsResult("record-a")
+                  : noGrants;
+            }),
+          () => Effect.succeed(staleRevision),
+        );
+        const manager = createSharedContextAccountManager(
+          Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
+              Layer.succeed(
+                SecureRandom.SecureRandom,
+                SecureRandom.make((size) => new Uint8Array(size)),
+              ),
+              Layer.succeed(Clock.Clock, yield* Clock.Clock),
+            ),
+          ),
+        );
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const unmount = registry.mount(manager.viewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const mounted = yield* settledView(registry, manager);
+        expect(queries.toSorted()).toEqual(["import-grants", "overview", "records"]);
+        expect(DateTime.toEpochMillis(mounted.checkedAt)).toBe(0);
+
+        yield* TestClock.adjust("1 hour");
+        const result = yield* Effect.promise(() =>
+          manager.control.run(registry, { session, command: enabled }),
+        );
+        expect(result._tag === "Success" ? result.value.outcome : null).toEqual(
+          staleRevision.outcome,
+        );
+        const refreshed = yield* settledView(registry, manager);
+        expect(queries.toSorted()).toEqual([
+          "import-grants",
+          "import-grants",
+          "overview",
+          "overview",
+          "records",
+          "records",
+        ]);
+        expect(DateTime.toEpochMillis(refreshed.checkedAt)).toBe(3_600_000);
       }).pipe(Effect.scoped),
   );
 });
