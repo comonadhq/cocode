@@ -9,6 +9,7 @@ import {
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { createManagedRelaySession } from "./managedRelayState.ts";
 import { buildControl } from "./sharedContextPanel.ts";
@@ -136,13 +137,14 @@ const session = createManagedRelaySession({
 describe("shared context page model", () => {
   it("SCP-STATE-1 and SCP-STATE-2 give each view kind its own title and keep a refresh on the ready page", () => {
     const base = { session, sessionKey: "session-a", pending: false };
+    const loaded = { recordKinds: [], checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z") };
     const views: ReadonlyArray<SharedContextAccountView> = [
       { kind: "signed-out" },
       { ...base, kind: "loading" },
       { ...base, kind: "failed", message: "The relay is unreachable." },
       { ...base, kind: "disabled" },
-      { ...base, kind: "ready", data: account(), refreshing: false },
-      { ...base, kind: "ready", data: account(), refreshing: true },
+      { ...base, ...loaded, kind: "ready", data: account(), refreshing: false },
+      { ...base, ...loaded, kind: "ready", data: account(), refreshing: true },
     ];
     const states = views.map((view) => Page.describeView(view, true));
     expect(states.map((state) => state.kind)).toEqual([
