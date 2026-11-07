@@ -490,7 +490,7 @@ describe("shared context page model", () => {
       description: text,
       review: null,
       approve: {
-        name: "Approve: Change context sharing",
+        name: `Approve: Change context sharing · ${text}`,
         intent: {
           kind: "control",
           command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
@@ -741,6 +741,30 @@ describe("shared context page model", () => {
       ...account(
         {
           links: [link("checkout-a", "active"), link("checkout-b", "active")],
+          pendingRequests: [
+            ...["Use pnpm for installs.", "Use vp for checks."].map((statement, index) =>
+              request(
+                {
+                  _tag: "correct-memory",
+                  scope: { _tag: "personal" },
+                  statement,
+                  supersedes: null,
+                },
+                `request-memory-${index}`,
+              ),
+            ),
+            ...(["accept", "reject"] as const).map((decision) =>
+              request(
+                {
+                  _tag: "decide-proposal",
+                  proposal: { recordId: "proposal-a", revision: 1 },
+                  sharedProjectId: "project-a",
+                  decision,
+                },
+                `request-${decision}`,
+              ),
+            ),
+          ],
           controls: {
             ...baseOverview.controls,
             providerRoots: [activeRoot, { ...activeRoot, rootId: "root-b", originLabel: "Codex" }],
@@ -793,7 +817,13 @@ describe("shared context page model", () => {
         ? [row.capture.name, row.unlink.name, row.workScope.choose.name, row.moreName]
         : [],
     );
+    const requests = page.attention.requests.flatMap((row) => [
+      row.reject.name,
+      ...(row.review === null ? [] : [row.review.name]),
+      ...(row.approve === null ? [] : [row.approve.name]),
+    ]);
     const names = [
+      ...requests,
       ...page.records.rows.flatMap((row) => [
         row.moreName,
         ...row.decisions.map((action) => action.name),
@@ -816,6 +846,10 @@ describe("shared context page model", () => {
       "Sharing for “Fix relay 1102” on MacBook Pro",
     );
     expect(page.records.rows[0]?.decisions[0]?.name).toBe("Accept: Use pnpm.");
+    expect(requests.slice(0, 2)).toEqual([
+      "Reject: Add memory · Save this memory for Personal: Use pnpm for installs.",
+      "Approve: Add memory · Save this memory for Personal: Use pnpm for installs.",
+    ]);
   });
 
   it.each([

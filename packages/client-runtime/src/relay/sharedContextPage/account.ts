@@ -16,9 +16,11 @@ import type {
   Attention,
   Coverage,
   History,
+  LiveAction,
   PageContext,
   Projects,
   RequestRow,
+  RowAction,
   Status,
   Summary,
 } from "./model.ts";
@@ -197,36 +199,45 @@ function requestRow(
   const title = CONTROL_TITLES[command._tag];
   const environment = names.environment(request.environmentId);
   const proposer = request.proposer;
-  const base = {
+  const row = (
+    subject: string,
+    description: string,
+    review: LiveAction | null,
+    approve: RowAction | null,
+  ): RequestRow => ({
     key: request.requestId,
     title,
     proposer:
       proposer._tag === "routine"
         ? `Requested by day dream on ${environment}`
         : `Requested by ${PROVIDER_DISPLAY_NAMES[proposer.driver] ?? proposer.driver} in ${names.destination({ _tag: "thread", environmentId: request.environmentId, threadId: proposer.threadId })}`,
+    description,
+    review,
+    approve,
     reject: named(
-      `Reject: ${title}`,
+      `Reject: ${title} · ${subject}`,
       control("Reject", {
         _tag: "decide-control-request",
         requestId: request.requestId,
         decision: "reject",
       }),
     ),
-  };
-  const review = (change: string, check: string, query: AccountQuery): RequestRow => ({
-    ...base,
-    description: `${change}. ${check}`,
-    review: {
-      ...named(`Review: ${title}`, {
-        kind: "query",
-        label: "Review",
-        query,
-        request: { ...request, change },
-      }),
-      blocked: null,
-    },
-    approve: null,
   });
+  const review = (change: string, check: string, query: AccountQuery): RequestRow =>
+    row(
+      change,
+      `${change}. ${check}`,
+      {
+        ...named(`Review: ${title} · ${change}`, {
+          kind: "query",
+          label: "Review",
+          query,
+          request: { ...request, change },
+        }),
+        blocked: null,
+      },
+      null,
+    );
   switch (command._tag) {
     case "delete-scope":
       return review(
@@ -257,34 +268,33 @@ function requestRow(
         { _tag: "record", recordId: command.reviewItem.recordId },
       );
     case "authorize-import": {
-      const root = data.overview.controls.providerRoots.find(
-        (item) => item.rootId === command.rootId && item.state === "active",
-      );
+      const roots = data.overview.controls.providerRoots;
+      const folder = roots.find((item) => item.rootId === command.rootId)?.originLabel;
+      const subject = `Import from ${folder ?? "an unknown folder"} into ${names.project(command.sharedProjectId)}`;
+      const root = roots.find((item) => item.rootId === command.rootId && item.state === "active");
       return root === undefined
-        ? {
-            ...base,
-            description: "This folder is no longer approved. Reject this request.",
-            review: null,
-            approve: null,
-          }
-        : {
-            ...base,
-            description:
-              "Review files opens your own import from this folder. After you import, reject this request.",
-            review: {
-              ...named(`Review files: ${title}`, { kind: "scan", label: "Review files", root }),
+        ? row(subject, "This folder is no longer approved. Reject this request.", null, null)
+        : row(
+            subject,
+            "Review files opens your own import from this folder. After you import, reject this request.",
+            {
+              ...named(`Review files: ${title} · ${subject}`, {
+                kind: "scan",
+                label: "Review files",
+                root,
+              }),
               blocked: importBlocker(context.environments, data.overview.links, root.environmentId),
             },
-            approve: null,
-          };
+            null,
+          );
     }
     case "decide-control-request":
-      return {
-        ...base,
-        description: "This request asks to decide another request. Decide that request yourself.",
-        review: null,
-        approve: null,
-      };
+      return row(
+        "Decide another request",
+        "This request asks to decide another request. Decide that request yourself.",
+        null,
+        null,
+      );
     case "enable-shared-context":
     case "set-storage-limit":
     case "create-shared-project":
@@ -299,19 +309,19 @@ function requestRow(
     case "set-exposure":
     case "set-provider-root": {
       const description = describeCommand(command, data, names);
-      return {
-        ...base,
+      return row(
         description,
-        review: null,
-        approve: named(
-          `Approve: ${title}`,
+        description,
+        null,
+        named(
+          `Approve: ${title} · ${description}`,
           control(
             "Approve",
             { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
             description,
           ),
         ),
-      };
+      );
     }
     default: {
       const unhandled: never = command;
