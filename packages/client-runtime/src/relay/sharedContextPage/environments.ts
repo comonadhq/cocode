@@ -479,7 +479,7 @@ export function buildEnvironments(
     const last = binding.lastSyncedRevision;
     const freshness =
       last === null
-        ? "Not synced yet."
+        ? null
         : last >= overview.revision
           ? "In sync with your account."
           : `${plural(overview.revision - last, "account change", "account changes")} behind.`;
@@ -487,8 +487,12 @@ export function buildEnvironments(
       (link) => link.environmentId === id && link.state === "active",
     );
     const detail = {
-      bound: freshness,
-      "relink-required": `Relink is not available yet. ${active.length === 0 ? "" : "Unlink its projects to stop new capture. "}${freshness}`,
+      bound: freshness ?? "Check it to see its sync state.",
+      "relink-required": [
+        "Relink is not available yet.",
+        ...(active.length === 0 ? [] : ["Unlink its projects to stop new capture."]),
+        ...(freshness === null ? [] : [freshness]),
+      ].join(" "),
       revoked: "This environment no longer shares with your account.",
     } satisfies Record<EnvironmentBindingView["state"], string>;
     return {

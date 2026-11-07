@@ -699,6 +699,17 @@ describe("shared context page model", () => {
         },
       },
     ]);
+    const unreported = account({
+      environments: [
+        { environmentId: "env-a", state: "relink-required", lastSyncedRevision: null },
+        { environmentId: "env-b", state: "bound", lastSyncedRevision: null },
+      ],
+    });
+    expect(
+      Page.buildPage(unreported, context(), "memories", firstPages).environments.rows.map(
+        (environment) => environment.detail,
+      ),
+    ).toEqual(["Relink is not available yet.", "Check it to see its sync state."]);
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
