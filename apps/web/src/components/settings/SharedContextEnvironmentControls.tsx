@@ -27,12 +27,14 @@ export function SharedContextImportReview({
   context,
   links,
   onMessage,
+  onBusy,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
   readonly context: SharedContextPanel.PanelContext;
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
   readonly onMessage: (message: string) => void;
+  readonly onBusy: (busy: boolean) => void;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -44,7 +46,11 @@ export function SharedContextImportReview({
   const target = targets.find((item) => item.localProjectId === targetId);
   const [preview, setPreview] = useState<SharedContextLocal.ImportPreview | null>(null);
   const [selected, setSelected] = useState<Readonly<Record<string, ReadonlyArray<UnitRange>>>>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (next: boolean) => {
+    setBusyState(next);
+    onBusy(next);
+  };
   const [page, setPage] = useState(0);
   const [outcomePage, setOutcomePage] = useState(0);
   const [rangePages, setRangePages] = useState<Readonly<Record<string, number>>>({});

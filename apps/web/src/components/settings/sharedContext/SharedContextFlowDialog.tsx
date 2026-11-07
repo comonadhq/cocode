@@ -59,22 +59,29 @@ interface FlowDialogProps {
 
 export function SharedContextFlowDialog(props: FlowDialogProps) {
   const { origin, onClose } = props;
+  const [reviewing, setReviewing] = useState(false);
+  const locked = props.pending || reviewing;
   useReturnFocus(origin);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !locked) onClose();
       }}
     >
-      <DialogPopup finalFocus={false} showCloseButton={!props.pending}>
-        <FlowStep {...props} />
+      <DialogPopup finalFocus={false} showCloseButton={!locked}>
+        <FlowStep {...props} locked={locked} onReviewing={setReviewing} />
       </DialogPopup>
     </Dialog>
   );
 }
 
-function FlowStep(props: FlowDialogProps) {
+interface StepProps extends FlowDialogProps {
+  readonly locked: boolean;
+  readonly onReviewing: (busy: boolean) => void;
+}
+
+function FlowStep(props: StepProps) {
   const { step } = props;
   switch (step.kind) {
     case "form":
@@ -354,7 +361,9 @@ function ScanStep({
   session,
   importContext,
   links,
-}: FlowDialogProps & { readonly root: ProviderRootGrant }) {
+  locked,
+  onReviewing,
+}: StepProps & { readonly root: ProviderRootGrant }) {
   const [message, setMessage] = useState("");
   return (
     <>
@@ -369,6 +378,7 @@ function ScanStep({
           context={importContext}
           links={links}
           onMessage={setMessage}
+          onBusy={onReviewing}
         />
         {message === "" ? null : (
           <p role="status" className="text-sm">
@@ -377,7 +387,7 @@ function ScanStep({
         )}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button size="sm" variant="outline" />}>
+        <DialogClose disabled={locked} render={<Button size="sm" variant="outline" />}>
           {SharedContextPage.LABELS.close}
         </DialogClose>
       </DialogFooter>

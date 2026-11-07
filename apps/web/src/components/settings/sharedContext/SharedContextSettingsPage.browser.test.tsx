@@ -1,6 +1,7 @@
 import {
   SharedContextAccount,
   createManagedRelaySession,
+  managedRelaySessionAtom,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
@@ -13,7 +14,10 @@ import {
   SharedRecord,
   SharedRecordKind,
 } from "@cocode/contracts/sharedContext";
-import { SharedContextEnvironmentError } from "@cocode/contracts/sharedContextRpc";
+import {
+  SharedContextEnvironmentError,
+  SharedContextPreviewResult,
+} from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -32,6 +36,7 @@ import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
 type Manager = SharedContextAccount.SharedContextAccountManager;
 type ControlResult = Awaited<ReturnType<Manager["control"]["run"]>>;
 type StatusRun = (typeof sharedContextLocal)["status"]["run"];
+type PreviewRun = (typeof sharedContextLocal)["preview"]["run"];
 type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 type OverviewInput = typeof AccountOverview.Encoded;
 
@@ -41,6 +46,7 @@ const relay = vi.hoisted(() => {
     control: (input: Parameters<Manager["control"]["run"]>[1]) => Promise<ControlResult>;
     query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
     status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
+    preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
     environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
     projects: ReadonlyArray<EnvironmentProject>;
   } = {
@@ -48,6 +54,7 @@ const relay = vi.hoisted(() => {
     control: () => new Promise(() => undefined),
     query: () => new Promise(() => undefined),
     status: () => new Promise(() => undefined),
+    preview: () => new Promise(() => undefined),
     environments: [],
     projects: [],
   };
@@ -61,6 +68,7 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
     kind: "signed-out",
   }).pipe(Atom.keepAlive);
   relay.view = view;
+  const allowed = Atom.make(true);
   return {
     ...actual,
     sharedContextAccount: {
@@ -75,6 +83,13 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
         ...actual.sharedContextLocal.status,
         run: (_registry, input) => relay.status(input),
       },
+      preview: {
+        ...actual.sharedContextLocal.preview,
+        run: (_registry, input) => relay.preview(input),
+        permissionAtom: () => allowed,
+      },
+      text: { ...actual.sharedContextLocal.text, permissionAtom: () => allowed },
+      enqueue: { ...actual.sharedContextLocal.enqueue, permissionAtom: () => allowed },
     },
   };
 });
@@ -223,6 +238,8 @@ function setup(
   relay.control = () => Promise.resolve(AsyncResult.success(applied));
   relay.query = () => Promise.resolve(AsyncResult.success(forgetPreview));
   relay.status = () => new Promise(() => undefined);
+  relay.preview = () => new Promise(() => undefined);
+  appAtomRegistry.set(managedRelaySessionAtom, null);
   relay.environments = patch.environments ?? [];
   relay.projects = patch.projects ?? [];
 }
@@ -485,3 +502,89 @@ it.each([
     await vi.waitFor(() => expect(document.activeElement?.id).toBe(section));
   },
 );
+
+const memoryFile = Schema.decodeSync(SharedContextPreviewResult)({
+  kind: "preview",
+  previewId: "preview-a",
+  rootId: "root-a",
+  atRevision: 4,
+  entries: [
+    {
+      accountId: "account-a",
+      previewId: "preview-a",
+      environmentId: macbook,
+      bindingId: "binding-a",
+      sharedProjectId: "project-a",
+      generation: 1,
+      artifact: {
+        artifactKey: "artifact-a",
+        rootId: "root-a",
+        relativePath: "memory.md",
+        format: "markdown-memory",
+        parserVersion: "1",
+        byteLength: 8,
+        revision: "a".repeat(64),
+      },
+      fingerprint: "a".repeat(64),
+      reviewedMaskedText: "Review A",
+      textComplete: true,
+      maskedByteLength: 8,
+      nextTextOffset: null,
+      masking: [],
+      sourceKind: "memory",
+      ranges: [{ first: 0, last: 0 }],
+    },
+  ],
+  outcomes: [],
+  coverage: "complete",
+  continuation: null,
+  limitations: [],
+  omittedEntries: 0,
+  omittedOutcomes: 0,
+  responseMaxBytes: 131072,
+  volume: { visitedEntries: 1, contentFilesRead: 1, contentBytesRead: 8, reviewedBytes: 8 },
+});
+const importable = {
+  overview: {
+    controls: { ...controls, providerRoots: [claudeHome] },
+    sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+    links: [
+      {
+        environmentId: macbook,
+        localProjectId: checkout.id,
+        sharedProjectId: "project-a",
+        generation: 1,
+        state: "active",
+        captureEnabled: true,
+        captureChangedAt: 1,
+      },
+    ],
+  },
+  environments: [macbookAccess],
+  projects: [checkout],
+} satisfies Parameters<typeof setup>[0];
+
+async function openImportReview() {
+  appAtomRegistry.set(managedRelaySessionAtom, session);
+  relay.preview = () => Promise.resolve(AsyncResult.success(memoryFile));
+  await userEvent.click(
+    page.getByRole("button", { name: "Review files: Claude home on MacBook Pro" }),
+  );
+  const review = page.getByRole("dialog", { name: "Review import · Claude home" });
+  await userEvent.click(review.getByRole("button", { name: "Build preview" }));
+  await userEvent.click(review.getByRole("switch", { name: "Select memory.md" }));
+  return review;
+}
+
+it("[control:sc-flow-import-busy] SCP-FLOW keeps the import review open while it approves", async () => {
+  setup(importable);
+  await using _screen = await renderPage();
+  const review = await openImportReview();
+  relay.control = () => new Promise(() => undefined);
+
+  await userEvent.click(review.getByRole("button", { name: "Approve selected import" }));
+  await userEvent.keyboard("{Escape}");
+
+  await expect.element(review).toBeVisible();
+  await expect.element(review.getByRole("button", { name: "Close" })).toBeDisabled();
+});
