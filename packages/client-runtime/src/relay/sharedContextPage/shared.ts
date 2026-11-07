@@ -184,12 +184,12 @@ export type Names = ReturnType<typeof namesFor>;
 
 export function paging<Cursor>(
   subject: string,
-  rows: number,
+  after: Cursor | null,
   next: Cursor | null,
 ): Paging<Cursor> | null {
-  if (rows === 0 && next === null) return null;
+  if (after === null && next === null) return null;
   return {
-    first: { label: "First", name: `First page of ${subject}` },
+    first: after === null ? null : { label: "First", name: `First page of ${subject}` },
     next: next === null ? null : { label: "Next", name: `Next page of ${subject}`, after: next },
   };
 }

@@ -189,6 +189,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       checks: state.checks.statuses,
     },
     filter,
+    view,
   );
   const pending = view.pending || view.refreshing || state.pending;
   const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, view.data);

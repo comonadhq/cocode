@@ -10,7 +10,7 @@ import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
-import { buildPage, type PageContext } from "./sharedContextPage.ts";
+import { buildPage, type PageContext, type PageCursors } from "./sharedContextPage.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const overview = Schema.decodeSync(AccountOverview)({
@@ -45,6 +45,7 @@ const data: SharedContextAccountData = {
   nextRecords: null,
   nextImportGrants: null,
 };
+const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
 const environmentId = EnvironmentId.make("env-a");
 const context: PageContext = {
   environments: [
@@ -82,7 +83,7 @@ const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
     const pending = { ...data, overview: { ...overview, pendingRequests: [request] } };
-    const row = buildPage(pending, context, "memories").attention.requests[0];
+    const row = buildPage(pending, context, "memories", firstPages).attention.requests[0];
     expect(row?.approve).toBeNull();
     const review = row?.review?.intent;
     if (review?.kind !== "query" || review.request === undefined)
@@ -155,7 +156,7 @@ describe("shared context account controls", () => {
     const status = (accountId: string, model: string) =>
       new Map([[environmentId, checked(accountId, model)]]);
     const withOffer = { ...context, checks: status("account-a", "local-test") };
-    const first = buildPage(data, withOffer, "memories").dayDream;
+    const first = buildPage(data, withOffer, "memories", firstPages).dayDream;
     expect(first).toMatchObject({
       enable: null,
       runNow: null,
@@ -171,6 +172,7 @@ describe("shared context account controls", () => {
         ]),
       },
       "memories",
+      firstPages,
     ).dayDream;
     expect(twice.offers).toEqual({
       kind: "available",
@@ -199,7 +201,7 @@ describe("shared context account controls", () => {
       },
     });
     const selected = routine(false);
-    expect(buildPage(selected, withOffer, "memories").dayDream).toMatchObject({
+    expect(buildPage(selected, withOffer, "memories", firstPages).dayDream).toMatchObject({
       enable: {
         kind: "control",
         command: {
@@ -214,15 +216,17 @@ describe("shared context account controls", () => {
       selected,
       { ...context, checks: status("account-a", "other-model") },
       "memories",
+      firstPages,
     ).dayDream;
     expect(unavailable).toMatchObject({ enable: null, runNow: null });
     const otherAccount = buildPage(
       selected,
       { ...context, checks: status("account-b", "local-test") },
       "memories",
+      firstPages,
     ).dayDream;
     expect(otherAccount).toMatchObject({ enable: null, offers: { kind: "none" } });
-    expect(buildPage(routine(true), withOffer, "memories").dayDream).toMatchObject({
+    expect(buildPage(routine(true), withOffer, "memories", firstPages).dayDream).toMatchObject({
       enable: null,
       disable: { kind: "control", command: { _tag: "set-routine", enabled: false } },
       runNow: { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
@@ -275,7 +279,7 @@ describe("shared context account controls", () => {
     );
     const linked = { ...data, overview: current, records: snapshots };
     const activeLink = (account: SharedContextAccountData) => {
-      const row = buildPage(account, context, "plans").projects.rows[0]?.links[0];
+      const row = buildPage(account, context, "plans", firstPages).projects.rows[0]?.links[0];
       if (row?.state !== "active") throw new Error("The active link row is missing");
       return row;
     };

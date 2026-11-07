@@ -178,7 +178,6 @@ function ActionMenu({
 }
 
 export interface PageCursor<Cursor> {
-  readonly after: Cursor | null;
   readonly onPage: (after: Cursor | null) => void;
 }
 
@@ -191,20 +190,20 @@ function Paging<Cursor>({
   readonly busy: boolean;
   readonly cursor: PageCursor<Cursor>;
 }) {
-  const next = paging?.next ?? null;
-  if (paging === null || (cursor.after === null && next === null)) return null;
+  if (paging === null) return null;
+  const { first, next } = paging;
   const onPage = cursor.onPage;
   return (
     <div className="flex items-center justify-end gap-1 px-3 py-2 sm:px-4">
-      {cursor.after === null ? null : (
+      {first === null ? null : (
         <Button
           size="xs"
           variant="ghost-muted"
-          aria-label={paging.first.name}
+          aria-label={first.name}
           disabled={busy}
           onClick={() => onPage(null)}
         >
-          {paging.first.label}
+          {first.label}
         </Button>
       )}
       {next === null ? null : (

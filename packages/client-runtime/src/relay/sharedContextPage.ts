@@ -1,7 +1,13 @@
 import type * as DateTime from "effect/DateTime";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
-import type { Page, PageContext, RecordFilter, ViewState } from "./sharedContextPage/model.ts";
+import type {
+  Page,
+  PageContext,
+  PageCursors,
+  RecordFilter,
+  ViewState,
+} from "./sharedContextPage/model.ts";
 import {
   LABELS,
   LIMIT_PROMISE,
@@ -84,6 +90,7 @@ export function buildPage(
   data: SharedContextAccountData,
   context: PageContext,
   filter: RecordFilter,
+  cursors: PageCursors,
 ): Page {
   const projects = knownProjects(context);
   const names = namesFor(data, context, projects);
@@ -92,10 +99,10 @@ export function buildPage(
   return {
     summary: buildSummary(data, projectSection),
     attention: buildAttention(data, context, names),
-    records: buildRecords(data, filter, names),
+    records: buildRecords(data, filter, cursors.recordsAfter, names),
     projects: projectSection,
     destinations: buildDestinations(data, context, names),
-    imports: buildImports(data, context, names),
+    imports: buildImports(data, context, cursors.importsAfter, names),
     dayDream: buildDayDream(data, context, environments),
     environments,
     history: buildHistory(data, names),

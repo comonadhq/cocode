@@ -140,6 +140,8 @@ function setup() {
     pending: false,
     refreshing: false,
     recordKinds: SharedRecordKind.literals,
+    recordsAfter: null,
+    importsAfter: null,
     checkedAt: DateTime.makeUnsafe("2026-11-07T09:30:00.000Z"),
     data: {
       overview,

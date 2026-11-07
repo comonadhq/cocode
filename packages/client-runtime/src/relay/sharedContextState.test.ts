@@ -320,7 +320,7 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "[control:sc-filter-record-fence] never shows records of an older filter under a newer one",
+    "[control:sc-filter-record-fence] never shows records of an older filter under a newer one and stamps the loaded page cursor",
     () =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
@@ -393,6 +393,16 @@ describe("shared context account state", () => {
           view.kind === "ready" ? view.data.records.map((record) => record.recordId) : [],
         );
         expect([...new Set(shown)]).toEqual(["new-filter"]);
+
+        manager.recordsPage(registry, session, oldCursor);
+        yield* requested(4);
+        requests[3]?.answer.resolve(correctionsResult("new-filter-page"));
+        const paged = yield* settledView(registry, manager);
+        expect([paged.recordKinds, paged.recordsAfter, paged.importsAfter]).toEqual([
+          MEMORY_KINDS,
+          "old-cursor",
+          null,
+        ]);
       }).pipe(Effect.scoped),
   );
 

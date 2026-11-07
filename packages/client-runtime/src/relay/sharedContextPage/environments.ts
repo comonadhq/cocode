@@ -3,6 +3,7 @@ import type {
   DistillProfile,
   EnvironmentBindingView,
   ImportGrant,
+  ImportGrantId,
   ProviderRootGrant,
   ProviderRootKind,
   RunState,
@@ -100,6 +101,7 @@ function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelCho
 export function buildImports(
   data: SharedContextAccountData,
   context: PageContext,
+  after: ImportGrantId | null,
   names: Names,
 ): Imports {
   const overview = data.overview;
@@ -198,7 +200,7 @@ export function buildImports(
       state: grant.state,
       status: grantStatus[grant.state],
     })),
-    paging: paging("imports", data.importGrants.length, data.nextImportGrants),
+    paging: paging("imports", after, data.nextImportGrants),
     detectionLimit:
       "CoCode masks credentials it detects before upload. Detection can miss secrets, so check the reviewed text before you approve an import.",
     empty: roots.length === 0 ? "No approved folders." : null,

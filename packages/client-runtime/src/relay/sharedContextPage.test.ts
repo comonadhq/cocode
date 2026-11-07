@@ -4,6 +4,7 @@ import {
   ControlRequest,
   ExposureGrant,
   ImportGrant,
+  ImportGrantId,
   RecordId,
   SharedRecord,
   type ExposureTarget,
@@ -136,6 +137,12 @@ const request = (command: typeof ControlRequest.Encoded.command, requestId = "re
     changedAt: 1,
   });
 
+const firstPages: Page.PageCursors = { recordsAfter: null, importsAfter: null };
+const laterPages: Page.PageCursors = {
+  recordsAfter: RecordId.make("record-0"),
+  importsAfter: ImportGrantId.make("grant-0"),
+};
+
 const session = createManagedRelaySession({
   accountId: "account-a",
   readClerkToken: async () => null,
@@ -143,7 +150,7 @@ const session = createManagedRelaySession({
 
 describe("shared context page model", () => {
   it("D5 gives both clients one job order of titled sections", () => {
-    const page = Page.buildPage(account(), context(), "memories");
+    const page = Page.buildPage(account(), context(), "memories", firstPages);
     expect(Page.SECTION_ORDER.map((key) => page[key].title)).toEqual([
       "Shared context",
       "Needs your review",
@@ -164,6 +171,7 @@ describe("shared context page model", () => {
       kind: "ready",
       data: account(),
       recordKinds: [],
+      ...firstPages,
       checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z"),
       refreshing: false,
     };
@@ -214,12 +222,16 @@ describe("shared context page model", () => {
         }),
       ),
     });
-    const page = Page.buildPage(data, context(), "memories");
+    const page = Page.buildPage(data, context(), "memories", firstPages);
     expect(page.summary.capture.status.label).toBe("Paused");
     expect(page.summary.coverage).toMatchObject({ kind: "paused", label: "Capture paused" });
     expect(
-      Page.buildPage(account({ links: [link("checkout-a", "active")] }), context(), "memories")
-        .summary.capture.status.label,
+      Page.buildPage(
+        account({ links: [link("checkout-a", "active")] }),
+        context(),
+        "memories",
+        firstPages,
+      ).summary.capture.status.label,
     ).toBe("On");
     expect(page.projects.rows[0]?.links.map((row) => row.status.label)).toEqual([
       "Capture on",
@@ -263,6 +275,7 @@ describe("shared context page model", () => {
         data,
         context({ environments: [place(macbook, "MacBook Pro", access)] }),
         "memories",
+        firstPages,
       );
       expect(page.projects.link?.kind).toBe("form");
       expect(page.imports.folders[0]?.revoke?.intent).toMatchObject({
@@ -284,9 +297,9 @@ describe("shared context page model", () => {
 
   it("names the missing project link before Review files can open a dead end", () => {
     const data = account({ controls: { ...baseOverview.controls, providerRoots: [activeRoot] } });
-    expect(Page.buildPage(data, context(), "memories").imports.folders[0]?.review?.blocked).toBe(
-      "Link a project on MacBook Pro before you import.",
-    );
+    expect(
+      Page.buildPage(data, context(), "memories", firstPages).imports.folders[0]?.review?.blocked,
+    ).toBe("Link a project on MacBook Pro before you import.");
   });
 
   it("[control:sc-offline-unknown-names] SCP-OFFLINE-2 names unpaired environments and unknown destinations in words, never by a raw key", () => {
@@ -325,6 +338,7 @@ describe("shared context page model", () => {
           target._tag === "thread" && target.threadId === "thread-blank" ? " " : null,
       }),
       "memories",
+      firstPages,
     );
     expect(page.environments.rows.map((row) => row.name)).toEqual([
       "meulyn",
@@ -395,6 +409,7 @@ describe("shared context page model", () => {
         account({ pendingRequests: [request(command)] }),
         context(),
         "memories",
+        firstPages,
       );
       const row = page.attention.requests[0];
       expect(row?.proposer).toBe("Requested by Claude in “Fix relay 1102” on MacBook Pro");
@@ -424,6 +439,7 @@ describe("shared context page model", () => {
       }),
       context(),
       "memories",
+      firstPages,
     );
     const text =
       "Turn sharing on for “Fix relay 1102” on MacBook Pro. It can then receive eligible shared context from your account archive.";
@@ -455,7 +471,9 @@ describe("shared context page model", () => {
       controls: { ...baseOverview.controls, providerRoots: [activeRoot] },
       pendingRequests: [request(command)],
     });
-    expect(Page.buildPage(pending, context(), "memories").attention.requests[0]).toMatchObject({
+    expect(
+      Page.buildPage(pending, context(), "memories", firstPages).attention.requests[0],
+    ).toMatchObject({
       description:
         "Review files opens your own import from this folder. After you import, reject this request.",
       review: { intent: { kind: "scan", root: { rootId: "root-a" } } },
@@ -468,7 +486,9 @@ describe("shared context page model", () => {
       },
       pendingRequests: [request(command)],
     });
-    expect(Page.buildPage(revoked, context(), "memories").attention.requests[0]).toMatchObject({
+    expect(
+      Page.buildPage(revoked, context(), "memories", firstPages).attention.requests[0],
+    ).toMatchObject({
       description: "This folder is no longer approved. Reject this request.",
       review: null,
       approve: null,
@@ -495,7 +515,7 @@ describe("shared context page model", () => {
       reviewItem("review-b", "Build the relay app once."),
       reviewItem("review-c", "Keep comments short."),
     ]);
-    const page = Page.buildPage(data, context(), "review");
+    const page = Page.buildPage(data, context(), "review", firstPages);
     expect(page.attention.review).toEqual({
       label: "3 suggestions to review",
       action: "Review",
@@ -511,9 +531,9 @@ describe("shared context page model", () => {
       { label: "Keep current", command: { _tag: "resolve-review", resolution: "keep-current" } },
       { label: "Dismiss", command: { _tag: "resolve-review", resolution: "dismiss" } },
     ]);
-    expect(Page.buildPage(data, context(), "memories").records.rows.map((row) => row.key)).toEqual([
-      "memory-a",
-    ]);
+    expect(
+      Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),
+    ).toEqual(["memory-a"]);
   });
 
   it("[control:sc-daydream-any-project] SCP-DAYDREAM-1 checks any project on each environment and names every skipped environment", () => {
@@ -544,6 +564,7 @@ describe("shared context page model", () => {
         ],
       }),
       "memories",
+      firstPages,
     );
     expect(page.dayDream.findModels).toEqual({
       label: "Find qualified models",
@@ -570,7 +591,12 @@ describe("shared context page model", () => {
   });
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
-    const empty = Page.buildPage(account({ sharedProjects: [] }), context(), "memories");
+    const empty = Page.buildPage(
+      account({ sharedProjects: [] }),
+      context(),
+      "memories",
+      firstPages,
+    );
     expect(empty.projects.link).toBeNull();
     expect(empty.projects.linkHint).toBe("Create a shared project first.");
     expect(empty.summary.coverage).toMatchObject({
@@ -586,7 +612,7 @@ describe("shared context page model", () => {
       _tag: "Success",
       success: { _tag: "create-shared-project", name: "CoCode" },
     });
-    const ready = Page.buildPage(account(), context(), "memories");
+    const ready = Page.buildPage(account(), context(), "memories", firstPages);
     expect(ready.projects).toMatchObject({ link: { kind: "form" }, linkHint: null });
   });
 
@@ -595,7 +621,7 @@ describe("shared context page model", () => {
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
     });
-    const row = Page.buildPage(data, context(), "memories").environments.rows[0];
+    const row = Page.buildPage(data, context(), "memories", firstPages).environments.rows[0];
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
       detail:
@@ -630,7 +656,7 @@ describe("shared context page model", () => {
         supersedes: null,
       },
     });
-    const page = Page.buildPage(account({}, [correction]), context(), "memories");
+    const page = Page.buildPage(account({}, [correction]), context(), "memories", firstPages);
     const add = page.records.addMemory;
     if (add.kind !== "form") throw new Error("Add memory is not a form");
     expect(add.label).toBe("Add memory");
@@ -701,6 +727,7 @@ describe("shared context page model", () => {
         ],
       }),
       "review",
+      laterPages,
     );
     const project = page.projects.rows[0];
     const links = project?.links.flatMap((row) =>
@@ -720,9 +747,9 @@ describe("shared context page model", () => {
       project?.moreName,
       ...page.destinations.rows.map((row) => row.sharing.name),
       ...page.imports.folders.flatMap((row) => [row.review?.name, row.revoke?.name, row.moreName]),
-      page.records.paging?.first.name,
+      page.records.paging?.first?.name,
       page.records.paging?.next?.name,
-      page.imports.paging?.first.name,
+      page.imports.paging?.first?.name,
     ];
     expect(names).not.toContain(undefined);
     expect(new Set(names).size).toBe(names.length);
@@ -731,6 +758,28 @@ describe("shared context page model", () => {
       "Sharing for “Fix relay 1102” on MacBook Pro",
     );
     expect(page.records.rows[0]?.decisions[0]?.name).toBe("Accept: Use pnpm.");
+  });
+
+  it("offers First on every later page, also an empty one, and no pager on a single first page", () => {
+    const later = Page.buildPage(account(), context(), "memories", laterPages);
+    expect([later.records.paging, later.records.empty, later.imports.paging]).toEqual([
+      { first: { label: "First", name: "First page of memories and plans" }, next: null },
+      "No records on this page.",
+      { first: { label: "First", name: "First page of imports" }, next: null },
+    ]);
+    const first = Page.buildPage(
+      { ...account(), nextRecords: RecordId.make("record-9") },
+      context(),
+      "memories",
+      firstPages,
+    );
+    expect([first.records.paging, first.imports.paging]).toEqual([
+      {
+        first: null,
+        next: { label: "Next", name: "Next page of memories and plans", after: "record-9" },
+      },
+      null,
+    ]);
   });
 
   it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment and marks threads on by default and scheduled tasks off until the owner turns sharing on", () => {

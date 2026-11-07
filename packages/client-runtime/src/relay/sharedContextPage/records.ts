@@ -1,4 +1,5 @@
 import type {
+  RecordId,
   RecordRef,
   RecordScope,
   SharedProjectId,
@@ -123,6 +124,7 @@ export function memoryForm(target: MemoryTarget, data: SharedContextAccountData)
 export function buildRecords(
   data: SharedContextAccountData,
   filter: RecordFilter,
+  after: RecordId | null,
   names: Names,
 ): Records {
   const kinds: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
@@ -137,9 +139,10 @@ export function buildRecords(
       .filter(isRecordFilter)
       .map((value) => ({ value, label: RECORD_FILTERS[value].label })),
     rows,
-    empty: rows.length === 0 ? RECORD_EMPTY[filter] : null,
+    empty:
+      rows.length > 0 ? null : after === null ? RECORD_EMPTY[filter] : "No records on this page.",
     addMemory: formAction("Add memory", memoryForm({ kind: "new" }, data)),
-    paging: paging("memories and plans", rows.length, data.nextRecords),
+    paging: paging("memories and plans", after, data.nextRecords),
   };
 }
 

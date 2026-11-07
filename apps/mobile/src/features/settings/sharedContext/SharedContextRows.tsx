@@ -139,15 +139,18 @@ export function PagingRow(props: {
   readonly onFirst: () => void;
   readonly onNext: () => void;
 }) {
+  const first = props.paging.first;
   return (
     <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
-      <ControlPill
-        variant="pill"
-        label={props.paging.first.label}
-        accessibilityLabel={props.paging.first.name}
-        disabled={props.disabled}
-        onPress={props.onFirst}
-      />
+      {first === null ? null : (
+        <ControlPill
+          variant="pill"
+          label={first.label}
+          accessibilityLabel={first.name}
+          disabled={props.disabled}
+          onPress={props.onFirst}
+        />
+      )}
       {props.paging.next === null ? null : (
         <ControlPill
           variant="pill"

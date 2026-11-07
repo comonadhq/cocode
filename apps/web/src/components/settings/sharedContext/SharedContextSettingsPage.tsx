@@ -5,7 +5,7 @@ import {
   type ManagedRelaySession,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
-import type { ImportGrantId, RecordId, SharedRecordKind } from "@cocode/contracts/sharedContext";
+import type { SharedRecordKind } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
 import {
@@ -270,8 +270,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const shared = useSharedContextFlow(view.session);
   const flowState = shared.state;
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
-  const [recordsAfter, setRecordsAfter] = useState<RecordId | null>(null);
-  const [importsAfter, setImportsAfter] = useState<ImportGrantId | null>(null);
   const [choosing, setChoosing] = useState(false);
   const data = view.data;
   const exposures = data.overview.controls.exposures;
@@ -313,6 +311,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
             )?.title ?? null),
     },
     loaded,
+    view,
   );
   const busy = flowState.pending;
   const onIntent = (intent: SharedContextFlow.Intent, opener: HTMLElement | null) =>
@@ -333,7 +332,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const failures = [...flowState.checks.failed.values()];
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
-    setRecordsAfter(null);
     sharedContextAccount.filterRecords(
       registry,
       view.session,
@@ -360,11 +358,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         loading={refreshingTitle}
         onFilter={showRecords}
         cursor={{
-          after: recordsAfter,
-          onPage: (after) => {
-            setRecordsAfter(after);
-            sharedContextAccount.recordsPage(registry, view.session, after);
-          },
+          onPage: (after) => sharedContextAccount.recordsPage(registry, view.session, after),
         }}
         {...controls}
       />
@@ -384,11 +378,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <ImportsSection
         imports={page.imports}
         cursor={{
-          after: importsAfter,
-          onPage: (after) => {
-            setImportsAfter(after);
-            sharedContextAccount.importsPage(registry, view.session, after);
-          },
+          onPage: (after) => sharedContextAccount.importsPage(registry, view.session, after),
         }}
         {...controls}
       />

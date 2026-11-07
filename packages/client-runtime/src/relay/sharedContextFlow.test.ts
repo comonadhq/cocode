@@ -27,7 +27,7 @@ import {
   type EnvironmentAccess,
   type FlowPorts,
 } from "./sharedContextFlow.ts";
-import { buildPage } from "./sharedContextPage.ts";
+import { buildPage, type PageCursors } from "./sharedContextPage.ts";
 import { capacityForm } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
@@ -81,6 +81,7 @@ const data: SharedContextAccountData = {
   nextRecords: null,
   nextImportGrants: null,
 };
+const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
 const record = Schema.decodeSync(RecordRef)({ recordId: "record-a", revision: 1 });
 const recordScope = Schema.decodeSync(DeletionScope)({ _tag: "record", recordId: "record-a" });
 const receipt = (outcome: unknown) =>
@@ -500,6 +501,7 @@ describe("shared context flow", () => {
       bound,
       { environments, projects, destinationTitle: () => null, checks: new Map() },
       "memories",
+      firstPages,
     ).dayDream.findModels;
 
     const first = flow.checkEnvironments(findModels.targets);

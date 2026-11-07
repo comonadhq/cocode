@@ -20,6 +20,7 @@ import {
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import type { CheckTarget, EnvironmentAccess } from "../sharedContextFlow.ts";
 import type { PanelAction, PanelContext } from "../sharedContextPanel.ts";
+import type { SharedContextAccountView } from "../sharedContextState.ts";
 
 export type Tone = "success" | "warning" | "error" | "info" | "neutral";
 
@@ -147,8 +148,13 @@ export interface RequestRow {
   readonly reject: RowAction;
 }
 
+export type PageCursors = Pick<
+  Extract<SharedContextAccountView, { readonly kind: "ready" }>,
+  "recordsAfter" | "importsAfter"
+>;
+
 export interface Paging<Cursor> {
-  readonly first: { readonly label: string; readonly name: string };
+  readonly first: { readonly label: string; readonly name: string } | null;
   readonly next: { readonly label: string; readonly name: string; readonly after: Cursor } | null;
 }
 

@@ -127,6 +127,8 @@ interface RecordsRequest {
 interface LoadedAccount {
   readonly data: SharedContextAccountData;
   readonly recordKinds: ReadonlyArray<SharedRecordKind>;
+  readonly recordsAfter: RecordId | null;
+  readonly importsAfter: ImportGrantId | null;
   readonly checkedAt: DateTime.Utc;
 }
 
@@ -206,6 +208,8 @@ export function createSharedContextAccountManager(
               nextImportGrants: imports.next,
             },
             recordKinds: recordsRequest.kinds,
+            recordsAfter: recordsRequest.after,
+            importsAfter: importAfter,
             checkedAt: yield* DateTime.now,
           } satisfies LoadedAccount;
         });
