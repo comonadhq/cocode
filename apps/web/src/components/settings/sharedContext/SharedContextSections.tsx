@@ -280,9 +280,11 @@ export function SummarySection({
             size="icon-xs"
             variant="ghost-muted"
             aria-label={SharedContextPage.LABELS.refresh}
-            disabled={refreshing}
+            aria-disabled={refreshing}
             aria-busy={refreshing}
-            onClick={onRefresh}
+            onClick={() => {
+              if (!refreshing) onRefresh();
+            }}
           >
             <RefreshIcon size="xs" refreshing={refreshing} />
           </Button>

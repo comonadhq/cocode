@@ -157,12 +157,15 @@ function useSharedContextFlow(session: ManagedRelaySession) {
   );
   const state = useSyncExternalStore(flow.subscribe, flow.getSnapshot);
   const origin = useRef<Origin | null>(null);
+  const refocus = () => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      returnFocus(origin.current);
+  };
   const settle = () => {
     const next = flow.getSnapshot();
     if (next.step !== null) return;
     if (next.notice !== null) toastManager.add({ type: next.notice.tone, title: next.notice.text });
-    if (document.activeElement === null || document.activeElement === document.body)
-      returnFocus(origin.current);
+    refocus();
   };
   const remember = (opener: HTMLElement | null) => {
     origin.current = { opener, section: opener?.closest("section") ?? null };
@@ -190,6 +193,11 @@ function useSharedContextFlow(session: ManagedRelaySession) {
     async submit(values: Readonly<Record<string, string>>) {
       await flow.submit(values);
       settle();
+    },
+    async check(targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) {
+      remember(opener);
+      await flow.checkEnvironments(targets);
+      refocus();
     },
   };
 }
@@ -312,10 +320,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const checked = SharedContextPage.checkedStatus(view, (at) =>
     formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
   );
-  const check = (targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) => {
-    shared.remember(opener);
-    void shared.flow.checkEnvironments(targets);
-  };
   const failures = [...flowState.checks.failed.values()];
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
@@ -375,7 +379,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         dayDream={page.dayDream}
         checking={flowState.checks.running}
         failures={failures}
-        onFindModels={(opener) => check(page.dayDream.findModels.targets, opener)}
+        onFindModels={(opener) => void shared.check(page.dayDream.findModels.targets, opener)}
         {...controls}
       />
     ),
@@ -383,7 +387,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <EnvironmentsSection
         environments={page.environments}
         checking={flowState.checks.running}
-        onCheck={(target, opener) => check([target], opener)}
+        onCheck={(target, opener) => void shared.check([target], opener)}
         onClearHeld={(environmentId, opener) => {
           const environment = environments.find((item) => item.environmentId === environmentId);
           const status = flowState.checks.statuses.get(environmentId);

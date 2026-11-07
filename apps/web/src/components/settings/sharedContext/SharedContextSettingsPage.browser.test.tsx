@@ -1,4 +1,10 @@
-import { SharedContextAccount, createManagedRelaySession } from "@cocode/client-runtime/relay";
+import {
+  SharedContextAccount,
+  createManagedRelaySession,
+  type SharedContextFlow,
+} from "@cocode/client-runtime/relay";
+import type { EnvironmentProject } from "@cocode/client-runtime/state/models";
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   AccountOverview,
   AccountQueryResult,
@@ -6,32 +12,43 @@ import {
   SharedRecord,
   SharedRecordKind,
 } from "@cocode/contracts/sharedContext";
+import { SharedContextEnvironmentError } from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../../test/render";
+import type { sharedContextLocal } from "../../../cloud/sharedContextState";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { Dialog, DialogPopup } from "../../ui/dialog";
 import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
 
 type Manager = SharedContextAccount.SharedContextAccountManager;
 type ControlResult = Awaited<ReturnType<Manager["control"]["run"]>>;
+type StatusRun = (typeof sharedContextLocal)["status"]["run"];
+type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
+type OverviewInput = typeof AccountOverview.Encoded;
 
 const relay = vi.hoisted(() => {
   const state: {
     view: Atom.Writable<SharedContextAccount.SharedContextAccountView> | undefined;
     control: (input: Parameters<Manager["control"]["run"]>[1]) => Promise<ControlResult>;
     query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
+    status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
+    environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+    projects: ReadonlyArray<EnvironmentProject>;
   } = {
     view: undefined,
     control: () => new Promise(() => undefined),
     query: () => new Promise(() => undefined),
+    status: () => new Promise(() => undefined),
+    environments: [],
+    projects: [],
   };
   return state;
 });
@@ -51,8 +68,24 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
       control: { label: "test control", run: (_registry, input) => relay.control(input) },
       query: { label: "test query", run: (_registry, input) => relay.query(input) },
     },
+    sharedContextLocal: {
+      ...actual.sharedContextLocal,
+      status: {
+        ...actual.sharedContextLocal.status,
+        run: (_registry, input) => relay.status(input),
+      },
+    },
   };
 });
+
+vi.mock(import("./useSharedContextEnvironments"), () => ({
+  useSharedContextEnvironments: () => relay.environments,
+}));
+
+vi.mock(import("../../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useProjects: () => relay.projects,
+}));
 
 const session = createManagedRelaySession({
   accountId: "account-a",
@@ -87,21 +120,22 @@ const suggestion = Schema.decodeSync(SharedRecord)({
     contests: null,
   },
 });
-const overview = Schema.decodeSync(AccountOverview)({
+const controls = {
+  capturePaused: false,
+  captureChangedAt: 1,
+  routine: {
+    enabled: false,
+    schedule: { localTime: "03:00", timeZone: "Europe/London" },
+    profile: null,
+    changedAt: 1,
+  },
+  exposures: [],
+  providerRoots: [],
+} satisfies OverviewInput["controls"];
+const baseOverview = {
   accountId: "account-a",
   revision: 4,
-  controls: {
-    capturePaused: false,
-    captureChangedAt: 1,
-    routine: {
-      enabled: false,
-      schedule: { localTime: "03:00", timeZone: "Europe/London" },
-      profile: null,
-      changedAt: 1,
-    },
-    exposures: [],
-    providerRoots: [],
-  },
+  controls,
   sharedProjects: [],
   links: [],
   environments: [],
@@ -111,7 +145,25 @@ const overview = Schema.decodeSync(AccountOverview)({
   pendingRequests: [],
   reviewItems: 0,
   usage: { storedBytes: 6_710_886, limitBytes: 26_214_400, state: "ok" },
-});
+} satisfies OverviewInput;
+const macbook = EnvironmentId.make("env-a");
+const macbookAccess = {
+  environmentId: macbook,
+  name: "MacBook Pro",
+  connected: true,
+  canWriteSettings: true,
+  canReadFiles: true,
+} satisfies SharedContextFlow.EnvironmentAccess;
+const checkout = {
+  id: ProjectId.make("checkout-a"),
+  environmentId: macbook,
+  title: "cocode",
+  workspaceRoot: "/work/cocode",
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+} satisfies EnvironmentProject;
 const applied = Schema.decodeSync(ControlReceipt)({
   actor: "account-a",
   accountRevision: 5,
@@ -131,9 +183,10 @@ const unexpected = new SharedContextAccount.SharedContextSessionError({
   reason: "unexpected-response",
 });
 
-function setup() {
-  if (relay.view === undefined) throw new Error("The account view mock did not load.");
-  appAtomRegistry.set(relay.view, {
+function readyView(
+  patch: { readonly overview?: Partial<OverviewInput>; readonly view?: Partial<ReadyView> } = {},
+): ReadyView {
+  return {
     kind: "ready",
     session,
     sessionKey: "session-a",
@@ -144,15 +197,33 @@ function setup() {
     importsAfter: null,
     checkedAt: DateTime.makeUnsafe("2026-11-07T09:30:00.000Z"),
     data: {
-      overview,
+      overview: Schema.decodeSync(AccountOverview)({ ...baseOverview, ...patch.overview }),
       records: [memory, suggestion],
       nextRecords: null,
       importGrants: [],
       nextImportGrants: null,
     },
-  });
+    ...patch.view,
+  };
+}
+
+function show(view: ReadyView) {
+  if (relay.view === undefined) throw new Error("The account view mock did not load.");
+  appAtomRegistry.set(relay.view, view);
+}
+
+function setup(
+  patch: Parameters<typeof readyView>[0] & {
+    readonly environments?: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+    readonly projects?: ReadonlyArray<EnvironmentProject>;
+  } = {},
+) {
+  show(readyView(patch));
   relay.control = () => Promise.resolve(AsyncResult.success(applied));
   relay.query = () => Promise.resolve(AsyncResult.success(forgetPreview));
+  relay.status = () => new Promise(() => undefined);
+  relay.environments = patch.environments ?? [];
+  relay.projects = patch.projects ?? [];
 }
 
 const renderPage = (outerClosed?: () => void) =>
@@ -297,3 +368,52 @@ it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that save
 
   await expect.element(keep).toHaveFocus();
 });
+
+const checkable = {
+  overview: { environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }] },
+  environments: [macbookAccess],
+  projects: [checkout],
+} satisfies Parameters<typeof setup>[0];
+
+it.each([
+  {
+    control: "Find qualified models",
+    work: async (button: Locator) => {
+      let finishCheck = (_result: Awaited<ReturnType<StatusRun>>) => {};
+      relay.status = () =>
+        new Promise((resolve) => {
+          finishCheck = resolve;
+        });
+      await userEvent.click(button);
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+      finishCheck(
+        AsyncResult.failure(
+          Cause.fail(
+            new SharedContextEnvironmentError({ operation: "status", message: "Offline." }),
+          ),
+        ),
+      );
+    },
+  },
+  {
+    control: "Refresh shared context",
+    work: async (button: Locator) => {
+      await userEvent.click(button);
+      show(readyView({ ...checkable, view: { refreshing: true } }));
+      await expect.element(button).toHaveAttribute("aria-busy", "true");
+      show(readyView(checkable));
+    },
+  },
+])(
+  "[control:sc-flow-focus-busy] SCP-FLOW-4 keeps focus on $control after its work finishes",
+  async ({ control, work }) => {
+    setup(checkable);
+    await using _screen = await renderPage();
+    const button = page.getByRole("button", { name: control });
+
+    await work(button);
+
+    await expect.element(button).toHaveAttribute("aria-busy", "false");
+    await expect.element(button).toHaveFocus();
+  },
+);
