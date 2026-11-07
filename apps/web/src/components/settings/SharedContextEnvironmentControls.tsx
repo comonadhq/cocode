@@ -189,7 +189,7 @@ export function SharedContextImportReview({
         }}
         disabled={busy}
       >
-        <SelectTrigger>
+        <SelectTrigger aria-label={TEXT.chooseProject}>
           <SelectValue placeholder={TEXT.chooseProject} />
         </SelectTrigger>
         <SelectPopup>
@@ -267,6 +267,7 @@ export function SharedContextImportReview({
               <Button
                 size="sm"
                 variant="outline"
+                aria-label={`${TEXT.readText}: ${entry.artifact.relativePath}`}
                 disabled={busy || !canRead}
                 onClick={() =>
                   setContent({
@@ -294,6 +295,7 @@ export function SharedContextImportReview({
                       {TEXT.firstItem}
                       <Input
                         type="number"
+                        aria-label={`${TEXT.firstItem}: ${entry.artifact.relativePath}`}
                         min={0}
                         value={Number.isFinite(item.first) ? item.first : ""}
                         disabled={busy}
@@ -311,6 +313,7 @@ export function SharedContextImportReview({
                       {TEXT.lastItem}
                       <Input
                         type="number"
+                        aria-label={`${TEXT.lastItem}: ${entry.artifact.relativePath}`}
                         min={0}
                         value={Number.isFinite(item.last) ? item.last : ""}
                         disabled={busy}
@@ -331,6 +334,7 @@ export function SharedContextImportReview({
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`${TEXT.previousRanges}: ${entry.artifact.relativePath}`}
                     disabled={busy || (rangePages[entry.artifact.artifactKey] ?? 0) === 0}
                     onClick={() =>
                       setRangePages((current) => ({
@@ -345,6 +349,7 @@ export function SharedContextImportReview({
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`${TEXT.nextRanges}: ${entry.artifact.relativePath}`}
                     disabled={
                       busy ||
                       ((rangePages[entry.artifact.artifactKey] ?? 0) + 1) * 8 >=
