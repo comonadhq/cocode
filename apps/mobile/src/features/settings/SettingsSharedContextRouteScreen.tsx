@@ -21,7 +21,10 @@ import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
-import { SharedContextDestinationChooser } from "./sharedContext/SharedContextDestinationChooser";
+import {
+  SharedContextDestinationChooser,
+  scheduledTaskCandidates,
+} from "./sharedContext/SharedContextDestinationChooser";
 import {
   SharedContextFlowNotice,
   SharedContextFlowSheet,
@@ -173,6 +176,20 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const linked = useManagedRelayEnvironments();
   const environments = useSharedContextEnvironments(linked.data ?? []);
   const threads = useThreadShells();
+  const exposures = view.data.overview.controls.exposures;
+  const tasks = useAtomValue(
+    scheduledTaskCandidates(
+      environments.access
+        .filter((environment) => environment.connected)
+        .map((environment) => environment.environmentId)
+        .filter((id) =>
+          exposures.some(
+            (exposure) =>
+              exposure.target._tag === "scheduled-task" && exposure.target.environmentId === id,
+          ),
+        ),
+    ),
+  );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
@@ -186,7 +203,12 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
               (thread) =>
                 thread.environmentId === target.environmentId && thread.id === target.threadId,
             )?.title ?? null)
-          : null,
+          : (tasks.find(
+              (task) =>
+                task.target._tag === "scheduled-task" &&
+                task.target.environmentId === target.environmentId &&
+                task.target.scheduledTaskId === target.scheduledTaskId,
+            )?.title ?? null),
       checks: state.checks.statuses,
     },
     loaded,
@@ -245,7 +267,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         chooser={
           <SharedContextDestinationChooser
             environments={environments.access}
-            exposures={view.data.overview.controls.exposures}
+            exposures={exposures}
             links={view.data.overview.links}
             pending={pending}
             onIntent={run}

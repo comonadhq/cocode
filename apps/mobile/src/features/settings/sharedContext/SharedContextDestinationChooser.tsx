@@ -14,7 +14,7 @@ import { DetailRow, ToggleSwitch, type RunIntent } from "./SharedContextRows";
 
 const CHOICE_CAP = 25;
 
-const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
+export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
   Atom.make((get) =>
     environmentIds.flatMap((environmentId) =>
       (
