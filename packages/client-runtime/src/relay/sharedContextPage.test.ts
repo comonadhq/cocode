@@ -459,7 +459,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("[control:sc-req-import-reject] SCP-REQ-2 tells the user to reject an import request after their own import", () => {
+  it("[control:sc-req-import-reject] SCP-REQ-2 tells the user to reject an import request after their own import and gates Review files like the folder row", () => {
     const command = {
       _tag: "authorize-import",
       environmentId: "env-a",
@@ -477,9 +477,25 @@ describe("shared context page model", () => {
     ).toMatchObject({
       description:
         "Review files opens your own import from this folder. After you import, reject this request.",
-      review: { intent: { kind: "scan", root: { rootId: "root-a" } } },
+      review: {
+        intent: { kind: "scan", root: { rootId: "root-a" } },
+        blocked: "Link a project on MacBook Pro before you import.",
+      },
       approve: null,
     });
+    const linkedOffline = account({
+      controls: { ...baseOverview.controls, providerRoots: [activeRoot] },
+      links: [link("checkout-a", "active")],
+      pendingRequests: [request(command)],
+    });
+    expect(
+      Page.buildPage(
+        linkedOffline,
+        context({ environments: [place(macbook, "MacBook Pro", "offline")] }),
+        "memories",
+        firstPages,
+      ).attention.requests[0]?.review?.blocked,
+    ).toBe("MacBook Pro is offline.");
     const revoked = account({
       controls: {
         ...baseOverview.controls,

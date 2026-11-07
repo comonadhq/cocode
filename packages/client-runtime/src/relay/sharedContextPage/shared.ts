@@ -2,6 +2,7 @@ import { PROVIDER_DISPLAY_NAMES, type EnvironmentId, type ProjectId } from "@coc
 import type {
   DistillProfile,
   ExposureTarget,
+  ProjectLink,
   RecordScope,
   SharedProjectId,
 } from "@cocode/contracts/sharedContext";
@@ -143,6 +144,19 @@ export function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id
       return unhandled;
     }
   }
+}
+
+export function importBlocker(
+  environments: ReadonlyArray<EnvironmentAccess>,
+  links: ReadonlyArray<ProjectLink>,
+  id: EnvironmentId,
+) {
+  return (
+    accessBlocker(environments, id) ??
+    (links.some((link) => link.state === "active" && link.environmentId === id)
+      ? null
+      : `Link a project on ${environmentLabel(environments, id)} before you import.`)
+  );
 }
 
 export function knownProjects(context: PageContext): PanelContext["projects"] {

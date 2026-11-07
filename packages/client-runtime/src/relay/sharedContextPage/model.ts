@@ -142,7 +142,7 @@ export interface RequestRow {
   readonly title: string;
   readonly proposer: string;
   readonly description: string;
-  readonly review: RowAction | null;
+  readonly review: LiveAction | null;
   readonly approve: RowAction | null;
   readonly reject: RowAction;
 }

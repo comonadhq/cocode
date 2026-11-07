@@ -38,6 +38,7 @@ import {
   SECTION_TITLES,
   accessBlocker,
   formAction,
+  importBlocker,
   limitsText,
   modelName,
   named,
@@ -155,13 +156,7 @@ export function buildImports(
           status: { label: "Approved", tone: "success" },
           review: {
             ...named(`Review files: ${title}`, { kind: "scan", label: "Review files", root }),
-            blocked:
-              accessBlocker(context.environments, root.environmentId) ??
-              (overview.links.some(
-                (link) => link.state === "active" && link.environmentId === root.environmentId,
-              )
-                ? null
-                : `Link a project on ${names.environment(root.environmentId)} before you import.`),
+            blocked: importBlocker(context.environments, overview.links, root.environmentId),
           },
           revoke: named(
             `Revoke: ${title}`,

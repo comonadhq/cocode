@@ -26,6 +26,7 @@ import {
   LIMIT_PROMISE,
   SECTION_TITLES,
   formAction,
+  importBlocker,
   limitsText,
   modelName,
   named,
@@ -215,12 +216,15 @@ function requestRow(
   const review = (change: string, check: string, query: AccountQuery): RequestRow => ({
     ...base,
     description: `${change}. ${check}`,
-    review: named(`Review: ${title}`, {
-      kind: "query",
-      label: "Review",
-      query,
-      request: { ...request, change },
-    }),
+    review: {
+      ...named(`Review: ${title}`, {
+        kind: "query",
+        label: "Review",
+        query,
+        request: { ...request, change },
+      }),
+      blocked: null,
+    },
     approve: null,
   });
   switch (command._tag) {
@@ -267,7 +271,10 @@ function requestRow(
             ...base,
             description:
               "Review files opens your own import from this folder. After you import, reject this request.",
-            review: named(`Review files: ${title}`, { kind: "scan", label: "Review files", root }),
+            review: {
+              ...named(`Review files: ${title}`, { kind: "scan", label: "Review files", root }),
+              blocked: importBlocker(context.environments, data.overview.links, root.environmentId),
+            },
             approve: null,
           };
     }
