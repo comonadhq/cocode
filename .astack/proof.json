@@ -94,6 +94,11 @@
       "modelRefs": ["OpenForm", "Submit", "NoSendAfterSwitch"]
     },
     {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings*.tsx",
+      "obligation": "SCP-ENTRY",
+      "modelRefs": ["Enter"]
+    },
+    {
       "path": "apps/web/src/components/settings/SharedContextEnvironmentControls.tsx",
       "obligation": "SCP-PERM",
       "modelRefs": ["OpenForm", "Submit", "NoSendAfterSwitch"]
