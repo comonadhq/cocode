@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ExposureGrant } from "@cocode/contracts/sharedContext";
+import type { ExposureGrant, ProjectLink } from "@cocode/contracts/sharedContext";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
@@ -25,6 +25,7 @@ const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<Envir
       ).map((task): SharedContextPage.DestinationCandidate => ({
         target: { _tag: "scheduled-task", environmentId, scheduledTaskId: task.id },
         title: task.title,
+        localProjectId: null,
       })),
     ),
   ),
@@ -33,6 +34,7 @@ const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<Envir
 export function SharedContextDestinationChooser(props: {
   readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
+  readonly links: ReadonlyArray<ProjectLink>;
   readonly pending: boolean;
   readonly onIntent: RunIntent;
 }) {
@@ -48,11 +50,13 @@ export function SharedContextDestinationChooser(props: {
       ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
         target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
         title: thread.title,
+        localProjectId: thread.projectId,
       })),
       ...tasks,
     ],
     environments: props.environments,
     exposures: props.exposures,
+    links: props.links,
     query,
     cap: CHOICE_CAP,
   });

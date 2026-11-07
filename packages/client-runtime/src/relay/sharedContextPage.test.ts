@@ -798,7 +798,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment and marks threads on by default and scheduled tasks off until the owner turns sharing on", () => {
+  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment, marks threads in a linked project on by default and keeps other threads and scheduled tasks off until the owner turns sharing on", () => {
     const threads = Array.from({ length: 611 }, (_, index) => ({
       target: {
         _tag: "thread",
@@ -806,6 +806,7 @@ describe("shared context page model", () => {
         threadId: ThreadId.make(`thread-${index}`),
       } satisfies ExposureTarget,
       title: `Thread ${index}`,
+      localProjectId: index === 3 ? ProjectId.make("checkout-unlinked") : checkout,
     }));
     const tasks = ["Nightly dependency audit", "Release notes draft"].map((title, index) => ({
       target: {
@@ -814,9 +815,13 @@ describe("shared context page model", () => {
         scheduledTaskId: ScheduledTaskId.make(`task-${index}`),
       } satisfies ExposureTarget,
       title,
+      localProjectId: null,
     }));
     const input = {
       candidates: [...threads, ...tasks],
+      links: account({
+        links: [link("checkout-a", "active"), link("checkout-unlinked", "unlinked")],
+      }).overview.links,
       environments: [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
       exposures: [
         decodeExposure({
@@ -837,7 +842,7 @@ describe("shared context page model", () => {
       ["MacBook Pro", 50],
     ]);
     expect(all.more).toBe("563 more. Search to narrow the list.");
-    expect(all.groups[0]?.options.slice(0, 3)).toMatchObject([
+    expect(all.groups[0]?.options.slice(0, 4)).toMatchObject([
       {
         label: "Thread 0",
         status: { label: "Sharing on by default" },
@@ -862,6 +867,20 @@ describe("shared context page model", () => {
             command: { _tag: "set-exposure", enabled: true },
             confirmation:
               "Turn sharing on for “Thread 2” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+          },
+        },
+      },
+      {
+        label: "Thread 3",
+        status: { label: "Not shared · project not linked" },
+        sharing: {
+          checked: false,
+          intent: {
+            kind: "control",
+            label: "Turn sharing on",
+            command: { _tag: "set-exposure", enabled: true },
+            confirmation:
+              "Turn sharing on for “Thread 3” on MacBook Pro? It can then receive eligible shared context from your account archive.",
           },
         },
       },

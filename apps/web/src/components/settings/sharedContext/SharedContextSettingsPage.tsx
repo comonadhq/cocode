@@ -410,6 +410,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           environments={environments}
           connected={connected.map((environment) => environment.environmentId)}
           exposures={exposures}
+          links={data.overview.links}
           origin={shared.origin}
           onChoose={(intent) => {
             setChoosing(false);

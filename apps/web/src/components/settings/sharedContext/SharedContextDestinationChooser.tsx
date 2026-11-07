@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ExposureGrant } from "@cocode/contracts/sharedContext";
+import type { ExposureGrant, ProjectLink } from "@cocode/contracts/sharedContext";
 import { CalendarClockIcon, MessageSquareIcon } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type RefObject, useState } from "react";
@@ -45,6 +45,7 @@ export function useScheduledTaskCandidates(
             ({
               target: { _tag: "scheduled-task", environmentId, scheduledTaskId: task.id },
               title: task.title,
+              localProjectId: null,
             }) satisfies SharedContextPage.DestinationCandidate,
         );
   });
@@ -56,6 +57,7 @@ export function SharedContextDestinationChooser({
   environments,
   connected,
   exposures,
+  links,
   origin,
   onChoose,
   onClose,
@@ -65,6 +67,7 @@ export function SharedContextDestinationChooser({
   readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly connected: ReadonlyArray<EnvironmentId>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
+  readonly links: ReadonlyArray<ProjectLink>;
   readonly origin: RefObject<Origin | null>;
   readonly onChoose: (intent: SharedContextFlow.Intent) => void;
   readonly onClose: () => void;
@@ -79,10 +82,12 @@ export function SharedContextDestinationChooser({
       ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
         target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
         title: thread.title,
+        localProjectId: thread.projectId,
       })),
     ],
     environments,
     exposures,
+    links,
     query,
     cap: CHOICE_CAP,
   });

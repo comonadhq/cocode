@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   SharedRecordKind,
   type ControlRequestId,
@@ -245,6 +245,7 @@ export interface DestinationRow {
 export interface DestinationCandidate {
   readonly target: ExposureTarget;
   readonly title: string;
+  readonly localProjectId: ProjectId | null;
 }
 
 export interface DestinationChoices {

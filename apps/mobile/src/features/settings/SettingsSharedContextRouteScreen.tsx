@@ -239,6 +239,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           <SharedContextDestinationChooser
             environments={environments.access}
             exposures={view.data.overview.controls.exposures}
+            links={view.data.overview.links}
             pending={pending}
             onIntent={run}
           />

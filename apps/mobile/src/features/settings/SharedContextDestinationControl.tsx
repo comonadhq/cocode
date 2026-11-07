@@ -51,9 +51,10 @@ function Destination({
   const { flow, state } = useSharedContextFlow(view.session);
   const environments = useSharedContextEnvironments([]);
   const row = SharedContextPage.chooseDestinations({
-    candidates: [{ target, title: label }],
+    candidates: [{ target, title: label, localProjectId: null }],
     environments: environments.access,
     exposures: view.data.overview.controls.exposures,
+    links: view.data.overview.links,
     query: "",
     cap: 1,
   }).groups[0]?.options[0];

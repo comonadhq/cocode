@@ -240,32 +240,48 @@ export function buildProjects(
   };
 }
 
-function sharingStatus(enabled: boolean, byDefault: boolean): Status {
-  if (byDefault)
-    return enabled
-      ? { label: "Sharing on by default", tone: "success" }
-      : { label: "Not shared", tone: "neutral" };
-  return enabled
-    ? { label: "Sharing on", tone: "success" }
-    : { label: "Sharing off", tone: "neutral" };
+interface Sharing {
+  readonly enabled: boolean;
+  readonly status: Status;
+}
+
+const granted = (grant: ExposureGrant): Sharing =>
+  grant.enabled
+    ? { enabled: true, status: { label: "Sharing on", tone: "success" } }
+    : { enabled: false, status: { label: "Sharing off", tone: "neutral" } };
+
+function defaultSharing(
+  candidate: DestinationCandidate,
+  links: ReadonlyArray<ProjectLink>,
+): Sharing {
+  if (candidate.target._tag === "scheduled-task")
+    return { enabled: false, status: { label: "Not shared", tone: "neutral" } };
+  const linked = links.some(
+    (link) =>
+      link.state === "active" &&
+      link.environmentId === candidate.target.environmentId &&
+      link.localProjectId === candidate.localProjectId,
+  );
+  return linked
+    ? { enabled: true, status: { label: "Sharing on by default", tone: "success" } }
+    : { enabled: false, status: { label: "Not shared · project not linked", tone: "neutral" } };
 }
 
 function destinationRow(
   target: ExposureTarget,
   title: string,
   environments: ReadonlyArray<EnvironmentAccess>,
-  grant: ExposureGrant | undefined,
+  { enabled, status }: Sharing,
 ): DestinationRow {
   const environment = environmentLabel(environments, target.environmentId);
   const place = `“${title}” on ${environment}`;
-  const enabled = grant?.enabled ?? target._tag === "thread";
   return {
     key: exposureKey(target),
     kind: target._tag,
     kindLabel: target._tag === "thread" ? "Thread" : "Scheduled task",
     label: title,
     environment,
-    status: sharingStatus(enabled, grant === undefined),
+    status,
     sharing: {
       checked: enabled,
       name: `Sharing for ${place}`,
@@ -286,7 +302,12 @@ export function buildDestinations(
   names: Names,
 ): Destinations {
   const rows = data.overview.controls.exposures.map((exposure) =>
-    destinationRow(exposure.target, names.title(exposure.target), context.environments, exposure),
+    destinationRow(
+      exposure.target,
+      names.title(exposure.target),
+      context.environments,
+      granted(exposure),
+    ),
   );
   return {
     title: SECTION_TITLES.destinations,
@@ -305,6 +326,7 @@ export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
   readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
+  readonly links: ReadonlyArray<ProjectLink>;
   readonly query: string;
   readonly cap: number;
 }): DestinationChoices {
@@ -332,12 +354,13 @@ export function chooseDestinations(input: {
   const groups = new Map<EnvironmentId, DestinationRow[]>();
   for (const candidate of matches.slice(0, input.cap)) {
     const options = groups.get(candidate.target.environmentId) ?? [];
+    const grant = grants.get(exposureKey(candidate.target));
     options.push(
       destinationRow(
         candidate.target,
         destinationLabel(candidate.target, candidate.title),
         input.environments,
-        grants.get(exposureKey(candidate.target)),
+        grant === undefined ? defaultSharing(candidate, input.links) : granted(grant),
       ),
     );
     groups.set(candidate.target.environmentId, options);
