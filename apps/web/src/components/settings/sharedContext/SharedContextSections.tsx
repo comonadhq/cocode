@@ -349,11 +349,21 @@ function RequestRowView({
     <SettingsRow
       title={request.title}
       description={request.description}
-      status={request.proposer}
+      status={
+        <span className="flex flex-col gap-1">
+          <span>{request.proposer}</span>
+          {request.review?.blocked ? <span>{request.review.blocked}</span> : null}
+        </span>
+      }
       control={
         <div className="flex flex-wrap items-center gap-1.5">
           {request.review === null ? null : (
-            <RowButton action={request.review} variant="default" {...controls} />
+            <RowButton
+              action={request.review}
+              variant="default"
+              disabled={request.review.blocked !== null}
+              {...controls}
+            />
           )}
           {request.approve === null ? null : (
             <RowButton action={request.approve} variant="default" {...controls} />

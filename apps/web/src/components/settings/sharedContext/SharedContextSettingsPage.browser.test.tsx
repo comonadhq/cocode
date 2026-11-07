@@ -634,3 +634,44 @@ it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch whi
 
   await expect.element(taskSharing()).toBeDisabled();
 });
+
+it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is offline", async () => {
+  setup({
+    overview: {
+      controls: { ...controls, providerRoots: [claudeHome] },
+      sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      pendingRequests: [
+        {
+          requestId: "request-a",
+          proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "claudeAgent" },
+          environmentId: macbook,
+          command: {
+            _tag: "authorize-import",
+            environmentId: macbook,
+            previewId: "preview-a",
+            rootId: "root-a",
+            sharedProjectId: "project-a",
+            selections: [],
+          },
+          state: "pending",
+          changedAt: 1,
+        },
+      ],
+    },
+    environments: [{ ...macbookAccess, connected: false }],
+  });
+  await using _screen = await renderPage();
+  const attention = document.getElementById("shared-context-attention");
+  if (attention === null) throw new Error("The attention section did not render.");
+
+  await expect
+    .element(
+      page.getByRole("button", {
+        name: /^Review files: .+ · Import from Claude home into CoCode$/,
+      }),
+    )
+    .toBeDisabled();
+  await expect
+    .element(page.elementLocator(attention).getByText("MacBook Pro is offline.", { exact: true }))
+    .toBeVisible();
+});
