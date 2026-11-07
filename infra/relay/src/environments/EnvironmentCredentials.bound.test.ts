@@ -25,6 +25,8 @@ const enableSharedContext = Schema.decodeSync(ControlEnvelope)({
   command: { _tag: "enable-shared-context", limitBytes: 26214400 },
 });
 const legacyToken = "t3env_legacy_secret";
+const keyReplacedToken = "t3env_key_replaced_secret";
+const tokenHash = (token: string) => Base64Url.encode(sha256(new TextEncoder().encode(token)));
 const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
   migration: "20261105185842_shared_context",
   statements: [
@@ -34,20 +36,22 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
     VALUES
       ('account-one', 'env-legacy', 'key-legacy', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-two', 'env-legacy', 'key-legacy', 'https://e.test', 'wss://e.test', 'manual', '2026-10-25T12:00:00Z', '2026-10-20T00:00:00Z', '2026-10-25T12:00:00Z'),
-      ('account-three', 'env-legacy', 'key-legacy-other', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
+      ('account-one', 'env-key-replaced', 'key-replaced-old', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'),
+      ('account-three', 'env-key-replaced', 'key-replaced-new', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-02T00:00:00Z', '2026-10-04T00:00:00Z'),
       ('account-one', 'env-shared', 'key-shared', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-two', 'env-shared', 'key-shared', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-rotated', 'key-new', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('account-one', 'env-unlinked', 'key-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-27T00:00:00Z', '2026-10-26T00:00:00Z', '2026-10-27T00:00:00Z'),
+      ('account-one', 'env-unlinked-new-id', 'key-unlinked', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-28T00:00:00Z', '2026-10-28T00:00:00Z'),
       ('account-one', 'env-owned', 'key-owned', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
-      ('account-two', 'env-owned', 'key-owned-rotated', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-11-06T13:00:00Z', '2026-11-06T14:00:00Z'),
       ('account-one', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', NULL, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'),
       ('account-two', 'env-minter-unlinked', 'key-minter-unlinked', 'https://e.test', 'wss://e.test', 'manual', '2026-10-03T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-03T00:00:00Z')`,
     `INSERT INTO relay_environment_credentials
       (credential_id, user_id, environment_id, environment_public_key, credential_hash,
        revoked_at, created_at, updated_at)
     VALUES
-      ('legacy', NULL, 'env-legacy', 'key-legacy', '${Base64Url.encode(sha256(new TextEncoder().encode(legacyToken)))}', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
+      ('key-replaced', NULL, 'env-key-replaced', 'key-replaced-old', '${tokenHash(keyReplacedToken)}', NULL, '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z'),
+      ('legacy', NULL, 'env-legacy', 'key-legacy', '${tokenHash(legacyToken)}', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('legacy-old', NULL, 'env-legacy', 'key-legacy', 'hash-legacy-old', '2026-10-26T00:00:00Z', '2026-10-25T18:00:00Z', '2026-10-26T00:00:00Z'),
       ('shared', NULL, 'env-shared', 'key-shared', 'hash-shared', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
       ('rotated', NULL, 'env-rotated', 'key-old', 'hash-rotated', NULL, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z'),
@@ -138,6 +142,7 @@ describe("shared-context environment authority", () => {
             state,
           })),
           legacy: yield* credentials.authenticateBound(legacyToken),
+          keyReplaced: yield* credentials.authenticateBound(keyReplacedToken),
           owners: yield* db
             .select({
               credentialId: relayEnvironmentCredentials.credentialId,
@@ -147,12 +152,14 @@ describe("shared-context environment authority", () => {
             .orderBy(asc(relayEnvironmentCredentials.credentialId)),
         }).toEqual({
           environments: [
+            { environmentId: "env-key-replaced", state: "relink-required" },
             { environmentId: "env-legacy", state: "bound" },
             { environmentId: "env-minter-unlinked", state: "relink-required" },
             { environmentId: "env-owned", state: "relink-required" },
             { environmentId: "env-rotated", state: "relink-required" },
             { environmentId: "env-shared", state: "relink-required" },
             { environmentId: "env-unlinked", state: "revoked" },
+            { environmentId: "env-unlinked-new-id", state: "relink-required" },
           ],
           legacy: {
             kind: "bound",
@@ -163,7 +170,9 @@ describe("shared-context environment authority", () => {
               environmentPublicKey: "key-legacy",
             },
           },
+          keyReplaced: { kind: "relink-required" },
           owners: [
+            { credentialId: "key-replaced", userId: null },
             { credentialId: "legacy", userId: "account-one" },
             { credentialId: "legacy-old", userId: null },
             { credentialId: "minter-unlinked", userId: null },

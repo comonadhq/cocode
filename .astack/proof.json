@@ -79,7 +79,7 @@
     "terms": ["Shared context binding", "Relay"],
     "invariants": [
       {
-        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account claims it",
+        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account has a link on that environment that is live or was revoked at or after the mint",
         "modelRef": "UniqueLiveLinkBinds"
       },
       {
@@ -105,7 +105,7 @@
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link with that key that is live or was revoked at or after the credential was minted."
+      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link on that environment, with any key, that is live or was revoked at or after the credential was minted."
     },
     "objects": [
       {
@@ -186,7 +186,7 @@
     "callersKnow": [
       "The account overview reports a backfilled environment as bound.",
       "authenticateBound returns the backfilled account for that credential.",
-      "An environment with two or more live links for the same key still needs a fresh link.",
+      "An environment still needs a fresh link when another account has a live link on it, with any key.",
       "An environment still needs a fresh link when another account unlinked it at or after the mint of its credential.",
       "A credential that already has an account keeps it."
     ],
@@ -207,6 +207,10 @@
       {
         "name": "Count only the live links of other accounts",
         "rejectedBecause": "An account can mint the credential and then unlink while another link stays live. That other account would then get a credential that it did not mint."
+      },
+      {
+        "name": "Count only the links of other accounts that have the key of the credential",
+        "rejectedBecause": "An account can mint the credential and then link the environment again with a new key. Its only link row then shows the new key, so the other account would get a credential that it did not mint."
       },
       {
         "name": "Backfill revoked credentials too",
@@ -257,12 +261,12 @@
   "negative": {
     "file": ".astack/models/CredentialBackfill.tla",
     "action": "Backfill",
-    "original": "owner[c] = NoUser",
-    "replacement": "TRUE",
-    "defect": "The backfill also overwrites a credential that already has an account.",
+    "original": "\\/ linkKey[v] = NoLink",
+    "replacement": "\\/ linkKey[v] # credentialKey[c]",
+    "defect": "The backfill ignores the link of another account that has another key, so the credential can go to an account that did not mint it.",
     "expect": {
       "kind": "invariant",
-      "name": "OwnersNeverChange"
+      "name": "OtherLegacyStayUnbound"
     }
   },
   "limits": [

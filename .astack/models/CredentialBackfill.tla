@@ -14,10 +14,12 @@ NoLink == "no-link"
 Times == 1..2
 
 Claimants(c) == {u \in Users :
-                   /\ linkKey[u] = credentialKey[c]
+                   /\ linkKey[u] # NoLink
                    /\ (linkLive[u] \/ linkRevoked[u] >= credentialMinted[c])}
 
-SoleLiveClaimant(c, u) == Claimants(c) = {u} /\ linkLive[u]
+SoleLiveClaimant(c, u) == /\ Claimants(c) = {u}
+                          /\ linkLive[u]
+                          /\ linkKey[u] = credentialKey[c]
 
 Init == /\ credentialKey \in [Credentials -> Keys]
         /\ credentialRevoked \in [Credentials -> BOOLEAN]
@@ -31,11 +33,18 @@ Init == /\ credentialKey \in [Credentials -> Keys]
 
 Backfill == /\ runs < 2
             /\ owner' = [c \in Credentials |->
-                 IF /\ owner[c] = NoUser
-                    /\ ~credentialRevoked[c]
-                    /\ \E u \in Users : SoleLiveClaimant(c, u)
-                 THEN CHOOSE u \in Users : SoleLiveClaimant(c, u)
-                 ELSE owner[c]]
+                 LET LinkBinds(u) ==
+                       /\ linkKey[u] = credentialKey[c]
+                       /\ linkLive[u]
+                       /\ \A v \in Users \ {u} :
+                            \/ linkKey[v] = NoLink
+                            \/ /\ ~linkLive[v]
+                               /\ linkRevoked[v] < credentialMinted[c]
+                 IN IF /\ owner[c] = NoUser
+                       /\ ~credentialRevoked[c]
+                       /\ \E u \in Users : LinkBinds(u)
+                    THEN CHOOSE u \in Users : LinkBinds(u)
+                    ELSE owner[c]]
             /\ runs' = runs + 1
             /\ UNCHANGED <<credentialKey, credentialRevoked, credentialMinted, ownerBefore,
                            linkKey, linkLive, linkRevoked>>

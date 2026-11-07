@@ -21,14 +21,19 @@ Its next sync after the backfill creates the partition, and the user does nothin
 
 The [backfill migration](../../infra/relay/migrations/postgres/20261107213229_backfill_environment_credential_users/migration.sql) changes only live credentials with no account.
 It sets the account of the only live link with the same environment and public key.
-Another account claims the credential when its link with that key is live, or was revoked at or after the credential was minted.
-That account can have minted the credential and then unlinked.
+Another account claims the credential when it has a link on the same environment with any key.
+That link must be live, or its revocation must be at or after the mint of the credential.
+The account that minted the credential can be that other account.
+It can unlink after the mint.
+It can also link the environment again with a new key after the mint.
+The link upsert keeps one row for each account and environment, so that row then shows only the new key.
+The new credential revokes only the credentials with the new key, so the old credential stays live.
 When another account claims it, the credential keeps no account, and that environment needs a fresh link.
 Revoked credentials keep no account, because no reader uses a revoked credential.
 The migration never changes a credential that already has an account.
 No code treats a credential with no account as bound.
 
-[criterion:RELAY-LEGACY-CREDENTIAL-BACKFILL] After all relay migrations run, a live legacy credential gets the account of its only live link. That link has the same environment and key. No other account has a link with that key that is live, or that was revoked at or after the credential was minted. A credential with an account keeps it. Every other legacy credential keeps no account.
+[criterion:RELAY-LEGACY-CREDENTIAL-BACKFILL] After all relay migrations run, a live legacy credential gets the account of its only live link. That link has the same environment and key. No other account has a live link on that environment with any key. No other account has a link on that environment with a revocation at or after the mint of the credential. A credential with an account keeps it. Every other legacy credential keeps no account.
 
 #### Formal claim
 
@@ -36,8 +41,10 @@ No code treats a credential with no account as bound.
 The [config](../../.astack/models/CredentialBackfill.cfg) gives two credentials, two accounts, and two keys.
 The module gives two instants for mints and revocations.
 `Backfill` runs at most twice, so the model also shows that a second run changes nothing.
-`UniqueLiveLinkBinds`, `OtherLegacyStayUnbound`, and `OwnersNeverChange` state the criterion.
-A `Backfill` that overwrites an existing account must violate `OwnersNeverChange`.
+`Claimants` counts every account with a link on the environment, whatever its key.
+`UniqueLiveLinkBinds`, `OtherLegacyStayUnbound`, and `OwnersNeverChange` state the criterion with `Claimants`.
+`Backfill` states the rule in the shape of the SQL, so the invariants also make sure that the two forms agree.
+A `Backfill` that ignores the link of another account with another key must violate `OtherLegacyStayUnbound`.
 The safety model needs no fairness assumption.
 
 #### Category composition
@@ -49,7 +56,7 @@ All eight category laws are inapplicable.
 
 #### Implementation correspondence
 
-`Backfill` maps to the migration `UPDATE`, `linkLive` maps to its join, and `Claimants` maps to its `NOT EXISTS` clause.
+`Backfill` maps to the migration `UPDATE`. Its `LinkBinds` predicate maps to the join and the `NOT EXISTS` clause.
 The relay [migration runner](../../infra/relay/scripts/migrate-postgres.ts) applies each migration once, in name order, in one transaction.
 The [control](../../infra/relay/src/environments/EnvironmentCredentials.bound.test.ts) writes legacy rows after the shared context migration in PGlite and then applies the rest.
 It examines the account overview, `authenticateBound`, and the account of each credential.
@@ -57,6 +64,7 @@ It examines the account overview, `authenticateBound`, and the account of each c
 #### Verification
 
 The [matrix](../../.astack/credential-backfill-controls.json) links the criterion to that control.
-Deleting any one clause of the `UPDATE` made the control fail, except the two environment id matches.
-Those two deletions change no row while each environment has its own public keys, as in the fixture.
+Deleting any one clause of the `UPDATE` makes the control fail.
+In the fixture, one server key has links under two environment ids, as after a new environment id file.
+It also has a credential whose account has no link, so an overwrite of that account changes a row.
 The model does not examine the SQL text, and PGlite is not the production Postgres.
