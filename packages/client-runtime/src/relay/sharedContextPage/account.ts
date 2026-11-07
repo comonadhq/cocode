@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm } from "../sharedContextPanel.ts";
+import { capacityForm, control, mib } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -25,10 +25,8 @@ import type {
 import {
   LIMIT_PROMISE,
   SECTION_TITLES,
-  control,
   formAction,
   limitsText,
-  mib,
   modelName,
   named,
   plural,

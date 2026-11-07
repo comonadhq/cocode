@@ -87,21 +87,21 @@ export class SharedContextFormError extends Schema.TaggedError<SharedContextForm
 ) {}
 
 const decodeControl = Schema.decodeUnknownResult(UserControlCommand, { onExcessProperty: "error" });
-const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const mib = 1_048_576;
-const field = (
+export const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+export const mib = 1_048_576;
+export const field = (
   name: string,
   label: string,
   value = "",
   kind: PanelField["kind"] = "text",
 ): PanelField => ({ name, label, value, kind, required: true });
-const choice = (
+export const choice = (
   name: string,
   label: string,
   choices: ReadonlyArray<PanelChoice>,
   value = "",
 ): PanelField => ({ ...field(name, label, value, "choice"), choices });
-const control = (
+export const control = (
   label: string,
   command: UserControlCommand,
   confirmation?: string,
@@ -187,7 +187,7 @@ export function receiptMessage(receipt: ControlReceipt): string {
   }
 }
 
-function currentWorkSelection(data: SharedContextAccountData, link: ProjectLink) {
+export function currentWorkSelection(data: SharedContextAccountData, link: ProjectLink) {
   return (
     data.overview.controls.workScopeSelections?.find(
       (item) =>

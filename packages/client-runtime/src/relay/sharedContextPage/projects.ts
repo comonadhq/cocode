@@ -1,7 +1,16 @@
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ExposureGrant, ExposureTarget, ProjectLink } from "@cocode/contracts/sharedContext";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
-import { exposureKey, type PanelContext, type PanelForm } from "../sharedContextPanel.ts";
+import {
+  choice,
+  control,
+  currentWorkSelection,
+  exposureKey,
+  field,
+  json,
+  type PanelContext,
+  type PanelForm,
+} from "../sharedContextPanel.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type {
   DestinationCandidate,
@@ -16,31 +25,15 @@ import type {
 } from "./model.ts";
 import {
   SECTION_TITLES,
-  choice,
-  control,
   destinationLabel,
   environmentLabel,
-  field,
   formAction,
-  json,
   named,
   plural,
   reach,
   type Names,
 } from "./shared.ts";
 import { memoryForm } from "./records.ts";
-
-function currentWorkSelection(data: SharedContextAccountData, link: ProjectLink) {
-  return (
-    data.overview.controls.workScopeSelections?.find(
-      (item) =>
-        item.environmentId === link.environmentId &&
-        item.localProjectId === link.localProjectId &&
-        item.sharedProjectId === link.sharedProjectId &&
-        item.linkGeneration === link.generation,
-    ) ?? null
-  );
-}
 
 export function unlinkAction(link: ProjectLink, place: string): RowAction {
   return named(

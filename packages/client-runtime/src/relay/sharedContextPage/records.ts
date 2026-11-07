@@ -6,7 +6,7 @@ import type {
   SharedRecordKind,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import type { PanelAction, PanelForm } from "../sharedContextPanel.ts";
+import { choice, control, field, type PanelAction, type PanelForm } from "../sharedContextPanel.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
@@ -15,17 +15,7 @@ import {
   type Records,
   type Tone,
 } from "./model.ts";
-import {
-  SECTION_TITLES,
-  choice,
-  control,
-  field,
-  formAction,
-  named,
-  paging,
-  plural,
-  type Names,
-} from "./shared.ts";
+import { SECTION_TITLES, formAction, named, paging, plural, type Names } from "./shared.ts";
 
 const RECORD_EMPTY = {
   review:

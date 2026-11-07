@@ -4,25 +4,19 @@ import type {
   ExposureTarget,
   RecordScope,
   SharedProjectId,
-  UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import * as Schema from "effect/Schema";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import {
+  json,
   recordScopeName,
   type PanelAction,
-  type PanelChoice,
   type PanelContext,
-  type PanelField,
   type PanelForm,
 } from "../sharedContextPanel.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type { PageContext, Paging, RowAction, SectionKey } from "./model.ts";
 
 export type Reach = "offline" | "no-settings-access" | "settings-access";
-
-export const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-export const mib = 1_048_576;
 
 const SHARED_CONTEXT = "Shared context";
 
@@ -65,30 +59,6 @@ export const LIMIT_PROMISE =
 
 export const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
-export const field = (
-  name: string,
-  label: string,
-  value = "",
-  kind: PanelField["kind"] = "text",
-): PanelField => ({ name, label, value, kind, required: true });
-export const choice = (
-  name: string,
-  label: string,
-  choices: ReadonlyArray<PanelChoice>,
-  value = "",
-): PanelField => ({ ...field(name, label, value, "choice"), choices });
-export const control = (
-  label: string,
-  command: UserControlCommand,
-  confirmation?: string,
-  destructive = false,
-): PanelAction => ({
-  kind: "control",
-  label,
-  command,
-  ...(confirmation === undefined ? {} : { confirmation }),
-  destructive,
-});
 export const formAction = (label: string, form: PanelForm): PanelAction => ({
   kind: "form",
   label,
