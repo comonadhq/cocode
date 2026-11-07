@@ -49,37 +49,70 @@ native context can differ, so the provider may still reject an input.
 
 ## Shared context across machines
 
-Open **Settings → Shared context** and sign in to your CoCode account.
-Choose your archive limit.
-Link each local project to a shared project.
+Shared context keeps selected memories and plans in a private account archive, so agents on each of your machines can start from them.
+Open **Settings → Shared context** on web, desktop, or mobile, and sign in to your CoCode account.
+Turn on shared context and choose your archive limit.
+Capture, imports, and day dream each need their own approval.
+
+The page follows the order of the work:
+
+- The summary at the top pauses or resumes capture for the whole account and changes the archive limit.
+- **Needs your review** holds the changes that agents and day dream ask for. They can only ask, and you decide each request.
+- **Memories and plans** lists your shared records. Review suggestions there and add your own memories.
+- **Shared projects** creates shared projects, links local projects to them, and turns capture on for each linked checkout.
+- **Sharing** turns shared context on or off for each thread and scheduled task.
+- **Imports** brings in older memories and plans from a provider folder that you approve.
+- **Day dream** sets the schedule and the model for unattended consolidation.
+- **Environments** shows whether each environment is linked to your account and in sync.
+- **History and deletion** lists forgotten memories and deletions in progress, and deletes the whole archive.
+
+Create a shared project under **Shared projects**, then use **Link project** for each local project you want to share.
+A shared project stays after you create it. You cannot rename or remove it yet.
+Capture records work from linked checkouts into your private archive.
+It starts when you turn it on for a linked checkout. Pausing it stops new history uploads and keeps existing history.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
 The brief includes current memories, accepted plans, and relevant work with source references.
 Each machine uses its own checkout and provider credentials.
-Use **Choose work scope** in the linked project's account controls to select a saved task.
+Use **Choose work scope** on a linked checkout to select a saved task.
 Clear that choice to use exact branch matching again.
 Missing or ambiguous branch matches keep the brief at project scope.
 
-Capture starts when you enable it.
-To bring in older memories, plans, or projects, approve a provider folder and review an import preview.
+Ordinary threads in a linked project receive the brief unless you turn sharing off for them.
+Scheduled task runs and guest-shared threads receive it only after you turn sharing on.
+Use **Add destination** under **Sharing** to search your threads and scheduled tasks, or use the switch in a scheduled task's editor.
+
+Use **Add memory** under **Memories and plans** to write a memory yourself.
+It shows as **Your memory** and takes priority over generated suggestions in its scope.
+Day dream and imports create suggestions. Under **To review**, accept a suggestion, keep the current memory, or dismiss it.
+Accepting a plan proposal makes it the plan that agents in linked checkouts see.
+A request to delete, forget, decide a plan, or resolve a suggestion needs a fresh preview before you can approve it.
+The page shows when it last checked your account. Refresh it to see changes made on another device.
+
+To bring in older memories, plans, or projects, approve a provider folder under **Imports** and review an import preview.
 Select the exact artifacts and ranges before you approve the import.
 Imports preserve the reviewed file version if the live file changes.
+Imported memories and plans stay suggestions until you review them.
 
 Detected credentials appear as masks. Detection cannot identify every secret.
 Known provider instructions and retrieved memory copies cannot become independent evidence.
 
-You can correct memories, inspect proposals, accept plans, and delete shared history from account controls.
-These controls work while your environments are offline.
+Account controls work while your environments are offline.
+An action on one environment, such as checking its uploads, needs that environment connected with settings access.
 Returning environments reconcile current controls before they use shared context.
 A disconnected environment can show a stale cached brief.
-Guest-shared threads and webhook tasks require a separate sharing opt-in.
 
-Pause capture to stop new history uploads. Disable day dream to stop unattended consolidation.
-Day dream requires a qualified model and preserves a result for each selected input.
+Day dream turns captured work into suggested memories and plan updates at its scheduled time.
+It requires a qualified model and never falls back to another model.
+Press **Find qualified models** to ask each connected environment which qualified models it offers.
+The check runs only when you press it. It skips environments that are offline or connected without settings access, and says why.
+Then choose a model in **Schedule and model** and turn day dream on. Turn it off to stop unattended consolidation.
+Day dream preserves a result for each selected input.
 An unavailable model leaves the run pending.
 Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its shared-context delivery.
 Archiving a local thread or deleting a local thread or project keeps its cloud history.
-Use **Delete shared history** to remove cloud source history and dependent records.
-Forgetting a memory also suppresses its supporting evidence until you reverse that choice.
+To remove cloud source history and dependent records, use **Delete** on a record, **Delete project history** on a shared project, or **Delete account archive** under **History and deletion**.
+Each deletion shows a preview of what it removes before you confirm.
+Forgetting a memory also suppresses its supporting evidence until you undo that under **History and deletion**.
 Content already sent to a provider remains in that provider conversation.

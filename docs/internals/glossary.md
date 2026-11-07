@@ -91,6 +91,7 @@ The binding includes a generation that separates revoked access from later acces
 **Memory record**: A retained claim with supporting source units and an explicit personal, shared-project, or work scope.
 
 **User correction**: An authorized user statement that supersedes a memory claim within its declared scope.
+Clients create one with "Add memory" or "Correct" and label it "Your memory".
 
 **Accepted plan**: The current goals and planned work that an authorized user accepted at an exact proposal revision.
 

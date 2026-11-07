@@ -23,7 +23,8 @@ Missing configuration leaves the runner unavailable.
 Invalid configuration produces a typed configuration failure.
 
 Restart the server after changing its configuration.
-Open **Settings > Shared context** to inspect available qualified profiles.
+Open **Settings > Shared context** and press **Find qualified models** under **Day dream** to list the qualified profiles that each connected environment offers.
+The check runs only when you press it. It skips an environment that is offline or connected without settings access.
 Profile discovery works before you select a profile.
 An availability check does not supply qualification evidence.
 The configuration parser rejects qualification fields.
