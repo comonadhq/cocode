@@ -70,6 +70,7 @@ it.each([
       <RegistryContext.Provider value={appAtomRegistry}>
         <RouterProvider router={router} />
       </RegistryContext.Provider>,
+      // The RouterProvider above already mounts the real route tree.
       { router: false },
     );
     const sections = page.getByRole("tree", { name: "Settings sections" });
