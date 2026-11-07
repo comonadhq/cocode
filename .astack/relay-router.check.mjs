@@ -52,7 +52,6 @@ try {
         entry: { kind: "effect", exports: { HookInboxObject: { kind: "durableObject" } } },
         stack: { name: "CoCodeRelay", stage: "prod" },
         extraOptions: { output: { dir: outDir } },
-        rules: undefined,
       });
     }).pipe(Effect.provide(NodeServices.layer)),
   );
