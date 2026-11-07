@@ -1,12 +1,13 @@
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
-import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { RefreshIcon } from "../../ui/refresh-icon";
 import { Switch } from "../../ui/switch";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import { FoldedSettingsSection } from "../FoldedSettingsSection";
@@ -271,18 +272,21 @@ export function SummarySection({
       id={SECTION_IDS.summary}
       title={summary.title}
       headerAction={
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={refreshing}
-          aria-busy={refreshing}
-          onClick={onRefresh}
-        >
-          <RefreshCwIcon className="size-3" />
-          <span role="status" className="max-sm:sr-only">
+        <div className="flex items-center gap-1">
+          <span role="status" className="text-xs text-muted-foreground max-sm:sr-only">
             {checked}
           </span>
-        </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={SharedContextPage.LABELS.refresh}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={onRefresh}
+          >
+            <RefreshIcon size="xs" refreshing={refreshing} />
+          </Button>
+        </div>
       }
     >
       <SettingsRow
