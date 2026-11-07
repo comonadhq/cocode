@@ -132,6 +132,11 @@
       "modelRefs": ["Enter"]
     },
     {
+      "path": "apps/mobile/src/state/entities.ts",
+      "obligation": "SCP-PERF",
+      "modelRefs": ["Enter"]
+    },
+    {
       "path": "apps/mobile/src/features/settings/sharedContext/**",
       "obligation": "SCP-FLOW",
       "modelRefs": [
