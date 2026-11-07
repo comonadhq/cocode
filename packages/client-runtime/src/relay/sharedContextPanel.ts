@@ -451,10 +451,15 @@ function accountPreview(
         ),
       };
     }
-    case "deletion-preview":
+    case "deletion-preview": {
+      const scope = result.preview.scope;
+      const removed =
+        scope._tag === "shared-project"
+          ? `\nThe shared project ${project(scope.sharedProjectId)} is removed. Its linked checkouts are unlinked, and their capture stops.`
+          : "";
       return {
         title: "Delete this shared history?",
-        text: `${result.preview.unitCount} source units will be removed.\n${result.preview.derived.map((item) => `${recordName(item.record)}: ${item.outcome === "invalidated" ? "will be invalidated" : "keeps other support"}`).join("\n")}\n\nThis does not delete local provider history.`,
+        text: `${result.preview.unitCount} source units will be removed.${removed}\n${result.preview.derived.map((item) => `${recordName(item.record)}: ${item.outcome === "invalidated" ? "will be invalidated" : "keeps other support"}`).join("\n")}\n\nThis does not delete local provider history.`,
         confirm: control(
           "Delete shared history",
           {
@@ -466,6 +471,7 @@ function accountPreview(
           true,
         ),
       };
+    }
     case "source":
       return {
         title: "Source evidence",

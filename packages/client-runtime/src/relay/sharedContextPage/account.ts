@@ -324,7 +324,7 @@ function describeCommand(
     case "set-storage-limit":
       return `Set the archive limit to ${command.limitBytes / mib} MiB. Existing history stays.`;
     case "create-shared-project":
-      return `Create the shared project “${command.name}”. It stays after you create it.`;
+      return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
     case "confirm-project-link":
       return `Link ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)} to ${names.project(command.sharedProjectId)}.`;
     case "set-work-scope": {

@@ -232,6 +232,27 @@ describe("shared context account controls", () => {
       runNow: { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
     });
   });
+  it("states in the deletion preview of a shared project that the project goes and its checkouts unlink", () => {
+    const named = {
+      ...data,
+      overview: decodeOverview({
+        ...overview,
+        sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      }),
+    };
+    const preview = decodeResult({
+      _tag: "deletion-preview",
+      preview: {
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        unitCount: 2,
+        derived: [],
+        digest: "a".repeat(64),
+      },
+    });
+    expect(Panel.previewResult(preview, named).text).toBe(
+      "2 source units will be removed.\nThe shared project CoCode is removed. Its linked checkouts are unlinked, and their capture stops.\n\n\nThis does not delete local provider history.",
+    );
+  });
   it("[control:sc-workscope-client-selection] offers bounded project choices for a checkout and preserves the selected link generation", () => {
     const current = decodeOverview({
       ...overview,

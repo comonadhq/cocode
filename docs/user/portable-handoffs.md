@@ -67,7 +67,7 @@ The page follows the order of the work:
 - **History and deletion** lists forgotten memories and deletions in progress, and deletes the whole archive.
 
 Create a shared project under **Shared projects**, then use **Link project** for each local project you want to share.
-A shared project stays after you create it. You cannot rename or remove it yet.
+A shared project stays until you use **Delete project history**, which removes it and unlinks its checkouts. You cannot rename it yet.
 Capture records work from linked checkouts into your private archive.
 It starts when you turn it on for a linked checkout. Pausing it stops new history uploads and keeps existing history.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.

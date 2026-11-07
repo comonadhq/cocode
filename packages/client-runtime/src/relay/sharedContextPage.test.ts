@@ -607,7 +607,7 @@ describe("shared context page model", () => {
     const create = empty.projects.create;
     if (create.kind !== "form") throw new Error("Create shared project is not a form");
     expect(create.form.description).toBe(
-      "A shared project stays after you create it. You cannot rename or remove it yet. Link each project you want to share yourself.",
+      "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. You cannot rename it yet. Link each project you want to share yourself.",
     );
     expect(buildControl(create.form, { name: "CoCode" })).toMatchObject({
       _tag: "Success",
