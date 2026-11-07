@@ -132,10 +132,12 @@ export function SharedContextDestinationChooser({
                   ) : (
                     <CalendarClockIcon className="size-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {option.kindLabel} · {option.status.label}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate">{option.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {option.kindLabel} · {option.status.label}
+                    </p>
+                  </div>
                   <Switch
                     checked={option.sharing.checked}
                     aria-label={option.sharing.name}
