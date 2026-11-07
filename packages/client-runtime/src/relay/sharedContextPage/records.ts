@@ -20,7 +20,7 @@ import { SECTION_TITLES, formAction, named, paging, plural, type Names } from ".
 
 const RECORD_EMPTY = {
   review:
-    "Nothing to review. Day dream and imports create suggestions. Nothing changes until you decide.",
+    "Nothing to review. Uncertain, imported and disputed memories and plan changes from day dream and imports wait here.",
   memories:
     "No memories yet. Memories appear after day dream reviews captured work, after an import, or when you add one.",
   plans: "No plans yet. A plan appears after you accept a plan proposal.",

@@ -57,7 +57,7 @@ Capture, imports, and day dream each need their own approval.
 The page follows the order of the work:
 
 - The summary at the top pauses or resumes capture for the whole account and changes the archive limit.
-- **Needs your review** holds the changes that agents and day dream ask for. They can only ask, and you decide each request.
+- **Needs your review** holds the changes that agents and day dream request. You decide each request.
 - **Memories and plans** lists your shared records. Review suggestions there and add your own memories.
 - **Shared projects** creates shared projects, links local projects to them, and turns capture on for each linked checkout.
 - **Sharing** turns shared context on or off for each thread and scheduled task.
@@ -83,7 +83,7 @@ Use **Add destination** under **Sharing** to search your threads and scheduled t
 
 Use **Add memory** under **Memories and plans** to write a memory yourself.
 It shows as **Your memory** and takes priority over generated suggestions in its scope.
-Day dream and imports create suggestions. Under **To review**, accept a suggestion, keep the current memory, or dismiss it.
+Uncertain, imported, and disputed memories and plan changes wait under **To review**. There, accept a suggestion, keep the current memory, or dismiss it.
 Accepting a plan proposal makes it the plan that agents in linked checkouts see.
 A request to delete, forget, decide a plan, or resolve a suggestion needs a fresh preview before you can approve it.
 The page shows when it last checked your account. Refresh it to see changes made on another device.
@@ -101,7 +101,9 @@ An action on one environment, such as checking its uploads, needs that environme
 Returning environments reconcile current controls before they use shared context.
 A disconnected environment can show a stale cached brief.
 
-Day dream turns captured work into suggested memories and plan updates at its scheduled time.
+At its scheduled time, day dream turns captured work into memories, progress, work snapshots, and plan proposals.
+Clear memories that your messages or repository files support publish directly, and so do progress and work snapshots.
+Uncertain, imported, and disputed memories and plan changes wait under **To review**.
 It requires a qualified model and never falls back to another model.
 Press **Find qualified models** to ask each connected environment which qualified models it offers.
 The check runs only when you press it. It skips environments that are offline or connected without settings access, and says why.

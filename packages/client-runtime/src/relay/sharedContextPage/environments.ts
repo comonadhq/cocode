@@ -50,7 +50,7 @@ import {
 import { unlinkAction } from "./projects.ts";
 
 const DAY_DREAM_MEANING =
-  "Each night, day dream turns captured work into suggested memories and plan updates. Nothing changes until you review it.";
+  "Each night, day dream turns captured work into memories, progress, work snapshots and plan proposals. Clear memories that your messages or repository files support, progress and work snapshots publish directly. Uncertain, imported and disputed memories and plan changes wait under To review.";
 function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelChoice>): PanelAction {
   const source = { claude: "Claude", codex: "Codex", configured: "Markdown" }[kind];
   const contents =
@@ -352,7 +352,7 @@ export function buildDayDream(
         : control(
             "Enable day dream",
             { _tag: "set-routine", enabled: true, schedule: routine.schedule, profile },
-            "Enable day dream with this exact model and its limits? Day dream never falls back to another model.",
+            "Enable day dream with this exact model and its limits? Clear memories, progress and work snapshots publish without review. Day dream never falls back to another model.",
           ),
     disable: routine.enabled
       ? control("Disable day dream", {
