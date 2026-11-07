@@ -27,11 +27,15 @@ export function SharedContextImportReview({
   root,
   context,
   links,
+  busy,
+  onBusy,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
   readonly context: SharedContextPanel.PanelContext;
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
+  readonly busy: boolean;
+  readonly onBusy: (busy: boolean) => void;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -43,8 +47,10 @@ export function SharedContextImportReview({
   const target = targets.find((item) => item.localProjectId === targetId);
   const [preview, setPreview] = useState<SharedContextLocal.ImportPreview | null>(null);
   const [selected, setSelected] = useState<Readonly<Record<string, ReadonlyArray<UnitRange>>>>({});
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    readonly text: string;
+    readonly tone: "default" | "danger";
+  } | null>(null);
   const [page, setPage] = useState(0);
   const [outcomePage, setOutcomePage] = useState(0);
   const [rangePages, setRangePages] = useState<Readonly<Record<string, number>>>({});
@@ -63,8 +69,8 @@ export function SharedContextImportReview({
   async function discover(continuation?: string) {
     if (target === undefined || !isCurrent()) return;
     const version = ++requestVersion.current;
-    setBusy(true);
-    setMessage(null);
+    onBusy(true);
+    setNotice(null);
     const result = await scan({
       environmentId: root.environmentId,
       input: {
@@ -73,14 +79,14 @@ export function SharedContextImportReview({
         ...(continuation === undefined ? {} : { continuation }),
       },
     });
+    onBusy(false);
     if (!isCurrent() || version !== requestVersion.current) return;
-    setBusy(false);
     if (result._tag === "Failure") {
-      setMessage(TEXT.scanFailed);
+      setNotice({ text: TEXT.scanFailed, tone: "danger" });
       return;
     }
     if (result.value.kind === "unavailable") {
-      setMessage(TEXT.unavailable);
+      setNotice({ text: TEXT.unavailable, tone: "danger" });
       return;
     }
     setPreview(result.value);
@@ -95,7 +101,7 @@ export function SharedContextImportReview({
     offset: number,
     previous: ReadonlyArray<number>,
   ) {
-    setBusy(true);
+    onBusy(true);
     const result = await read({
       environmentId: root.environmentId,
       input: {
@@ -105,15 +111,15 @@ export function SharedContextImportReview({
         maxBytes: 8_192,
       },
     });
+    onBusy(false);
     if (!isCurrent()) return;
-    setBusy(false);
     if (result._tag === "Failure") {
-      setMessage(TEXT.readFailed);
+      setNotice({ text: TEXT.readFailed, tone: "danger" });
       return;
     }
     const checked = SharedContextLocal.checkedText(entry, result.value, offset);
     if (Result.isFailure(checked)) {
-      setMessage(checked.failure.message);
+      setNotice({ text: checked.failure.message, tone: "danger" });
       return;
     }
     setContent({
@@ -145,7 +151,7 @@ export function SharedContextImportReview({
   }
   async function approve() {
     if (preview === null || target === undefined) return;
-    setBusy(true);
+    onBusy(true);
     const result = await SharedContextLocal.approveImport(
       {
         accountId: session.accountId,
@@ -165,15 +171,14 @@ export function SharedContextImportReview({
         enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
       },
     );
+    onBusy(false);
     if (!isCurrent()) return;
-    setBusy(false);
-    setMessage(result.message);
+    setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
     if (result.queued) setSelected({});
   }
   return (
     <SettingsSection title={TEXT.title(root.originLabel)} footer={TEXT.detail}>
       <View className="gap-4 p-4">
-        {message === null ? null : <Notice message={message} />}
         {targets.map((item) => (
           <SelectionRow
             key={item.localProjectId}
@@ -381,6 +386,7 @@ export function SharedContextImportReview({
             />
           </>
         ) : null}
+        {notice === null ? null : <Notice message={notice.text} tone={notice.tone} />}
       </View>
     </SettingsSection>
   );

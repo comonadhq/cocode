@@ -50,9 +50,14 @@ export function SharedContextFlowNotice(props: {
 function FlowSheet(props: FlowHost & { readonly step: Step }) {
   const insets = useSafeAreaInsets();
   const { step, state, flow } = props;
+  const [importing, setImporting] = useState(false);
   const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, props.data);
   return (
-    <Sheet title={stepTitle(step)} onClose={flow.close} dismissDisabled={state.pending}>
+    <Sheet
+      title={stepTitle(step)}
+      onClose={flow.close}
+      dismissDisabled={state.pending || importing}
+    >
       <ScrollView
         className="flex-1 bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
@@ -68,7 +73,7 @@ function FlowSheet(props: FlowHost & { readonly step: Step }) {
             tone={state.notice.tone === "error" ? "danger" : "default"}
           />
         )}
-        <StepBody {...props} run={run} />
+        <StepBody {...props} run={run} importing={importing} onImporting={setImporting} />
       </ScrollView>
     </Sheet>
   );
@@ -94,6 +99,8 @@ function StepBody(
   props: FlowHost & {
     readonly step: Step;
     readonly run: (intent: SharedContextFlow.Intent) => void;
+    readonly importing: boolean;
+    readonly onImporting: (importing: boolean) => void;
   },
 ) {
   const { step, state } = props;
@@ -148,6 +155,8 @@ function StepBody(
           root={step.root}
           context={props.context}
           links={props.data.overview.links}
+          busy={props.importing}
+          onBusy={props.onImporting}
         />
       );
     default: {
