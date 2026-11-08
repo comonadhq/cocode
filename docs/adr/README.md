@@ -1,11 +1,12 @@
 # Architecture decisions
 
-| Record                                                                    | Decision                                                   | Status   |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------- | -------- |
-| [0001](./0001-questionnaire-identities-and-wording.md)                    | Questionnaire identities stay separate from option wording | Accepted |
-| [0002](./0002-agent-skills-use-the-existing-tracker-and-domain-docs.md)   | Agent skills use the existing tracker and domain documents | Accepted |
-| [0003](./0003-shared-context-uses-account-authority-through-the-relay.md) | Shared context uses account authority through the relay    | Accepted |
-| [0004](./0004-upstream-integration-preserves-fork-contracts.md)           | The upstream integration preserves fork contracts          | Accepted |
-| [0005](./0005-release-uploads-exclude-api-tests.md)                       | Release uploads exclude API tests                          | Accepted |
-| [0006](./0006-relay-builds-its-http-app-once-per-isolate.md)              | The relay builds its HTTP app once per isolate             | Accepted |
-| [0007](./0007-the-shared-context-page-keeps-no-state-in-the-url.md)       | The shared context page keeps no state in the URL          | Accepted |
+| Record                                                                                    | Decision                                                                | Status   |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------- |
+| [0001](./0001-questionnaire-identities-and-wording.md)                                    | Questionnaire identities stay separate from option wording              | Accepted |
+| [0002](./0002-agent-skills-use-the-existing-tracker-and-domain-docs.md)                   | Agent skills use the existing tracker and domain documents              | Accepted |
+| [0003](./0003-shared-context-uses-account-authority-through-the-relay.md)                 | Shared context uses account authority through the relay                 | Accepted |
+| [0004](./0004-upstream-integration-preserves-fork-contracts.md)                           | The upstream integration preserves fork contracts                       | Accepted |
+| [0005](./0005-release-uploads-exclude-api-tests.md)                                       | Release uploads exclude API tests                                       | Accepted |
+| [0006](./0006-relay-builds-its-http-app-once-per-isolate.md)                              | The relay builds its HTTP app once per isolate                          | Accepted |
+| [0007](./0007-the-shared-context-page-keeps-no-state-in-the-url.md)                       | The shared context page keeps no state in the URL                       | Accepted |
+| [0008](./0008-legacy-environment-credentials-take-the-account-of-their-only-live-link.md) | Legacy environment credentials take the account of their only live link | Accepted |

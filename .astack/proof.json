@@ -1,528 +1,283 @@
 {
   "version": 1,
-  "change": "Give shared context its own settings page on web and iOS, built from one typed page model and an in-memory flow",
-  "base": "bd55f2efc765555d7f14a565359e85fbc57b8af3",
+  "change": "Bind each environment credential minted before shared context to the account of its only live link",
+  "base": "9969e2c9a4b7788c86bb6623317b8de9ae398045",
   "scope": [
     {
+      "path": "infra/relay/migrations/postgres/20261107213229_backfill_environment_credential_users/*",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": [
+        "Backfill",
+        "UniqueLiveLinkBinds",
+        "OtherLegacyStayUnbound",
+        "OwnersNeverChange"
+      ]
+    },
+    {
+      "path": "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": [
+        "Backfill",
+        "UniqueLiveLinkBinds",
+        "OtherLegacyStayUnbound",
+        "OwnersNeverChange"
+      ]
+    },
+    {
+      "path": "infra/relay/src/persistence/pgliteRelayDb.testkit.ts",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": ["Backfill"]
+    },
+    {
       "path": ".astack/proof.json",
-      "obligation": "SCP-URL",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
       "modelRefs": [
-        "StepOwnsOpenState",
-        "BackdropOnlyWithStep",
-        "DestroySendsFreshPreview",
-        "NoSendAfterSwitch"
+        "Backfill",
+        "UniqueLiveLinkBinds",
+        "OtherLegacyStayUnbound",
+        "OwnersNeverChange"
       ]
     },
     {
-      "path": ".astack/models/SharedContextPage.*",
-      "obligation": "SCP-URL",
-      "modelRefs": ["Enter", "ClearHash", "StepOwnsOpenState", "BackdropOnlyWithStep"]
-    },
-    {
-      "path": ".astack/shared-context-*",
-      "obligation": "SCP-URL",
+      "path": ".astack/models/CredentialBackfill.*",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
       "modelRefs": [
-        "StepOwnsOpenState",
-        "BackdropOnlyWithStep",
-        "FreshPreviewOnly",
-        "StepInCurrentSession"
+        "Backfill",
+        "UniqueLiveLinkBinds",
+        "OtherLegacyStayUnbound",
+        "OwnersNeverChange"
       ]
     },
     {
-      "path": "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
-      "obligation": "SCP-URL",
-      "modelRefs": ["Enter", "FollowHash", "ClearHash", "StepOwnsOpenState"]
+      "path": ".astack/credential-backfill-controls.json",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": ["Backfill", "UniqueLiveLinkBinds"]
+    },
+    {
+      "path": "docs/adr/0008-legacy-environment-credentials-take-the-account-of-their-only-live-link.md",
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": [
+        "Backfill",
+        "UniqueLiveLinkBinds",
+        "OtherLegacyStayUnbound",
+        "OwnersNeverChange"
+      ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SCP-URL",
-      "modelRefs": ["StepOwnsOpenState"]
-    },
-    {
-      "path": "docs/internals/glossary.md",
-      "obligation": "SCP-COPY",
-      "modelRefs": ["OpenForm", "Submit"]
-    },
-    {
-      "path": "docs/user/portable-handoffs.md",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "OpenForm"]
-    },
-    {
-      "path": "docs/operations/shared-context-runner.md",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/web/src/routes/_chat.settings.shared-context.tsx",
-      "obligation": "SCP-URL",
-      "modelRefs": ["Enter", "StepOwnsOpenState"]
-    },
-    {
-      "path": "apps/web/src/routeTree.gen.ts",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/web/src/components/settings/settingsSearch*.ts",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "FollowHash", "ClearHash", "StepOwnsOpenState"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "BackdropOnlyWithStep"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SettingsScopeSentence.tsx",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
-      "obligation": "SCP-URL",
-      "modelRefs": ["Leave", "ClearHash", "StepOwnsOpenState"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextSettings.tsx",
-      "obligation": "SCP-URL",
-      "modelRefs": ["StepOwnsOpenState", "BackdropOnlyWithStep"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextDestinationControl.tsx",
-      "obligation": "SCP-PERF",
-      "modelRefs": ["OpenForm", "Submit", "NoSendAfterSwitch"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ScheduledTasksSettings*.tsx",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContextEnvironmentControls.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["OpenForm", "Submit", "NoSendAfterSwitch"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/**",
-      "obligation": "SCP-FLOW",
-      "modelRefs": [
-        "OpenForm",
-        "RequestPreview",
-        "PreviewArrives",
-        "Close",
-        "SwitchSession",
-        "BackdropOnlyWithStep",
-        "StepOwnsOpenState"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "SwitchSession", "StepInCurrentSession"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SharedContext*.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["OpenForm", "Submit", "NoSendAfterSwitch"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/mobile/src/state/entities.ts",
-      "obligation": "SCP-PERF",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/SegmentedControl.shared.tsx",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["Enter"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/**",
-      "obligation": "SCP-FLOW",
-      "modelRefs": [
-        "OpenForm",
-        "RequestPreview",
-        "PreviewArrives",
-        "Close",
-        "SwitchSession",
-        "StepOwnsOpenState",
-        "StepInCurrentSession"
-      ]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/index.ts",
-      "obligation": "SCP-FLOW",
-      "modelRefs": ["OpenForm", "PreviewArrives"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow*.ts",
-      "obligation": "SCP-FLOW",
-      "modelRefs": [
-        "RequestPreview",
-        "PreviewArrives",
-        "Confirm",
-        "SaveApplied",
-        "SaveStale",
-        "CallEnds",
-        "Close",
-        "SwitchSession",
-        "FreshPreviewOnly",
-        "DestroySendsFreshPreview",
-        "NoSendAfterSwitch"
-      ]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage*.ts",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["OpenForm", "RequestPreview", "StepOwnsOpenState"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/**",
-      "obligation": "SCP-REQ",
-      "modelRefs": ["OpenForm", "RequestPreview", "Confirm", "FreshPreviewOnly"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel*.ts",
-      "obligation": "SCP-DESTROY",
-      "modelRefs": ["Confirm", "SaveStale", "FreshPreviewOnly", "DestroySendsFreshPreview"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState*.ts",
-      "obligation": "SCP-SWITCH",
-      "modelRefs": ["SwitchSession", "StepInCurrentSession", "NoSendAfterSwitch"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextLocal.ts",
-      "obligation": "SCP-ENV",
-      "modelRefs": ["Enter", "OpenForm"]
+      "obligation": "RELAY-LEGACY-CREDENTIAL-BACKFILL",
+      "modelRefs": ["Backfill"]
     }
   ],
   "domain": {
     "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
+      "symbol": "EnvironmentCredentials"
     },
-    "terms": [
-      "Shared project",
-      "Day dream",
-      "Import preview",
-      "Memory record",
-      "User correction",
-      "Source unit"
-    ],
+    "terms": ["Shared context binding", "Relay"],
     "invariants": [
       {
-        "name": "A dialog backdrop exists only while a flow step is open",
-        "modelRef": "BackdropOnlyWithStep"
+        "name": "A live legacy credential gets the account of its only live link for its environment and key when no other account has a link on that environment that is live or was revoked at most 10 minutes before the mint, or later",
+        "modelRef": "UniqueLiveLinkBinds"
       },
       {
-        "name": "The flow dialog is open exactly while the in-memory flow holds a step, so the URL hash never opens it",
-        "modelRef": "StepOwnsOpenState"
+        "name": "A revoked legacy credential, or one with no sole live claimant, keeps no account",
+        "modelRef": "OtherLegacyStayUnbound"
       },
       {
-        "name": "A stale preview rejection removes Confirm from the open step",
-        "modelRef": "FreshPreviewOnly"
-      },
-      {
-        "name": "A destructive confirm sends only the digest of the fresh preview that the open step shows",
-        "modelRef": "DestroySendsFreshPreview"
-      },
-      {
-        "name": "No step stays open after an account session change",
-        "modelRef": "StepInCurrentSession"
-      },
-      {
-        "name": "No command goes out from a flow whose account session has changed",
-        "modelRef": "NoSendAfterSwitch"
+        "name": "The backfill never changes a credential that already has an account",
+        "modelRef": "OwnersNeverChange"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+        "file": "docs/adr/0008-legacy-environment-credentials-take-the-account-of-their-only-live-link.md",
         "decision": "D1"
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
-      "criteria": [
-        "SCP-URL",
-        "SCP-ENTRY",
-        "SCP-STATE",
-        "SCP-OFFLINE",
-        "SCP-REQ",
-        "SCP-REVIEW",
-        "SCP-DAYDREAM",
-        "SCP-PROJECT",
-        "SCP-ENV",
-        "SCP-COPY",
-        "SCP-A11Y",
-        "SCP-DESTROY",
-        "SCP-FLOW",
-        "SCP-SWITCH",
-        "SCP-PERM",
-        "SCP-FILTER",
-        "SCP-PERF"
-      ]
+      "matrix": ".astack/credential-backfill-controls.json",
+      "criteria": ["RELAY-LEGACY-CREDENTIAL-BACKFILL"]
     }
   },
   "category": {
     "carrier": {
-      "kind": "pure"
+      "kind": "artifact",
+      "contract": "The rows of relay_environment_credentials and relay_environment_links map to the same rows, except that each live credential with no account and exactly one live link for its environment and key gets the account of that link. No other account may have a link on that environment, with any key, that is live or was revoked at most 10 minutes before the credential was minted, or later."
     },
     "objects": [
       {
-        "name": "SharedContextAccountView",
+        "name": "LegacyCredentialRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-          "symbol": "SharedContextAccountView"
+          "path": "infra/relay/src/persistence/schema.ts",
+          "symbol": "relayEnvironmentCredentials"
         }
       },
       {
-        "name": "ViewState",
+        "name": "AccountBoundCredentialRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-          "symbol": "ViewState"
-        }
-      },
-      {
-        "name": "SharedContextAccountData",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-          "symbol": "SharedContextAccountData"
-        }
-      },
-      {
-        "name": "Page",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-          "symbol": "Page"
+          "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
+          "symbol": "BoundCredentialOutcome"
         }
       }
     ],
     "arrows": [
       {
-        "name": "describeView",
-        "from": "SharedContextAccountView",
-        "to": "ViewState",
+        "name": "backfillCredentialUsers",
+        "from": "LegacyCredentialRows",
+        "to": "AccountBoundCredentialRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "describeView"
-        },
-        "effects": []
-      },
-      {
-        "name": "buildPage",
-        "from": "SharedContextAccountData",
-        "to": "Page",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "buildPage"
+          "path": "infra/relay/migrations/postgres/20261107213229_backfill_environment_credential_users/migration.sql",
+          "symbol": "relay_environment_credentials"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Structural equality of the returned view state and page model. Neither arrow reads the URL, the clock or a port, so equal inputs give equal pages on web and iOS.",
+    "equality": "Equality of the credential rows by credential id, account, environment, public key, hash, and revocation, and equality of the link rows.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The pure page model declares no generic mapping operation."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The pure page model declares no generic mapping operation."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares one arrow and no custom composition, identity operator, generic mapping, or monad."
       }
     ],
-    "typedWitness": "packages/client-runtime/src/relay/sharedContextPage.test.ts"
+    "typedWitness": "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts"
   },
   "abstraction": {
-    "hides": "The page model hides how account data, environment access and local projects become titled sections, gated actions and wording. The flow hides the preview fetch, the pending rule and the session fence behind one in-memory step.",
+    "hides": "The relay migration runner applies the backfill once, in name order, in one transaction, during the production relay deploy.",
     "callersKnow": [
-      "Web and iOS render the sections that buildPage returns, in SECTION_ORDER.",
-      "A client renders a flow dialog only while the flow snapshot holds a step.",
-      "A URL hash only moves focus to a section. It never opens or closes a step.",
-      "Confirm on a destructive step sends the digest of the preview that the step fetched.",
-      "The page drops the flow when the account session changes."
+      "The account overview reports a backfilled environment as bound.",
+      "authenticateBound returns the backfilled account for that credential.",
+      "An environment still needs a fresh link when another account has a live link on it, with any key.",
+      "An environment still needs a fresh link when another account unlinked it at most 10 minutes before the mint of its credential, or later.",
+      "A credential that already has an account keeps it."
     ],
-    "deletionTest": "Deleting the page model and the flow copies the section order, wording, environment gating, preview rule and session fence into the web page and the iOS screen, which is how the old generic panel drifted between clients.",
+    "deletionTest": "Deleting the migration leaves every legacy credential with no account, so the relay keeps answering relink-required to each environment linked before shared context.",
     "alternatives": [
       {
-        "name": "Keep the open state in the #shared-context hash",
-        "rejectedBecause": "The settings page clears the hash after a section handles it, so the dialog closed without onOpenChange and left a closed backdrop that took the click."
+        "name": "Treat a credential with no account as bound to any account with a live link",
+        "rejectedBecause": "One credential could then act for several accounts, and ADR 0003 D1 requires an exact account binding."
       },
       {
-        "name": "Fix only the nested dialog under Environments",
-        "rejectedBecause": "It keeps 8 equal sections of buttons behind a second modal, and the owner asked for a first-class settings page."
+        "name": "Pick the most recently updated live link when several links match",
+        "rejectedBecause": "Preference edits also change the updated time of a link, so that time does not show which link request minted the credential."
       },
       {
-        "name": "Keep the generic panel shape and restyle it",
-        "rejectedBecause": "Each client still rebuilt rows and states from generic sections, so wording and states drifted between web and iOS."
+        "name": "Ask each user to link each environment again",
+        "rejectedBecause": "Every environment linked before the deploy would need manual work, although the relay already holds the key proof for one account."
+      },
+      {
+        "name": "Count only the live links of other accounts",
+        "rejectedBecause": "An account can mint the credential and then unlink while another link stays live. That other account would then get a credential that it did not mint."
+      },
+      {
+        "name": "Count only the links of other accounts revoked at or after the mint",
+        "rejectedBecause": "Before shared context, a link request wrote the link and minted the credential in two statements. An unlink by the minting account between them shows a revocation a few milliseconds before the mint, so another account with a live link would get the credential."
+      },
+      {
+        "name": "Count only the links of other accounts that have the key of the credential",
+        "rejectedBecause": "An account can mint the credential and then link the environment again with a new key. Its only link row then shows the new key, so the other account would get a credential that it did not mint."
+      },
+      {
+        "name": "Backfill revoked credentials too",
+        "rejectedBecause": "No reader uses a revoked credential, and its link can have changed after the revocation."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-          "symbol": "SharedContextSettingsPage"
+          "path": "infra/relay/migrations/postgres/20261107213229_backfill_environment_credential_users/migration.sql",
+          "symbol": "relay_environment_credentials"
         },
-        "modelAction": "Enter"
+        "modelAction": "Backfill"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/settingsSearch.ts",
-          "symbol": "movedSettingsPath"
+          "path": "infra/relay/scripts/migrate-postgres.ts",
+          "symbol": "applyRelayMigrations"
         },
-        "modelAction": "Enter"
+        "modelAction": "Backfill"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/settingsLayout.tsx",
-          "symbol": "clearTargetHash"
+          "path": "infra/relay/src/persistence/pgliteRelayDb.testkit.ts",
+          "symbol": "layerMigratedWith"
         },
-        "modelAction": "ClearHash"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "buildPage"
-        },
-        "modelAction": "OpenForm"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "runIntent"
-        },
-        "modelAction": "RequestPreview"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "createFlow"
-        },
-        "modelAction": "PreviewArrives"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-          "symbol": "previewResult"
-        },
-        "modelAction": "Confirm"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "save"
-        },
-        "modelAction": "SaveStale"
-      },
-      {
-        "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
-          "symbol": "SharedContextFlowDialog"
-        },
-        "modelAction": "Close"
-      },
-      {
-        "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-          "symbol": "ReadyPage"
-        },
-        "modelAction": "SwitchSession"
-      },
-      {
-        "concrete": {
-          "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
-          "symbol": "useSharedContextFlow"
-        },
-        "modelAction": "SwitchSession"
+        "modelAction": "Backfill"
       }
     ],
     "omitted": [
-      "The model does not represent React rendering, Base UI exit animations or focus return. Browser tests cover them.",
-      "The model holds one call slot, so a new flow waits for an orphaned call to settle before it starts its own call.",
-      "The model abstracts the relay digest as the archive revision. The relay owns the digest check and its stale-preview receipt.",
-      "A same-account token refresh keeps the session identity, so the model has no action for it. sc-switch-flow-fence covers it.",
-      "The model does not represent the iOS native sheets, the destination chooser, record paging or the environment status checks."
+      "The model has one environment. Environments are independent, because the migration matches on the environment id.",
+      "The model does not represent concurrent link requests made before the deploy. It takes any mix of credential and link rows as the initial state.",
+      "The model does not represent server partitions. The ADR records why a server with a legacy credential holds no partition."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextPage.tla",
-    "config": ".astack/models/SharedContextPage.cfg",
+    "module": ".astack/models/CredentialBackfill.tla",
+    "config": ".astack/models/CredentialBackfill.cfg",
     "dependencies": [],
     "bounds": [
-      "Three account sessions, each replaced at most once by the next.",
-      "Archive revisions 0 to 2, so a fetched preview can go stale twice.",
-      "One call in flight at a time, either a preview query or a save.",
-      "Two URL hash values, none and #shared-context.",
-      "One flow step at a time, either a form or a destructive review."
+      "Two credentials, two accounts, two keys, and three instants for mints and revocations in one environment.",
+      "UnlinkRaceMargin is one instant and stands for the 10 minute margin of the migration, so the model has revocations inside and outside the margin.",
+      "The migration runs at most twice, so the model also shows that a second run changes nothing."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "BackdropOnlyWithStep",
-      "StepOwnsOpenState",
-      "StepInCurrentSession",
-      "FreshPreviewOnly",
-      "DestroySendsFreshPreview",
-      "NoSendAfterSwitch"
-    ],
+    "invariants": ["TypeOK", "OwnersNeverChange", "UniqueLiveLinkBinds", "OtherLegacyStayUnbound"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextPage.tla",
-    "action": "Enter",
-    "original": "open' = FALSE",
-    "replacement": "open' = (h = SharedContextHash)",
-    "defect": "Entering the page with the #shared-context hash opens the flow dialog with no step, as the old dialog did through its hash-derived requested state.",
+    "file": ".astack/models/CredentialBackfill.tla",
+    "action": "Backfill",
+    "original": "\\/ linkKey[v] = NoLink",
+    "replacement": "\\/ linkKey[v] # credentialKey[c]",
+    "defect": "The backfill ignores the link of another account that has another key, so the credential can go to an account that did not mint it.",
     "expect": {
       "kind": "invariant",
-      "name": "StepOwnsOpenState"
+      "name": "OtherLegacyStayUnbound"
     }
   },
   "limits": [
-    "This finite safety model describes the page entry, the URL hash, the flow step, the preview digest and the account session. It does not establish React or Base UI behavior.",
-    "The relay check of the preview digest is assumed. The model only shows which digest the client sends and when Confirm is removed.",
-    "There is no fairness or temporal property. A pending call can stay pending indefinitely.",
-    "Implementation correspondence comes from the linked client-runtime and browser tests and from signed-in walks on web and iOS, not from the model."
+    "This finite safety model describes the backfill rule for one environment. It does not examine the SQL text.",
+    "The control runs the SQL in PGlite. It does not run against the production Supabase Postgres.",
+    "Whether production rows match the modeled states needs a read of production data after the owner grants the deploy.",
+    "The 10 minute margin assumes that one link request wrote its link and minted its credential less than 10 minutes apart."
   ]
 }
