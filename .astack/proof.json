@@ -1,328 +1,241 @@
 {
   "version": 1,
-  "change": "Load every route that the shared context entry test visits before its timed cases start",
-  "base": "86de77da7aa8fbd840148d62c53202327e2a727e",
+  "change": "Build the MCP client snapshot live link subquery with QueryBuilder, so the Worker sends it",
+  "base": "e9e5dcaf61f5229950f710321e8af54df317149b",
   "scope": [
     {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "BackdropOnlyWithStep", "StepOwnsOpenState"]
+      "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+    },
+    {
+      "path": "infra/relay/src/mcpClients/McpClientSnapshots.test.ts",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "BackdropOnlyWithStep", "StepOwnsOpenState"]
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
     },
     {
-      "path": ".astack/shared-context-controls.json",
-      "obligation": "SCP-ENTRY",
-      "modelRefs": ["Enter", "BackdropOnlyWithStep", "StepOwnsOpenState"]
+      "path": ".astack/models/McpSnapshotCleanup.*",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+    },
+    {
+      "path": ".astack/relay-nested-query-controls.json",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink"]
+    },
+    {
+      "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+    },
+    {
+      "path": "docs/adr/README.md",
+      "obligation": "RELAY-NESTED-QUERY-RENDERS",
+      "modelRefs": ["Prune"]
     }
   ],
   "domain": {
-    "context": "Shared context",
+    "context": "CoCode Connect",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+      "symbol": "McpClientSnapshots"
     },
-    "terms": [
-      "Shared project",
-      "Day dream",
-      "Import preview",
-      "Memory record",
-      "User correction",
-      "Source unit"
-    ],
+    "terms": ["Relay", "Relay isolate"],
     "invariants": [
       {
-        "name": "A dialog backdrop exists only while a flow step is open",
-        "modelRef": "BackdropOnlyWithStep"
+        "name": "A prune leaves only the snapshots whose clients have time left and whose key a live link holds",
+        "modelRef": "PruneLeavesOnlyHeldSnapshots"
       },
       {
-        "name": "The flow dialog is open exactly while the in-memory flow holds a step, so the URL hash never opens it",
-        "modelRef": "StepOwnsOpenState"
-      },
-      {
-        "name": "A stale preview rejection removes Confirm from the open step",
-        "modelRef": "FreshPreviewOnly"
-      },
-      {
-        "name": "A destructive confirm sends only the digest of the fresh preview that the open step shows",
-        "modelRef": "DestroySendsFreshPreview"
-      },
-      {
-        "name": "No step stays open after an account session change",
-        "modelRef": "StepInCurrentSession"
-      },
-      {
-        "name": "No command goes out from a flow whose account session has changed",
-        "modelRef": "NoSendAfterSwitch"
+        "name": "An unlink removes the snapshot of the unlinked environment key in the same transaction",
+        "modelRef": "UnlinkedHoldNoSnapshot"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+        "file": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
         "decision": "D1"
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
-      "criteria": ["SCP-ENTRY"]
+      "matrix": ".astack/relay-nested-query-controls.json",
+      "criteria": ["RELAY-NESTED-QUERY-RENDERS"]
     }
   },
   "category": {
     "carrier": {
-      "kind": "pure"
+      "kind": "artifact",
+      "contract": "The rows of relay_mcp_client_snapshots map to the same rows without the snapshots that the cleanup rule removes. A prune removes each snapshot whose clients have no time left or whose environment id and public key no unrevoked link holds. An unlink removal removes the snapshot of the unlinked environment key when no unrevoked link holds that key. Link rows do not change."
     },
     "objects": [
       {
-        "name": "SharedContextAccountView",
+        "name": "SnapshotRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-          "symbol": "SharedContextAccountView"
+          "path": "infra/relay/src/persistence/schema.ts",
+          "symbol": "relayMcpClientSnapshots"
         }
       },
       {
-        "name": "ViewState",
+        "name": "HeldSnapshotRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-          "symbol": "ViewState"
-        }
-      },
-      {
-        "name": "SharedContextAccountData",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-          "symbol": "SharedContextAccountData"
-        }
-      },
-      {
-        "name": "Page",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-          "symbol": "Page"
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "liveLinkHoldsSnapshotKey"
         }
       }
     ],
     "arrows": [
       {
-        "name": "describeView",
-        "from": "SharedContextAccountView",
-        "to": "ViewState",
+        "name": "prune",
+        "from": "SnapshotRows",
+        "to": "HeldSnapshotRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "describeView"
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "prune"
         },
         "effects": []
       },
       {
-        "name": "buildPage",
-        "from": "SharedContextAccountData",
-        "to": "Page",
+        "name": "removeUnlinked",
+        "from": "SnapshotRows",
+        "to": "HeldSnapshotRows",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "buildPage"
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "removeUnlinked"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Structural equality of the returned view state and page model. Neither arrow reads the URL, the clock or a port, so equal inputs give equal pages on web and iOS.",
+    "equality": "Equality of the snapshot rows by environment id, public key, clients, generated time and expiry, and equality of the link rows.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The pure page model declares two independent arrows and no composite, identity operator, generic mapping or monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The pure page model declares no generic mapping operation."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The pure page model declares no generic mapping operation."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The pure page model declares no Result or Promise monad."
+        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
       }
     ],
-    "typedWitness": "packages/client-runtime/src/relay/sharedContextPage.test.ts"
+    "typedWitness": "infra/relay/src/mcpClients/McpClientSnapshots.test.ts"
   },
   "abstraction": {
-    "hides": "The page model hides how account data, environment access and local projects become titled sections, gated actions and wording. The flow hides the preview fetch, the pending rule and the session fence behind one in-memory step.",
+    "hides": "McpClientSnapshots hides how the expiry test and the live link subquery become the delete statements that prune and removeUnlinked send through the relay database.",
     "callersKnow": [
-      "Web and iOS render the sections that buildPage returns, in SECTION_ORDER.",
-      "A client renders a flow dialog only while the flow snapshot holds a step.",
-      "A URL hash only moves focus to a section. It never opens or closes a step.",
-      "Confirm on a destructive step sends the digest of the preview that the step fetched.",
-      "The page drops the flow when the account session changes."
+      "The Worker cron runs prune every 5 minutes and reports a failure only as a warning.",
+      "The relay API calls removeUnlinked inside the unlink transaction, so its failure rolls back the unlink.",
+      "listForUser shows a snapshot only to users whose live link holds its key."
     ],
-    "deletionTest": "Deleting the page model and the flow copies the section order, wording, environment gating, preview rule and session fence into the web page and the iOS screen, which is how the old generic panel drifted between clients.",
+    "deletionTest": "Deleting the shared live link subquery copies the correlated link predicate into prune and removeUnlinked, so the two cleanup paths can drift apart.",
     "alternatives": [
       {
-        "name": "Keep the open state in the #shared-context hash",
-        "rejectedBecause": "The settings page clears the hash after a section handles it, so the dialog closed without onOpenChange and left a closed backdrop that took the click."
+        "name": "Make the relay database render nested proxied queries",
+        "rejectedBecause": "The proxy belongs to Alchemy, and the relay already builds its other nested queries with QueryBuilder."
       },
       {
-        "name": "Fix only the nested dialog under Environments",
-        "rejectedBecause": "It keeps 8 equal sections of buttons behind a second modal, and the owner asked for a first-class settings page."
+        "name": "Read the held keys first and pass them to inArray",
+        "rejectedBecause": "Two statements lose the correlation of one statement and can race with a concurrent link change."
       },
       {
-        "name": "Keep the generic panel shape and restyle it",
-        "rejectedBecause": "Each client still rebuilt rows and states from generic sections, so wording and states drifted between web and iOS."
+        "name": "Make the PGlite test kit use the Alchemy proxy",
+        "rejectedBecause": "That changes every relay test that uses the kit, and the proxy control already covers this criterion."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-          "symbol": "SharedContextSettingsPage"
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "prune"
         },
-        "modelAction": "Enter"
+        "modelAction": "Prune"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/settingsSearch.ts",
-          "symbol": "movedSettingsPath"
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "removeUnlinked"
         },
-        "modelAction": "Enter"
+        "modelAction": "Unlink"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/settings/settingsLayout.tsx",
-          "symbol": "clearTargetHash"
+          "path": "infra/relay/src/http/Api.ts",
+          "symbol": "revokeEnvironmentLinkRecord"
         },
-        "modelAction": "ClearHash"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-          "symbol": "buildPage"
-        },
-        "modelAction": "OpenForm"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "runIntent"
-        },
-        "modelAction": "RequestPreview"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "createFlow"
-        },
-        "modelAction": "PreviewArrives"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-          "symbol": "previewResult"
-        },
-        "modelAction": "Confirm"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "save"
-        },
-        "modelAction": "SaveStale"
-      },
-      {
-        "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
-          "symbol": "SharedContextFlowDialog"
-        },
-        "modelAction": "Close"
-      },
-      {
-        "concrete": {
-          "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-          "symbol": "ReadyPage"
-        },
-        "modelAction": "SwitchSession"
-      },
-      {
-        "concrete": {
-          "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
-          "symbol": "useSharedContextFlow"
-        },
-        "modelAction": "SwitchSession"
+        "modelAction": "Unlink"
       }
     ],
     "omitted": [
-      "The model does not represent React rendering, Base UI exit animations or focus return. Browser tests cover them.",
-      "The model holds one call slot, so a new flow waits for an orphaned call to settle before it starts its own call.",
-      "The model abstracts the relay digest as the archive revision. The relay owns the digest check and its stale-preview receipt.",
-      "A same-account token refresh keeps the session identity, so the model has no action for it. sc-switch-flow-fence covers it.",
-      "The model does not represent the iOS native sheets, the destination chooser, record paging or the environment status checks."
+      "The model has one link for each environment. With links from several accounts for one key, the subquery keeps the snapshot while any of them is live.",
+      "The model does not represent SQL rendering. The proxy control examines the sent SQL.",
+      "The model does not represent publish proofs, replay protection, or the list filter."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextPage.tla",
-    "config": ".astack/models/SharedContextPage.cfg",
+    "module": ".astack/models/McpSnapshotCleanup.tla",
+    "config": ".astack/models/McpSnapshotCleanup.cfg",
     "dependencies": [],
     "bounds": [
-      "Three account sessions, each replaced at most once by the next.",
-      "Archive revisions 0 to 2, so a fetched preview can go stale twice.",
-      "One call in flight at a time, either a preview query or a save.",
-      "Two URL hash values, none and #shared-context.",
-      "One flow step at a time, either a form or a destructive review."
+      "Two environments, each with one link that starts live or revoked.",
+      "Each environment has at most one snapshot, and its clients can run out of time.",
+      "Prune, publish, expiry, and unlink interleave in any order."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "BackdropOnlyWithStep",
-      "StepOwnsOpenState",
-      "StepInCurrentSession",
-      "FreshPreviewOnly",
-      "DestroySendsFreshPreview",
-      "NoSendAfterSwitch"
-    ],
+    "invariants": ["TypeOK", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextPage.tla",
-    "action": "Enter",
-    "original": "open' = FALSE",
-    "replacement": "open' = (h = SharedContextHash)",
-    "defect": "Entering the page with the #shared-context hash opens the flow dialog with no step, as the old dialog did through its hash-derived requested state.",
+    "file": ".astack/models/McpSnapshotCleanup.tla",
+    "action": "Prune",
+    "original": "snapshot' = {e \\in snapshot : live[e] /\\ e \\notin expired}",
+    "replacement": "snapshot' = snapshot",
+    "defect": "The prune statement fails and deletes nothing, as the empty nested query made it fail in production.",
     "expect": {
       "kind": "invariant",
-      "name": "StepOwnsOpenState"
+      "name": "PruneLeavesOnlyHeldSnapshots"
     }
   },
   "limits": [
-    "This finite safety model describes the page entry, the URL hash, the flow step, the preview digest and the account session. It does not establish React or Base UI behavior.",
-    "The relay check of the preview digest is assumed. The model only shows which digest the client sends and when Confirm is removed.",
-    "There is no fairness or temporal property. A pending call can stay pending indefinitely.",
-    "Implementation correspondence comes from the linked client-runtime and browser tests and from signed-in walks on web and iOS, not from the model.",
-    "This change moves the cold route chunk load of the entry test out of its timed cases. It changes no product code and no assertion. The timing evidence comes from CI runs and throttled local runs, not from the model."
+    "This finite safety model describes the snapshot cleanup rule with one link for each environment. It does not examine SQL rendering.",
+    "The control reads the SQL from the failed query on a closed port. It does not run the statement on Postgres.",
+    "A local Postgres 17 with all relay migrations showed 42703 before the fix. The Supabase logs and a Worker tail showed the same failure in production.",
+    "Other nested relay queries rely on the sweep in the PR, not on a control for each site."
   ]
 }

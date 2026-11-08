@@ -1,0 +1,65 @@
+# 0009. Nested relay queries come from the query builder
+
+Status: Accepted
+Date: 2026-11-08
+
+## Context
+
+In production the relay Worker gets its database from `Drizzle.Postgres` in `@alchemy.run/drizzle` ([worker.ts](../../infra/relay/src/worker.ts)).
+That database is a proxy chain. A query that starts from it records each call and replays the chain when the relay runs the query.
+The proxy replays a chain only when it is a direct argument of a call.
+When a query from that database sits inside another query, for example in `exists()`, `notExists()`, `inArray()` or a `sql` template, Drizzle renders it as empty text.
+
+Postgres then gets text such as `or (not exists )`. It reads `exists` as a column name and fails with 42703 `column "exists" does not exist`.
+
+The relay tests use a plain Drizzle database on PGlite ([test kit](../../infra/relay/src/persistence/pgliteRelayDb.testkit.ts)), which renders nested queries correctly.
+So a unit test that passes does not show that the Worker sends the nested query.
+
+The defect occurred two times.
+`DeliveryAttempts.pruneExpired` had it first, and a code comment and a proxy test now guard that site.
+`McpClientSnapshots` had it from PR 48 until this decision.
+Its prune failed on each 5-minute cron, 288 times each day, and each environment unlink failed and rolled back.
+
+### D1. A nested relay query is built with QueryBuilder
+
+A relay query that sits inside another query is built with `new QueryBuilder()` from `drizzle-orm/pg-core`, never from the relay database or a transaction handle.
+The outer query still runs on the relay database.
+A test of a nested query runs the service method on the real `Drizzle.Postgres` proxy and examines the SQL in the failed query error.
+A plain PGlite test alone does not prove a nested query.
+
+[criterion:RELAY-NESTED-QUERY-RENDERS] Each relay statement that nests a query sends the full nested query from the Worker's proxied database. The MCP client snapshot prune and the unlink removal send the live link subquery. That subquery correlates on environment id and public key and keeps only unrevoked links.
+
+#### Formal claim
+
+[McpSnapshotCleanup.tla](../../.astack/models/McpSnapshotCleanup.tla) models the MCP client snapshots and the links of a set of environments, with one link for each environment.
+The [config](../../.astack/models/McpSnapshotCleanup.cfg) gives two environments.
+`Prune` keeps a snapshot only when its clients have time left and its environment has a live link.
+`Unlink` revokes the link and removes its snapshot in one step, as the unlink transaction does.
+
+`PruneLeavesOnlyHeldSnapshots` and `UnlinkedHoldNoSnapshot` state the cleanup rule.
+A `Prune` that deletes nothing, which is what the empty nested query caused, must violate `PruneLeavesOnlyHeldSnapshots`.
+The safety model needs no fairness assumption.
+
+#### Category composition
+
+The artifact arrows `prune` and `removeUnlinked` map the rows of `relay_mcp_client_snapshots` to the same rows without the snapshots that the cleanup rule removes.
+Links do not change.
+They declare no custom composition, identity operator, functor, or monad.
+All eight category laws are inapplicable.
+
+#### Implementation correspondence
+
+`Prune` maps to `McpClientSnapshots.prune`, which the Worker cron runs every 5 minutes.
+`Unlink` maps to `revokeEnvironmentLinkRecord` in the relay API, which calls `McpClientSnapshots.removeUnlinked` in the unlink transaction.
+The live link predicate of both actions maps to the `liveLinkHoldsSnapshotKey` subquery.
+
+#### Verification
+
+The [matrix](../../.astack/relay-nested-query-controls.json) links the criterion to the [control](../../infra/relay/src/mcpClients/McpClientSnapshots.test.ts).
+The control runs `prune` and `removeUnlinked` on the real proxy with a closed port and examines the SQL that each one sends.
+With the nested query built on the relay database, both cases send `(not exists )` and fail.
+
+## Consequences
+
+A new nested relay query needs `QueryBuilder` and a proxy control.
+The PGlite test kit still uses a plain database, so the proxy control is the only test that sees this defect class.

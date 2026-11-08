@@ -355,27 +355,29 @@ describe("McpClientSnapshots", () => {
       run: (snapshots: Snapshots) =>
         snapshots.removeUnlinked({ environmentId: ENVIRONMENT_ID, environmentPublicKey: "key" }),
     },
-  ])("$operation sends its live link subquery through the Worker's proxied database", ({ run }) =>
-    Effect.gen(function* () {
-      const db = yield* Drizzle.Postgres(
-        Effect.succeed(Redacted.make("postgres://relay:relay@127.0.0.1:1/relay")),
-        { client: { prepare: false } },
-      );
-      const error = yield* McpClientSnapshots.McpClientSnapshots.pipe(
-        Effect.flatMap(run),
-        Effect.provide(
-          snapshotsLayer.pipe(
-            Layer.provide(Layer.succeed(RelayDb.RelayDb, db)),
-            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ])(
+    "[control:relay-nested-query-renders] $operation sends its live link subquery through the Worker's proxied database",
+    ({ run }) =>
+      Effect.gen(function* () {
+        const db = yield* Drizzle.Postgres(
+          Effect.succeed(Redacted.make("postgres://relay:relay@127.0.0.1:1/relay")),
+          { client: { prepare: false } },
+        );
+        const error = yield* McpClientSnapshots.McpClientSnapshots.pipe(
+          Effect.flatMap(run),
+          Effect.provide(
+            snapshotsLayer.pipe(
+              Layer.provide(Layer.succeed(RelayDb.RelayDb, db)),
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
           ),
-        ),
-        Effect.flip,
-      );
-      expect(error.cause).toMatchObject({
-        query: expect.stringContaining(
-          'not exists (select 1 from "relay_environment_links" where (("relay_environment_links"."environment_id" = "relay_mcp_client_snapshots"."environment_id") and ("relay_environment_links"."environment_public_key" = "relay_mcp_client_snapshots"."environment_public_key") and (("relay_environment_links"."revoked_at" is null))))',
-        ),
-      });
-    }),
+          Effect.flip,
+        );
+        expect(error.cause).toMatchObject({
+          query: expect.stringContaining(
+            'not exists (select 1 from "relay_environment_links" where (("relay_environment_links"."environment_id" = "relay_mcp_client_snapshots"."environment_id") and ("relay_environment_links"."environment_public_key" = "relay_mcp_client_snapshots"."environment_public_key") and (("relay_environment_links"."revoked_at" is null))))',
+          ),
+        });
+      }),
   );
 });
