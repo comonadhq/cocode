@@ -12,6 +12,11 @@
       "path": ".astack/proof.json",
       "obligation": "SCP-ENTRY",
       "modelRefs": ["Enter", "BackdropOnlyWithStep", "StepOwnsOpenState"]
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "SCP-ENTRY",
+      "modelRefs": ["Enter", "BackdropOnlyWithStep", "StepOwnsOpenState"]
     }
   ],
   "domain": {
