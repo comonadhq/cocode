@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md"],
+  "tests": ["infra/relay/src/mcpClients/McpClientSnapshots.test.ts"],
+  "links": [
+    {
+      "criterion": "RELAY-NESTED-QUERY-RENDERS",
+      "controls": ["relay-nested-query-renders"]
+    }
+  ]
+}

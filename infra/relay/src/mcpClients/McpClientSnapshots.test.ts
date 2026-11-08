@@ -1,3 +1,4 @@
+import * as Drizzle from "@alchemy.run/drizzle/Postgres";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { RelayListMcpClientsResponse } from "@cocode/contracts/relay";
@@ -46,7 +47,7 @@ const expiredToken = {
   lastUsedAt: null,
 };
 
-const layer = McpClientSnapshots.layer.pipe(
+const snapshotsLayer = McpClientSnapshots.layer.pipe(
   Layer.provide(DpopProofs.layer),
   Layer.provide(
     RelayConfiguration.layer({
@@ -63,6 +64,9 @@ const layer = McpClientSnapshots.layer.pipe(
       managedEndpointNamespace: undefined,
     }),
   ),
+);
+
+const layer = snapshotsLayer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -140,6 +144,8 @@ const listFor = Effect.fn("test.listFor")(function* (userId: string) {
 });
 
 const atNow = TestClock.setTime(DateTime.makeUnsafe(NOW).epochMilliseconds);
+
+type Snapshots = McpClientSnapshots.McpClientSnapshots["Service"];
 
 describe("McpClientSnapshots", () => {
   it.effect("lists a snapshot only to users whose live link holds the publishing key", () =>
@@ -340,5 +346,38 @@ describe("McpClientSnapshots", () => {
           .orderBy(asc(relayMcpClientSnapshots.environmentId)),
       ).toEqual([{ environmentId: "live" }, { environmentId: "no-clients" }]);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.live.each([
+    { operation: "prune", run: (snapshots: Snapshots) => snapshots.prune },
+    {
+      operation: "removeUnlinked",
+      run: (snapshots: Snapshots) =>
+        snapshots.removeUnlinked({ environmentId: ENVIRONMENT_ID, environmentPublicKey: "key" }),
+    },
+  ])(
+    "[control:relay-nested-query-renders] $operation sends its live link subquery through the Worker's proxied database",
+    ({ run }) =>
+      Effect.gen(function* () {
+        const db = yield* Drizzle.Postgres(
+          Effect.succeed(Redacted.make("postgres://relay:relay@127.0.0.1:1/relay")),
+          { client: { prepare: false } },
+        );
+        const error = yield* McpClientSnapshots.McpClientSnapshots.pipe(
+          Effect.flatMap(run),
+          Effect.provide(
+            snapshotsLayer.pipe(
+              Layer.provide(Layer.succeed(RelayDb.RelayDb, db)),
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Effect.flip,
+        );
+        expect(error.cause).toMatchObject({
+          query: expect.stringContaining(
+            'not exists (select 1 from "relay_environment_links" where (("relay_environment_links"."environment_id" = "relay_mcp_client_snapshots"."environment_id") and ("relay_environment_links"."environment_public_key" = "relay_mcp_client_snapshots"."environment_public_key") and (("relay_environment_links"."revoked_at" is null))))',
+          ),
+        });
+      }),
   );
 });
