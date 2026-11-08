@@ -12,6 +12,7 @@ import {
 } from "@cocode/shared/relayJwt";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import { and, asc, eq, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Signature from "effect/crypto/Signature";
@@ -96,7 +97,7 @@ const make = Effect.gen(function* () {
   const digests = yield* Digest.Digest;
   const signature = yield* Signature.Signature;
 
-  const liveLinkHoldsSnapshotKey = db
+  const liveLinkHoldsSnapshotKey = new QueryBuilder()
     .select({ held: sql`1` })
     .from(relayEnvironmentLinks)
     .where(
