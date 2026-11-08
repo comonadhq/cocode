@@ -35,8 +35,14 @@ A plain PGlite test alone does not prove a nested query.
 The [config](../../.astack/models/McpSnapshotCleanup.cfg) gives two environments.
 `Prune` keeps a snapshot only when its clients have time left and its environment has a live link.
 `Unlink` revokes the link and removes its snapshot in one step, as the unlink transaction does.
+`Relink` makes a revoked link live again.
 
-`PruneLeavesOnlyHeldSnapshots` and `UnlinkedHoldNoSnapshot` state the cleanup rule.
+A publish has two steps, as in the relay.
+`Authenticate` examines the live link when the request starts. `Insert` writes the snapshot later and does not examine the link again.
+So an unlink can come between them and leave a snapshot for the revoked key.
+
+`UnlinkRemovesSnapshot` states that the unlink step leaves no snapshot for its key.
+`PruneLeavesOnlyHeldSnapshots` states that the next prune removes each snapshot that no live link holds, including a late insert.
 A `Prune` that deletes nothing, which is what the empty nested query caused, must violate `PruneLeavesOnlyHeldSnapshots`.
 The safety model needs no fairness assumption.
 
@@ -51,7 +57,8 @@ All eight category laws are inapplicable.
 
 `Prune` maps to `McpClientSnapshots.prune`, which the Worker cron runs every 5 minutes.
 `Unlink` maps to `revokeEnvironmentLinkRecord` in the relay API, which calls `McpClientSnapshots.removeUnlinked` in the unlink transaction.
-The live link predicate of both actions maps to the `liveLinkHoldsSnapshotKey` subquery.
+`Authenticate` maps to `EnvironmentCredentials.authenticate`, `Insert` maps to `McpClientSnapshots.publish`, and `Relink` maps to `EnvironmentLinks.upsert`.
+The live link predicate of `Prune` and `Unlink` maps to the `liveLinkHoldsSnapshotKey` subquery.
 
 #### Verification
 

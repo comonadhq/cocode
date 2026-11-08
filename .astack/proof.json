@@ -6,22 +6,28 @@
     {
       "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
       "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+      "modelRefs": [
+        "Prune",
+        "Unlink",
+        "Insert",
+        "PruneLeavesOnlyHeldSnapshots",
+        "UnlinkRemovesSnapshot"
+      ]
     },
     {
       "path": "infra/relay/src/mcpClients/McpClientSnapshots.test.ts",
       "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
     },
     {
       "path": ".astack/proof.json",
       "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
     },
     {
       "path": ".astack/models/McpSnapshotCleanup.*",
       "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
     },
     {
       "path": ".astack/relay-nested-query-controls.json",
@@ -31,7 +37,7 @@
     {
       "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
       "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"]
+      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
     },
     {
       "path": "docs/adr/README.md",
@@ -53,8 +59,8 @@
         "modelRef": "PruneLeavesOnlyHeldSnapshots"
       },
       {
-        "name": "An unlink removes the snapshot of the unlinked environment key in the same transaction",
-        "modelRef": "UnlinkedHoldNoSnapshot"
+        "name": "The unlink transaction removes the snapshot of the unlinked environment key",
+        "modelRef": "UnlinkRemovesSnapshot"
       }
     ],
     "adrs": [
@@ -200,12 +206,34 @@
           "symbol": "revokeEnvironmentLinkRecord"
         },
         "modelAction": "Unlink"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
+          "symbol": "authenticate"
+        },
+        "modelAction": "Authenticate"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
+          "symbol": "publish"
+        },
+        "modelAction": "Insert"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/environments/EnvironmentLinks.ts",
+          "symbol": "upsert"
+        },
+        "modelAction": "Relink"
       }
     ],
     "omitted": [
       "The model has one link for each environment. With links from several accounts for one key, the subquery keeps the snapshot while any of them is live.",
       "The model does not represent SQL rendering. The proxy control examines the sent SQL.",
-      "The model does not represent publish proofs, replay protection, or the list filter."
+      "The model does not represent publish proofs, replay protection, or the list filter.",
+      "A publish checks the live link only when its request starts. So a publish that an unlink overtakes can write a snapshot for the revoked key. The next prune removes it, and the list filter hides it until then."
     ]
   },
   "model": {
@@ -213,12 +241,13 @@
     "config": ".astack/models/McpSnapshotCleanup.cfg",
     "dependencies": [],
     "bounds": [
-      "Two environments, each with one link that starts live or revoked.",
+      "Two environments, each with one link that starts live or revoked. Each link can be unlinked and linked again.",
+      "A publish authenticates first and inserts later, so an unlink can come between the two steps.",
       "Each environment has at most one snapshot, and its clients can run out of time.",
-      "Prune, publish, expiry, and unlink interleave in any order."
+      "Prune, publish, expiry, unlink, and relink interleave in any order."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "PruneLeavesOnlyHeldSnapshots", "UnlinkedHoldNoSnapshot"],
+    "invariants": ["TypeOK", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"],
     "properties": []
   },
   "negative": {

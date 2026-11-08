@@ -1,53 +1,76 @@
 ------------------------- MODULE McpSnapshotCleanup -------------------------
 CONSTANTS Envs
 
-VARIABLES live, snapshot, expired, unlinked, lastPrune
+VARIABLES live, snapshot, expired, authenticated, lastPrune, justUnlinked
 
-vars == <<live, snapshot, expired, unlinked, lastPrune>>
+vars == <<live, snapshot, expired, authenticated, lastPrune, justUnlinked>>
 
 Init == /\ live \in [Envs -> BOOLEAN]
         /\ snapshot \in SUBSET Envs
         /\ expired \in SUBSET snapshot
-        /\ unlinked = {}
+        /\ authenticated = {}
         /\ lastPrune = FALSE
+        /\ justUnlinked = {}
 
-Publish(e) == /\ live[e]
-              /\ snapshot' = snapshot \cup {e}
-              /\ expired' = expired \ {e}
-              /\ lastPrune' = FALSE
-              /\ UNCHANGED <<live, unlinked>>
+Authenticate(e) == /\ live[e]
+                   /\ authenticated' = authenticated \cup {e}
+                   /\ lastPrune' = FALSE
+                   /\ justUnlinked' = {}
+                   /\ UNCHANGED <<live, snapshot, expired>>
+
+Insert(e) == /\ e \in authenticated
+             /\ authenticated' = authenticated \ {e}
+             /\ snapshot' = snapshot \cup {e}
+             /\ expired' = expired \ {e}
+             /\ lastPrune' = FALSE
+             /\ justUnlinked' = {}
+             /\ UNCHANGED live
 
 Expire(e) == /\ e \in snapshot
              /\ expired' = expired \cup {e}
              /\ lastPrune' = FALSE
-             /\ UNCHANGED <<live, snapshot, unlinked>>
+             /\ justUnlinked' = {}
+             /\ UNCHANGED <<live, snapshot, authenticated>>
 
 Unlink(e) == /\ live[e]
              /\ live' = [live EXCEPT ![e] = FALSE]
              /\ snapshot' = snapshot \ {e}
              /\ expired' = expired \ {e}
-             /\ unlinked' = unlinked \cup {e}
              /\ lastPrune' = FALSE
+             /\ justUnlinked' = {e}
+             /\ UNCHANGED authenticated
+
+Relink(e) == /\ ~live[e]
+             /\ live' = [live EXCEPT ![e] = TRUE]
+             /\ lastPrune' = FALSE
+             /\ justUnlinked' = {}
+             /\ UNCHANGED <<snapshot, expired, authenticated>>
 
 Prune == /\ snapshot' = {e \in snapshot : live[e] /\ e \notin expired}
          /\ expired' = expired \cap snapshot'
          /\ lastPrune' = TRUE
-         /\ UNCHANGED <<live, unlinked>>
+         /\ justUnlinked' = {}
+         /\ UNCHANGED <<live, authenticated>>
 
 Next == \/ Prune
-        \/ \E e \in Envs : Publish(e) \/ Expire(e) \/ Unlink(e)
+        \/ \E e \in Envs : \/ Authenticate(e)
+                           \/ Insert(e)
+                           \/ Expire(e)
+                           \/ Unlink(e)
+                           \/ Relink(e)
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ live \in [Envs -> BOOLEAN]
           /\ snapshot \subseteq Envs
           /\ expired \subseteq snapshot
-          /\ unlinked \subseteq Envs
+          /\ authenticated \subseteq Envs
           /\ lastPrune \in BOOLEAN
+          /\ justUnlinked \subseteq Envs
 
 PruneLeavesOnlyHeldSnapshots ==
   lastPrune => \A e \in snapshot : live[e] /\ e \notin expired
 
-UnlinkedHoldNoSnapshot ==
-  \A e \in unlinked : e \notin snapshot
+UnlinkRemovesSnapshot ==
+  \A e \in justUnlinked : e \notin snapshot
 =============================================================================
