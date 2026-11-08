@@ -53,10 +53,19 @@ function pressedAtCentreOf(target: Element) {
   return hit?.closest("[data-slot]")?.getAttribute("data-slot") ?? hit?.tagName ?? "nothing";
 }
 
-it.each([
+const entries = [
   { from: "Environments", path: "/settings/connections" },
   { from: "a machine's Providers", path: "/settings/providers?machine=remote-mac" },
-])(
+];
+
+const preloadRouteChunks = (path: string) =>
+  createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) }).load();
+
+await Promise.all(
+  [...entries.map(({ path }) => path), "/settings/shared-context"].map(preloadRouteChunks),
+);
+
+it.each(entries)(
   "[control:sc-entry-sidebar-clickable] pressing the Shared context sidebar item from $from leaves Settings clickable",
   async ({ path }) => {
     await page.viewport(1280, 800);
