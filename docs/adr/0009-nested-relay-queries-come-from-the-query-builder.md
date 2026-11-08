@@ -49,9 +49,16 @@ The safety model needs no fairness assumption.
 
 #### Category composition
 
-The artifact arrows `prune` and `removeUnlinked` map the rows of `relay_mcp_client_snapshots` to the same rows without the snapshots that the cleanup rule removes.
+`SnapshotRows` are the rows of `relay_mcp_client_snapshots`.
+The artifact arrow `prune` maps `SnapshotRows` to `PrunedSnapshotRows`.
+`PrunedSnapshotRows` hold no snapshot whose clients have no time left, and no snapshot whose key no live link holds.
+The artifact arrow `removeUnlinked` maps `SnapshotRows` to `UnlinkedKeyFreeRows`.
+`UnlinkedKeyFreeRows` hold no snapshot for the unlinked environment key while no live link holds that key.
+
+`prune` reads the clock, and both arrows send their statement to the database over the network.
+Each arrow can fail with `McpClientSnapshotPersistenceError`.
 Links do not change.
-They declare no custom composition, identity operator, functor, or monad.
+The arrows declare no custom composition, identity operator, functor, or monad.
 All eight category laws are inapplicable.
 
 #### Implementation correspondence

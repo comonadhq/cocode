@@ -77,7 +77,7 @@
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The rows of relay_mcp_client_snapshots map to the same rows without the snapshots that the cleanup rule removes. A prune removes each snapshot whose clients have no time left or whose environment id and public key no unrevoked link holds. An unlink removal removes the snapshot of the unlinked environment key when no unrevoked link holds that key. Link rows do not change."
+      "contract": "prune maps the rows of relay_mcp_client_snapshots to the same rows without each snapshot whose clients have no time left or whose environment id and public key no unrevoked link holds. removeUnlinked maps them to the same rows without the snapshot of the unlinked environment key while no unrevoked link holds that key. Link rows do not change. Either arrow can fail with McpClientSnapshotPersistenceError and then changes no row."
     },
     "objects": [
       {
@@ -88,10 +88,17 @@
         }
       },
       {
-        "name": "HeldSnapshotRows",
+        "name": "PrunedSnapshotRows",
         "link": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "liveLinkHoldsSnapshotKey"
+          "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
+          "symbol": "PrunedSnapshotRows"
+        }
+      },
+      {
+        "name": "UnlinkedKeyFreeRows",
+        "link": {
+          "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
+          "symbol": "UnlinkedKeyFreeRows"
         }
       }
     ],
@@ -99,22 +106,22 @@
       {
         "name": "prune",
         "from": "SnapshotRows",
-        "to": "HeldSnapshotRows",
+        "to": "PrunedSnapshotRows",
         "link": {
           "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
           "symbol": "prune"
         },
-        "effects": []
+        "effects": ["clock", "network"]
       },
       {
         "name": "removeUnlinked",
         "from": "SnapshotRows",
-        "to": "HeldSnapshotRows",
+        "to": "UnlinkedKeyFreeRows",
         "link": {
           "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
           "symbol": "removeUnlinked"
         },
-        "effects": []
+        "effects": ["network"]
       }
     ],
     "composites": [],
