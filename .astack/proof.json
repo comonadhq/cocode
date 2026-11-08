@@ -176,7 +176,7 @@
       },
       {
         "name": "Make the PGlite test kit use the Alchemy proxy",
-        "rejectedBecause": "That changes every relay test that uses the kit, and the proxy control already covers this criterion."
+        "rejectedBecause": "Alchemy exports proxyChain only through an internal path, so a proxied kit depends on Alchemy internals. The proxy control already covers this criterion."
       }
     ],
     "relation": [
