@@ -709,5 +709,12 @@
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     }
+  ],
+  "exemptions": [
+    {
+      "control": "sc-legacy-credential-backfill",
+      "kind": "shared",
+      "reason": "Belongs to the credential backfill matrix that ADR 0008 governs."
+    }
   ]
 }
