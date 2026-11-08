@@ -15,10 +15,11 @@ Postgres then gets text such as `or (not exists )`. It reads `exists` as a colum
 The relay tests use a plain Drizzle database on PGlite ([test kit](../../infra/relay/src/persistence/pgliteRelayDb.testkit.ts)), which renders nested queries correctly.
 So a unit test that passes does not show that the Worker sends the nested query.
 
-The defect occurred two times.
-`DeliveryAttempts.pruneExpired` had it first, and a code comment and a proxy test now guard that site.
-`McpClientSnapshots` had it from PR 48 until this decision.
+The defect reached the relay two times.
+`EnvironmentCredentials.revokeForEnvironmentPublicKey` built its `notExists()` subquery from the relay database until upstream #4692 changed it to `QueryBuilder`.
+`McpClientSnapshots` had the defect from PR 48 until this decision.
 Its prune failed on each 5-minute cron, 288 times each day, and each environment unlink failed and rolled back.
+`DeliveryAttempts.pruneExpired` never had the defect. It used `QueryBuilder`, a code comment and a proxy test from its first version.
 
 ### D1. A nested relay query is built with QueryBuilder
 
@@ -69,4 +70,4 @@ With the nested query built on the relay database, both cases send `(not exists 
 ## Consequences
 
 A new nested relay query needs `QueryBuilder` and a proxy control.
-The PGlite test kit still uses a plain database, so the proxy control is the only test that sees this defect class.
+The PGlite test kit still uses a plain database. So only the proxy controls in `DeliveryAttempts.test.ts` and `McpClientSnapshots.test.ts` see this defect class.
