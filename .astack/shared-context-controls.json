@@ -460,7 +460,8 @@
         "sc-routine-durable-result",
         "sc-routine-heartbeat-cancellation",
         "sc-claim-expiry-after-lock",
-        "sc-routine-enabled-claim"
+        "sc-routine-enabled-claim",
+        "sc-runner-rejected-batch-terminal"
       ]
     },
     {

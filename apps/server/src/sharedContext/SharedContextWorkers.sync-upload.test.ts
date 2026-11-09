@@ -622,79 +622,108 @@ it.effect(
   },
 );
 
+const claimingRelay = (receipts: ReadonlyArray<unknown>) => {
+  const state: {
+    unit: Store.CapturedUnit | undefined;
+    readonly claims: unknown[];
+    readonly published: PublicationEnvelope[];
+  } = { unit: undefined, claims: [], published: [] };
+  const layer = workerLayer((request) => {
+    if (request.path.endsWith("/binding"))
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 1,
+          headChangeId: "change-one",
+        }),
+      );
+    if (request.path.endsWith("/claims")) {
+      state.claims.push(request.body);
+      return Promise.resolve(
+        Response.json({
+          _tag: "claimed",
+          run: {
+            runId: "run-one",
+            purpose: "day-dream",
+            dueKey: "manual:1",
+            state: {
+              _tag: "claimed",
+              environmentId: request.environmentId,
+              claimEpoch: 1,
+              leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            },
+            inputCount: 1,
+            joinedRequests: 1,
+          },
+          claimEpoch: 1,
+          leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+          inputs: [{ sourceUnitId: "source-one" }],
+          contextRecords: [],
+        }),
+      );
+    }
+    if (request.path.endsWith("/renew"))
+      return Promise.resolve(
+        Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+      );
+    if (request.path.endsWith("/hydrate") && state.unit !== undefined)
+      return Promise.resolve(
+        Response.json({
+          epoch: 1,
+          revision: 1,
+          changeId: "change-one",
+          entities: [
+            {
+              changedAt: 1,
+              entity: {
+                _tag: "source",
+                manifest: state.unit.manifest,
+                maskedText: state.unit.body.text,
+              },
+            },
+          ],
+        }),
+      );
+    if (request.path.endsWith("/publications")) {
+      const receipt = receipts[state.published.length] ?? receipts.at(-1);
+      state.published.push(publication(request.body));
+      return Promise.resolve(Response.json(receipt));
+    }
+    return Promise.reject(new Error(`Unexpected routine endpoint ${request.path}`));
+  });
+  return { state, layer };
+};
+const accepted = { accountRevision: 2, replayed: false, items: [] };
+const processingRunner = (calls: { count: number }) =>
+  DistillRunner.DistillRunner.of({
+    status: modelReady,
+    distill: ({ inputs }) =>
+      Effect.sync(() => {
+        calls.count += 1;
+        return {
+          candidates: [],
+          outcomes: inputs.map((input) => ({
+            input: { sourceUnitId: input.manifest.sourceUnitId },
+            outcome: "processed" as const,
+          })),
+          failure: null,
+        };
+      }),
+  });
+
 it.effect(
   "runs day dream with this environment's text generation model once the routine is on [control:sc-routine-enabled-claim]",
   () => {
-    let unit: Store.CapturedUnit | undefined;
-    const claims: unknown[] = [];
-    const published: PublicationEnvelope[] = [];
-    const layer = workerLayer((request) => {
-      if (request.path.endsWith("/binding"))
-        return Promise.resolve(
-          Response.json({
-            accountId: "account-one",
-            environmentId: request.environmentId,
-            bindingId: "binding-one",
-            enabled: true,
-            epoch: 1,
-            head: 1,
-            headChangeId: "change-one",
-          }),
-        );
-      if (request.path.endsWith("/claims")) {
-        claims.push(request.body);
-        return Promise.resolve(
-          Response.json({
-            _tag: "claimed",
-            run: {
-              runId: "run-one",
-              purpose: "day-dream",
-              dueKey: "manual:1",
-              state: {
-                _tag: "claimed",
-                environmentId: request.environmentId,
-                claimEpoch: 1,
-                leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-              },
-              inputCount: 1,
-              joinedRequests: 1,
-            },
-            claimEpoch: 1,
-            leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-            inputs: [{ sourceUnitId: "source-one" }],
-            contextRecords: [],
-          }),
-        );
-      }
-      if (request.path.endsWith("/renew"))
-        return Promise.resolve(
-          Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
-        );
-      if (request.path.endsWith("/hydrate") && unit !== undefined)
-        return Promise.resolve(
-          Response.json({
-            epoch: 1,
-            revision: 1,
-            changeId: "change-one",
-            entities: [
-              {
-                changedAt: 1,
-                entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
-              },
-            ],
-          }),
-        );
-      if (request.path.endsWith("/publications")) {
-        published.push(publication(request.body));
-        return Promise.resolve(Response.json({ accountRevision: 2, replayed: false, items: [] }));
-      }
-      return Promise.reject(new Error(`Unexpected routine endpoint ${request.path}`));
-    });
+    const relay = claimingRelay([accepted]);
     return Effect.gen(function* () {
-      unit = yield* initializeRoutine;
+      relay.state.unit = yield* initializeRoutine;
       expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
-      expect(claims).toEqual([{ purpose: "day-dream" }]);
-      expect(published.map((envelope) => envelope.batch)).toEqual([
+      expect(relay.state.claims).toEqual([{ purpose: "day-dream" }]);
+      expect(relay.state.published.map((envelope) => envelope.batch)).toEqual([
         {
           _tag: "run-result",
           runId: "run-one",
@@ -704,19 +733,47 @@ it.effect(
         },
       ]);
     }).pipe(
-      Effect.provideService(DistillRunner.DistillRunner, {
-        status: modelReady,
-        distill: ({ inputs }) =>
-          Effect.succeed({
-            candidates: [],
-            outcomes: inputs.map((input) => ({
-              input: { sourceUnitId: input.manifest.sourceUnitId },
-              outcome: "processed" as const,
-            })),
-            failure: null,
-          }),
-      }),
-      Effect.provide(layer),
+      Effect.provideService(DistillRunner.DistillRunner, processingRunner({ count: 0 })),
+      Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
+  "fails a claim once when the relay rejects its whole batch, with no second model call [control:sc-runner-rejected-batch-terminal]",
+  () => {
+    const relay = claimingRelay([
+      {
+        accountRevision: 2,
+        replayed: false,
+        items: [{ index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } }],
+      },
+      accepted,
+    ]);
+    const calls = { count: 0 };
+    return Effect.gen(function* () {
+      relay.state.unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "failed", runId: "run-one" });
+      expect(calls.count).toBe(1);
+      expect(relay.state.published.map((envelope) => envelope.idempotencyKey)).toEqual([
+        "shared-run:run-one:1",
+        "shared-run:run-one:1:failed",
+      ]);
+      expect(relay.state.published[1]?.batch).toEqual({
+        _tag: "run-result",
+        runId: "run-one",
+        claimEpoch: 1,
+        candidates: [],
+        outcomes: [
+          { input: { sourceUnitId: "source-one" }, outcome: "failed", reason: "generation-failed" },
+        ],
+      });
+      expect(
+        yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")),
+      ).toBeNull();
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, processingRunner(calls)),
+      Effect.provide(relay.layer),
     );
   },
 );

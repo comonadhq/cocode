@@ -18,6 +18,7 @@ import {
   IdempotencyKey,
   type InputOutcome,
   PublicationEnvelope,
+  type PublicationReceipt,
   type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
@@ -70,6 +71,7 @@ export type UploadStep =
 
 export type RoutineStep =
   | { readonly kind: "published"; readonly runId: DayDreamRunId }
+  | { readonly kind: "failed"; readonly runId: DayDreamRunId }
   | { readonly kind: "fenced"; readonly runId: DayDreamRunId }
   | { readonly kind: "ineligible"; readonly reason: string }
   | { readonly kind: "idle" };
@@ -677,6 +679,29 @@ export const uploadOnce: Effect.Effect<
 );
 
 const encodeRoutineResult = Schema.encodeEffect(Schema.fromJsonString(PublicationEnvelope));
+const failedRun = (journal: RoutineStore.RoutineJournal, idempotencyKey: string) =>
+  ({
+    idempotencyKey: IdempotencyKey.make(idempotencyKey),
+    batch: {
+      _tag: "run-result",
+      runId: journal.runId,
+      claimEpoch: journal.claimEpoch,
+      candidates: [],
+      outcomes: journal.inputs.map((input) => ({
+        input,
+        outcome: "failed",
+        reason: "generation-failed",
+      })),
+    },
+  }) satisfies PublicationEnvelope;
+const rejectedBatch = (receipt: PublicationReceipt) => {
+  const reasons = receipt.items.flatMap((item) =>
+    item.result._tag === "rejected" ? [item.result.reason] : [],
+  );
+  if (reasons.some((reason) => reason === "stale-claim" || reason === "routine-disabled"))
+    return "fenced";
+  return reasons.includes("integrity-mismatch") ? "terminal" : null;
+};
 export const routineOnce: Effect.Effect<
   RoutineStep,
   SharedContextStoreError,
@@ -790,20 +815,8 @@ export const routineOnce: Effect.Effect<
         return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
       }
     }
-    const result: PublicationEnvelope = journal.result ?? {
-      idempotencyKey: IdempotencyKey.make(`shared-run:${journal.runId}:${journal.claimEpoch}`),
-      batch: {
-        _tag: "run-result",
-        runId: journal.runId,
-        claimEpoch: journal.claimEpoch,
-        candidates: [],
-        outcomes: journal.inputs.map((input) => ({
-          input,
-          outcome: "failed",
-          reason: "generation-failed",
-        })),
-      },
-    };
+    const result: PublicationEnvelope =
+      journal.result ?? failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}`);
     if (journal.result === null && !(yield* journalStore.complete({ ...journal, result })))
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
     const current = yield* journalStore.read(accountId);
@@ -826,15 +839,26 @@ export const routineOnce: Effect.Effect<
     );
     if (storedResult !== intendedResult)
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+    const held = (receipt: PublicationReceipt) =>
+      receipt.items.some((item) => item.result._tag === "held");
     const receipt = yield* relay.publish(result, stamp);
-    const held = receipt.items.some((item) => item.result._tag === "held");
-    if (held) return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+    if (held(receipt))
+      return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+    const rejection = rejectedBatch(receipt);
+    if (rejection === "terminal") {
+      const failed = yield* relay.publish(
+        failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}:failed`),
+        stamp,
+      );
+      if (held(failed))
+        return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+      yield* journalStore.clear(journal);
+      return rejectedBatch(failed) === "fenced"
+        ? ({ kind: "fenced", runId: journal.runId } satisfies RoutineStep)
+        : ({ kind: "failed", runId: journal.runId } satisfies RoutineStep);
+    }
     yield* journalStore.clear(journal);
-    return receipt.items.some(
-      (item) =>
-        item.result._tag === "rejected" &&
-        (item.result.reason === "stale-claim" || item.result.reason === "routine-disabled"),
-    )
+    return rejection === "fenced"
       ? ({ kind: "fenced", runId: journal.runId } satisfies RoutineStep)
       : ({ kind: "published", runId: journal.runId } satisfies RoutineStep);
   });
