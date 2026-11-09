@@ -39,6 +39,7 @@ describe("shared context routine policy", () => {
     ).toEqual({
       kind: "due",
       dueKey: "America/New_York:2026-03-08",
+      dueAtEpochMs: Date.parse("2026-03-08T07:30:00Z"),
     });
     expect(
       nightlyDue(spring, {
@@ -54,6 +55,7 @@ describe("shared context routine policy", () => {
     ).toEqual({
       kind: "due",
       dueKey: "America/New_York:2026-11-01",
+      dueAtEpochMs: Date.parse("2026-11-01T05:30:00Z"),
     });
     expect(
       nightlyDue(autumn, {
@@ -73,6 +75,7 @@ describe("shared context routine policy", () => {
     ).toEqual({
       kind: "due",
       dueKey: "Asia/Kathmandu:2026-11-05",
+      dueAtEpochMs: Date.parse("2026-11-04T18:30:00Z"),
     });
   });
 

@@ -1004,6 +1004,39 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect(
+  "[control:sc-overview-due-now] shows a due night with no claim, and drops it once an environment claims",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("due-now");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "00:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (waiting._tag !== "overview") throw new Error("Expected the account overview");
+      const day = waiting.overview.dueNow?.dueKey.slice("UTC:".length) ?? "missing";
+      expect(waiting.overview.dueNow).toEqual({
+        dueKey: `UTC:${day}`,
+        dueAt: `${day}T00:00:00.000Z`,
+      });
+      yield* f.ledger.claim(f.env, claimRequest);
+      const started = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (started._tag !== "overview") throw new Error("Expected the account overview");
+      expect({
+        dueNow: started.overview.dueNow,
+        runs: started.overview.runs.map((run) => run.dueKey),
+      }).toEqual({ dueNow: undefined, runs: [`UTC:${day}`] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
   const memory = (claim: string): Sc.ModelCandidate => ({
     _tag: "memory",

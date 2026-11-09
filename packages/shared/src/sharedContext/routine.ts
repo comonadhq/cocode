@@ -18,7 +18,7 @@ export const DAY_DREAM_BOUNDS = Object.freeze({
 });
 
 export type DueDecision =
-  | { readonly kind: "due"; readonly dueKey: string }
+  | { readonly kind: "due"; readonly dueKey: string; readonly dueAtEpochMs: number }
   | { readonly kind: "not-due"; readonly nextDueAtEpochMs: number }
   | { readonly kind: "unavailable"; readonly reason: "invalid-time" };
 
@@ -51,7 +51,7 @@ export const nightlyDue = (
   if (input.lastDueKey !== dueKey) {
     const dueAt = DateTime.toEpochMillis(today.value);
     return input.nowEpochMs >= dueAt
-      ? { kind: "due", dueKey }
+      ? { kind: "due", dueKey, dueAtEpochMs: dueAt }
       : { kind: "not-due", nextDueAtEpochMs: dueAt };
   }
   const tomorrow = atLocalTime(parts.day + 1);

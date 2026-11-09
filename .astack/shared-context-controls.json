@@ -451,7 +451,8 @@
         "sc-publication-user-correction",
         "sc-claim-postgres-fence",
         "sc-routine-durable-result",
-        "sc-pending-reason-current"
+        "sc-pending-reason-current",
+        "sc-overview-due-now"
       ]
     },
     {

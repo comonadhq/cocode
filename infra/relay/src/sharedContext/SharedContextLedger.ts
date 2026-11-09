@@ -317,6 +317,16 @@ const make = Effect.gen(function* () {
   const clockRows = Schema.decodeUnknownEffect(
     Schema.Tuple([Schema.Struct({ now: Schema.String })]),
   );
+  const readClock = (operation: string) =>
+    db.$client
+      .unsafe(
+        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
+      )
+      .pipe(
+        Effect.flatMap(clockRows),
+        Effect.map(([row]) => row.now),
+        Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
+      );
 
   const withAccountWrite: WithAccountWrite = (input, body) =>
     transactions
@@ -378,27 +388,14 @@ const make = Effect.gen(function* () {
                 new SharedContextLedgerPersistenceError({ operation: "next-revision", cause }),
             ),
           );
-          const lockedClock = yield* db.$client
-            .unsafe(
-              `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
-            )
-            .pipe(
-              Effect.flatMap(clockRows),
-              Effect.mapError(
-                (cause) =>
-                  new SharedContextLedgerPersistenceError({
-                    operation: "read-locked-clock",
-                    cause,
-                  }),
-              ),
-            );
+          const lockedNow = yield* readClock("read-locked-clock");
           const changed = new Map<string, EntityRef>();
           let skipCommit = false;
           const result = yield* body({
             accountId: input.accountId,
             epoch: head.epoch,
             revision,
-            relayNowIso: lockedClock[0].now,
+            relayNowIso: lockedNow,
             changed: (ref) =>
               Effect.sync(() => {
                 changed.set(stableStringify(ref), ref);
@@ -437,7 +434,7 @@ const make = Effect.gen(function* () {
             );
           yield* db
             .update(Tables.relayScAccountHeads)
-            .set({ revision, headChangeId: changeId, updatedAt: lockedClock[0].now })
+            .set({ revision, headChangeId: changeId, updatedAt: lockedNow })
             .where(eq(Tables.relayScAccountHeads.accountId, input.accountId))
             .pipe(
               Effect.mapError(
@@ -4567,11 +4564,27 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "parse-deletions", cause }),
         ),
       );
-      const runs = yield* Effect.forEach(yield* runsFor(actor.accountId), (row) =>
+      const runRows = yield* runsFor(actor.accountId);
+      const runs = yield* Effect.forEach(runRows, (row) =>
         runView(actor.accountId, row).pipe(
           Effect.map((run) => withCurrentPendingReason(run, controls)),
         ),
       );
+      const due = controls.routine.enabled
+        ? Routine.nightlyDue(controls.routine.schedule, {
+            nowEpochMs: Date.parse(yield* readClock("read-overview-clock")),
+            lastDueKey: storedControls.lastNightlyDueKey,
+          })
+        : null;
+      const dueNow =
+        due?.kind === "due" && !runRows.some((row) => row.dueKey === due.dueKey)
+          ? {
+              dueNow: {
+                dueKey: due.dueKey,
+                dueAt: DateTime.formatIso(DateTime.makeUnsafe(due.dueAtEpochMs)),
+              },
+            }
+          : {};
       const environmentRows = yield* db
         .select()
         .from(Legacy.relayEnvironmentLinks)
@@ -4632,6 +4645,7 @@ const make = Effect.gen(function* () {
         links,
         environments,
         runs,
+        ...dueNow,
         deletions,
         suppressions,
         pendingRequests,
