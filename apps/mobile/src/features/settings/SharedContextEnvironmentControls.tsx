@@ -22,6 +22,9 @@ import { SettingsSection } from "./components/SettingsSection";
 
 const TEXT = SharedContextPage.LABELS.importReview;
 
+const rangeName = (label: string, path: string, range: number, ranges: number) =>
+  ranges > 1 ? `${label}, range ${range}: ${path}` : `${label}: ${path}`;
+
 export function SharedContextImportReview({
   session,
   root,
@@ -244,6 +247,7 @@ export function SharedContextImportReview({
                 />
                 <Button
                   label={TEXT.readText}
+                  accessibilityLabel={`${TEXT.readText}: ${entry.artifact.relativePath}`}
                   disabled={busy || !canRead}
                   onPress={() =>
                     setContent({
@@ -298,7 +302,12 @@ export function SharedContextImportReview({
                     >
                       <AppText textRole="footnote">{TEXT.firstItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel={TEXT.firstItem}
+                        accessibilityLabel={rangeName(
+                          TEXT.firstItem,
+                          entry.artifact.relativePath,
+                          (rangePages[entry.artifact.artifactKey] ?? 0) * 8 + index + 1,
+                          selected[entry.artifact.artifactKey]?.length ?? 0,
+                        )}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.first) ? String(item.first) : ""}
                         editable={!busy}
@@ -313,7 +322,12 @@ export function SharedContextImportReview({
                       />
                       <AppText textRole="footnote">{TEXT.lastItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel={TEXT.lastItem}
+                        accessibilityLabel={rangeName(
+                          TEXT.lastItem,
+                          entry.artifact.relativePath,
+                          (rangePages[entry.artifact.artifactKey] ?? 0) * 8 + index + 1,
+                          selected[entry.artifact.artifactKey]?.length ?? 0,
+                        )}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.last) ? String(item.last) : ""}
                         editable={!busy}
@@ -332,6 +346,7 @@ export function SharedContextImportReview({
                   <View className="flex-row flex-wrap gap-2">
                     <Button
                       label={TEXT.previousRanges}
+                      accessibilityLabel={`${TEXT.previousRanges}: ${entry.artifact.relativePath}`}
                       disabled={busy || (rangePages[entry.artifact.artifactKey] ?? 0) === 0}
                       onPress={() =>
                         setRangePages((current) => ({
@@ -343,6 +358,7 @@ export function SharedContextImportReview({
                     />
                     <Button
                       label={TEXT.nextRanges}
+                      accessibilityLabel={`${TEXT.nextRanges}: ${entry.artifact.relativePath}`}
                       disabled={
                         busy ||
                         ((rangePages[entry.artifact.artifactKey] ?? 0) + 1) * 8 >=
