@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import { flow } from "effect/Function";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
@@ -11,7 +13,11 @@ import * as Stream from "effect/Stream";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { OrchestrationV2DomainEventJson, ProviderDriverKind } from "@cocode/contracts";
+import {
+  type EnvironmentId,
+  OrchestrationV2DomainEventJson,
+  ProviderDriverKind,
+} from "@cocode/contracts";
 import {
   BindingId,
   SourceUnitManifest,
@@ -33,6 +39,7 @@ import type {
   SnapshotRequest,
   SnapshotPage,
   BindingView,
+  DayDreamRun,
 } from "@cocode/contracts/sharedContext";
 import {
   entityKey,
@@ -81,6 +88,47 @@ class ReconciliationGate extends Context.Service<ReconciliationGate, Semaphore.S
 ) {}
 
 export const layerReconciliation = Layer.effect(ReconciliationGate, Semaphore.make(1));
+
+interface LearnedDue {
+  readonly nextDueAtMs: number;
+  readonly routineChangedAt: AccountRevision;
+}
+
+class DueClaims extends Context.Service<DueClaims, Ref.Ref<ReadonlyMap<AccountId, LearnedDue>>>()(
+  "cocode/sharedContext/SharedContextWorkers/DueClaims",
+) {}
+
+export const layerDueClaims = Layer.effect(
+  DueClaims,
+  Ref.make<ReadonlyMap<AccountId, LearnedDue>>(new Map()),
+);
+
+const claimMayBeDue = (input: {
+  readonly runs: ReadonlyArray<DayDreamRun>;
+  readonly environmentId: EnvironmentId;
+  readonly nowMs: number;
+  readonly nextDueAtMs: number | null;
+}): boolean =>
+  input.nextDueAtMs === null ||
+  input.nowMs >= input.nextDueAtMs ||
+  input.runs.some((run) => {
+    switch (run.state._tag) {
+      case "pending":
+        return true;
+      case "claimed":
+        return (
+          run.state.environmentId === input.environmentId ||
+          Date.parse(run.state.leaseExpiresAt) <= input.nowMs
+        );
+      case "published":
+      case "cancelled":
+        return false;
+      default: {
+        const unhandled: never = run.state;
+        return unhandled;
+      }
+    }
+  });
 
 export const captureOnce: Effect.Effect<
   CaptureStep,
@@ -710,11 +758,13 @@ export const routineOnce: Effect.Effect<
   | DistillRunner.DistillRunner
   | RoutineStore.SharedContextRoutineStore
   | ReconciliationGate
+  | DueClaims
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
   const runner = yield* DistillRunner.DistillRunner;
   const journalStore = yield* RoutineStore.SharedContextRoutineStore;
+  const dueClaims = yield* DueClaims;
   const partition = (yield* store.readPartitions).find((item) => item.kind === "active");
   if (partition === undefined || partition.kind !== "active" || partition.mode !== "current")
     return { kind: "idle" } satisfies RoutineStep;
@@ -737,11 +787,28 @@ export const routineOnce: Effect.Effect<
       const controls = yield* journalStore.controls(accountId);
       if (controls === null || !controls.routine.enabled)
         return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
+      const routineChangedAt = controls.routine.changedAt;
+      const learned = (yield* Ref.get(dueClaims)).get(accountId);
+      if (
+        !claimMayBeDue({
+          runs: yield* journalStore.runs(accountId),
+          environmentId: binding.environmentId,
+          nowMs: yield* Clock.currentTimeMillis,
+          nextDueAtMs: learned?.routineChangedAt === routineChangedAt ? learned.nextDueAtMs : null,
+        })
+      )
+        return { kind: "idle" } satisfies RoutineStep;
       if ((yield* runner.status)._tag !== "ready")
         return { kind: "ineligible", reason: "no-model" } satisfies RoutineStep;
       const claim = yield* relay.claim({ purpose: "day-dream" }, stamp);
       if (claim._tag === "ineligible")
         return { kind: "ineligible", reason: claim.reason } satisfies RoutineStep;
+      if (claim._tag === "nothing-due" && claim.nextDueAt !== undefined) {
+        const nextDueAtMs = Date.parse(claim.nextDueAt);
+        yield* Ref.update(dueClaims, (current) =>
+          new Map(current).set(accountId, { nextDueAtMs, routineChangedAt }),
+        );
+      }
       if (claim._tag !== "claimed") return { kind: "idle" } satisfies RoutineStep;
       journal = {
         accountId,

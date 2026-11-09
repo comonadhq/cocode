@@ -114,6 +114,7 @@ const workerLayer = (
     Client.layer,
     RoutineStore.layer,
     Workers.layerReconciliation,
+    Workers.layerDueClaims,
   ).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
@@ -774,6 +775,95 @@ it.effect(
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, processingRunner(calls)),
       Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
+  "asks the relay for a claim again only when a run is waiting, the routine changed, or the next run is due [control:sc-routine-claim-gating]",
+  () => {
+    const claims: unknown[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return Promise.resolve(
+          Response.json({ _tag: "nothing-due", nextDueAt: "2099-01-01T02:00:00.000Z" }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected gating endpoint ${request.path}`));
+    });
+    const sync = (changedAt: number, entity: unknown, key: Parameters<typeof entityKey>[0]) =>
+      Effect.gen(function* () {
+        const store = yield* Store.SharedContextStore;
+        yield* store.applySyncPage({
+          accountId: accountId("account-one"),
+          bindingId: bindingId("binding-one"),
+          through: {
+            epoch: epoch(1),
+            revision: revision(changedAt),
+            changeId: changeId(`change-${changedAt}`),
+          },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            { key: entityKey(key), changedAt: revision(changedAt), entity: hydrated(entity) },
+          ],
+        });
+      });
+    return Effect.gen(function* () {
+      yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(1);
+      yield* sync(
+        2,
+        {
+          _tag: "controls",
+          controls: {
+            ...controls.controls,
+            routine: { ...controls.controls.routine, enabled: true, changedAt: 2 },
+          },
+        },
+        { _tag: "controls" },
+      );
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(2);
+      yield* sync(
+        3,
+        {
+          _tag: "run",
+          run: {
+            runId: "run-waiting",
+            purpose: "day-dream",
+            dueKey: "manual:3",
+            state: { _tag: "pending", reason: "no-eligible-environment" },
+            inputCount: 1,
+            joinedRequests: 1,
+          },
+        },
+        { _tag: "run", runId: DayDreamRunId.make("run-waiting") },
+      );
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(3);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: () => Effect.die("Nothing is due, so nothing generates"),
+      }),
+      Effect.provide(layer),
     );
   },
 );
