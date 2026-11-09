@@ -2139,6 +2139,9 @@ it.effect(
       });
       const first = yield* propose(0, null, "Original accepted work");
       yield* propose(3, null, "Sibling work on the same baseline");
+      const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (waiting._tag !== "overview") throw new Error("Expected the account overview");
+      expect([waiting.overview.reviewItems, waiting.overview.planProposals]).toEqual([0, 2]);
       yield* f.ledger.control(
         f.actor,
         control({

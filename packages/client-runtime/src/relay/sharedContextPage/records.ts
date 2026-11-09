@@ -140,6 +140,7 @@ export function buildRecords(
   names: Names,
 ): Records {
   const kinds: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
+  const waiting = data.overview.reviewItems + (data.overview.planProposals ?? 0);
   const rows = data.records
     .filter((record) => kinds.includes(record.body._tag))
     .map((record) => recordRow(record, data, names));
@@ -147,7 +148,11 @@ export function buildRecords(
     title: SECTION_TITLES.records,
     filterName: `${SECTION_TITLES.records} filter`,
     filter,
-    filters: FILTER_KEYS.map((value) => ({ value, label: RECORD_FILTERS[value].label })),
+    filters: FILTER_KEYS.map((value) => ({
+      value,
+      label: RECORD_FILTERS[value].label,
+      count: value === "review" && waiting > 0 ? waiting : null,
+    })),
     rows,
     empty:
       rows.length > 0 ? null : after === null ? RECORD_EMPTY[filter] : "No records on this page.",

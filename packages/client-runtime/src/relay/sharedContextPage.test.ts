@@ -692,6 +692,23 @@ describe("shared context page model", () => {
     expect(
       Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),
     ).toEqual(["memory-a"]);
+    const waiting = (reviewItems: number, planProposals: number) => {
+      const built = Page.buildPage(
+        account({ reviewItems, planProposals }),
+        context(),
+        "memories",
+        firstPages,
+      );
+      return [
+        built.attention.review?.label ?? built.attention.empty,
+        built.records.filters.find((filter) => filter.value === "review")?.count,
+      ];
+    };
+    expect([waiting(1, 2), waiting(0, 1), waiting(0, 0)]).toEqual([
+      ["1 suggestion and 2 plan proposals to review", 3],
+      ["1 plan proposal to review", 1],
+      ["No requests from agents or day dream. You decide each request.", null],
+    ]);
   });
 
   it("[control:sc-daydream-any-project] SCP-DAYDREAM-1 checks any project on each environment and names every skipped environment", () => {

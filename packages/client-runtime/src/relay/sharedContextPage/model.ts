@@ -171,7 +171,11 @@ export interface Records {
   readonly title: string;
   readonly filterName: string;
   readonly filter: RecordFilter;
-  readonly filters: ReadonlyArray<{ readonly value: RecordFilter; readonly label: string }>;
+  readonly filters: ReadonlyArray<{
+    readonly value: RecordFilter;
+    readonly label: string;
+    readonly count: number | null;
+  }>;
   readonly rows: ReadonlyArray<RecordRow>;
   readonly empty: string | null;
   readonly addMemory: PanelAction;

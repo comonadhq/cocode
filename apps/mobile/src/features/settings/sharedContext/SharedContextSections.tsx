@@ -173,7 +173,10 @@ export function RecordsSection({
       <View className="px-4 py-3">
         <SegmentedControl
           variant="card"
-          options={records.filters}
+          options={records.filters.map((filter) => ({
+            value: filter.value,
+            label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
+          }))}
           selected={selected}
           onSelect={onFilter}
         />

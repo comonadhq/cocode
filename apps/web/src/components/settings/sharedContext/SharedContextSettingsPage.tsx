@@ -272,7 +272,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <RecordsSection
         records={page.records}
         selected={selected}
-        reviewCount={data.overview.reviewItems}
         loading={refreshingTitle}
         onFilter={showRecords}
         cursor={{

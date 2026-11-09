@@ -785,6 +785,7 @@ export const AccountOverview = Schema.Struct({
   suppressions: Schema.Array(Suppression),
   pendingRequests: Schema.Array(ControlRequest),
   reviewItems: NonNegativeInt,
+  planProposals: Schema.optionalKey(NonNegativeInt),
   usage: UsageView,
 });
 export type AccountOverview = typeof AccountOverview.Type;

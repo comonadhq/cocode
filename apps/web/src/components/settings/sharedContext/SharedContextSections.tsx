@@ -451,7 +451,6 @@ function RecordRowView({
 export function RecordsSection({
   records,
   selected,
-  reviewCount,
   loading,
   onFilter,
   cursor,
@@ -459,7 +458,6 @@ export function RecordsSection({
 }: Controls & {
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
-  readonly reviewCount: number;
   readonly loading: string;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly cursor: PageCursor<RecordId>;
@@ -490,11 +488,11 @@ export function RecordsSection({
           {records.filters.map((filter) => (
             <Toggle key={filter.value} value={filter.value}>
               {filter.label}
-              {filter.value === "review" && reviewCount > 0 ? (
+              {filter.count === null ? null : (
                 <Badge size="sm" variant="info">
-                  {reviewCount}
+                  {filter.count}
                 </Badge>
-              ) : null}
+              )}
             </Toggle>
           ))}
         </ToggleGroup>

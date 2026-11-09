@@ -185,15 +185,18 @@ export function buildAttention(
   const requests = data.overview.pendingRequests
     .filter((request) => request.state === "pending")
     .map((request) => requestRow(request, data, context, names));
-  const count = data.overview.reviewItems;
-  const review: Attention["review"] =
-    count === 0
+  const waiting = [
+    data.overview.reviewItems === 0
       ? null
-      : {
-          label: `${plural(count, "suggestion", "suggestions")} to review`,
-          action: "Review",
-          filter: "review",
-        };
+      : plural(data.overview.reviewItems, "suggestion", "suggestions"),
+    (data.overview.planProposals ?? 0) === 0
+      ? null
+      : plural(data.overview.planProposals ?? 0, "plan proposal", "plan proposals"),
+  ].filter((part) => part !== null);
+  const review: Attention["review"] =
+    waiting.length === 0
+      ? null
+      : { label: `${waiting.join(" and ")} to review`, action: "Review", filter: "review" };
   return {
     title: SECTION_TITLES.attention,
     requests,

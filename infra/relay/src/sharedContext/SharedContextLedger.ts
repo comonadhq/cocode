@@ -4712,6 +4712,9 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const activeRecords = (yield* allRecords(actor.accountId)).filter(
+        (item) => item.state === "active",
+      );
       const overview = yield* decodeScAccountOverview({
         accountId: actor.accountId,
         revision: head.revision,
@@ -4726,9 +4729,9 @@ const make = Effect.gen(function* () {
         deletions,
         suppressions,
         pendingRequests,
-        reviewItems: (yield* allRecords(actor.accountId)).filter(
-          (item) => item.state === "active" && item.record.body._tag === "review-item",
-        ).length,
+        reviewItems: activeRecords.filter((item) => item.record.body._tag === "review-item").length,
+        planProposals: activeRecords.filter((item) => item.record.body._tag === "plan-proposal")
+          .length,
         usage: {
           storedBytes: measured.storedBytes + measured.stagedBytes,
           limitBytes: measured.limitBytes,
