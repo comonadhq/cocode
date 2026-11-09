@@ -366,7 +366,7 @@ function describeCommand(
         ? `Enable day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
         : `Disable day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
     case "request-run-now":
-      return "Run day dream now. It joins or waits for an eligible shared run.";
+      return "Run day dream now. If a run is already open, this request joins it.";
     case "set-exposure":
       return command.enabled
         ? `Turn sharing on for ${names.destination(command.target)}. It can then receive eligible shared context from your account archive.`

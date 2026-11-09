@@ -7,6 +7,7 @@ import {
   type ControlRequest,
   type DeletionScope,
   type ExposureTarget,
+  type InputOutcome,
   type ProviderRootGrant,
   type ProjectLink,
   type RecordRef,
@@ -14,6 +15,7 @@ import {
   type RunState,
   type SharedProjectId,
   type SharedRecord,
+  type SourceClass,
   type WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import * as Result from "effect/Result";
@@ -164,7 +166,7 @@ export function receiptMessage(receipt: ControlReceipt): string {
     case "deletion-accepted":
       return "Deletion accepted. Cleanup status appears below.";
     case "run-joined":
-      return "Day dream joined the shared run. Its state appears below.";
+      return "Day dream run requested. Its state appears under Day dream.";
     case "rejected": {
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",
@@ -281,12 +283,51 @@ export function workScopePage(
   });
 }
 
+const OUTCOMES = {
+  processed: "Processed",
+  failed: "Failed",
+  ineligible: "Skipped",
+  cancelled: "Cancelled",
+} satisfies Record<InputOutcome["outcome"], string>;
+
+const OUTCOME_REASONS = {
+  "generation-failed": "the model call failed",
+  deleted: "its history was deleted",
+  suppressed: "it was forgotten",
+  disabled: "day dream was turned off",
+  "link-revoked": "its project was unlinked",
+  "stale-revision": "it changed or was already in this run",
+  unavailable: "it was not available",
+  budget: "the run reached its size limit",
+  "runtime-origin": "it is guidance from CoCode itself",
+  "echo-origin": "it repeats shared context",
+  "invalid-output": "the model output was not valid",
+  timeout: "the model took too long",
+  "output-too-large": "the model output was too large",
+} satisfies Record<NonNullable<InputOutcome["reason"]>, string>;
+
+const SOURCE_CLASSES = {
+  "owner-input": "Your message",
+  guest: "A guest message",
+  "agent-sender": "A message from another agent",
+  "scheduled-task": "A scheduled task prompt",
+  webhook: "A webhook message",
+  "provider-subagent": "A subagent message",
+  "agent-output": "Agent output",
+  "repository-observation": "A repository file",
+  "fetched-external": "Fetched web content",
+  "imported-artifact": "An imported file",
+  "runtime-guidance": "Guidance from CoCode",
+  echo: "A copy of shared context",
+  unknown: "Unknown source",
+} satisfies Record<SourceClass, string>;
+
 export const runState = (state: RunState): string => {
   switch (state._tag) {
     case "pending":
       return {
         "routine-disabled": "Waiting: day dream is off",
-        "no-eligible-environment": "Waiting for an eligible environment",
+        "no-eligible-environment": "Waiting for an online environment with a ready model",
         "recovery-hold": "Waiting for account recovery checks",
       }[state.reason];
     case "claimed":
@@ -473,7 +514,7 @@ function accountPreview(
     case "source":
       return {
         title: "Source evidence",
-        text: `${result.source.manifest.sourceClass}\n${result.source.maskedText}`,
+        text: `${SOURCE_CLASSES[result.source.manifest.sourceClass]}\n${result.source.maskedText}`,
         confirm: null,
       };
     case "record": {
@@ -495,7 +536,7 @@ function accountPreview(
     case "run":
       return {
         title: "Day dream input outcomes",
-        text: `${runState(result.run.state)}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${outcome.outcome}${outcome.reason ? ` · ${outcome.reason.replaceAll("-", " ")}` : ""}`).join("\n")}`,
+        text: `${runState(result.run.state)}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
         confirm: null,
       };
     case "not-found":

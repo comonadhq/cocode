@@ -411,7 +411,7 @@ export function buildDayDream(
       ? control(
           "Run now",
           { _tag: "request-run-now", purpose: "day-dream" },
-          "Run day dream now? It joins or waits for an eligible shared run.",
+          "Run day dream now? If a run is already open, this request joins it.",
         )
       : null,
     runs: overview.runs.map((run) => {
@@ -420,7 +420,10 @@ export function buildDayDream(
         key: run.runId,
         title,
         status: runStatus(run, names, overview.readAt),
-        detail: `${runInputs(run)} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
+        detail:
+          run.joinedRequests === 0
+            ? runInputs(run)
+            : `${runInputs(run)} · ${plural(run.joinedRequests, "Run now request joined", "Run now requests joined")}`,
         outcomes: named(`Input outcomes: ${title}`, {
           kind: "query",
           label: "Input outcomes",
