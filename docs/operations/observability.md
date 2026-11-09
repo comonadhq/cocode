@@ -156,7 +156,7 @@ You do not need any extra env vars. Just run the app normally and inspect `serve
 Examples:
 
 ```bash
-npx @comonad/cocode
+cocode
 ```
 
 ```bash
@@ -191,7 +191,7 @@ Default Grafana login:
 
 For endpoint settings and startup precedence, see the
 [diagnostics guide](../user/diagnostics.md#export-diagnostics-to-your-own-receiver).
-In a worktree, use `vp run dev` instead of `npx @comonad/cocode` to keep state isolated.
+In a worktree, use `vp run dev` instead of `cocode` to keep state isolated.
 
 ```bash
 export COCODE_OTLP_TRACES_URL=http://localhost:4318/v1/traces
@@ -212,7 +212,7 @@ export COCODE_TRACE_TIMING_ENABLED=true
 CLI:
 
 ```bash
-npx @comonad/cocode
+cocode
 ```
 
 Monorepo web/server dev:

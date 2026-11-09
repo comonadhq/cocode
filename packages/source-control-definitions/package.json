@@ -15,6 +15,7 @@
     "@cocode/source-control-azure-devops": "workspace:*",
     "@cocode/source-control-bitbucket": "workspace:*",
     "@cocode/source-control-core": "workspace:*",
+    "@cocode/source-control-cursor-origin": "workspace:*",
     "@cocode/source-control-forgejo": "workspace:*",
     "@cocode/source-control-gitcafe": "workspace:*",
     "@cocode/source-control-github": "workspace:*",

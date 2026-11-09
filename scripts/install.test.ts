@@ -119,3 +119,132 @@ it.effect("keeps a relative home literal when the current directory ends with a 
     assert.equal(installedExit, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+/** Runs an installer for a version that is already unpacked, so only the cocode command step runs. */
+const installOver = Effect.fn("test.installOver")(function* (input: {
+  readonly root: string;
+  readonly home: string;
+  readonly binDir: string;
+  readonly env?: Record<string, string>;
+  readonly cwd?: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const target = path.join(input.home, "runtime", "versions", "1.2.3");
+  yield* fs.makeDirectory(target, { recursive: true });
+  yield* fs.writeFileString(path.join(target, ".install-complete"), "1.2.3\n");
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make("sh", [path.join(import.meta.dirname, "install.sh")], {
+      ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: input.root,
+        COCODE_ACCESS_TOKEN: "tok",
+        COCODE_RELEASES_URL: "http://127.0.0.1:1",
+        COCODE_VERSION: "1.2.3",
+        COCODE_HOME: input.home,
+        COCODE_INSTALL_BIN_DIR: input.binDir,
+        ...input.env,
+      },
+      extendEnv: false,
+    }),
+  );
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [collect(child.stdout), collect(child.stderr), child.exitCode.pipe(Effect.map(Number))],
+    { concurrency: "unbounded" },
+  );
+  return { exitCode, output: `${stdout}${stderr}`, target };
+}, Effect.scoped);
+
+it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "replaces only this home's own links and prints a PATH command",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const home = path.join(root, "home");
+      const binDir = path.join(root, "bin");
+      const link = path.join(binDir, "cocode");
+      yield* fs.makeDirectory(binDir, { recursive: true });
+
+      yield* fs.writeFileString(link, "#!/bin/sh\necho mine\n");
+      const foreign = yield* installOver({ root, home, binDir });
+      assert.notEqual(foreign.exitCode, 0);
+      assert.include(foreign.output, `another cocode is already at ${link}`);
+      assert.equal(yield* fs.readFileString(link), "#!/bin/sh\necho mine\n");
+      // Not even from inside the versions folder, where `.` would resolve into it.
+      const fromVersions = yield* installOver({ root, home, binDir, cwd: foreign.target });
+      assert.notEqual(fromVersions.exitCode, 0);
+      assert.equal(yield* fs.readFileString(link), "#!/bin/sh\necho mine\n");
+
+      // A link that only looks like it points into versions (join() would normalize the ..).
+      yield* fs.remove(link);
+      yield* fs.makeDirectory(path.join(home, "other"), { recursive: true });
+      yield* fs.writeFileString(path.join(home, "other/cocode"), "#!/bin/sh\n");
+      yield* fs.symlink(`${home}/runtime/versions/../../other/cocode`, link);
+      const climbing = yield* installOver({ root, home, binDir });
+      assert.notEqual(climbing.exitCode, 0);
+      assert.equal(yield* fs.readLink(link), `${home}/runtime/versions/../../other/cocode`);
+
+      // Only `<version>/cocode` counts, not another program inside a version.
+      yield* fs.remove(link);
+      yield* fs.symlink(path.join(home, "runtime/versions/1.0.0/helper"), link);
+      const sibling = yield* installOver({ root, home, binDir });
+      assert.notEqual(sibling.exitCode, 0);
+      assert.equal(yield* fs.readLink(link), path.join(home, "runtime/versions/1.0.0/helper"));
+
+      // An upgrade over an older version's link, written through a symlinked CoCode home.
+      yield* fs.remove(link);
+      yield* fs.symlink(path.join(home, "runtime/versions/1.0.0/cocode"), link);
+      yield* fs.symlink(home, path.join(root, "alias"));
+      const upgrade = yield* installOver({
+        root,
+        home: path.join(root, "alias"),
+        binDir,
+        env: { SHELL: "/bin/zsh" },
+      });
+      assert.equal(upgrade.exitCode, 0, upgrade.output);
+      assert.equal(
+        yield* fs.readLink(link),
+        path.join(root, "alias/runtime/versions/1.2.3/cocode"),
+      );
+      assert.include(
+        upgrade.output,
+        `printf '\\n%s\\n' 'export PATH="$PATH:$HOME/bin"' >> ~/.zshrc`,
+      );
+
+      // Containers and CI often have no SHELL; `set -u` must not stop the installer there.
+      const noShell = yield* installOver({ root, home, binDir });
+      assert.equal(noShell.exitCode, 0, noShell.output);
+      assert.include(noShell.output, `Add ${binDir} to your PATH`);
+
+      // Its folder on PATH with a trailing slash is still this cocode, not another one.
+      const slashed = yield* installOver({
+        root,
+        home,
+        binDir,
+        env: { PATH: `${binDir}/:/usr/bin:/bin` },
+      });
+      assert.equal(slashed.exitCode, 0, slashed.output);
+      assert.include(slashed.output, "Run cocode up to connect this computer");
+
+      // A relative folder is made absolute, so the PATH command never follows the working directory.
+      const relative = yield* installOver({
+        root,
+        home,
+        binDir: "bin",
+        cwd: root,
+        env: { SHELL: "/bin/zsh" },
+      });
+      assert.equal(relative.exitCode, 0, relative.output);
+      assert.include(relative.output, `'export PATH="$PATH:$HOME/bin"'`);
+
+      yield* fs.remove(link);
+      yield* fs.symlink(path.join(home, "bin/cocode"), link);
+      const overDesktop = yield* installOver({ root, home: `${home}//`, binDir: `${binDir}/` });
+      assert.equal(overDesktop.exitCode, 0, overDesktop.output);
+      assert.equal(yield* fs.readLink(link), path.join(home, "runtime/versions/1.2.3/cocode"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

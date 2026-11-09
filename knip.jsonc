@@ -62,6 +62,7 @@
         "@effect/platform-node-shared",
         "@cocode/web",
         "@napi-rs/keyring",
+        "ffi-rs",
         "transcribe-cpp",
       ],
     },

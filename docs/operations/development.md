@@ -235,7 +235,8 @@ options.
 ### Prepared server bytecode
 
 Native desktop artifact builds generate server bytecode with the packaged Electron executable,
-after ASAR creation and before signing. Cross-platform and cross-architecture builds skip this
+after ASAR creation and before signing. Generation imports the CLI and server module declarations
+without launching server services. Cross-platform and cross-architecture builds skip this
 step explicitly. CLI, SEA and WSL runtimes keep their existing behavior; only desktop backend
 imports covered by generation receive prepared bytecode. Worker-only modules compile normally.
 
@@ -248,7 +249,7 @@ prepared bytecode. No cache bytes are copied during startup. AppImage backends d
 on normal exit because each mount changes module paths.
 
 The key calculation follows Node's internal portable ESM format. Generation checks that the
-packaged engine produced the expected CLI entry and fails the build if that format changes.
+packaged engine produced the expected CLI and server entries and fails the build if that format changes.
 The manifest also checks Electron, Node, OS, architecture and V8's flags-sensitive version tag.
 Missing or rejected entries compile from the shipped JavaScript. Prepared backends skip the
 explicit startup flush; Node can persist missing entries on normal exit. The writable fallback

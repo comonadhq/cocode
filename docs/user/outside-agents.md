@@ -20,9 +20,11 @@ for example:
 https://<environment-address>/mcp
 ```
 
-The URL at the top uses the route this device is connected over, so an agent on
-the same device can reach it. For an agent that runs elsewhere, use the address
-of a route that it can reach. **Copy MCP URL** in a saved environment's menu in
+When CoCode Connect serves the environment, the URL at the top is its CoCode
+Connect address, which agents can reach from anywhere. Otherwise it uses the
+route this device is connected over, so an agent on the same device can reach
+it. For an agent that runs elsewhere, use the address of a route that it can
+reach. **Copy MCP URL** in a saved environment's menu in
 **Settings → Environments** gives the same URL as the top of the page.
 
 - **An agent on your own computers** can use `localhost` on the host, CoCode
