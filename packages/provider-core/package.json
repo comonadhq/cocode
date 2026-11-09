@@ -190,10 +190,6 @@
     "./server/SourceCapture": {
       "types": "./src/server/SourceCapture.ts",
       "import": "./src/server/SourceCapture.ts"
-    },
-    "./server/distill": {
-      "types": "./src/server/distill.ts",
-      "import": "./src/server/distill.ts"
     }
   },
   "scripts": {

@@ -9,6 +9,7 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { OrchestrationV2DomainEventJson, ProviderDriverKind } from "@cocode/contracts";
 import {
@@ -709,16 +710,11 @@ export const routineOnce: Effect.Effect<
       return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
     if (journal === null) {
       const controls = yield* journalStore.controls(accountId);
-      if (controls === null || !controls.routine.enabled || controls.routine.profile === null)
+      if (controls === null || !controls.routine.enabled)
         return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
-      const profile = controls.routine.profile;
-      const inspected = yield* runner.offerFor(profile);
-      if (inspected.offer === null)
-        return {
-          kind: "ineligible",
-          reason: inspected.unavailable ?? "unqualified-profile",
-        } satisfies RoutineStep;
-      const claim = yield* relay.claim({ purpose: "day-dream", offer: inspected.offer }, stamp);
+      if ((yield* runner.status)._tag !== "ready")
+        return { kind: "ineligible", reason: "no-model" } satisfies RoutineStep;
+      const claim = yield* relay.claim({ purpose: "day-dream" }, stamp);
       if (claim._tag === "ineligible")
         return { kind: "ineligible", reason: claim.reason } satisfies RoutineStep;
       if (claim._tag !== "claimed") return { kind: "idle" } satisfies RoutineStep;
@@ -746,25 +742,11 @@ export const routineOnce: Effect.Effect<
           : [],
       );
       const generate = runner
-        .distill({ profile, inputs, contextRecords: claim.contextRecords })
-        .pipe(
-          Effect.catchTags({
-            DistillUnavailableError: () =>
-              Effect.succeed({
-                candidates: [],
-                outcomes: inputs.map(({ manifest }): InputOutcome => ({
-                  input: { sourceUnitId: manifest.sourceUnitId },
-                  outcome: "failed",
-                  reason: "generation-failed",
-                })),
-                failure: null,
-              }),
-          }),
-          Effect.map((output) => ({ kind: "generated" as const, output })),
-        );
+        .distill({ inputs, contextRecords: claim.contextRecords })
+        .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
       const renewWhileRunning = Effect.gen(function* () {
         while (true) {
-          yield* Effect.sleep(Math.max(1, Math.floor(profile.bounds.timeoutMs / 3)));
+          yield* Effect.sleep(Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3));
           const renewed = yield* relay.renewClaim(
             { runId: claim.run.runId, claimEpoch: claim.claimEpoch },
             stamp,

@@ -457,12 +457,12 @@ const make = Effect.gen(function* () {
                 (cause) => new SharedContextStoreError({ operation: "localProjects", cause }),
               ),
             )).map((project) => ({ localProjectId: project.id, name: project.title }));
-      const offers = Option.isNone(runner) ? [] : yield* runner.value.availableOffers;
       return {
         projectId: input.projectId,
         availability,
         localProjects,
-        distillOffers: offers,
+        distillOffers: [],
+        ...(Option.isNone(runner) ? {} : { dayDream: yield* runner.value.status }),
         link:
           link === undefined
             ? { kind: "unlinked" }

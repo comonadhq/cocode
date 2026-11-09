@@ -8,12 +8,19 @@
   "tests": [
     ".astack/integration-migrations.test.ts",
     ".astack/integration-selection.test.ts",
+    ".github/scripts/pr-size.test.cjs",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/server/src/device/DeviceService.test.ts",
+    "apps/server/src/mcp/advertisedJsonSchema.test.ts",
     "apps/server/src/mcp/toolkits/core.test.ts",
     "apps/server/src/mcp/toolkits/project/handlers.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
+    "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+    "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
+    "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
     "apps/server/src/sharedContext/DistillRunner.test.ts",
     "apps/server/src/sharedContext/SharedContext.test.ts",
     "apps/server/src/sharedContext/SharedContextCapture.test.ts",
@@ -25,6 +32,9 @@
     "apps/server/src/sharedContext/sync.test.ts",
     "apps/web/src/components/chat/QuestionRoundSheet.browser.test.tsx",
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
+    "apps/web/src/components/settings/settingsSearch.test.ts",
+    "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+    "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
     "apps/web/src/hooks/useThreadActions.undo.test.ts",
     "infra/relay/scripts/shared-context-postgres.ts",
@@ -32,28 +42,19 @@
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
+    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
+    "packages/client-runtime/src/relay/sharedContextPage.test.ts",
     "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
     "packages/client-runtime/src/relay/sharedContextState.test.ts",
+    "packages/contracts/src/sharedContext.test.ts",
     "packages/provider-acp/src/server/clientTerminals.test.ts",
+    "packages/shared/src/cocodeProjectFileSchema.test.ts",
     "packages/shared/src/questionRound.test.ts",
     "packages/shared/src/sharedContext/authority.test.ts",
     "packages/shared/src/sharedContext/capture.test.ts",
     "packages/shared/src/sharedContext/importArtifacts.test.ts",
-    "packages/shared/src/sharedContext/routine.test.ts",
-    "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
-    "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
-    "apps/server/src/orchestration-v2/QuestionnaireService.test.ts",
-    "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
-    "apps/server/src/device/DeviceService.test.ts",
-    "apps/server/src/mcp/advertisedJsonSchema.test.ts",
-    ".github/scripts/pr-size.test.cjs",
-    "packages/shared/src/cocodeProjectFileSchema.test.ts",
-    "apps/web/src/components/settings/settingsSearch.test.ts",
-    "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
-    "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
-    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
-    "packages/client-runtime/src/relay/sharedContextPage.test.ts"
+    "packages/shared/src/sharedContext/routine.test.ts"
   ],
   "links": [
     {
@@ -494,10 +495,7 @@
         "sc-schedule-timezone",
         "sc-publication-user-correction",
         "sc-claim-postgres-fence",
-        "sc-routine-durable-result",
-        "sc-schedule-profile-discovery",
-        "sc-schedule-production-config",
-        "sc-schedule-status-discovery"
+        "sc-routine-durable-result"
       ]
     },
     {
@@ -507,7 +505,8 @@
         "sc-claim-postgres-fence",
         "sc-routine-durable-result",
         "sc-routine-heartbeat-cancellation",
-        "sc-claim-expiry-after-lock"
+        "sc-claim-expiry-after-lock",
+        "sc-routine-enabled-claim"
       ]
     },
     {
@@ -542,26 +541,17 @@
       "criterion": "SC-RUNNER",
       "controls": [
         "sc-runner-plan-context",
-        "sc-runner-provider-eligibility",
-        "sc-runner-no-fallback",
         "sc-runner-output-authority",
         "sc-runner-profile-limits",
         "sc-runner-output-limits",
-        "sc-runner-process-isolation",
         "sc-runner-parallelism",
         "sc-runner-runtime",
-        "sc-runner-provider-capabilities",
-        "sc-runner-process-bounds",
         "sc-runner-fragment-coverage",
         "sc-runner-proposals-only",
-        "sc-runner-qualification-required",
-        "sc-runner-qualification-exact",
-        "sc-runner-offer-fence",
-        "sc-runner-offer-bounds",
         "sc-source-origin",
         "sc-profile-client-exact-selection",
-        "sc-runner-config-authority",
-        "sc-runner-failure-cause"
+        "sc-runner-text-generation-model",
+        "sc-runner-temporary-workspace"
       ]
     },
     {
@@ -649,11 +639,13 @@
     {
       "criterion": "SC-ROLLOUT",
       "controls": [
-        "sc-runner-provider-eligibility",
         "sc-binding-exact",
         "sc-restore-lineage",
         "sc-noenv-account-controls",
-        "sc-rollout-client-unavailable"
+        "sc-rollout-client-unavailable",
+        "sc-rollout-retired-profile",
+        "sc-rollout-old-controls",
+        "sc-rollout-retired-pending-reason"
       ]
     },
     {
@@ -722,7 +714,7 @@
     },
     {
       "criterion": "SCP-DAYDREAM",
-      "controls": ["sc-daydream-any-project"]
+      "controls": ["sc-daydream-any-project", "sc-daydream-model-shown"]
     },
     {
       "criterion": "SCP-PROJECT",

@@ -1,7 +1,12 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProviderInstanceId } from "@cocode/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  ServerProvider,
+  ServerSettings as ServerSettingsValue,
+} from "@cocode/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -43,7 +48,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
   "cocode/textGeneration/TextGeneration",
 ) {}
 
-type TextGenerationOp =
+export type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -73,30 +78,51 @@ const resolveInstance = (
 // Review guides investigate the checkout read-only; the other drivers reject that request.
 const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
 
-/** @public */
-export const make = Effect.gen(function* () {
+export const isReadyForTextGeneration = (
+  provider: ServerProvider,
+  settings: ServerSettingsValue,
+  nowMs: number,
+  model: string,
+): boolean =>
+  provider.enabled &&
+  resolveProjectProviderInstanceEnabled(settings, null, provider.instanceId) &&
+  provider.installed &&
+  provider.auth.status !== "unauthenticated" &&
+  provider.status !== "error" &&
+  isProviderAvailable(provider) &&
+  isProviderTextGenerationCapable(provider) &&
+  !exhaustedUsageWindow(provider, nowMs, model);
+
+export type TextGenerationTarget =
+  | {
+      readonly kind: "text-generator";
+      readonly selection: ModelSelection;
+      readonly runner: TextGenerationOperations.Runner;
+    }
+  | {
+      readonly kind: "provider";
+      readonly selection: ModelSelection;
+      readonly provider: ServerProvider | undefined;
+    };
+
+export const makeTargetResolver = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-  const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGenerators = yield* TextGenerators.TextGenerators;
-  const generate = Effect.fn("TextGeneration.generate")(function* <A>(
+  return Effect.fn("TextGeneration.resolveTarget")(function* (
     operation: TextGenerationOp,
-    selection: ModelSelection,
-    invoke: (
-      service: ProviderTextGeneration,
-      modelSelection: ModelSelection,
-    ) => Effect.Effect<A, TextGenerationError>,
+    requested: ModelSelection,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    const textGenerator = yield* textGenerators.runner(requested.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
-    const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
       textGenerator !== undefined && operation === "generateReviewGuide";
     if (textGenerator !== undefined && !textGeneratorCannotRun) {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-      );
+      return {
+        kind: "text-generator",
+        selection: requested,
+        runner: textGenerator,
+      } satisfies TextGenerationTarget;
     }
     const snapshots = yield* registry.listInstances.pipe(
       Effect.flatMap((instances) =>
@@ -104,13 +130,14 @@ export const make = Effect.gen(function* () {
       ),
     );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
+    const selected = snapshots.find((provider) => provider.instanceId === requested.instanceId);
     const unusable =
       textGeneratorCannotRun ||
       (selected?.enabled === true &&
         selected.status === "error" &&
         (!selected.installed || selected.auth.status === "unauthenticated"));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    let selection = requested;
+    if (unusable || exhaustedUsageWindow(selected, now, requested.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -127,30 +154,57 @@ export const make = Effect.gen(function* () {
           (instanceId, driver) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              instanceId !== selection.instanceId &&
-              provider?.enabled === true &&
-              resolveProjectProviderInstanceEnabled(settings, null, instanceId) &&
-              provider.installed &&
-              provider.auth.status !== "unauthenticated" &&
-              provider.status !== "error" &&
-              isProviderAvailable(provider) &&
-              isProviderTextGenerationCapable(provider) &&
-              (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver)) &&
-              !exhaustedUsageWindow(provider, now, defaultTextGenerationModel(driver))
+              instanceId !== requested.instanceId &&
+              provider !== undefined &&
+              isReadyForTextGeneration(
+                provider,
+                settings,
+                now,
+                defaultTextGenerationModel(driver),
+              ) &&
+              (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver))
             );
           },
           { includeConfiguredInstances: true },
-        ) ?? selection;
+        ) ?? requested;
     }
-    if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
+    if (textGeneratorCannotRun && selection.instanceId === requested.instanceId) {
       return yield* new TextGenerationError({
         operation,
         detail:
           "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control.",
       });
     }
-    return yield* resolveInstance(registry, operation, selection.instanceId).pipe(
-      Effect.flatMap((service) => invoke(service, selection)),
+    return {
+      kind: "provider",
+      selection,
+      provider: snapshots.find((provider) => provider.instanceId === selection.instanceId),
+    } satisfies TextGenerationTarget;
+  });
+});
+
+/** @public */
+export const make = Effect.gen(function* () {
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const resolveTarget = yield* makeTargetResolver;
+  const generate = Effect.fn("TextGeneration.generate")(function* <A>(
+    operation: TextGenerationOp,
+    selection: ModelSelection,
+    invoke: (
+      service: ProviderTextGeneration,
+      modelSelection: ModelSelection,
+    ) => Effect.Effect<A, TextGenerationError>,
+  ) {
+    const target = yield* resolveTarget(operation, selection);
+    if (target.kind === "text-generator") {
+      return yield* invoke(
+        TextGenerationOperations.fromRunner("TextGenerator", target.runner),
+        target.selection,
+      );
+    }
+    return yield* resolveInstance(registry, operation, target.selection.instanceId).pipe(
+      Effect.flatMap((service) => invoke(service, target.selection)),
     );
   });
   return TextGeneration.of({

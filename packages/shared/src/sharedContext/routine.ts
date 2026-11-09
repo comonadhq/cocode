@@ -1,11 +1,7 @@
-import type { EnvironmentId, ProviderDriverKind } from "@cocode/contracts";
-import { DistillRestriction } from "@cocode/contracts/sharedContext";
+import type { EnvironmentId } from "@cocode/contracts";
 import type {
   ClaimEpoch,
-  ContentDigest,
   DayDreamRunId,
-  DistillBounds,
-  DistillProfile,
   RoutineSchedule,
   RunPurpose,
   RunState,
@@ -14,24 +10,12 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-export const REQUIRED_DISTILL_RESTRICTIONS: ReadonlyArray<DistillRestriction> =
-  DistillRestriction.literals;
-
-export const DEFAULT_DISTILL_BOUNDS = Object.freeze({
+export const DAY_DREAM_BOUNDS = Object.freeze({
   maxInputBytes: 65_536,
   maxOutputBytes: 16_384,
-  timeoutMs: 120_000,
-  maxParallel: 1,
+  timeoutMs: 180_000,
   maxInputsPerRun: 32,
-} satisfies DistillBounds);
-
-const distillBoundKeys = [
-  "maxInputBytes",
-  "maxOutputBytes",
-  "timeoutMs",
-  "maxParallel",
-  "maxInputsPerRun",
-] as const;
+});
 
 export type DueDecision =
   | { readonly kind: "due"; readonly dueKey: string }
@@ -74,86 +58,6 @@ export const nightlyDue = (
   return Option.isSome(tomorrow)
     ? { kind: "not-due", nextDueAtEpochMs: DateTime.toEpochMillis(tomorrow.value) }
     : { kind: "unavailable", reason: "invalid-time" };
-};
-
-export type ProfileIneligibility =
-  | { readonly kind: "no-profile" }
-  | { readonly kind: "unqualified" }
-  | { readonly kind: "driver-mismatch" }
-  | { readonly kind: "model-unavailable"; readonly model: string }
-  | { readonly kind: "restriction-unenforced"; readonly restriction: DistillRestriction }
-  | { readonly kind: "bound-unenforced"; readonly bound: keyof DistillBounds }
-  | { readonly kind: "bound-exceeds-driver"; readonly bound: keyof DistillBounds };
-
-export interface TrustedDistillQualification {
-  readonly catalogEntry: string;
-  readonly evidenceDigest: ContentDigest;
-  readonly driver: ProviderDriverKind;
-  readonly model: string;
-  readonly bounds: DistillBounds;
-  readonly evidenceKind: "qualification-run" | "synthetic-test";
-}
-
-export interface DriverDistillOffer {
-  readonly driver: ProviderDriverKind;
-  readonly availableModels: ReadonlySet<string>;
-  readonly enforced: ReadonlySet<DistillRestriction>;
-  readonly maxInputBytes: number;
-  readonly maxOutputBytes?: number;
-  readonly timeoutMs?: number;
-  readonly maxParallel?: number;
-  readonly maxInputsPerRun?: number;
-  readonly trustedQualifications?: ReadonlyArray<TrustedDistillQualification>;
-  readonly executionContext?: "production" | "test";
-}
-
-export type ProfileCheck =
-  | { readonly kind: "eligible"; readonly bounds: DistillBounds }
-  | {
-      readonly kind: "ineligible";
-      readonly reasons: readonly [ProfileIneligibility, ...ProfileIneligibility[]];
-    };
-
-export const checkProfile = (
-  profile: DistillProfile | null,
-  offer: DriverDistillOffer,
-): ProfileCheck => {
-  if (profile === null) return { kind: "ineligible", reasons: [{ kind: "no-profile" }] };
-  const qualification = profile.qualification;
-  const reasons: ProfileIneligibility[] = [];
-  const qualified =
-    qualification !== null &&
-    offer.trustedQualifications?.some(
-      (entry) =>
-        entry.catalogEntry === qualification.catalogEntry &&
-        entry.evidenceDigest === qualification.evidenceDigest &&
-        entry.driver === profile.driver &&
-        entry.model === profile.model &&
-        distillBoundKeys.every((bound) => entry.bounds[bound] === profile.bounds[bound]) &&
-        (offer.executionContext === "test" ||
-          (entry.evidenceKind === "qualification-run" &&
-            !/(?:^|[:/_.-])(?:test|fixture|synthetic)(?:$|[:/_.-])/i.test(entry.catalogEntry))),
-    );
-  if (!qualified) reasons.push({ kind: "unqualified" });
-  if (profile.driver !== offer.driver) reasons.push({ kind: "driver-mismatch" });
-  if (!offer.availableModels.has(profile.model))
-    reasons.push({ kind: "model-unavailable", model: profile.model });
-  for (const restriction of REQUIRED_DISTILL_RESTRICTIONS) {
-    if (!offer.enforced.has(restriction))
-      reasons.push({ kind: "restriction-unenforced", restriction });
-  }
-  for (const bound of distillBoundKeys) {
-    const limit = offer[bound];
-    if (limit === undefined || !Number.isSafeInteger(limit) || limit <= 0) {
-      reasons.push({ kind: "bound-unenforced", bound });
-    } else if (profile.bounds[bound] > limit) {
-      reasons.push({ kind: "bound-exceeds-driver", bound });
-    }
-  }
-  const [first, ...rest] = reasons;
-  return first === undefined
-    ? { kind: "eligible", bounds: profile.bounds }
-    : { kind: "ineligible", reasons: [first, ...rest] };
 };
 
 export type FenceDecision =

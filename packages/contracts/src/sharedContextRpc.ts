@@ -6,7 +6,7 @@ import {
   ArtifactKey,
   BindingId,
   ContentDigest,
-  DistillOffer,
+  DayDreamReadiness,
   ImportGeneration,
   ImportGrantId,
   ImportPreviewId,
@@ -20,7 +20,8 @@ export const SharedContextStatusInput = Schema.Struct({ projectId: ProjectId });
 export const SharedContextStatusResult = Schema.Struct({
   projectId: ProjectId,
   localProjects: Schema.Array(Schema.Struct({ localProjectId: ProjectId, name: Schema.String })),
-  distillOffers: Schema.Array(DistillOffer),
+  distillOffers: Schema.Tuple([]),
+  dayDream: Schema.optionalKey(DayDreamReadiness),
   availability: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("signed-out") }),
     Schema.Struct({ kind: Schema.Literal("relink-required") }),

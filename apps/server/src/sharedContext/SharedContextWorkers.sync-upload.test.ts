@@ -14,16 +14,16 @@ import {
   StagedChunk,
   PublicationEnvelope,
   RecordId,
-  DistillProfile,
-  DistillOffer,
   ClaimEpoch,
   DayDreamRunId,
   ContentDigest,
   BindingView,
   ImportGrant,
+  type DayDreamReadiness,
   type InputOutcome,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
 import { entityKey, type CachedEntity } from "./sync.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -63,19 +63,12 @@ const hydrated = Schema.decodeUnknownSync(HydratedEntity);
 const staged = Schema.decodeUnknownSync(StagedChunk);
 const publication = Schema.decodeUnknownSync(PublicationEnvelope);
 const recordId = Schema.decodeSync(RecordId);
-const routineProfile = Schema.decodeSync(DistillProfile)({
-  driver: "pi",
-  model: "fixture/model",
-  qualification: { catalogEntry: "synthetic:worker", evidenceDigest: "a".repeat(64) },
-  bounds: {
-    maxInputBytes: 65536,
-    maxOutputBytes: 16384,
-    timeoutMs: 120000,
-    maxParallel: 1,
-    maxInputsPerRun: 32,
-  },
+const modelReady = Effect.succeed<DayDreamReadiness>({
+  _tag: "ready",
+  provider: "Codex",
+  model: "GPT-5",
+  replaces: null,
 });
-const routineOffer = Schema.decodeUnknownSync(DistillOffer)({ ...routineProfile, enforced: [] });
 const decodeJournalRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ account_id: AccountId, journal_json: Schema.String })),
 );
@@ -374,7 +367,7 @@ const initializeRoutine = Effect.gen(function* () {
           _tag: "controls",
           controls: {
             ...controls.controls,
-            routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+            routine: { ...controls.controls.routine, enabled: true },
           },
         }),
       },
@@ -466,8 +459,7 @@ it.effect(
       ]);
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
-        availableOffers: Effect.succeed([]),
-        offerFor: () => Effect.die("Restart cannot inspect a new model offer"),
+        status: Effect.die("Restart cannot check the model again"),
         distill: () =>
           Effect.sync(() => {
             modelCalls += 1;
@@ -589,7 +581,7 @@ it.effect(
               _tag: "controls",
               controls: {
                 ...controls.controls,
-                routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+                routine: { ...controls.controls.routine, enabled: true },
               },
             }),
           },
@@ -611,13 +603,7 @@ it.effect(
       expect(yield* journal.read(unit.accountId)).toBeNull();
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
-        availableOffers: Effect.succeed([]),
-        offerFor: () =>
-          Effect.succeed({
-            check: { kind: "eligible", bounds: routineProfile.bounds },
-            offer: routineOffer,
-            unavailable: null,
-          }),
+        status: modelReady,
         distill: ({ inputs }) =>
           Effect.sync(() => {
             calls++;
@@ -629,6 +615,105 @@ it.effect(
               })),
               failure: null,
             };
+          }),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+it.effect(
+  "runs day dream with this environment's text generation model once the routine is on [control:sc-routine-enabled-claim]",
+  () => {
+    let unit: Store.CapturedUnit | undefined;
+    const claims: unknown[] = [];
+    const published: PublicationEnvelope[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return Promise.resolve(
+          Response.json({
+            _tag: "claimed",
+            run: {
+              runId: "run-one",
+              purpose: "day-dream",
+              dueKey: "manual:1",
+              state: {
+                _tag: "claimed",
+                environmentId: request.environmentId,
+                claimEpoch: 1,
+                leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+              },
+              inputCount: 1,
+              joinedRequests: 1,
+            },
+            claimEpoch: 1,
+            leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            inputs: [{ sourceUnitId: "source-one" }],
+            contextRecords: [],
+          }),
+        );
+      }
+      if (request.path.endsWith("/renew"))
+        return Promise.resolve(
+          Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+        );
+      if (request.path.endsWith("/hydrate") && unit !== undefined)
+        return Promise.resolve(
+          Response.json({
+            epoch: 1,
+            revision: 1,
+            changeId: "change-one",
+            entities: [
+              {
+                changedAt: 1,
+                entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+              },
+            ],
+          }),
+        );
+      if (request.path.endsWith("/publications")) {
+        published.push(publication(request.body));
+        return Promise.resolve(Response.json({ accountRevision: 2, replayed: false, items: [] }));
+      }
+      return Promise.reject(new Error(`Unexpected routine endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
+      expect(claims).toEqual([{ purpose: "day-dream" }]);
+      expect(published.map((envelope) => envelope.batch)).toEqual([
+        {
+          _tag: "run-result",
+          runId: "run-one",
+          claimEpoch: 1,
+          candidates: [],
+          outcomes: [{ input: { sourceUnitId: "source-one" }, outcome: "processed" }],
+        },
+      ]);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: ({ inputs }) =>
+          Effect.succeed({
+            candidates: [],
+            outcomes: inputs.map((input) => ({
+              input: { sourceUnitId: input.manifest.sourceUnitId },
+              outcome: "processed" as const,
+            })),
+            failure: null,
           }),
       }),
       Effect.provide(layer),
@@ -731,13 +816,7 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
           }),
         ),
         Effect.provideService(DistillRunner.DistillRunner, {
-          availableOffers: Effect.succeed([]),
-          offerFor: () =>
-            Effect.succeed({
-              check: { kind: "eligible", bounds: routineProfile.bounds },
-              offer: routineOffer,
-              unavailable: null,
-            }),
+          status: modelReady,
           distill: () =>
             Effect.sync(() => {
               modelCalls += 1;
@@ -750,14 +829,14 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* TestClock.adjust(DAY_DREAM_BOUNDS.timeoutMs / 3);
       yield* Deferred.await(renewed);
       expect(renewals).toBe(1);
       expect(
         (yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")))
           ?.result,
       ).toBeNull();
-      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* TestClock.adjust(DAY_DREAM_BOUNDS.timeoutMs / 3);
       yield* Deferred.await(cancelled);
       expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-one" });
       expect(modelCalls).toBe(1);
@@ -966,13 +1045,7 @@ it.effect.each(["before-save", "after-save"] as const)(
       };
       const pending = yield* Workers.routineOnce.pipe(
         Effect.provideService(DistillRunner.DistillRunner, {
-          availableOffers: Effect.succeed([]),
-          offerFor: () =>
-            Effect.succeed({
-              check: { kind: "eligible", bounds: routineProfile.bounds },
-              offer: routineOffer,
-              unavailable: null,
-            }),
+          status: modelReady,
           distill: () =>
             Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
         }),
