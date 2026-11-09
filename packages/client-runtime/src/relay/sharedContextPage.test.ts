@@ -1512,6 +1512,48 @@ describe("shared context page model", () => {
     expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
   });
 
+  it("names a progress row by the text of its plan item", () => {
+    const routine = { _tag: "routine", runId: "run-a", claimEpoch: 1 } as const;
+    const plan = decodeRecord({
+      recordId: "plan-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "accepted-plan",
+        sharedProjectId: "project-a",
+        items: [{ key: "auth-1", text: "Move sign-in to the new session store" }],
+        fromProposal: null,
+      },
+    });
+    const progress = (planItemKey: string) =>
+      decodeRecord({
+        recordId: `progress-${planItemKey}`,
+        revision: 1,
+        changedAt: 1,
+        author: routine,
+        body: {
+          _tag: "progress",
+          sharedProjectId: "project-a",
+          planItemKey,
+          state: "done",
+          evidenceClass: "observed-check",
+          evidence: [],
+        },
+      });
+    const data = account({}, [plan, progress("auth-1"), progress("auth-9")]);
+    expect(
+      Page.buildPage(data, context(), "plans", firstPages).records.rows.map((row) => row.text),
+    ).toEqual([
+      "Move sign-in to the new session store",
+      "Move sign-in to the new session store: Done",
+      "Plan item auth-9: Done",
+    ]);
+    expect(previewResult({ _tag: "record", record: progress("auth-1") }, data).text).toBe(
+      "Move sign-in to the new session store: Done",
+    );
+  });
+
   it("names each History row by its memory, says what an undone row means and lists deletions newest first", () => {
     const memory = decodeRecord({
       recordId: "memory-a",

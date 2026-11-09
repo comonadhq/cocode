@@ -354,6 +354,21 @@ export const runState = (state: RunState): string => {
   }
 };
 
+export function progressText(
+  progress: Extract<SharedRecord["body"], { readonly _tag: "progress" }>,
+  records: ReadonlyArray<SharedRecord>,
+): string {
+  const item = records
+    .flatMap((record) =>
+      record.body._tag === "accepted-plan" &&
+      record.body.sharedProjectId === progress.sharedProjectId
+        ? record.body.items
+        : [],
+    )
+    .find((candidate) => candidate.key === progress.planItemKey);
+  return `${item?.text ?? `Plan item ${progress.planItemKey}`}: ${progress.state === "done" ? "Done" : "In progress"}`;
+}
+
 export function recordScopeName(
   scope: RecordScope,
   project: (id: SharedProjectId) => string,
@@ -547,7 +562,7 @@ function accountPreview(
                 ? body.summary
                 : body._tag === "review-item"
                   ? body.candidate
-                  : `${body.planItemKey}: ${body.state}`;
+                  : progressText(body, data.records);
       return { title: "Shared record", text, confirm: null };
     }
     case "run":

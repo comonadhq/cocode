@@ -8,7 +8,14 @@ import type {
   SharedRecordKind,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { choice, control, field, type PanelAction, type PanelForm } from "../sharedContextPanel.ts";
+import {
+  choice,
+  control,
+  field,
+  progressText,
+  type PanelAction,
+  type PanelForm,
+} from "../sharedContextPanel.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
@@ -319,7 +326,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       return row(
         "Progress",
         names.project(body.sharedProjectId),
-        `${body.planItemKey}: ${body.state === "done" ? "Done" : "In progress"}`,
+        progressText(body, data.records),
         "neutral",
         [],
         [remove],
