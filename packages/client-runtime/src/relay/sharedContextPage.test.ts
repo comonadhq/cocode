@@ -176,6 +176,12 @@ const request = (command: typeof ControlRequest.Encoded.command, requestId = "re
     changedAt: 1,
   });
 
+const runOutcomesHeading = (data: SharedContextAccountData) => {
+  const [run] = data.overview.runs;
+  if (run === undefined) throw new Error("No day dream run");
+  return previewResult({ _tag: "run", run }, data).text.split("\n")[0];
+};
+
 const firstPages: Page.PageCursors = { recordsAfter: null, importsAfter: null };
 const laterPages: Page.PageCursors = {
   recordsAfter: RecordId.make("record-0"),
@@ -1065,20 +1071,23 @@ describe("shared context page model", () => {
       name: "the lease runs past the relay read",
       readAt: { readAt: "2026-11-09T02:05:00.000Z" },
       status: { label: "Running on MacBook Pro", tone: "info" },
+      outcomes: "Running",
     },
     {
       name: "the lease ended at the relay read",
       readAt: { readAt: "2026-11-09T02:10:00.000Z" },
       status: { label: "Waiting to be picked up again", tone: "warning" },
+      outcomes: "Waiting to be picked up again",
     },
     {
       name: "the relay sends no read time",
       readAt: {},
       status: { label: "Running on MacBook Pro", tone: "info" },
+      outcomes: "Running",
     },
   ])(
     "names the environment of a claimed run, or shows that its claim lapsed, when $name",
-    ({ readAt, status }) => {
+    ({ readAt, status, outcomes }) => {
       const data = account({
         ...readAt,
         runs: [
@@ -1092,6 +1101,7 @@ describe("shared context page model", () => {
       });
       const runs = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
       expect(runs.map((row) => row.status)).toEqual([status]);
+      expect(runOutcomesHeading(data)).toBe(outcomes);
     },
   );
 
@@ -1127,6 +1137,7 @@ describe("shared context page model", () => {
     });
     const [row] = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
     expect([row?.status, row?.detail.split(" · ")[0]]).toEqual([status, counts]);
+    expect(runOutcomesHeading(data)).toBe(status.label);
   });
 
   it("titles day dream runs by what started them and says how many older runs are hidden", () => {

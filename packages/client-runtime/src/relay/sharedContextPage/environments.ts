@@ -20,7 +20,8 @@ import {
   choice,
   control,
   field,
-  runState,
+  outcomeCount,
+  runStatus,
   type PanelAction,
   type PanelChoice,
   type PanelContext,
@@ -231,33 +232,6 @@ const OUTCOME_WORDS = {
   cancelled: "cancelled",
 } satisfies Record<InputOutcome["outcome"], string>;
 
-const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
-  run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
-
-function runStatus(run: DayDreamRun, names: Names, readAt: string | undefined): Status {
-  const state = run.state;
-  switch (state._tag) {
-    case "pending":
-      return { label: runState(state), tone: "warning" };
-    case "claimed":
-      return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
-        ? { label: "Waiting to be picked up again", tone: "warning" }
-        : { label: `Running on ${names.environment(state.environmentId)}`, tone: "info" };
-    case "published":
-      return outcomeCount(run, "failed") === 0
-        ? { label: runState(state), tone: "success" }
-        : outcomeCount(run, "processed") === 0
-          ? { label: "Failed", tone: "error" }
-          : { label: "Completed with failures", tone: "warning" };
-    case "cancelled":
-      return { label: runState(state), tone: "neutral" };
-    default: {
-      const unhandled: never = state;
-      return unhandled;
-    }
-  }
-}
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function runTitle(run: DayDreamRun, formatTime: PageContext["formatTime"]): string {
@@ -442,7 +416,7 @@ export function buildDayDream(
       return {
         key: run.runId,
         title,
-        status: runStatus(run, names, overview.readAt),
+        status: runStatus(run, overview.readAt, names.environment),
         detail:
           run.joinedRequests === 0
             ? runInputs(run)

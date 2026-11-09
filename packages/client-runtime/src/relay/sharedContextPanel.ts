@@ -5,6 +5,7 @@ import {
   type AccountQueryResult,
   type ControlReceipt,
   type ControlRequest,
+  type DayDreamRun,
   type DeletionScope,
   type ExposureTarget,
   type ImportGrantId,
@@ -14,7 +15,6 @@ import {
   type ProjectLink,
   type RecordRef,
   type RecordScope,
-  type RunState,
   type SharedProjectId,
   type SharedRecord,
   type SourceClass,
@@ -22,6 +22,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type { Status } from "./sharedContextPage/model.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -335,26 +336,49 @@ const SOURCE_CLASSES = {
   unknown: "Unknown source",
 } satisfies Record<SourceClass, string>;
 
-export const runState = (state: RunState): string => {
+export const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
+  run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
+
+export function runStatus(
+  run: DayDreamRun,
+  readAt: string | undefined,
+  environment?: (id: EnvironmentId) => string,
+): Status {
+  const state = run.state;
   switch (state._tag) {
     case "pending":
       return {
-        "routine-disabled": "Waiting: day dream is off",
-        "no-eligible-environment": "Waiting for an online environment with a ready model",
-        "recovery-hold": "Waiting for account recovery checks",
-      }[state.reason];
+        label: {
+          "routine-disabled": "Waiting: day dream is off",
+          "no-eligible-environment": "Waiting for an online environment with a ready model",
+          "recovery-hold": "Waiting for account recovery checks",
+        }[state.reason],
+        tone: "warning",
+      };
     case "claimed":
-      return "Claimed by an environment";
+      return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
+        ? { label: "Waiting to be picked up again", tone: "warning" }
+        : {
+            label:
+              environment === undefined
+                ? "Running"
+                : `Running on ${environment(state.environmentId)}`,
+            tone: "info",
+          };
     case "published":
-      return "Completed";
+      return outcomeCount(run, "failed") === 0
+        ? { label: "Completed", tone: "success" }
+        : outcomeCount(run, "processed") === 0
+          ? { label: "Failed", tone: "error" }
+          : { label: "Completed with failures", tone: "warning" };
     case "cancelled":
-      return "Cancelled";
+      return { label: "Cancelled", tone: "neutral" };
     default: {
       const unhandled: never = state;
       return unhandled;
     }
   }
-};
+}
 
 export function progressText(
   progress: Extract<SharedRecord["body"], { readonly _tag: "progress" }>,
@@ -606,7 +630,7 @@ function accountPreview(
     case "run":
       return {
         title: "Day dream input outcomes",
-        text: `${runState(result.run.state)}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
+        text: `${runStatus(result.run, data.overview.readAt).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
         confirm: null,
       };
     case "not-found":
