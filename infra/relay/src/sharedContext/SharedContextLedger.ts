@@ -3522,16 +3522,6 @@ const make = Effect.gen(function* () {
           suppression.changedAt !== command.expectedChangedAt
         )
           return { _tag: "rejected", reason: "stale-revision" };
-        const sources = yield* allSources(write.accountId);
-        if (
-          suppression.units.length > 0 &&
-          !suppression.units.some((ref) =>
-            sources.some(
-              (source) => source.sourceUnitId === ref.sourceUnitId && source.state === "published",
-            ),
-          )
-        )
-          return { _tag: "rejected", reason: "not-found" };
         yield* db
           .update(Tables.relayScSuppressions)
           .set({ state: "reversed", changedAt: write.revision })

@@ -1792,6 +1792,52 @@ it.effect(
           evidence: [{ sourceUnitId: survivor.sourceUnitId }],
         },
       ]);
+      const [memory] = retained.records;
+      if (memory === undefined) throw new Error("Expected the retained memory");
+      const ref = { recordId: memory.recordId, revision: memory.revision };
+      const forget = yield* f.ledger.query(f.actor, { _tag: "forget-preview", record: ref });
+      if (forget._tag !== "forget-preview") throw new Error("Expected a forget preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "forget",
+          command: { _tag: "forget-memory", record: ref, previewDigest: forget.preview.digest },
+        }),
+      );
+      const evidence = { _tag: "source-units", sourceUnitIds: [survivor.sourceUnitId] } as const;
+      const evidencePreview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: evidence,
+      });
+      if (evidencePreview._tag !== "deletion-preview")
+        throw new Error("Expected the evidence deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-evidence",
+          command: {
+            _tag: "delete-scope",
+            scope: evidence,
+            previewDigest: evidencePreview.preview.digest,
+          },
+        }),
+      );
+      const forgotten = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (forgotten._tag !== "overview") throw new Error("Expected the suppression");
+      const [suppression] = forgotten.overview.suppressions;
+      if (suppression === undefined) throw new Error("Expected the active suppression");
+      const undo = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "undo-after-delete",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: suppression.suppressionId,
+            expectedChangedAt: suppression.changedAt,
+          },
+        }),
+      );
+      expect(undo.outcome._tag).toBe("applied");
     }).pipe(Effect.provide(testLayer)),
 );
 
