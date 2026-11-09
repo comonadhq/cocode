@@ -392,9 +392,9 @@ export function previewResult(
   result: AccountQueryResult,
   data: SharedContextAccountData,
   request?: ReviewedRequest,
-  subject?: SharedRecord,
+  known: ReadonlyArray<SharedRecord> = data.records,
 ): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
-  const preview = accountPreview(result, data, subject);
+  const preview = accountPreview(result, data, known);
   if (request === undefined) return preview;
   const text = `Requested: ${request.change}.\n\n${preview.text}`;
   const command = request.command;
@@ -476,9 +476,8 @@ function deletionIdentity(scope: DeletionScope): string {
 function accountPreview(
   result: AccountQueryResult,
   data: SharedContextAccountData,
-  subject: SharedRecord | undefined,
+  known: ReadonlyArray<SharedRecord>,
 ): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
-  const known = subject === undefined ? data.records : [subject, ...data.records];
   const find = (record: RecordRef) =>
     known.find((candidate) => candidate.recordId === record.recordId);
   const project = (id: SharedProjectId) =>

@@ -295,6 +295,55 @@ describe("shared context flow", () => {
     ]);
   });
 
+  it("names the records that a deletion affects when they are not on the loaded page", async () => {
+    const memory = decodeRecord({
+      recordId: "record-x",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const scope = Schema.decodeSync(DeletionScope)({
+      _tag: "source-units",
+      sourceUnitIds: ["unit-a"],
+    });
+    const { flow, sent } = harness({
+      query: async (query) =>
+        success(
+          decodeResult(
+            query._tag === "record"
+              ? { _tag: "record", record: memory }
+              : {
+                  _tag: "deletion-preview",
+                  preview: {
+                    scope,
+                    unitCount: 1,
+                    derived: [
+                      { record: { recordId: "record-x", revision: 1 }, outcome: "invalidated" },
+                    ],
+                    digest: "a".repeat(64),
+                  },
+                },
+          ),
+        ),
+    });
+    await flow.run({ kind: "delete", label: "Delete", scope }, data);
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "review",
+      text: "1 captured item will be removed.\nUse pnpm.: Deleted, no evidence left\n\nThis does not delete local provider history.",
+    });
+    expect(sent.queries).toEqual([
+      { _tag: "deletion-preview", scope },
+      { _tag: "record", recordId: "record-x" },
+    ]);
+  });
+
   it("[control:sc-destroy-confirm-consequence] sends a confirmed control only after Confirm", async () => {
     const unlink = decodeCommand({
       _tag: "unlink-project",

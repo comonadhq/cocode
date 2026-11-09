@@ -2,7 +2,9 @@ import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type {
   AccountId,
   AccountQuery,
+  AccountQueryResult,
   ProviderRootGrant,
+  RecordRef,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type {
@@ -382,11 +384,26 @@ async function runIntent(
         return { step: from, notice: failure(squashAtomCommandFailure(result)) };
       if (subject?._tag === "Failure")
         return { step: from, notice: failure(squashAtomCommandFailure(subject)) };
+      const known = [
+        ...(subject?.value._tag === "record" ? [subject.value.record] : []),
+        ...data.records,
+      ];
+      const missing = affectedRecords(result.value)
+        .filter((ref) => !known.some((record) => record.recordId === ref.recordId))
+        .slice(0, PREVIEW_LOOKUPS);
+      const looked = await Promise.all(
+        missing.map((ref) => ports.query({ _tag: "record", recordId: ref.recordId })),
+      );
       const preview = previewResult(
         result.value,
         data,
         intent.kind === "query" ? intent.request : undefined,
-        subject?.value._tag === "record" ? subject.value.record : undefined,
+        [
+          ...known,
+          ...looked.flatMap((item) =>
+            item._tag === "Success" && item.value._tag === "record" ? [item.value.record] : [],
+          ),
+        ],
       );
       return {
         step: {
@@ -402,6 +419,14 @@ async function runIntent(
       return unhandled;
     }
   }
+}
+
+const PREVIEW_LOOKUPS = 20;
+
+function affectedRecords(result: AccountQueryResult): ReadonlyArray<RecordRef> {
+  if (result._tag === "forget-preview") return result.preview.collateral.map((item) => item.record);
+  if (result._tag === "deletion-preview") return result.preview.derived.map((item) => item.record);
+  return [];
 }
 
 function previewQuery(
