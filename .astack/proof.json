@@ -1,277 +1,332 @@
 {
   "version": 1,
-  "change": "Build the MCP client snapshot live link subquery with QueryBuilder, so the Worker sends it",
-  "base": "e9e5dcaf61f5229950f710321e8af54df317149b",
+  "change": "Pin the iOS sheet root to the FormSheet host and give four forms a keyboard inset, so their last rows and buttons can scroll into view",
+  "base": "f98cb458c4558f281424992c4080b3d6f8f36f5d",
   "scope": [
     {
-      "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": [
-        "Prune",
-        "Unlink",
-        "Insert",
-        "PruneLeavesOnlyHeldSnapshots",
-        "UnlinkRemovesSnapshot"
-      ]
+      "path": "apps/mobile/src/components/ui/Sheet.tsx",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "BottomReachable"]
     },
     {
-      "path": "infra/relay/src/mcpClients/McpClientSnapshots.test.ts",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
+      "path": "apps/mobile/src/features/threads/LinkRequestCard.tsx",
+      "obligation": "KEYBOARD-INSET-REACH",
+      "modelRefs": ["ShowKeyboard", "BottomReachable"]
     },
     {
-      "path": ".astack/proof.json",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
+      "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+      "obligation": "KEYBOARD-INSET-REACH",
+      "modelRefs": ["ShowKeyboard", "BottomReachable"]
     },
     {
-      "path": ".astack/models/McpSnapshotCleanup.*",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
+      "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+      "obligation": "KEYBOARD-INSET-REACH",
+      "modelRefs": ["ShowKeyboard", "BottomReachable"]
     },
     {
-      "path": ".astack/relay-nested-query-controls.json",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink"]
+      "path": "apps/mobile/src/features/projects/AddProjectScreen.tsx",
+      "obligation": "KEYBOARD-INSET-REACH",
+      "modelRefs": ["ShowKeyboard", "BottomReachable"]
     },
     {
-      "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune", "Unlink", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"]
+      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "ShowKeyboard", "BottomReachable"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "RELAY-NESTED-QUERY-RENDERS",
-      "modelRefs": ["Prune"]
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["BottomReachable"]
+    },
+    {
+      "path": ".astack/proof.json",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "ShowKeyboard", "BottomReachable"]
+    },
+    {
+      "path": ".astack/models/SheetBottomReach.*",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "ShowKeyboard", "BottomReachable"]
+    },
+    {
+      "path": ".astack/sheet-bottom-reach-controls.json",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "ShowKeyboard", "BottomReachable"]
+    },
+    {
+      "path": ".astack/sheet-bottom-reach.check.mjs",
+      "obligation": "KEYBOARD-INSET-REACH",
+      "modelRefs": ["SizeHost", "ShowKeyboard", "BottomReachable"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "SHEET-ROOT-PINNED",
+      "modelRefs": ["SizeHost", "BottomReachable"]
     }
   ],
   "domain": {
-    "context": "CoCode Connect",
+    "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-      "symbol": "McpClientSnapshots"
+      "path": "apps/mobile/src/components/ui/Sheet.tsx",
+      "symbol": "Sheet"
     },
-    "terms": ["Relay", "Relay isolate"],
+    "terms": ["Component sheet", "Route sheet"],
     "invariants": [
       {
-        "name": "A prune leaves only the snapshots whose clients have time left and whose key a live link holds",
-        "modelRef": "PruneLeavesOnlyHeldSnapshots"
-      },
-      {
-        "name": "The unlink transaction removes the snapshot of the unlinked environment key",
-        "modelRef": "UnlinkRemovesSnapshot"
+        "name": "At the end of its scroll range the last row of a sheet or form, plus the open keyboard, fits in the visible part of its root",
+        "modelRef": "BottomReachable"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
+        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
         "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+        "decision": "D2"
       }
     ],
     "controls": {
-      "matrix": ".astack/relay-nested-query-controls.json",
-      "criteria": ["RELAY-NESTED-QUERY-RENDERS"]
+      "matrix": ".astack/sheet-bottom-reach-controls.json",
+      "criteria": ["SHEET-ROOT-PINNED", "KEYBOARD-INSET-REACH"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "prune maps the rows of relay_mcp_client_snapshots to the same rows without each snapshot whose clients have no time left or whose environment id and public key no unrevoked link holds. removeUnlinked maps them to the same rows without the snapshot of the unlinked environment key while no unrevoked link holds that key. Link rows do not change. Either arrow can fail with McpClientSnapshotPersistenceError and then changes no row."
+      "contract": "Sheet maps SheetProps to a native sheet whose root has the frame of the FormSheet host at every detent. Each D2 surface maps its form to a scroll view whose bottom inset grows by the keyboard overlap while the keyboard is open. Titles, children, headers, close actions and dismiss rules do not change."
     },
     "objects": [
       {
-        "name": "SnapshotRows",
+        "name": "SheetProps",
         "link": {
-          "path": "infra/relay/src/persistence/schema.ts",
-          "symbol": "relayMcpClientSnapshots"
+          "path": "apps/mobile/src/components/ui/Sheet.types.ts",
+          "symbol": "SheetProps"
         }
       },
       {
-        "name": "PrunedSnapshotRows",
+        "name": "BoundedSheetRoot",
         "link": {
-          "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
-          "symbol": "PrunedSnapshotRows"
+          "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+          "symbol": "BoundedSheetRoot"
         }
       },
       {
-        "name": "UnlinkedKeyFreeRows",
+        "name": "FormSurface",
         "link": {
-          "path": "docs/adr/0009-nested-relay-queries-come-from-the-query-builder.md",
-          "symbol": "UnlinkedKeyFreeRows"
+          "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+          "symbol": "FormSurface"
+        }
+      },
+      {
+        "name": "KeyboardInsetScroll",
+        "link": {
+          "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+          "symbol": "KeyboardInsetScroll"
         }
       }
     ],
     "arrows": [
       {
-        "name": "prune",
-        "from": "SnapshotRows",
-        "to": "PrunedSnapshotRows",
+        "name": "Sheet",
+        "from": "SheetProps",
+        "to": "BoundedSheetRoot",
         "link": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "prune"
+          "path": "apps/mobile/src/components/ui/Sheet.tsx",
+          "symbol": "Sheet"
         },
-        "effects": ["clock", "network"]
+        "effects": []
       },
       {
-        "name": "removeUnlinked",
-        "from": "SnapshotRows",
-        "to": "UnlinkedKeyFreeRows",
+        "name": "LinkRequestSheet",
+        "from": "FormSurface",
+        "to": "KeyboardInsetScroll",
         "link": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "removeUnlinked"
+          "path": "apps/mobile/src/features/threads/LinkRequestCard.tsx",
+          "symbol": "LinkRequestSheet"
         },
-        "effects": ["network"]
+        "effects": []
+      },
+      {
+        "name": "ServerSettingsDetail",
+        "from": "FormSurface",
+        "to": "KeyboardInsetScroll",
+        "link": {
+          "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+          "symbol": "ServerSettingsDetail"
+        },
+        "effects": []
+      },
+      {
+        "name": "SettingsProviderAccountsRouteScreen",
+        "from": "FormSurface",
+        "to": "KeyboardInsetScroll",
+        "link": {
+          "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+          "symbol": "SettingsProviderAccountsRouteScreen"
+        },
+        "effects": []
+      },
+      {
+        "name": "AddProjectShell",
+        "from": "FormSurface",
+        "to": "KeyboardInsetScroll",
+        "link": {
+          "path": "apps/mobile/src/features/projects/AddProjectScreen.tsx",
+          "symbol": "AddProjectShell"
+        },
+        "effects": []
       }
     ],
     "composites": [],
-    "equality": "Equality of the snapshot rows by environment id, public key, clients, generated time and expiry, and equality of the link rows.",
+    "equality": "Equality of the native layout: the sheet root frame equals the host frame, and the scroll view bottom inset equals the keyboard overlap. The props and children of each arrow stay equal.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent render arrows and no custom composition, identity operator, generic mapping or monad."
       }
     ],
-    "typedWitness": "infra/relay/src/mcpClients/McpClientSnapshots.test.ts"
+    "typedWitness": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md"
   },
   "abstraction": {
-    "hides": "McpClientSnapshots hides how the expiry test and the live link subquery become the delete statements that prune and removeUnlinked send through the relay database.",
+    "hides": "Sheet hides the FormSheet host, its detents, the native header, the close action and the dismiss rules. Its pinned root hides that the host gets its size only after the first layout pass.",
     "callersKnow": [
-      "The Worker cron runs prune every 5 minutes and reports a failure only as a warning.",
-      "The relay API calls removeUnlinked inside the unlink transaction, so its failure rolls back the unlink.",
-      "listForUser shows a snapshot only to users whose live link holds its key."
+      "A caller passes a title, children and onClose, and renders a flex-1 scroll view as the child.",
+      "The scroll view in a sheet is as tall as the current detent, so it scrolls when its content is taller.",
+      "A scroll view that sets automaticallyAdjustKeyboardInsets gets a bottom inset equal to the keyboard overlap."
     ],
-    "deletionTest": "Deleting the shared live link subquery copies the correlated link predicate into prune and removeUnlinked, so the two cleanup paths can drift apart.",
+    "deletionTest": "Deleting Sheet copies the FormSheet host, its detents, the header, the root pin and the dismiss rules into five feature sheets, so one of them can lose the pin again.",
     "alternatives": [
       {
-        "name": "Make the relay database render nested proxied queries",
-        "rejectedBecause": "The proxy belongs to Alchemy, and the relay already builds its other nested queries with QueryBuilder."
+        "name": "Fix the host shadow node in our react-native-screens build",
+        "rejectedBecause": "It changes a vendored native package and needs a native rebuild of every client. Upstream fixed the same symptom with the root pin."
       },
       {
-        "name": "Read the held keys first and pass them to inArray",
-        "rejectedBecause": "Two statements lose the correlation of one statement and can race with a concurrent link change."
+        "name": "Give the sheet root a height that onLayout measures",
+        "rejectedBecause": "It adds a state round trip on each detent change and still starts from the stale first layout."
       },
       {
-        "name": "Make the PGlite test kit use the Alchemy proxy",
-        "rejectedBecause": "Alchemy exports proxyChain only through an internal path, so a proxied kit depends on Alchemy internals. The proxy control already covers this criterion."
+        "name": "Set automaticallyAdjustKeyboardInsets in ScreenScrollView for every page",
+        "rejectedBecause": "It changes every page that uses ScreenScrollView, also pages with their own keyboard handling. The sweep found four surfaces that need it."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "prune"
+          "path": "apps/mobile/src/components/ui/Sheet.tsx",
+          "symbol": "Sheet"
         },
-        "modelAction": "Prune"
+        "modelAction": "SizeHost"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "removeUnlinked"
+          "path": "apps/mobile/src/features/threads/LinkRequestCard.tsx",
+          "symbol": "LinkRequestSheet"
         },
-        "modelAction": "Unlink"
+        "modelAction": "ShowKeyboard"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/http/Api.ts",
-          "symbol": "revokeEnvironmentLinkRecord"
+          "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+          "symbol": "ServerSettingsDetail"
         },
-        "modelAction": "Unlink"
+        "modelAction": "ShowKeyboard"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/environments/EnvironmentCredentials.ts",
-          "symbol": "authenticate"
+          "path": "apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx",
+          "symbol": "SettingsProviderAccountsRouteScreen"
         },
-        "modelAction": "Authenticate"
+        "modelAction": "ShowKeyboard"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/mcpClients/McpClientSnapshots.ts",
-          "symbol": "publish"
+          "path": "apps/mobile/src/features/projects/AddProjectScreen.tsx",
+          "symbol": "AddProjectShell"
         },
-        "modelAction": "Insert"
+        "modelAction": "ShowKeyboard"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/environments/EnvironmentLinks.ts",
-          "symbol": "upsert"
+          "path": "apps/mobile/src/features/threads/LinkRequestCard.tsx",
+          "symbol": "LinkRequestSheet"
         },
-        "modelAction": "Relink"
+        "modelAction": "HideKeyboard"
       }
     ],
     "omitted": [
-      "The model has one link for each environment. With links from several accounts for one key, the subquery keeps the snapshot while any of them is live.",
-      "The model does not represent SQL rendering. The proxy control examines the sent SQL.",
-      "The model does not represent publish proofs, replay protection, or the list filter.",
-      "A publish checks the live link only when its request starts. So a publish that an unlink overtakes can write a snapshot for the revoked key. The next prune removes it, and the list filter hides it until then."
+      "The model does not represent Yoga, UIKit, the native header or the safe area. The simulator walks cover them.",
+      "The model has one content height and two sheet heights. A pushed page is a host with one fixed height.",
+      "The keyboard has one height. The QuickType bar and other keyboard heights are not modeled.",
+      "The model does not represent a scroll view that closes the keyboard when the user drags it."
     ]
   },
   "model": {
-    "module": ".astack/models/McpSnapshotCleanup.tla",
-    "config": ".astack/models/McpSnapshotCleanup.cfg",
+    "module": ".astack/models/SheetBottomReach.tla",
+    "config": ".astack/models/SheetBottomReach.cfg",
     "dependencies": [],
     "bounds": [
-      "Two environments, each with one link that starts live or revoked. Each link can be unlinked and linked again.",
-      "A publish authenticates first and inserts later, so an unlink can come between the two steps.",
-      "Each environment has at most one snapshot, and its clients can run out of time.",
-      "Prune, publish, expiry, unlink, and relink interleave in any order."
+      "Content of 8 units, taller than every sheet height.",
+      "Sheet heights of 3 and 6 units for the half and full detents. The host can change its height any number of times.",
+      "One keyboard of 2 units that opens and closes any number of times."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "PruneLeavesOnlyHeldSnapshots", "UnlinkRemovesSnapshot"],
+    "invariants": ["TypeOK", "BottomReachable"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/McpSnapshotCleanup.tla",
-    "action": "Prune",
-    "original": "snapshot' = {e \\in snapshot : live[e] /\\ e \\notin expired}",
-    "replacement": "snapshot' = snapshot",
-    "defect": "The prune statement fails and deletes nothing, as the empty nested query made it fail in production.",
+    "file": ".astack/models/SheetBottomReach.tla",
+    "action": "SizeHost",
+    "original": "root' = h",
+    "replacement": "root' = IF root = Unsized THEN Content ELSE root",
+    "defect": "The sheet root keeps the content height that it measured before the host had a size, as the flex-1 root did.",
     "expect": {
       "kind": "invariant",
-      "name": "PruneLeavesOnlyHeldSnapshots"
+      "name": "BottomReachable"
     }
   },
   "limits": [
-    "This finite safety model describes the snapshot cleanup rule with one link for each environment. It does not examine SQL rendering.",
-    "The control reads the SQL from the failed query on a closed port. It does not run the statement on Postgres.",
-    "A local Postgres 17 with all relay migrations showed 42703 before the fix. The Supabase logs and a Worker tail showed the same failure in production.",
-    "Other nested relay queries rely on the sweep in the PR, not on a control for each site."
+    "This finite safety model describes the heights of the sheet host, the sheet root, the scroll content and the keyboard. It does not establish Yoga or UIKit behavior.",
+    "The model cannot show why the host does not bound a flex-1 root. The simulator layout logs show it: the root measured 1638 pt with flex-1, and 315 pt and 596 pt when pinned.",
+    "The control examines the source of the five changed views. It does not render them.",
+    "Implementation correspondence comes from the iPhone simulator walks before and after the change, not from the model."
   ]
 }

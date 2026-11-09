@@ -17,6 +17,12 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 | Activity       | A non-message timeline item, such as a tool action, approval, or failure.                         |
 | CoCode home    | The base data directory. Runtime state normally lives under its `userdata` directory.             |
 
+## Client surfaces
+
+**Component sheet**: A native sheet that a client screen presents from its own state, not from a navigation route. On iOS it is the `FormSheet` component of `react-native-screens`.
+
+**Route sheet**: A navigation route that the native stack presents as a sheet. The stack screen gives its content the sheet's bounds.
+
 ## Orchestration
 
 | Term                    | Meaning                                                                                                   |

@@ -11,3 +11,4 @@
 | [0007](./0007-the-shared-context-page-keeps-no-state-in-the-url.md)                       | The shared context page keeps no state in the URL                       | Accepted |
 | [0008](./0008-legacy-environment-credentials-take-the-account-of-their-only-live-link.md) | Legacy environment credentials take the account of their only live link | Accepted |
 | [0009](./0009-nested-relay-queries-come-from-the-query-builder.md)                        | Nested relay queries come from the query builder                        | Accepted |
+| [0010](./0010-sheet-and-form-content-stays-reachable-on-ios.md)                           | Sheet and form content stays reachable on iOS                           | Accepted |
