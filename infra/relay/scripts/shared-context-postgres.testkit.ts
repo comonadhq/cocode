@@ -17,7 +17,6 @@ import pg from "pg";
 
 import * as RelayDb from "../src/db.ts";
 import * as SharedContextLedger from "../src/sharedContext/SharedContextLedger.ts";
-import * as DistillQualifications from "../src/sharedContext/DistillQualifications.ts";
 import { applyRelayMigrations } from "./migrate-postgres.ts";
 
 export class PostgresHarnessFailure extends Schema.TaggedError<PostgresHarnessFailure>()(
@@ -323,10 +322,6 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
   database: OwnedDatabase,
   applicationName: string,
   lockTimeout?: "100ms",
-  qualifications: DistillQualifications.DistillQualifications["Service"] = {
-    entries: [],
-    executionContext: "production",
-  },
 ) {
   const client = yield* PgClient.makeClient({
     host: database.socketDirectory,
@@ -344,11 +339,6 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
   const dependencies = RelayDb.RelayTransactions.layer.pipe(
     Layer.provideMerge(Layer.succeed(RelayDb.RelayDb, db)),
   );
-  const services = yield* Layer.build(
-    SharedContextLedger.layer.pipe(
-      Layer.provide(dependencies),
-      Layer.provide(Layer.succeed(DistillQualifications.DistillQualifications, qualifications)),
-    ),
-  );
+  const services = yield* Layer.build(SharedContextLedger.layer.pipe(Layer.provide(dependencies)));
   return { client, db, ledger: Context.get(services, SharedContextLedger.SharedContextLedger) };
 });

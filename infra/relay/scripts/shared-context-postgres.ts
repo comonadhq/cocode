@@ -9,7 +9,6 @@ import {
   ClaimRequest,
   ControlEnvelope,
   type ControlReceipt,
-  DistillProfile,
   PublicationEnvelope,
   SourceUnitManifest,
   StagedChunk,
@@ -32,7 +31,6 @@ import { PgTable } from "drizzle-orm/pg-core";
 
 import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../src/persistence/schema.ts";
 import * as Ledger from "../src/sharedContext/SharedContextLedger.ts";
-import * as DistillQualifications from "../src/sharedContext/DistillQualifications.ts";
 import * as Tables from "../src/sharedContext/schema.ts";
 import * as Kit from "./shared-context-postgres.testkit.ts";
 
@@ -41,7 +39,6 @@ const decodePublication = Schema.decodeSync(PublicationEnvelope);
 const decodeManifest = Schema.decodeSync(SourceUnitManifest);
 const decodeChunk = Schema.decodeSync(StagedChunk);
 const decodeClaim = Schema.decodeSync(ClaimRequest);
-const decodeProfile = Schema.decodeSync(DistillProfile);
 const isSqlError = Schema.is(SqlError);
 const isRecoveryHold = Schema.is(Ledger.SharedContextRecoveryHold);
 const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
@@ -357,55 +354,9 @@ const runCursor = Effect.fn("SharedContextPostgres.cursorCommitOrder")(function*
 
 const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgres: OwnedPostgres) {
   const database = yield* postgres.makeDatabase("sc_claim");
-  const digests = yield* Digest.Digest;
-  const evidenceDigest = Hex.encode(
-    yield* digests.digest(Digest.sha256, new TextEncoder().encode("pg17-fixture")),
-  );
-  const profile = decodeProfile({
-    driver: "codex",
-    model: "fixture-model",
-    bounds: {
-      maxInputBytes: 65536,
-      maxOutputBytes: 16384,
-      timeoutMs: 120000,
-      maxParallel: 1,
-      maxInputsPerRun: 32,
-    },
-    qualification: { catalogEntry: "pg17-fixture", evidenceDigest },
-  });
-  if (profile.qualification === null) throw new Error("Expected synthetic PG17 qualification");
-  const claimRequest = decodeClaim({
-    purpose: "day-dream",
-    offer: {
-      driver: profile.driver,
-      model: profile.model,
-      bounds: profile.bounds,
-      qualification: profile.qualification,
-      enforced: [
-        "exact-model",
-        "no-tools",
-        "no-mcp",
-        "no-shell",
-        "no-hooks",
-        "temporary-workspace",
-      ],
-    },
-  });
-
-  const qualifications = {
-    entries: [
-      {
-        ...profile.qualification,
-        driver: profile.driver,
-        model: profile.model,
-        bounds: profile.bounds,
-        evidenceKind: "synthetic-test",
-      },
-    ],
-    executionContext: "test",
-  } satisfies DistillQualifications.DistillQualifications["Service"];
-  const a = yield* Kit.makeLedgerSession(database, "sc-claim-a", undefined, qualifications);
-  const b = yield* Kit.makeLedgerSession(database, "sc-claim-b", undefined, qualifications);
+  const claimRequest = decodeClaim({ purpose: "day-dream" });
+  const a = yield* Kit.makeLedgerSession(database, "sc-claim-a");
+  const b = yield* Kit.makeLedgerSession(database, "sc-claim-b");
   const fixture = yield* seedAccount(a, "claim");
   const source = yield* prepareSource(
     a.ledger,
@@ -431,7 +382,6 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
     _tag: "set-routine",
     enabled: true,
     schedule: { localTime: "02:00", timeZone: "UTC" },
-    profile,
   });
   NodeAssert.equal(enabled.outcome._tag, "applied");
   const requested = yield* control(a.ledger, fixture.actor, "claim-run-now", {
@@ -545,18 +495,8 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
       },
     ],
   );
-  const waiter = yield* Kit.makeLedgerSession(
-    database,
-    "sc-lease-waiter",
-    undefined,
-    qualifications,
-  );
-  const contender = yield* Kit.makeLedgerSession(
-    database,
-    "sc-lease-contender",
-    "100ms",
-    qualifications,
-  );
+  const waiter = yield* Kit.makeLedgerSession(database, "sc-lease-waiter");
+  const contender = yield* Kit.makeLedgerSession(database, "sc-lease-contender", "100ms");
   const later = yield* prepareSource(
     waiter.ledger,
     fixture,

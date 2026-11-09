@@ -18,7 +18,6 @@ import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
-import * as DistillQualifications from "./DistillQualifications.ts";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import * as Tables from "./schema.ts";
 import { eq, sql } from "drizzle-orm";
@@ -26,7 +25,6 @@ import { eq, sql } from "drizzle-orm";
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provide(NodeCrypto.layer),
-  Layer.provide(DistillQualifications.layer),
 );
 
 const control = Schema.decodeSync(ControlEnvelope);
@@ -843,50 +841,7 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-const fixtureQualification = Schema.decodeSync(Sc.DistillQualification)({
-  catalogEntry: "pglite-fixture",
-  evidenceDigest: Hex.encode(sha256(new TextEncoder().encode("pglite-fixture"))),
-});
-const fixtureProfile = Schema.decodeSync(Sc.DistillProfile)({
-  driver: "codex",
-  model: "fixture-model",
-  bounds: {
-    maxInputBytes: 65536,
-    maxOutputBytes: 16384,
-    timeoutMs: 120000,
-    maxParallel: 1,
-    maxInputsPerRun: 32,
-  },
-  qualification: fixtureQualification,
-});
-const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({
-  purpose: "day-dream",
-  offer: {
-    driver: fixtureProfile.driver,
-    model: fixtureProfile.model,
-    bounds: fixtureProfile.bounds,
-    qualification: fixtureQualification,
-    enforced: ["exact-model", "no-tools", "no-mcp", "no-shell", "no-hooks", "temporary-workspace"],
-  },
-});
-const qualifiedLayer = SharedContextLedger.layer.pipe(
-  Layer.provideMerge(PgliteRelayDb.layerMigrated),
-  Layer.provide(NodeCrypto.layer),
-  Layer.provide(
-    Layer.succeed(DistillQualifications.DistillQualifications, {
-      entries: [
-        {
-          ...fixtureQualification,
-          driver: fixtureProfile.driver,
-          model: fixtureProfile.model,
-          bounds: fixtureProfile.bounds,
-          evidenceKind: "synthetic-test",
-        },
-      ],
-      executionContext: "test",
-    }),
-  ),
-);
+const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({ purpose: "day-dream" });
 
 const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
   name: string,
@@ -908,7 +863,6 @@ const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(fun
         _tag: "set-routine",
         enabled: true,
         schedule: { localTime: "02:00", timeZone: "UTC" },
-        profile: fixtureProfile,
       },
     }),
   );
@@ -955,7 +909,6 @@ it.effect.each([
                   _tag: "set-routine",
                   enabled: false,
                   schedule: { localTime: "02:00", timeZone: "UTC" },
-                  profile: fixtureProfile,
                 },
               }),
             )
@@ -998,7 +951,7 @@ it.effect.each([
         });
       }
     }
-  }).pipe(Effect.provide(qualifiedLayer)),
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1019,7 +972,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1034,6 +986,11 @@ it.effect(
       const claimed = yield* f.ledger.claim(f.env, claimRequest);
       if (claimed._tag !== "claimed") throw new Error("Expected qualified claimed work");
       expect(claimed.inputs).toEqual([{ sourceUnitId: f.manifest.sourceUnitId }]);
+      const renewed = yield* f.ledger.renewClaim(f.env, {
+        runId: claimed.run.runId,
+        claimEpoch: claimed.claimEpoch,
+      });
+      expect(renewed._tag).toBe("renewed");
       const resultEnvelope = publication({
         idempotencyKey: "result",
         batch: {
@@ -1371,7 +1328,7 @@ it.effect(
           reason: "echo-origin",
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect("waits for complete immutable fragment groups [control:sc-coverage-late-input]", () =>
@@ -1407,7 +1364,6 @@ it.effect("waits for complete immutable fragment groups [control:sc-coverage-lat
           _tag: "set-routine",
           enabled: true,
           schedule: { localTime: "02:00", timeZone: "UTC" },
-          profile: fixtureProfile,
         },
       }),
     );
@@ -1431,7 +1387,7 @@ it.effect("waits for complete immutable fragment groups [control:sc-coverage-lat
       { sourceUnitId: first.sourceUnitId },
       { sourceUnitId: second.sourceUnitId },
     ]);
-  }).pipe(Effect.provide(qualifiedLayer)),
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1461,7 +1417,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1540,7 +1495,7 @@ it.effect(
           evidence: [{ sourceUnitId: survivor.sourceUnitId }],
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1687,7 +1642,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1797,7 +1751,7 @@ it.effect(
           reason: "policy",
         }),
       );
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1813,7 +1767,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1971,7 +1924,7 @@ it.effect(
           fromProposal: replacement,
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(

@@ -53,7 +53,6 @@ import * as Result from "effect/Result";
 import * as Hex from "effect/encoding/Hex";
 import * as RelayDb from "../db.ts";
 import * as Tables from "./schema.ts";
-import * as DistillQualifications from "./DistillQualifications.ts";
 
 const decodeAuthorityEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
@@ -283,7 +282,6 @@ const make = Effect.gen(function* () {
   const transactions = yield* RelayDb.RelayTransactions;
   const digests = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const qualifications = yield* DistillQualifications.DistillQualifications;
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -1675,15 +1673,6 @@ const make = Effect.gen(function* () {
         ),
       );
   });
-  const profileCheck = (profile: Sc.DistillProfile, offer?: Sc.DistillOffer) =>
-    Routine.checkProfile(profile, {
-      driver: offer?.driver ?? profile.driver,
-      availableModels: new Set(offer === undefined ? [profile.model] : [offer.model]),
-      enforced: new Set(offer?.enforced ?? Routine.REQUIRED_DISTILL_RESTRICTIONS),
-      ...(offer?.bounds ?? profile.bounds),
-      trustedQualifications: qualifications.entries,
-      executionContext: qualifications.executionContext,
-    });
   const sourceFacts = Effect.fn("relay.shared_context.source_facts")(function* (
     accountId: AccountId,
   ) {
@@ -1768,13 +1757,7 @@ const make = Effect.gen(function* () {
   ) {
     const controls = yield* currentControls(write.accountId);
     const reason: Sc.RunPendingReason =
-      controls?.routine.enabled !== true
-        ? "routine-disabled"
-        : controls.routine.profile === null
-          ? "no-profile"
-          : profileCheck(controls.routine.profile).kind === "ineligible"
-            ? "unqualified-profile"
-            : "no-eligible-environment";
+      controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled";
     const runId = yield* random.uuidV4().pipe(
       Effect.flatMap(decodeScDayDreamRunId),
       Effect.mapError(
@@ -2705,13 +2688,8 @@ const make = Effect.gen(function* () {
     if (fence.kind === "fenced")
       return rejected(fence.reason === "routine-disabled" ? "routine-disabled" : "stale-claim");
     if (
-      controls.routine.profile === null ||
-      profileCheck(controls.routine.profile).kind !== "eligible"
-    )
-      return rejected("routine-disabled");
-    if (
       new TextEncoder().encode(stableStringify(batch)).byteLength >
-      controls.routine.profile.bounds.maxOutputBytes
+      Routine.DAY_DREAM_BOUNDS.maxOutputBytes
     )
       return rejected("integrity-mismatch");
     const inputs = yield* runInputsFor(write.accountId, run.runId);
@@ -3314,25 +3292,16 @@ const make = Effect.gen(function* () {
       }
       case "set-routine": {
         if (existing === null) return { _tag: "rejected", reason: "not-enabled" };
-        if (
-          command.enabled &&
-          command.profile !== null &&
-          profileCheck(command.profile).kind === "ineligible"
-        )
-          return { _tag: "rejected", reason: "unqualified-profile" };
         yield* saveControls(write, {
           ...existing,
           routine: {
             enabled: command.enabled,
             schedule: command.schedule,
-            profile: command.profile,
+            profile: null,
             changedAt: write.revision,
           },
         });
-        if (
-          !command.enabled ||
-          stableStringify(command.profile) !== stableStringify(existing.routine.profile)
-        ) {
+        if (!command.enabled) {
           for (const row of yield* runsFor(write.accountId)) {
             if (row.state._tag !== "pending" && row.state._tag !== "claimed") continue;
             const run = yield* runView(write.accountId, row);
@@ -3343,7 +3312,7 @@ const make = Effect.gen(function* () {
               .update(Tables.relayScRunInputs)
               .set({
                 outcome: "cancelled",
-                outcomeReason: command.enabled ? "stale-revision" : "disabled",
+                outcomeReason: "disabled",
               })
               .where(
                 and(
@@ -5265,21 +5234,9 @@ const make = Effect.gen(function* () {
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* (): Effect.fn.Return<Sc.ClaimResult, LedgerError> {
           const live = yield* liveEnvironment(env);
-          const profile = live.controls.routine.profile;
           if (!live.controls.routine.enabled) {
             write.skipCommit();
             return { _tag: "ineligible", reason: "routine-disabled" };
-          }
-          if (
-            profile === null ||
-            profileCheck(profile, request.offer).kind !== "eligible" ||
-            request.offer.driver !== profile.driver ||
-            request.offer.model !== profile.model ||
-            stableStringify(request.offer.bounds) !== stableStringify(profile.bounds) ||
-            stableStringify(request.offer.qualification) !== stableStringify(profile.qualification)
-          ) {
-            write.skipCommit();
-            return { _tag: "ineligible", reason: "profile-mismatch" };
           }
           const projects = new Set(
             (yield* projectLinks(env.accountId))
@@ -5552,8 +5509,8 @@ const make = Effect.gen(function* () {
                 ? 0
                 : new TextEncoder().encode(stableStringify(plan)).byteLength;
             if (
-              size + contextBytes > profile.bounds.maxInputBytes ||
-              group.length > profile.bounds.maxInputsPerRun
+              size + contextBytes > Routine.DAY_DREAM_BOUNDS.maxInputBytes ||
+              group.length > Routine.DAY_DREAM_BOUNDS.maxInputsPerRun
             ) {
               for (const member of group)
                 yield* db
@@ -5579,8 +5536,8 @@ const make = Effect.gen(function* () {
               continue;
             }
             if (
-              bytes + size + contextBytes > profile.bounds.maxInputBytes ||
-              selected.length + group.length > profile.bounds.maxInputsPerRun
+              bytes + size + contextBytes > Routine.DAY_DREAM_BOUNDS.maxInputBytes ||
+              selected.length + group.length > Routine.DAY_DREAM_BOUNDS.maxInputsPerRun
             ) {
               deferred.push(...group.map((member) => member.manifest.sourceUnitId));
               continue;
@@ -5659,7 +5616,7 @@ const make = Effect.gen(function* () {
             ),
           );
           const leaseExpiresAt = DateTime.formatIso(
-            DateTime.makeUnsafe(now + profile.bounds.timeoutMs),
+            DateTime.makeUnsafe(now + Routine.DAY_DREAM_BOUNDS.timeoutMs),
           );
           const updated = yield* db
             .update(Tables.relayScRuns)
@@ -5740,13 +5697,8 @@ const make = Effect.gen(function* () {
                   : fence.reason,
             };
           }
-          const profile = live.controls.routine.profile;
-          if (profile === null || profileCheck(profile).kind !== "eligible") {
-            write.skipCommit();
-            return { _tag: "fenced", reason: "routine-disabled" };
-          }
           const leaseExpiresAt = DateTime.formatIso(
-            DateTime.makeUnsafe(Date.parse(write.relayNowIso) + profile.bounds.timeoutMs),
+            DateTime.makeUnsafe(Date.parse(write.relayNowIso) + Routine.DAY_DREAM_BOUNDS.timeoutMs),
           );
           yield* db
             .update(Tables.relayScRuns)

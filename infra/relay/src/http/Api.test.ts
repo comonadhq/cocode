@@ -70,7 +70,6 @@ import * as RelayHttpApi from "./Api.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
-import * as DistillQualifications from "../sharedContext/DistillQualifications.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
@@ -1389,7 +1388,7 @@ describe("relay environment unlink", () => {
           EnvironmentLinks.layer,
           EnvironmentCredentials.layer,
           McpClientSnapshots.layer.pipe(Layer.provide(DpopProofs.layer)),
-          SharedContextLedger.layer.pipe(Layer.provide(DistillQualifications.layer)),
+          SharedContextLedger.layer,
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
             prepareDeprovision: () => Effect.succeed(null),
             deprovision: () => Effect.succeed(true),

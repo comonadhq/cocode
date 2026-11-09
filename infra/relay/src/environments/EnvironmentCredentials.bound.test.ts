@@ -11,7 +11,6 @@ import * as Schema from "effect/Schema";
 import * as RelayDb from "../db.ts";
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../persistence/schema.ts";
-import * as DistillQualifications from "../sharedContext/DistillQualifications.ts";
 import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
 import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 
@@ -67,7 +66,6 @@ const dbWithLegacyCredentials = PgliteRelayDb.layerMigratedWith({
 const backfillLayer = Layer.mergeAll(EnvironmentCredentials.layer, SharedContextLedger.layer).pipe(
   Layer.provideMerge(dbWithLegacyCredentials),
   Layer.provide(NodeCrypto.layer),
-  Layer.provide(DistillQualifications.layer),
 );
 
 describe("shared-context environment authority", () => {

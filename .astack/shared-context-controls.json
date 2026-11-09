@@ -29,6 +29,7 @@
     "infra/relay/scripts/shared-context-postgres.ts",
     "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
+    "infra/relay/src/persistence/migrations.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
     "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
@@ -601,7 +602,8 @@
         "sc-rollout-client-unavailable",
         "sc-rollout-retired-profile",
         "sc-rollout-old-controls",
-        "sc-rollout-retired-pending-reason"
+        "sc-rollout-retired-pending-reason",
+        "sc-rollout-retired-profile-rows"
       ]
     },
     {
