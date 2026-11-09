@@ -49,6 +49,18 @@ describe("excluded upstream selection", () => {
     expect(editor).not.toMatch(/\bonDragEvent\b|\bdropImages\b|\brequestDragAndDropPermissions\b/u);
   });
 
+  it("[control:int-selection-deferred-r4] leaves the deferred MCP wizard, Kiro and the Windows installer out", () => {
+    for (const path of [
+      "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
+      "apps/web/src/components/mcp/mcpGate.ts",
+      "packages/provider-kiro",
+      "apps/mobile/assets/context-chip-icons/provider-kiro.png",
+      "scripts/install.ps1",
+    ]) {
+      expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
+    }
+  });
+
   it("[control:int-selection-forbidden-vendors] flags an excluded vendor and keeps the checkout clean", () => {
     const excludedPackage = `"${["post", "hog-js"].join("")}": "1.0.0"`;
     expect(

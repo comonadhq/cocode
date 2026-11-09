@@ -48,7 +48,12 @@
     "apps/server/src/device/DeviceService.test.ts",
     "apps/server/src/mcp/advertisedJsonSchema.test.ts",
     ".github/scripts/pr-size.test.cjs",
-    "packages/shared/src/cocodeProjectFileSchema.test.ts"
+    "packages/shared/src/cocodeProjectFileSchema.test.ts",
+    "apps/web/src/components/settings/settingsSearch.test.ts",
+    "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+    "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+    "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+    "packages/client-runtime/src/relay/sharedContextPage.test.ts"
   ],
   "links": [
     {
@@ -73,6 +78,7 @@
     {
       "criterion": "INT-SELECTION",
       "controls": [
+        "int-selection-deferred-r4",
         "int-selection-forbidden-vendors",
         "int-selection-android-drag",
         "int-selection-android-voice",
@@ -684,7 +690,103 @@
     {
       "criterion": "INT-PR-SIZE",
       "controls": ["int-pr-size-complete", "int-pr-size-failure"]
+    },
+    {
+      "criterion": "SCP-ENTRY",
+      "controls": ["sc-entry-sidebar-clickable", "sc-entry-search-any-scope", "sc-entry-old-links"]
+    },
+    {
+      "criterion": "SCP-STATE",
+      "controls": ["sc-state-view-titles", "sc-state-distinct-labels"]
+    },
+    {
+      "criterion": "SCP-OFFLINE",
+      "controls": [
+        "sc-offline-environment-gates",
+        "sc-offline-unknown-names",
+        "sc-offline-access-list"
+      ]
+    },
+    {
+      "criterion": "SCP-REQ",
+      "controls": [
+        "sc-req-fresh-preview",
+        "sc-req-full-text",
+        "sc-req-forget-subject",
+        "sc-req-import-reject"
+      ]
+    },
+    {
+      "criterion": "SCP-REVIEW",
+      "controls": ["sc-review-to-review"]
+    },
+    {
+      "criterion": "SCP-DAYDREAM",
+      "controls": ["sc-daydream-any-project"]
+    },
+    {
+      "criterion": "SCP-PROJECT",
+      "controls": ["sc-project-stays"]
+    },
+    {
+      "criterion": "SCP-ENV",
+      "controls": ["sc-env-relink-unlink"]
+    },
+    {
+      "criterion": "SCP-COPY",
+      "controls": ["sc-copy-your-memory"]
+    },
+    {
+      "criterion": "SCP-A11Y",
+      "controls": ["sc-a11y-row-names"]
+    },
+    {
+      "criterion": "SCP-DESTROY",
+      "controls": [
+        "sc-destroy-fresh-preview",
+        "sc-destroy-confirm-consequence",
+        "sc-destroy-clear-held"
+      ]
+    },
+    {
+      "criterion": "SCP-FLOW",
+      "controls": [
+        "sc-flow-pending",
+        "sc-flow-form-receipt",
+        "sc-flow-no-backdrop",
+        "sc-flow-failed-preview",
+        "sc-flow-escape-scope",
+        "sc-flow-focus-opener",
+        "sc-flow-focus-saved",
+        "sc-flow-focus-busy",
+        "sc-flow-focus-section",
+        "sc-flow-import-busy",
+        "sc-flow-task-sharing",
+        "sc-flow-task-refreshing"
+      ]
+    },
+    {
+      "criterion": "SCP-SWITCH",
+      "controls": ["sc-switch-flow-fence"]
+    },
+    {
+      "criterion": "SCP-PERM",
+      "controls": ["sc-perm-model-lookup", "sc-perm-folder-picker", "sc-perm-request-review"]
+    },
+    {
+      "criterion": "SCP-FILTER",
+      "controls": ["sc-filter-record-fence"]
+    },
+    {
+      "criterion": "SCP-PERF",
+      "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     }
   ],
-  "exemptions": []
+  "exemptions": [
+    {
+      "control": "sc-legacy-credential-backfill",
+      "kind": "regression",
+      "reason": "ADR 0008 governs it through the credential backfill controls matrix."
+    }
+  ]
 }
