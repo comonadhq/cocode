@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ControlPill } from "../../../components/ui/ControlPill";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenScrollViewBottomInset } from "../../../components/ui/ScreenScrollView";
@@ -284,6 +285,19 @@ function FlowForm(props: {
           </View>
         ),
       )}
+      {props.pages.length === 0 ? null : (
+        <View className="flex-row flex-wrap gap-2">
+          {props.pages.map((page) => (
+            <ControlPill
+              key={page.label}
+              variant="pill"
+              label={page.label}
+              disabled={props.pending}
+              onPress={() => props.onMore(page)}
+            />
+          ))}
+        </View>
+      )}
       <FlowNotice notice={props.notice} />
       <Button
         label={props.form.submitLabel}
@@ -292,15 +306,6 @@ function FlowForm(props: {
         fullWidth
         onPress={() => props.onSubmit(values)}
       />
-      {props.pages.map((page) => (
-        <Button
-          key={page.label}
-          label={page.label}
-          disabled={props.pending}
-          fullWidth
-          onPress={() => props.onMore(page)}
-        />
-      ))}
     </View>
   );
 }
