@@ -2,6 +2,7 @@ import type {
   RecordId,
   RecordRef,
   RecordScope,
+  ReviewReason,
   SharedProjectId,
   SharedRecord,
   SharedRecordKind,
@@ -26,6 +27,15 @@ const RECORD_EMPTY = {
   plans: "No plans yet. A plan appears after you accept a plan proposal.",
   all: "No shared records yet.",
 } satisfies Record<RecordFilter, string>;
+
+const REVIEW_REASONS = {
+  "uncertain-conflict": "Uncertain or in conflict with a memory",
+  "correction-dispute": "Disputes your memory",
+  "unknown-origin": "Source unknown",
+  "external-authorship": "Not from your messages or repository files",
+  "uncertain-scope": "Scope unclear",
+  "imported-claim": "From an import",
+} satisfies Record<ReviewReason, string>;
 
 const isRecordFilter = (value: string): value is RecordFilter =>
   Object.hasOwn(RECORD_FILTERS, value);
@@ -174,7 +184,12 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
     routine: "From day dream",
     import: "Imported",
   }[record.author._tag];
-  const provenance = forgotten === undefined ? author : `${author} · Not used automatically`;
+  const provenance =
+    forgotten !== undefined
+      ? `${author} · Not used automatically`
+      : body._tag === "review-item"
+        ? `${author} · ${REVIEW_REASONS[body.reason]}`
+        : author;
   const row = (
     kindLabel: string,
     scopeLabel: string,
@@ -320,10 +335,21 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       const resolve = (
         resolution: "accept-candidate" | "keep-current" | "dismiss",
       ): UserControlCommand => ({ _tag: "resolve-review", reviewItem: ref(record), resolution });
+      const contests = body.contests;
+      const current =
+        contests === null
+          ? undefined
+          : data.records.find((item) => item.recordId === contests.recordId)?.body;
+      const currentText =
+        current?._tag === "memory"
+          ? current.claim
+          : current?._tag === "correction"
+            ? current.statement
+            : null;
       return row(
         "Suggestion",
         names.scope(body.scope),
-        body.candidate,
+        currentText === null ? body.candidate : `${body.candidate}\nCurrent memory: ${currentText}`,
         "warning",
         [
           control(
@@ -331,7 +357,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
             resolve("accept-candidate"),
             "Use this suggestion for the displayed scope?",
           ),
-          control("Keep current", resolve("keep-current")),
+          ...(contests === null ? [] : [control("Keep current", resolve("keep-current"))]),
           control("Dismiss", resolve("dismiss")),
         ],
         [],

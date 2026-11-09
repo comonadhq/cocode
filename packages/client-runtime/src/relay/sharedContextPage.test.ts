@@ -706,7 +706,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("[control:sc-review-to-review] SCP-REVIEW-1 lists review items under To review with their three decisions and counts them in Needs your review", () => {
+  it("[control:sc-review-to-review] SCP-REVIEW-1 lists review items under To review with their decisions and reason and counts them in Needs your review", () => {
     const memory = decodeRecord({
       recordId: "memory-a",
       revision: 1,
@@ -733,14 +733,43 @@ describe("shared context page model", () => {
       filter: "review",
     });
     expect(page.records.rows.map((row) => row.key)).toEqual(["review-a", "review-b", "review-c"]);
+    expect(page.records.rows[0]).toMatchObject({
+      text: "Use pnpm for installs.",
+      provenance: "From day dream · Uncertain or in conflict with a memory",
+    });
     expect(page.records.rows[0]?.decisions.map((action) => action.intent)).toMatchObject([
       {
         label: "Accept",
         command: { _tag: "resolve-review", resolution: "accept-candidate" },
         confirmation: "Use this suggestion for the displayed scope?",
       },
-      { label: "Keep current", command: { _tag: "resolve-review", resolution: "keep-current" } },
       { label: "Dismiss", command: { _tag: "resolve-review", resolution: "dismiss" } },
+    ]);
+    const contested = decodeRecord({
+      ...Schema.encodeSync(SharedRecord)(reviewItem("review-d", "Use npm for installs.")),
+      body: {
+        _tag: "review-item",
+        reason: "correction-dispute",
+        scope: { _tag: "personal" },
+        candidate: "Use npm for installs.",
+        sources: [],
+        contests: { recordId: "memory-a", revision: 1 },
+      },
+    });
+    const dispute = Page.buildPage(
+      account({ reviewItems: 1 }, [contested, memory]),
+      context(),
+      "review",
+      firstPages,
+    ).records.rows[0];
+    expect(dispute).toMatchObject({
+      text: "Use npm for installs.\nCurrent memory: Run vp run check:changed before every push.",
+      provenance: "From day dream · Disputes your memory",
+    });
+    expect(dispute?.decisions.map((action) => action.intent.label)).toEqual([
+      "Accept",
+      "Keep current",
+      "Dismiss",
     ]);
     expect(
       Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),

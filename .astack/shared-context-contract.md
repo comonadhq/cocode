@@ -194,7 +194,7 @@ An environment action shows the reason it is unavailable. An unpaired environmen
 Every other request shows its full text first. Each request row names its proposer and environment.
 An import request tells the user to reject it after their own import.
 
-[criterion:SCP-REVIEW] Review items show under To review with Accept, Keep current, and Dismiss.
+[criterion:SCP-REVIEW] Review items show under To review with Accept and Dismiss, and with Keep current when they contest a memory.
 Needs your review counts them and leads to that list.
 
 [criterion:SCP-DAYDREAM] A model check uses any project on each environment.

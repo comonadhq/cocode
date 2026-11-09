@@ -383,13 +383,13 @@ it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that save
       finishSave = resolve;
     });
   await using _screen = await renderPage();
-  const keep = page.getByRole("button", { name: `Keep current: ${candidate}` });
-  await userEvent.click(keep);
+  const dismiss = page.getByRole("button", { name: `Dismiss: ${candidate}` });
+  await userEvent.click(dismiss);
   await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
 
   finishSave(AsyncResult.success(applied));
 
-  await expect.element(keep).toHaveFocus();
+  await expect.element(dismiss).toHaveFocus();
 });
 
 const checkable = {
