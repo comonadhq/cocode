@@ -308,7 +308,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
-        checking={flowState.checks.checking.size > 0}
+        checking={SharedContextFlow.isChecking(flowState.checks, page.dayDream.checkModels.targets)}
         onCheckModels={(opener) => void shared.check(page.dayDream.checkModels.targets, opener)}
         {...controls}
       />

@@ -442,6 +442,36 @@ it.each([
   },
 );
 
+it("marks only the pressed Check busy and checks another environment at the same time", async () => {
+  const macMini = EnvironmentId.make("env-b");
+  setup({
+    overview: {
+      environments: [
+        { environmentId: macbook, state: "bound", lastSyncedRevision: 4 },
+        { environmentId: macMini, state: "bound", lastSyncedRevision: 4 },
+      ],
+    },
+    environments: [macbookAccess, { ...macbookAccess, environmentId: macMini, name: "Mac mini" }],
+    projects: [checkout, { ...checkout, id: ProjectId.make("checkout-b"), environmentId: macMini }],
+  });
+  const asked: Array<EnvironmentId> = [];
+  relay.status = (input) => {
+    asked.push(input.environmentId);
+    return new Promise(() => undefined);
+  };
+  await using _screen = await renderPage();
+  const macbookCheck = page.getByRole("button", { name: "Check MacBook Pro" });
+
+  await userEvent.click(macbookCheck);
+
+  await expect.element(macbookCheck).toHaveAttribute("aria-busy", "true");
+  await expect
+    .element(page.getByRole("button", { name: "Check models" }))
+    .toHaveAttribute("aria-busy", "false");
+  await userEvent.click(page.getByRole("button", { name: "Check Mac mini" }));
+  expect(asked).toEqual([macbook, macMini]);
+});
+
 const claudeHome = {
   rootId: "root-a",
   environmentId: macbook,

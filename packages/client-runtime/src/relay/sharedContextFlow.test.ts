@@ -26,6 +26,7 @@ import {
   createFlow,
   environmentAccess,
   folderPicker,
+  isChecking,
   type CheckTarget,
   type EnvironmentAccess,
   type FlowPorts,
@@ -621,7 +622,7 @@ describe("shared context flow", () => {
     }
   });
 
-  it("[control:sc-perm-model-lookup] checks each eligible environment once per press and names every skipped one", async () => {
+  it("[control:sc-perm-model-lookup] checks each eligible environment once, also while another check runs, and names every skipped one", async () => {
     const answer = Promise.withResolvers<AtomCommandResult<SharedContextStatusResult, unknown>>();
     const { flow, sent } = harness({
       status: (environmentId) =>
@@ -665,11 +666,15 @@ describe("shared context flow", () => {
       firstPages,
     ).dayDream.checkModels;
 
+    const onlyA = checkModels.targets.filter((target) => target.environmentId === envA);
+    const single = flow.checkEnvironments(onlyA);
     const first = flow.checkEnvironments(checkModels.targets);
     const second = flow.checkEnvironments(checkModels.targets);
     expect(flow.getSnapshot().checks.checking).toEqual(new Set([envA, envE]));
+    expect(isChecking(flow.getSnapshot().checks, onlyA)).toBe(true);
     answer.resolve(success(heldStatus(projectA)));
-    await Promise.all([first, second]);
+    await Promise.all([single, first, second]);
+    expect(isChecking(flow.getSnapshot().checks, onlyA)).toBe(false);
 
     expect(sent.statuses).toEqual([
       [envA, projectA],

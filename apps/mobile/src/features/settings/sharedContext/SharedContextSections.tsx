@@ -604,7 +604,7 @@ export function EnvironmentsSection({
               variant="pill"
               label={row.check.label}
               accessibilityLabel={row.check.name}
-              disabled={pending || checking.size > 0 || row.check.kind === "blocked"}
+              disabled={pending || checking.has(row.key) || row.check.kind === "blocked"}
               onPress={() => {
                 if (row.check.kind === "ready") onCheck(row.check.target);
               }}

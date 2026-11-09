@@ -209,12 +209,14 @@ export function createFlow(ports: FlowPorts) {
       if (!state.pending) set({ ...state, step: null, notice: null });
     },
     async checkEnvironments(targets: ReadonlyArray<CheckTarget>) {
-      if (state.checks.checking.size > 0 || !ports.isCurrent()) return;
+      const fresh = targets.filter((item) => !state.checks.checking.has(item.environmentId));
+      if (fresh.length === 0 || !ports.isCurrent()) return;
+      const ids = new Set(fresh.map((item) => item.environmentId));
       set({
         ...state,
-        checks: { ...state.checks, checking: new Set(targets.map((item) => item.environmentId)) },
+        checks: { ...state.checks, checking: new Set([...state.checks.checking, ...ids]) },
       });
-      const checked = await Promise.all(targets.map((target) => checkEnvironment(target, ports)));
+      const checked = await Promise.all(fresh.map((target) => checkEnvironment(target, ports)));
       if (!ports.isCurrent()) {
         set(idle);
         return;
@@ -234,12 +236,16 @@ export function createFlow(ports: FlowPorts) {
           checkedAt.delete(item.environmentId);
         }
       }
-      set({ ...state, checks: { checking: new Set(), statuses, failed, checkedAt } });
+      const checking = new Set([...state.checks.checking].filter((id) => !ids.has(id)));
+      set({ ...state, checks: { checking, statuses, failed, checkedAt } });
     },
   };
 }
 
 export type Flow = ReturnType<typeof createFlow>;
+
+export const isChecking = (checks: EnvironmentChecks, targets: ReadonlyArray<CheckTarget>) =>
+  targets.length > 0 && targets.every((target) => checks.checking.has(target.environmentId));
 
 export function environmentAccess(input: {
   readonly paired: ReadonlyArray<PairedEnvironment>;

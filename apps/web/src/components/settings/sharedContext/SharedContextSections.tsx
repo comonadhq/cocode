@@ -975,7 +975,7 @@ export function EnvironmentsSection({
                   variant="ghost-muted"
                   aria-label={check.name}
                   aria-busy={checking.has(row.key)}
-                  disabled={controls.busy || checking.size > 0 || check.kind === "blocked"}
+                  disabled={controls.busy || checking.has(row.key) || check.kind === "blocked"}
                   onClick={(event) => {
                     if (check.kind === "ready") onCheck(check.target, event.currentTarget);
                   }}

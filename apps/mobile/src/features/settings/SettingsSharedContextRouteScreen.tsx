@@ -311,7 +311,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <DayDreamSection
         dayDream={page.dayDream}
         pending={pending}
-        running={state.checks.checking.size > 0}
+        running={SharedContextFlow.isChecking(state.checks, page.dayDream.checkModels.targets)}
         skipped={page.dayDream.checkModels.skipped.map((skip) => skip.reason)}
         onIntent={run}
         onCheckModels={() => void flow.checkEnvironments(page.dayDream.checkModels.targets)}
