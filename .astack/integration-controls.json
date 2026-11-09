@@ -498,7 +498,8 @@
         "sc-claim-postgres-fence",
         "sc-routine-durable-result",
         "sc-pending-reason-current",
-        "sc-overview-due-now"
+        "sc-overview-due-now",
+        "sc-overview-runs-newest"
       ]
     },
     {

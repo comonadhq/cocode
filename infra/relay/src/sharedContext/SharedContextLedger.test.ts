@@ -1064,6 +1064,63 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect(
+  "[control:sc-overview-runs-newest] lists the newest day dream runs first, capped, with a count of older runs",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("runs-newest");
+      const db = yield* RelayDb.RelayDb;
+      const older = Array.from({ length: 20 }, (_, index) => ({
+        accountId: f.actor.accountId,
+        runId: `older-${String(index).padStart(2, "0")}`,
+        purpose: "day-dream" as const,
+        dueKey: `manual:older-${index}`,
+        state: { _tag: "cancelled", remainingInputs: 0 } as const,
+        changedAt: 1,
+        requestedAt: index === 0 ? null : `2026-01-01T00:00:${String(index).padStart(2, "0")}.000Z`,
+      }));
+      yield* db.insert(Tables.relayScRuns).values(older);
+      const started: string[] = [];
+      for (const attempt of [1, 2]) {
+        const requested = yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `run-${attempt}`,
+            command: { _tag: "request-run-now", purpose: "day-dream" },
+          }),
+        );
+        if (requested.outcome._tag !== "run-joined") throw new Error("Expected a new run");
+        started.push(requested.outcome.runId);
+        yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `off-${attempt}`,
+            command: {
+              _tag: "set-routine",
+              enabled: false,
+              schedule: { localTime: "02:00", timeZone: "UTC" },
+            },
+          }),
+        );
+      }
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      expect({
+        runs: result.overview.runs.map((run) => run.runId),
+        olderRunCount: result.overview.olderRunCount,
+      }).toEqual({
+        runs: [
+          ...started.toReversed(),
+          ...older
+            .slice(2)
+            .map((run) => run.runId)
+            .toReversed(),
+        ],
+        olderRunCount: 2,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
   const memory = (claim: string): Sc.ModelCandidate => ({
     _tag: "memory",

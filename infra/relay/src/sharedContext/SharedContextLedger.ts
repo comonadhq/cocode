@@ -111,6 +111,7 @@ const PersistedRun = Schema.Struct({
   claimPlanRefs: Schema.Array(Tables.ClaimPlanRef),
   leaseExpiresAt: Schema.NullOr(IsoDateTime),
   changedAt: Sc.AccountRevision,
+  requestedAt: Schema.NullOr(IsoDateTime),
 });
 const decodePersistedRun = Schema.decodeUnknownEffect(PersistedRun);
 const decodeUnknownScEnvironmentBindingViewArray = Schema.decodeUnknownEffect(
@@ -257,6 +258,20 @@ type WithAccountWrite = <A, E, R>(
   },
   body: (write: AccountWrite) => Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | AccountLedgerError, R>;
+
+const OVERVIEW_RUN_LIMIT = 20;
+
+const newestRunFirst = (
+  left: { readonly requestedAt: string | null; readonly changedAt: number },
+  right: { readonly requestedAt: string | null; readonly changedAt: number },
+) =>
+  left.requestedAt === right.requestedAt
+    ? right.changedAt - left.changedAt
+    : left.requestedAt === null
+      ? 1
+      : right.requestedAt === null || left.requestedAt > right.requestedAt
+        ? -1
+        : 1;
 
 const withCurrentPendingReason = (
   run: Sc.DayDreamRun,
@@ -1603,8 +1618,10 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "read-run-inputs", cause }),
         ),
       );
+    const { requestedAt, ...stored } = row;
     return yield* decodeScDayDreamRun({
-      ...row,
+      ...stored,
+      ...(requestedAt === null ? {} : { requestedAt }),
       inputCount: inputs.length,
       inputOutcomes: inputs.flatMap((input) =>
         input.outcome === null
@@ -1786,6 +1803,7 @@ const make = Effect.gen(function* () {
         dueKey,
         state: { _tag: "pending", reason },
         changedAt: write.revision,
+        requestedAt: write.relayNowIso,
       })
       .returning()
       .pipe(
@@ -4565,10 +4583,12 @@ const make = Effect.gen(function* () {
         ),
       );
       const runRows = yield* runsFor(actor.accountId);
-      const runs = yield* Effect.forEach(runRows, (row) =>
-        runView(actor.accountId, row).pipe(
-          Effect.map((run) => withCurrentPendingReason(run, controls)),
-        ),
+      const runs = yield* Effect.forEach(
+        runRows.toSorted(newestRunFirst).slice(0, OVERVIEW_RUN_LIMIT),
+        (row) =>
+          runView(actor.accountId, row).pipe(
+            Effect.map((run) => withCurrentPendingReason(run, controls)),
+          ),
       );
       const readAt = yield* readClock("read-overview-clock");
       const due = controls.routine.enabled
@@ -4646,6 +4666,7 @@ const make = Effect.gen(function* () {
         links,
         environments,
         runs,
+        olderRunCount: Math.max(0, runRows.length - OVERVIEW_RUN_LIMIT),
         ...dueNow,
         readAt,
         deletions,

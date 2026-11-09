@@ -277,6 +277,7 @@ export const relayScRuns = pgTable.withRLS(
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true, mode: "string" }),
     joinedRequests: integer("joined_requests").notNull().default(0),
     changedAt: revision("changed_at").notNull(),
+    requestedAt: varchar("requested_at", { length: 64 }),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.runId] }),

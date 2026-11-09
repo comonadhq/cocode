@@ -545,6 +545,7 @@ export const DayDreamRun = Schema.Struct({
   joinedRequests: NonNegativeInt,
   inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
   changedAt: Schema.optionalKey(AccountRevision),
+  requestedAt: Schema.optionalKey(IsoDateTime),
 });
 export type DayDreamRun = typeof DayDreamRun.Type;
 
@@ -777,6 +778,7 @@ export const AccountOverview = Schema.Struct({
   links: Schema.Array(ProjectLink),
   environments: Schema.Array(EnvironmentBindingView),
   runs: Schema.Array(DayDreamRun),
+  olderRunCount: Schema.optionalKey(NonNegativeInt),
   dueNow: Schema.optionalKey(Schema.Struct({ dueKey: TrimmedNonEmptyString, dueAt: IsoDateTime })),
   readAt: Schema.optionalKey(IsoDateTime),
   deletions: Schema.Array(Deletion),
