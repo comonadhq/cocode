@@ -450,7 +450,8 @@
         "sc-schedule-timezone",
         "sc-publication-user-correction",
         "sc-claim-postgres-fence",
-        "sc-routine-durable-result"
+        "sc-routine-durable-result",
+        "sc-pending-reason-current"
       ]
     },
     {

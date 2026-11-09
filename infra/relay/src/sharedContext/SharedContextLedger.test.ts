@@ -956,6 +956,54 @@ it.effect.each([
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect(
+  "[control:sc-pending-reason-current] a waiting run follows the current routine after day dream turns on",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pending-reason");
+      const requested = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected a waiting run");
+      const ref = { _tag: "run", runId: requested.outcome.runId } as const;
+      const before = yield* f.ledger.binding(f.env);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      const pulled = yield* f.ledger.pull(f.env, {
+        cursor: { epoch: before.epoch, revision: before.head, changeId: before.headChangeId },
+        limit: 100,
+      });
+      const hydrated = yield* f.ledger.hydrate(f.env, { refs: [ref], sourceBodies: "bounded" });
+      const queried = yield* f.ledger.query(f.actor, ref);
+      expect({
+        requested: requested.outcome.state,
+        pulled: pulled._tag === "changes" ? pulled.entries.map((entry) => entry.ref) : [],
+        hydrated: hydrated.entities.map(({ entity }) =>
+          entity._tag === "run" ? entity.run.state : entity._tag,
+        ),
+        queried: queried._tag === "run" ? queried.run.state : queried._tag,
+      }).toEqual({
+        requested: { _tag: "pending", reason: "routine-disabled" },
+        pulled: [{ _tag: "controls" }, ref],
+        hydrated: [{ _tag: "pending", reason: "no-eligible-environment" }],
+        queried: { _tag: "pending", reason: "no-eligible-environment" },
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
   const memory = (claim: string): Sc.ModelCandidate => ({
     _tag: "memory",

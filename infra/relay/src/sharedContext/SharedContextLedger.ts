@@ -258,6 +258,21 @@ type WithAccountWrite = <A, E, R>(
   body: (write: AccountWrite) => Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | AccountLedgerError, R>;
 
+const withCurrentPendingReason = (
+  run: Sc.DayDreamRun,
+  controls: Sc.AccountControlState | null,
+): Sc.DayDreamRun =>
+  run.state._tag === "pending"
+    ? {
+        ...run,
+        state: {
+          _tag: "pending",
+          reason:
+            controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled",
+        },
+      }
+    : run;
+
 const sourceCopyClosure = (
   manifests: ReadonlyArray<Sc.SourceUnitManifest>,
   seeds: ReadonlySet<Sc.SourceUnitId>,
@@ -2143,7 +2158,13 @@ const make = Effect.gen(function* () {
           );
         return rows[0] === undefined
           ? missing()
-          : { _tag: "run", run: yield* runView(accountId, rows[0]) };
+          : {
+              _tag: "run",
+              run: withCurrentPendingReason(
+                yield* runView(accountId, rows[0]),
+                yield* currentControls(accountId),
+              ),
+            };
       }
       default: {
         const unhandled: never = ref;
@@ -3308,6 +3329,27 @@ const make = Effect.gen(function* () {
             changedAt: write.revision,
           },
         });
+        if (command.enabled && !existing.routine.enabled) {
+          for (const row of yield* runsFor(write.accountId)) {
+            if (row.state._tag !== "pending") continue;
+            yield* db
+              .update(Tables.relayScRuns)
+              .set({ changedAt: write.revision })
+              .where(
+                and(
+                  eq(Tables.relayScRuns.accountId, write.accountId),
+                  eq(Tables.relayScRuns.runId, row.runId),
+                ),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "enable-run", cause }),
+                ),
+              );
+            yield* write.changed({ _tag: "run", runId: row.runId });
+          }
+        }
         if (!command.enabled) {
           for (const row of yield* runsFor(write.accountId)) {
             if (row.state._tag !== "pending" && row.state._tag !== "claimed") continue;
@@ -3364,7 +3406,10 @@ const make = Effect.gen(function* () {
         return { _tag: "applied", refs: [{ _tag: "controls" }] };
       }
       case "request-run-now": {
-        const run = yield* requestRun(write, command.purpose, `manual:${write.revision}`);
+        const run = withCurrentPendingReason(
+          yield* requestRun(write, command.purpose, `manual:${write.revision}`),
+          existing,
+        );
         return { _tag: "run-joined", runId: run.runId, state: run.state };
       }
       case "forget-memory": {
@@ -4260,7 +4305,8 @@ const make = Effect.gen(function* () {
         };
       }
       if (query._tag === "run") {
-        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
+        const controls = yield* currentControls(actor.accountId);
+        if (controls === null) return { _tag: "not-enabled" };
         const rows = yield* db
           .select()
           .from(Tables.relayScRuns)
@@ -4279,7 +4325,10 @@ const make = Effect.gen(function* () {
           );
         return rows[0] === undefined
           ? { _tag: "not-found" }
-          : { _tag: "run", run: yield* runView(actor.accountId, rows[0]) };
+          : {
+              _tag: "run",
+              run: withCurrentPendingReason(yield* runView(actor.accountId, rows[0]), controls),
+            };
       }
       if (query._tag === "import-grants") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
@@ -4519,7 +4568,9 @@ const make = Effect.gen(function* () {
         ),
       );
       const runs = yield* Effect.forEach(yield* runsFor(actor.accountId), (row) =>
-        runView(actor.accountId, row),
+        runView(actor.accountId, row).pipe(
+          Effect.map((run) => withCurrentPendingReason(run, controls)),
+        ),
       );
       const environmentRows = yield* db
         .select()
