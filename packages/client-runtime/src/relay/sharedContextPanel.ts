@@ -164,7 +164,7 @@ export const capacityForm = (
   fields: [field("limit", "Archive limit in MiB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
-    limitBytes: Math.round(Number(values.limit) * mib),
+    limitBytes: Math.round(Number(values.limit?.replace(",", ".")) * mib),
   }),
 });
 

@@ -633,7 +633,7 @@ describe("shared context page model", () => {
     },
   );
 
-  it("shows archive limits in MiB with at most one decimal and rounds a typed limit to whole bytes", () => {
+  it("shows archive limits in MiB with at most one decimal and rounds a typed limit, with a decimal point or comma, to whole bytes", () => {
     const page = Page.buildPage(
       account({
         usage: { storedBytes: 1_048_576, limitBytes: 10_000_000, state: "ok" },
@@ -650,10 +650,12 @@ describe("shared context page model", () => {
     const limit = page.summary.changeLimit;
     if (limit.kind !== "form") throw new Error("Expected the archive limit form");
     expect(limit.form.fields[0]?.value).toBe("9.5");
-    expect(buildControl(limit.form, { limit: "1.1" })).toMatchObject({
-      _tag: "Success",
-      success: { _tag: "set-storage-limit", limitBytes: 1_153_434 },
-    });
+    expect(["1.1", "1,1"].map((typed) => buildControl(limit.form, { limit: typed }))).toMatchObject(
+      [
+        { _tag: "Success", success: { _tag: "set-storage-limit", limitBytes: 1_153_434 } },
+        { _tag: "Success", success: { _tag: "set-storage-limit", limitBytes: 1_153_434 } },
+      ],
+    );
   });
 
   it("[control:sc-req-full-text] SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
