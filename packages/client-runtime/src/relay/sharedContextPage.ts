@@ -2,6 +2,7 @@ import type * as DateTime from "effect/DateTime";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 import type {
+  LoadFailure,
   Page,
   PageContext,
   PageCursors,
@@ -25,6 +26,7 @@ export { loadedFilter } from "./sharedContextPage/records.ts";
 
 const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
 const REFRESHING = "Refreshing shared context…";
+const retryLabel = (retrying: boolean) => (retrying ? "Trying again…" : "Try again");
 
 export function isDangerous(action: PanelAction): boolean {
   return (
@@ -54,7 +56,8 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
         kind: "failed",
         title: "Could not load shared context",
         detail: view.message,
-        retry: "Try again",
+        retry: retryLabel(view.retrying),
+        retrying: view.retrying,
       };
     case "disabled":
       return {
@@ -80,6 +83,19 @@ export function checkedStatus(
   formatTime: (at: DateTime.Utc) => string,
 ): string {
   return view.refreshing ? REFRESHING : LABELS.checked(formatTime(view.checkedAt));
+}
+
+export function refreshFailure(
+  view: Extract<SharedContextAccountView, { readonly kind: "ready" }>,
+  formatTime: (at: DateTime.Utc) => string,
+): LoadFailure | null {
+  if (view.refreshError === null) return null;
+  return {
+    title: "Could not refresh shared context",
+    detail: `${view.refreshError} Showing data from ${formatTime(view.checkedAt)}.`,
+    retry: retryLabel(view.refreshing),
+    retrying: view.refreshing,
+  };
 }
 
 export function buildPage(

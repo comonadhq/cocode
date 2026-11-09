@@ -114,6 +114,7 @@ function AccountState({ view }: { readonly view: AccountView }) {
           <DetailRow live title={state.title} description={state.detail}>
             <Button
               label={state.retry}
+              loading={state.retrying}
               onPress={() => sharedContextAccount.refresh(appAtomRegistry)}
             />
           </DetailRow>

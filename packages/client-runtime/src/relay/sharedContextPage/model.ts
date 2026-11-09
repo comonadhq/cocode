@@ -59,6 +59,13 @@ export interface Toggle {
 
 export type LiveAction = RowAction & { readonly blocked: string | null };
 
+export interface LoadFailure {
+  readonly title: string;
+  readonly detail: string;
+  readonly retry: string;
+  readonly retrying: boolean;
+}
+
 export interface PageContext {
   readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly projects: PanelContext["projects"];
@@ -76,12 +83,7 @@ export type ViewState =
       readonly signInBlocked: string | null;
     }
   | { readonly kind: "loading"; readonly title: string }
-  | {
-      readonly kind: "failed";
-      readonly title: string;
-      readonly detail: string;
-      readonly retry: string;
-    }
+  | ({ readonly kind: "failed" } & LoadFailure)
   | {
       readonly kind: "disabled";
       readonly title: string;

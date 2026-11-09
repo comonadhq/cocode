@@ -407,6 +407,76 @@ describe("shared context account state", () => {
   );
 
   it.effect(
+    "shows a retry in progress and keeps the loaded page when a later filter fails to load",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const unreachable = new ManagedRelay.ManagedRelaySharedContextError({
+          operation: "query",
+          failure: "relay-unreachable",
+          cause: "lost response",
+        });
+        let records: Effect.Effect<AccountQueryResult, typeof unreachable> =
+          Effect.fail(unreachable);
+        const relay = client((input) =>
+          input.query._tag === "overview"
+            ? Effect.succeed(overviewResult)
+            : input.query._tag === "records"
+              ? records
+              : Effect.succeed(noGrants),
+        );
+        const manager = createSharedContextAccountManager(
+          Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
+              Layer.succeed(
+                SecureRandom.SecureRandom,
+                SecureRandom.make((size) => new Uint8Array(size)),
+              ),
+            ),
+          ),
+        );
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const unmount = registry.mount(manager.viewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const viewWhere = <View extends SharedContextAccountView>(
+          match: (view: SharedContextAccountView) => view is View,
+        ) =>
+          AtomRegistry.toStream(registry, manager.viewAtom).pipe(
+            Stream.filter(match),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+        const failed = yield* viewWhere(
+          (view): view is Extract<SharedContextAccountView, { kind: "failed" }> =>
+            view.kind === "failed",
+        );
+        expect([failed.message, failed.retrying]).toEqual([unreachable.message, false]);
+
+        const answer = Promise.withResolvers<AccountQueryResult>();
+        records = Effect.promise(() => answer.promise);
+        manager.refresh(registry);
+        expect(registry.get(manager.viewAtom)).toMatchObject({ kind: "failed", retrying: true });
+        answer.resolve(correctionsResult("loaded"));
+        yield* settledView(registry, manager);
+
+        records = Effect.fail(unreachable);
+        manager.filterRecords(registry, session, MEMORY_KINDS);
+        const kept = yield* viewWhere(
+          (view): view is ReadyView =>
+            view.kind === "ready" && !view.refreshing && view.refreshError !== null,
+        );
+        expect([
+          kept.refreshError,
+          kept.recordKinds,
+          kept.data.records.map((record) => record.recordId),
+        ]).toEqual([unreachable.message, SharedRecordKind.literals, ["loaded"]]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "[control:sc-perf-mount-queries] mounts with three relay queries, never polls, and stamps a new check time when a rejected control refreshes",
     () =>
       Effect.gen(function* () {

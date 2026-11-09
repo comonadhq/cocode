@@ -14,8 +14,9 @@ import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
 import { ManagedRelayClient } from "./managedRelay.ts";
 import { createRuntimeCommand } from "../state/runtime.ts";
@@ -135,12 +136,17 @@ interface LoadedAccount {
 export type SharedContextAccountView =
   | { readonly kind: "signed-out" }
   | (SharedContextSessionView & { readonly kind: "loading" })
-  | (SharedContextSessionView & { readonly kind: "failed"; readonly message: string })
+  | (SharedContextSessionView & {
+      readonly kind: "failed";
+      readonly message: string;
+      readonly retrying: boolean;
+    })
   | (SharedContextSessionView & { readonly kind: "disabled" })
   | (SharedContextSessionView &
       LoadedAccount & {
         readonly kind: "ready";
         readonly refreshing: boolean;
+        readonly refreshError: string | null;
       });
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
@@ -230,17 +236,29 @@ export function createSharedContextAccountManager(
         return { ...base, kind: "loading" };
       case "Failure": {
         const error = Cause.squash(result.cause);
-        return {
-          ...base,
-          kind: "failed",
-          message:
-            error instanceof Error ? error.message : "Could not load shared context. Try again.",
-        };
+        const message =
+          error instanceof Error ? error.message : "Could not load shared context. Try again.";
+        const loaded = Option.getOrNull(AsyncResult.value(result));
+        return loaded === null
+          ? { ...base, kind: "failed", message, retrying: result.waiting }
+          : {
+              ...base,
+              ...loaded,
+              kind: "ready",
+              refreshing: result.waiting,
+              refreshError: message,
+            };
       }
       case "Success":
         return result.value === null
           ? { ...base, kind: "disabled" }
-          : { ...base, ...result.value, kind: "ready", refreshing: result.waiting };
+          : {
+              ...base,
+              ...result.value,
+              kind: "ready",
+              refreshing: result.waiting,
+              refreshError: null,
+            };
       default: {
         const unhandled: never = result;
         return unhandled;

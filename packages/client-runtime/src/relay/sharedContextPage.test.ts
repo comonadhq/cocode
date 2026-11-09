@@ -213,12 +213,13 @@ describe("shared context page model", () => {
       ...firstPages,
       checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z"),
       refreshing: false,
+      refreshError: null,
     };
     const refreshing = { ...ready, refreshing: true };
     const views: ReadonlyArray<SharedContextAccountView> = [
       { kind: "signed-out" },
       { ...base, kind: "loading" },
-      { ...base, kind: "failed", message: "The relay is unreachable." },
+      { ...base, kind: "failed", message: "The relay is unreachable.", retrying: false },
       { ...base, kind: "disabled" },
       ready,
       refreshing,

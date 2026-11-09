@@ -265,16 +265,40 @@ function Meter({
   );
 }
 
+export function RetryButton({
+  failure,
+  onRetry,
+}: {
+  readonly failure: SharedContextPage.LoadFailure;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-disabled={failure.retrying}
+      aria-busy={failure.retrying}
+      onClick={() => {
+        if (!failure.retrying) onRetry();
+      }}
+    >
+      {failure.retry}
+    </Button>
+  );
+}
+
 export function SummarySection({
   summary,
   checked,
   refreshing,
+  failure,
   onRefresh,
   ...controls
 }: Controls & {
   readonly summary: SharedContextPage.Summary;
   readonly checked: string;
   readonly refreshing: boolean;
+  readonly failure: SharedContextPage.LoadFailure | null;
   readonly onRefresh: () => void;
 }) {
   const next = summary.coverage.next;
@@ -302,6 +326,14 @@ export function SummarySection({
         </div>
       }
     >
+      {failure === null ? null : (
+        <SettingsRow
+          title={failure.title}
+          description={failure.detail}
+          role="alert"
+          control={<RetryButton failure={failure} onRetry={onRefresh} />}
+        />
+      )}
       <SettingsRow
         title={<StatusBadge status={summary.coverage} />}
         description={summary.coverage.detail}
@@ -452,6 +484,8 @@ export function RecordsSection({
   records,
   selected,
   loading,
+  failure,
+  onRetry,
   onFilter,
   cursor,
   ...controls
@@ -459,6 +493,8 @@ export function RecordsSection({
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
   readonly loading: string;
+  readonly failure: SharedContextPage.LoadFailure | null;
+  readonly onRetry: () => void;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly cursor: PageCursor<RecordId>;
 }) {
@@ -498,7 +534,14 @@ export function RecordsSection({
         </ToggleGroup>
       </div>
       {!settled ? (
-        <Note>{loading}</Note>
+        failure === null || failure.retrying ? (
+          <Note>{loading}</Note>
+        ) : (
+          <SettingsRow
+            title={SharedContextPage.LABELS.filterFailed}
+            control={<RetryButton failure={failure} onRetry={onRetry} />}
+          />
+        )
       ) : records.empty !== null ? (
         <Note>{records.empty}</Note>
       ) : (

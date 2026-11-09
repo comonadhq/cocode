@@ -213,6 +213,7 @@ function readyView(
     sessionKey: "session-a",
     pending: false,
     refreshing: false,
+    refreshError: null,
     recordKinds: SharedRecordKind.literals,
     recordsAfter: null,
     importsAfter: null,
