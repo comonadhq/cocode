@@ -345,10 +345,12 @@ export function buildDayDream(
   const routine = overview.controls.routine;
   const linked = (id: EnvironmentId) =>
     overview.links.some((link) => link.environmentId === id && link.state === "active");
-  const rows = [...context.checks].map(([id, status]) => ({
-    key: id,
-    ...modelRow(names.environment(id), status, overview.accountId, linked(id)),
-  }));
+  const rows = [...context.checks]
+    .filter(([id]) => reach(context.environments, id) !== "not-connected")
+    .map(([id, status]) => ({
+      key: id,
+      ...modelRow(names.environment(id), status, overview.accountId, linked(id)),
+    }));
   const failures = [...context.failed].map(([key, text]) => ({ key, text }));
   const blocker = !overview.links.some((link) => link.state === "active")
     ? "No environment has a linked project, so day dream has nothing to run on."
@@ -588,6 +590,14 @@ function localCheck(
   }
 }
 
+const olderThanConnection = (local: LocalCheck, away: boolean): LocalCheck =>
+  away && local.kind === "checked"
+    ? {
+        ...local,
+        detail: `${local.detail} This result is from before this device lost its connection.`,
+      }
+    : local;
+
 export function buildEnvironments(
   data: SharedContextAccountData,
   context: PageContext,
@@ -630,6 +640,7 @@ export function buildEnvironments(
             reason: blocked ?? `No project on ${name}.`,
           };
     const status = context.checks.get(id);
+    const access = reach(context.environments, id);
     const last =
       status?.availability.kind === "active" && status.availability.accountId === overview.accountId
         ? status.availability.lastSyncedRevision
@@ -658,16 +669,19 @@ export function buildEnvironments(
       name,
       binding: binding.state,
       status: bindingStatus[binding.state],
-      connection: connection[reach(context.environments, id)],
+      connection: connection[access],
       detail: detail[binding.state],
       check,
-      local: localCheck(
-        status,
-        context.failed.get(id),
-        overview.accountId,
-        name,
-        blocked,
-        overview.controls.capturePaused,
+      local: olderThanConnection(
+        localCheck(
+          status,
+          context.failed.get(id),
+          overview.accountId,
+          name,
+          blocked,
+          overview.controls.capturePaused,
+        ),
+        access === "not-connected",
       ),
       unlink:
         binding.state === "relink-required"

@@ -13,7 +13,7 @@ import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { formatDayAwareTimestamp, formatShortTimestamp } from "../../../timestampFormat";
+import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
   Empty,
@@ -251,7 +251,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     configured,
   ).title;
   const checked = SharedContextPage.checkedStatus(view, (at) =>
-    formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
+    formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat),
   );
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
@@ -322,7 +322,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
             [...flowState.checks.checkedAt].map(([id, at]) => [
               id,
               SharedContextPage.LABELS.checked(
-                formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
+                formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat),
               ),
             ]),
           )

@@ -933,6 +933,36 @@ describe("shared context page model", () => {
     });
   });
 
+  it("marks the check of an environment that is no longer connected and leaves it out of day dream readiness", () => {
+    const page = Page.buildPage(
+      account({
+        controls: {
+          ...baseOverview.controls,
+          routine: { ...baseOverview.controls.routine, enabled: true },
+        },
+        links: [link("checkout-a", "active")],
+      }),
+      context({
+        environments: [place(macbook, "MacBook Pro", "offline")],
+        checks: new Map([
+          [
+            macbook,
+            checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null }),
+          ],
+        ]),
+      }),
+      "memories",
+      firstPages,
+    );
+    expect(page.environments.rows[0]?.local).toMatchObject({
+      kind: "checked",
+      status: { label: "In sync" },
+      detail:
+        "0 uploads waiting, 0 held, 0 not shared. This result is from before this device lost its connection.",
+    });
+    expect(page.dayDream.models.kind).toBe("unchecked");
+  });
+
   it("shows a failed check on its environment row and with the day dream models", () => {
     const failure = "Could not check MacBook Pro. Try again.";
     const page = Page.buildPage(

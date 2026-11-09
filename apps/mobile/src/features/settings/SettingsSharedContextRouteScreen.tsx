@@ -51,9 +51,6 @@ type ViewState<Kind extends SharedContextPage.ViewState["kind"]> = Extract<
   { readonly kind: Kind }
 >;
 
-const shortTime = (at: DateTime.Utc) =>
-  DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
 const shortDateTime = (at: DateTime.Utc) =>
   DateTime.toDate(at).toLocaleString([], {
     month: "short",
@@ -61,6 +58,13 @@ const shortDateTime = (at: DateTime.Utc) =>
     hour: "numeric",
     minute: "2-digit",
   });
+
+const checkedTime = (at: DateTime.Utc) => {
+  const date = DateTime.toDate(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : shortDateTime(at);
+};
 
 export function SettingsSharedContextRouteScreen() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
@@ -321,7 +325,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           new Map(
             [...state.checks.checkedAt].map(([id, at]) => [
               id,
-              SharedContextPage.LABELS.checked(shortTime(at)),
+              SharedContextPage.LABELS.checked(checkedTime(at)),
             ]),
           )
         }
@@ -334,7 +338,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <StatusFootnote text={SharedContextPage.checkedStatus(view, shortTime)} />
+      <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
       <SharedContextFlowNotice state={state} flow={flow} />
       {SharedContextPage.SECTION_ORDER.map((key) => (
         <Fragment key={key}>{sections[key]}</Fragment>
