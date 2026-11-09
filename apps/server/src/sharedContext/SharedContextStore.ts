@@ -110,6 +110,10 @@ export class SharedContextStore extends Context.Service<
     readonly writePartitions: (
       states: ReadonlyArray<PartitionState>,
     ) => Effect.Effect<void, SharedContextStoreError>;
+    readonly releaseRecoveryHold: (input: {
+      readonly accountId: AccountId;
+      readonly bindingId: BindingId;
+    }) => Effect.Effect<void, SharedContextStoreError>;
     readonly captureCursor: Effect.Effect<number, SharedContextStoreError>;
     readonly commitCapture: (input: {
       readonly throughSequence: number | null;
@@ -421,6 +425,33 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(
       (cause) => new SharedContextStoreError({ operation: "writePartitions", cause }),
+    ),
+  );
+  const releaseRecoveryHold: SharedContextStore["Service"]["releaseRecoveryHold"] = Effect.fn(
+    "SharedContextStore.releaseRecoveryHold",
+  )(
+    function* (input) {
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const partition = (yield* readPartitions).find(
+            (state) => state.accountId === input.accountId,
+          );
+          if (partition?.kind !== "held" || partition.reason !== "recovery-hold") return;
+          const stateJson = yield* encodePartition({
+            kind: "active",
+            accountId: input.accountId,
+            bindingId: input.bindingId,
+            epoch: null,
+            cursor: null,
+            lastChangeId: null,
+            mode: "snapshot-needed",
+          });
+          yield* sql`UPDATE shared_context_partitions SET state_json = ${stateJson} WHERE account_id = ${input.accountId}`;
+        }),
+      );
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "releaseRecoveryHold", cause }),
     ),
   );
   const captureCursor = Effect.gen(function* () {
@@ -1235,6 +1266,7 @@ const make = Effect.gen(function* () {
   return SharedContextStore.of({
     readPartitions,
     writePartitions,
+    releaseRecoveryHold,
     captureCursor,
     commitCapture,
     pendingUploads,

@@ -495,12 +495,14 @@ function localCheck(
         "This environment must be linked again before it shares new work. Relink is not available yet.",
       );
     case "held":
-      return checked(
-        "Local data held",
-        "warning",
-        `${HELD_DATA_MEANING[availability.reason]} Clearing discards uploads that were not sent. Cloud history stays.`,
-        { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
-      );
+      return availability.reason === "recovery-hold"
+        ? checked("Sharing paused", "warning", HELD_DATA_MEANING[availability.reason])
+        : checked(
+            "Local data held",
+            "warning",
+            `${HELD_DATA_MEANING[availability.reason]} Clearing discards uploads that were not sent. Cloud history stays.`,
+            { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
+          );
     case "active": {
       if (availability.accountId !== accountId)
         return checked(

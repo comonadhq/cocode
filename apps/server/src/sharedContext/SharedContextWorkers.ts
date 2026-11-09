@@ -290,6 +290,14 @@ export const syncOnce: Effect.Effect<
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
+    const observed = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
+    if (binding.enabled && observed?.kind === "held" && observed.reason === "recovery-hold")
+      yield* store.releaseRecoveryHold({
+        accountId: binding.accountId,
+        bindingId: binding.bindingId,
+      });
     const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );

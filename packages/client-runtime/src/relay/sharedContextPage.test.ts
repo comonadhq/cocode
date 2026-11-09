@@ -1058,6 +1058,18 @@ describe("shared context page model", () => {
         { key: "incomplete-upload", text: "1 upload interrupted. CoCode tries again." },
       ],
     });
+    const paused = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, paused]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({ status: { label: "Sharing paused" }, clearHeld: null });
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {

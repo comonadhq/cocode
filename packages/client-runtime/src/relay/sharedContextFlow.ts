@@ -137,7 +137,8 @@ export const HELD_DATA_MEANING = {
     "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again.",
   "relink-required":
     "This environment needed a new link. After you link it again in CoCode Connect, clear the held data to share from it again.",
-  "recovery-hold": "Sharing is paused while CoCode Connect checks your account data.",
+  "recovery-hold":
+    "Sharing is paused while CoCode Connect checks your account data. It resumes on its own after the check.",
 } satisfies Record<PartitionHoldReason, string>;
 
 const idle: FlowState = {
@@ -260,6 +261,7 @@ export function clearHeldData(
 ): Intent | null {
   if (
     status.availability.kind !== "held" ||
+    status.availability.reason === "recovery-hold" ||
     !environment.connected ||
     !environment.canWriteSettings
   )

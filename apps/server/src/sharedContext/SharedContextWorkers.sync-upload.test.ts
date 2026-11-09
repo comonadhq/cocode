@@ -1386,7 +1386,7 @@ it.effect.each(["sync", "upload"] as const)(
     }).pipe(Effect.provide(workerLayer(() => Promise.reject(new Error("Unexpected HTTP call"))))),
 );
 
-it.effect.each(["initial", "revision-too-large"] as const)(
+it.effect.each(["initial", "revision-too-large", "recovery-hold"] as const)(
   "collects a pinned full snapshot after %s before replacing the account cache [control:sc-horizon-snapshot]",
   (reason) => {
     const requests: Request[] = [];
@@ -1439,9 +1439,13 @@ it.effect.each(["initial", "revision-too-large"] as const)(
 
     return Effect.gen(function* () {
       yield* link;
-      if (reason === "revision-too-large") yield* seedCache;
-      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const store = yield* Store.SharedContextStore;
+      if (reason !== "initial") yield* seedCache;
+      if (reason === "recovery-hold")
+        yield* store.writePartitions([
+          { kind: "held", accountId: accountId("account-one"), reason: "recovery-hold" },
+        ]);
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const snapshot = yield* store.cacheSnapshot({
         accountId: accountId("account-one"),
         sharedProjectId: projectId("project-one"),
