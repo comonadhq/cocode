@@ -108,7 +108,14 @@ function FlowStep(props: StepProps) {
             </DialogPanel>
           ) : null}
           <DialogFooter>
-            <CancelButton pending={props.pending} />
+            <CancelButton
+              pending={props.pending}
+              label={
+                step.confirm === null
+                  ? SharedContextPage.LABELS.close
+                  : SharedContextPage.LABELS.cancel
+              }
+            />
             {step.confirm === null ? null : (
               <Button
                 size="sm"
@@ -133,10 +140,16 @@ function FlowStep(props: StepProps) {
   }
 }
 
-function CancelButton({ pending }: { readonly pending: boolean }) {
+function CancelButton({
+  pending,
+  label = SharedContextPage.LABELS.cancel,
+}: {
+  readonly pending: boolean;
+  readonly label?: string;
+}) {
   return (
     <DialogClose disabled={pending} render={<Button size="sm" variant="outline" />}>
-      {SharedContextPage.LABELS.cancel}
+      {label}
     </DialogClose>
   );
 }
