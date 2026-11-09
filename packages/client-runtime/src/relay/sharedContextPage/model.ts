@@ -362,7 +362,7 @@ export interface EnvironmentRow {
   readonly binding: EnvironmentBindingView["state"];
   readonly status: Status;
   readonly connection: Status;
-  readonly detail: string;
+  readonly detail: string | null;
   readonly check: EnvironmentCheck;
   readonly local: LocalCheck;
   readonly unlink: ReadonlyArray<RowAction>;

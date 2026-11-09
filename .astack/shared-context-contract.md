@@ -204,7 +204,7 @@ An environment with no project, or with another blocker, shows its own reason.
 [criterion:SCP-PROJECT] Creating a shared project states that the project stays.
 Linking a project shows a hint until a shared project exists.
 
-[criterion:SCP-ENV] An environment that needs a relink says how to link it again in CoCode Connect, offers Unlink, and shows its sync freshness.
+[criterion:SCP-ENV] An environment that needs a relink says how to link it again in CoCode Connect, offers Unlink, and shows its sync freshness once a check reports it.
 
 [criterion:SCP-COPY] "Add memory" creates a user correction, and its row shows "Your memory".
 

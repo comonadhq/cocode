@@ -937,6 +937,39 @@ describe("shared context page model", () => {
   });
 
   it("[control:sc-env-relink-unlink] SCP-ENV-1 says how to link again in CoCode Connect, offers Unlink and shows sync freshness", () => {
+    const synced = (lastSyncedRevision: number) =>
+      decodeStatus({
+        ...checked(),
+        availability: {
+          kind: "active",
+          accountId: "account-a",
+          mode: "current",
+          lastSyncedRevision,
+        },
+      });
+    const held = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "account-switched" },
+    });
+    const bound = account({
+      environments: [{ environmentId: "env-a", state: "bound", lastSyncedRevision: 1 }],
+    });
+    expect(
+      [synced(40), synced(42), held, undefined].map(
+        (status) =>
+          Page.buildPage(
+            bound,
+            context({ checks: status === undefined ? new Map() : new Map([[macbook, status]]) }),
+            "memories",
+            firstPages,
+          ).environments.rows[0]?.detail,
+      ),
+    ).toEqual([
+      "2 account changes behind.",
+      "In sync with your account.",
+      null,
+      "Check it to see its sync state.",
+    ]);
     const data = account({
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
@@ -945,7 +978,7 @@ describe("shared context page model", () => {
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
       detail:
-        "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host. Unlink its projects to stop new capture. 2 account changes behind.",
+        "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host. Unlink its projects to stop new capture.",
     });
     expect(row?.unlink).toMatchObject([
       {

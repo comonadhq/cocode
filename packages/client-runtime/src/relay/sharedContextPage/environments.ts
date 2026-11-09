@@ -570,7 +570,11 @@ export function buildEnvironments(
             name: `Check ${name}`,
             reason: blocked ?? `No project on ${name}.`,
           };
-    const last = binding.lastSyncedRevision;
+    const status = context.checks.get(id);
+    const last =
+      status?.availability.kind === "active" && status.availability.accountId === overview.accountId
+        ? status.availability.lastSyncedRevision
+        : null;
     const freshness =
       last === null
         ? null
@@ -581,7 +585,7 @@ export function buildEnvironments(
       (link) => link.environmentId === id && link.state === "active",
     );
     const detail = {
-      bound: freshness ?? "Check it to see its sync state.",
+      bound: freshness ?? (status === undefined ? "Check it to see its sync state." : null),
       "relink-required": [
         RELINK_STEPS,
         ...(active.length === 0 ? [] : ["Unlink its projects to stop new capture."]),
@@ -589,7 +593,7 @@ export function buildEnvironments(
       ].join(" "),
       revoked:
         "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
-    } satisfies Record<EnvironmentBindingView["state"], string>;
+    } satisfies Record<EnvironmentBindingView["state"], string | null>;
     return {
       key: id,
       name,
@@ -598,7 +602,7 @@ export function buildEnvironments(
       connection: connection[reach(context.environments, id)],
       detail: detail[binding.state],
       check,
-      local: localCheck(context.checks.get(id), overview.accountId, name, blocked),
+      local: localCheck(status, overview.accountId, name, blocked),
       unlink:
         binding.state === "relink-required"
           ? active.map((link) =>
