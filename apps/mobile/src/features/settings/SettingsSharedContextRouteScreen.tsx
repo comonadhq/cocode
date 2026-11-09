@@ -25,8 +25,8 @@ import {
   scheduledTaskCandidates,
 } from "./sharedContext/SharedContextDestinationChooser";
 import {
-  SharedContextFlowNotice,
   SharedContextFlowSheet,
+  SharedContextFlowToast,
 } from "./sharedContext/SharedContextFlowSheet";
 import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
 import {
@@ -68,7 +68,6 @@ const checkedTime = (at: DateTime.Utc) => {
 
 export function SettingsSharedContextRouteScreen() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
-  const insets = useSafeAreaInsets();
   return (
     <SettingsScreen
       title={SharedContextPage.LABELS.page}
@@ -82,18 +81,25 @@ export function SettingsSharedContextRouteScreen() {
           : undefined
       }
     >
-      <ScreenScrollView
-        className="flex-1"
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        showsVerticalScrollIndicator={false}
-        contentContainerClassName="gap-6 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        <AccountState view={view} />
-      </ScreenScrollView>
+      <AccountState view={view} />
     </SettingsScreen>
+  );
+}
+
+function PageScroll(props: { readonly children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <ScreenScrollView
+      className="flex-1"
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+      contentContainerClassName="gap-6 px-5 pt-4"
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+    >
+      {props.children}
+    </ScreenScrollView>
   );
 }
 
@@ -101,24 +107,32 @@ function AccountState({ view }: { readonly view: AccountView }) {
   const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
   switch (state.kind) {
     case "signed-out":
-      return <SignedOutState state={state} />;
+      return (
+        <PageScroll>
+          <SignedOutState state={state} />
+        </PageScroll>
+      );
     case "loading":
       return (
-        <SettingsSection>
-          <DetailRow live title={state.title} />
-        </SettingsSection>
+        <PageScroll>
+          <SettingsSection>
+            <DetailRow live title={state.title} />
+          </SettingsSection>
+        </PageScroll>
       );
     case "failed":
       return (
-        <SettingsSection>
-          <DetailRow live title={state.title} description={state.detail}>
-            <Button
-              label={state.retry}
-              loading={state.retrying}
-              onPress={() => sharedContextAccount.refresh(appAtomRegistry)}
-            />
-          </DetailRow>
-        </SettingsSection>
+        <PageScroll>
+          <SettingsSection>
+            <DetailRow live title={state.title} description={state.detail}>
+              <Button
+                label={state.retry}
+                loading={state.retrying}
+                onPress={() => sharedContextAccount.refresh(appAtomRegistry)}
+              />
+            </DetailRow>
+          </SettingsSection>
+        </PageScroll>
       );
     case "disabled":
       return view.kind === "disabled" ? (
@@ -163,19 +177,21 @@ function EnableState({
   const environments = useSharedContextEnvironments([]);
   return (
     <>
-      <EmptyState
-        title={state.title}
-        detail={state.detail}
-        action={
-          <Button
-            label={state.enable.label}
-            tone="primary"
-            disabled={view.pending || flowState.pending}
-            onPress={() => void flow.run(state.enable, null)}
-          />
-        }
-      />
-      <SharedContextFlowNotice state={flowState} flow={flow} />
+      <PageScroll>
+        <EmptyState
+          title={state.title}
+          detail={state.detail}
+          action={
+            <Button
+              label={state.enable.label}
+              tone="primary"
+              disabled={view.pending || flowState.pending}
+              onPress={() => void flow.run(state.enable, null)}
+            />
+          }
+        />
+      </PageScroll>
+      <SharedContextFlowToast state={flowState} flow={flow} />
       <SharedContextFlowSheet
         state={flowState}
         flow={flow}
@@ -343,18 +359,20 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
-      {failure === null ? null : (
-        <SettingsSection>
-          <DetailRow live title={failure.title} description={failure.detail}>
-            <Button label={failure.retry} loading={failure.retrying} onPress={refresh} />
-          </DetailRow>
-        </SettingsSection>
-      )}
-      <SharedContextFlowNotice state={state} flow={flow} />
-      {SharedContextPage.SECTION_ORDER.map((key) => (
-        <Fragment key={key}>{sections[key]}</Fragment>
-      ))}
+      <PageScroll>
+        <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
+        {failure === null ? null : (
+          <SettingsSection>
+            <DetailRow live title={failure.title} description={failure.detail}>
+              <Button label={failure.retry} loading={failure.retrying} onPress={refresh} />
+            </DetailRow>
+          </SettingsSection>
+        )}
+        {SharedContextPage.SECTION_ORDER.map((key) => (
+          <Fragment key={key}>{sections[key]}</Fragment>
+        ))}
+      </PageScroll>
+      <SharedContextFlowToast state={state} flow={flow} />
       <SharedContextFlowSheet
         state={state}
         flow={flow}

@@ -5,15 +5,19 @@ import {
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { useState } from "react";
+import { use, useEffect, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
+import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { Notice } from "../../../components/ui/Notice";
+import { ScreenScrollViewBottomInset } from "../../../components/ui/ScreenScrollView";
 import { Sheet } from "../../../components/ui/Sheet";
+import { Toast } from "../../../components/ui/Toast";
+import { MOBILE_MOTION } from "../../../lib/designTokens";
 import { SettingsSection } from "../components/SettingsSection";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
 
@@ -45,6 +49,41 @@ export function SharedContextFlowNotice(props: {
         onDismiss={props.flow.close}
       />
     </View>
+  );
+}
+
+const SUCCESS_TOAST_MS = 4_000;
+
+export function SharedContextFlowToast(props: {
+  readonly state: SharedContextFlow.FlowState;
+  readonly flow: SharedContextFlow.Flow;
+}) {
+  const insets = useSafeAreaInsets();
+  const tabInset = use(ScreenScrollViewBottomInset);
+  const notice = props.state.step === null ? props.state.notice : null;
+  const { close } = props.flow;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a timer hides a success toast after a few seconds
+  useEffect(() => {
+    if (notice?.tone !== "success") return;
+    const timer = setTimeout(close, SUCCESS_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [notice, close]);
+  if (notice === null) return null;
+  return (
+    <Animated.View
+      entering={FadeIn.duration(MOBILE_MOTION.enter).reduceMotion(ReduceMotion.System)}
+      exiting={FadeOut.duration(MOBILE_MOTION.exit).reduceMotion(ReduceMotion.System)}
+      className="absolute inset-x-4 z-[100]"
+      style={{ bottom: Math.max(insets.bottom, 12) + tabInset + 8 }}
+      pointerEvents="box-none"
+      onAccessibilityEscape={close}
+    >
+      <Toast
+        message={notice.text}
+        tone={notice.tone === "error" ? "danger" : "success"}
+        onDismiss={close}
+      />
+    </Animated.View>
   );
 }
 
