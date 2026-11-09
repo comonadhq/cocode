@@ -515,6 +515,6 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
       scope: { _tag: "account-archive" },
     },
     deleteArchiveDetail:
-      "Removes all shared history from your account after a preview. Local provider history on your environments stays.",
+      "Removes all shared history from your account after a preview. Capture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it. Local provider history on your environments stays.",
   };
 }

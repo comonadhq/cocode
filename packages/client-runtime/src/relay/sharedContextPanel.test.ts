@@ -99,7 +99,7 @@ describe("shared context account controls", () => {
     });
     expect(Panel.previewResult(result, pending, review.request)).toEqual({
       title: "Delete this shared history?",
-      text: "Requested: Delete shared history: Account archive.\n\n3 captured items will be removed.\n\nThis does not delete local provider history.",
+      text: "Requested: Delete shared history: Account archive.\n\n3 captured items will be removed.\nCapture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it.\n\nThis does not delete local provider history.",
       confirm: {
         kind: "control",
         label: "Approve: Delete shared history: Account archive",

@@ -113,6 +113,7 @@ Use **Link project** to link it again, then turn its capture back on.
 Archiving a local thread or deleting a local thread or project keeps its cloud history.
 **Delete project history** on a shared project removes its source history and records.
 **Delete account archive** under **History and deletion** removes all source history and records.
+Capture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it.
 **Delete** on a record removes that record and the captured copies of it that agents received. Its evidence stays in the archive.
 Each deletion shows a preview of what it removes before you confirm.
 **Forget** on a memory excludes the memory and its evidence from automatic use in briefs and day dream.

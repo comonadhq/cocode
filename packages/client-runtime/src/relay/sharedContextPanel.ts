@@ -557,7 +557,11 @@ function accountPreview(
             ? [
                 `The shared project ${project(scope.sharedProjectId)} is removed. Its linked checkouts are unlinked, and their capture stops.`,
               ]
-            : []),
+            : scope._tag === "account-archive"
+              ? [
+                  "Capture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it.",
+                ]
+              : []),
           ...result.preview.derived.map(
             (item) =>
               `${recordName(item.record)}: ${item.record.recordId === target ? "Deleted" : item.outcome === "invalidated" ? "Deleted, no evidence left" : "Kept, has other evidence"}`,
