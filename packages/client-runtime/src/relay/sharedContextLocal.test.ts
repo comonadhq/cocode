@@ -252,5 +252,17 @@ describe("immutable import review", () => {
       message: "Your account changed. Open the import preview again.",
     });
     expect(staleCalls).toEqual(["control"]);
+    const waiting = await approveImport(input, {
+      isCurrent: () => true,
+      control: async () => AsyncResult.success(receipt),
+      query: async () =>
+        AsyncResult.success({ _tag: "import-grants", grants: [grant], next: null }),
+      enqueue: async () => AsyncResult.success({ kind: "unavailable", reason: "no-cache" }),
+    });
+    expect(waiting).toEqual({
+      queued: false,
+      message:
+        "The import was not queued. This environment has not synced with your account yet. Try again after its first sync.",
+    });
   });
 });

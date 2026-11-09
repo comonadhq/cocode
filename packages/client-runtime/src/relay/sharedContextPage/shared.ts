@@ -5,9 +5,12 @@ import type {
   RecordScope,
   SharedProjectId,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextPreviewEntry } from "@cocode/contracts/sharedContextRpc";
+import type {
+  SharedContextPreviewEntry,
+  SharedContextUnavailableReason,
+} from "@cocode/contracts/sharedContextRpc";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
-import type { ImportPreview } from "../sharedContextLocal.ts";
+import { UNAVAILABLE_REASONS, type ImportPreview } from "../sharedContextLocal.ts";
 import {
   json,
   mib,
@@ -77,7 +80,8 @@ export const LABELS = {
     noProject: "Link a project in this environment before importing.",
     build: "Build preview",
     scanFailed: "This folder could not be reviewed. Check the environment and its settings access.",
-    unavailable: "Review is unavailable. Check the account, project link and folder approval.",
+    unavailable: (reason: SharedContextUnavailableReason) =>
+      `Review is unavailable. ${UNAVAILABLE_REASONS[reason]}`,
     readFailed: "Reviewed content could not be loaded. Try again.",
     volume: (preview: ImportPreview) =>
       `${preview.volume.contentFilesRead} files read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,

@@ -86,7 +86,7 @@ export function SharedContextImportReview({
       return;
     }
     if (result.value.kind === "unavailable") {
-      onMessage(TEXT.unavailable);
+      onMessage(TEXT.unavailable(result.value.reason));
       return;
     }
     setPreview(result.value);

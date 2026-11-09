@@ -86,7 +86,7 @@ export function SharedContextImportReview({
       return;
     }
     if (result.value.kind === "unavailable") {
-      setNotice({ text: TEXT.unavailable, tone: "danger" });
+      setNotice({ text: TEXT.unavailable(result.value.reason), tone: "danger" });
       return;
     }
     setPreview(result.value);

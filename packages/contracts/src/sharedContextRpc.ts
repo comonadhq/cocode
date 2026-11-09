@@ -115,7 +115,40 @@ const ScanOutcome = Schema.Union([
     bound: Schema.String,
   }),
 ]);
-const Unavailable = Schema.Struct({ kind: Schema.Literal("unavailable"), reason: Schema.String });
+export const SharedContextUnavailableReason = Schema.Literals([
+  "relay-unreachable",
+  "authority-revoked",
+  "relink-required",
+  "not-enabled",
+  "recovery-hold",
+  "protocol-error",
+  "snapshot-changed",
+  "policy",
+  "capacity",
+  "integrity",
+  "connection-changed",
+  "root-revoked",
+  "binding-mismatch",
+  "root-unavailable",
+  "root-changed",
+  "invalid-continuation",
+  "capability-unavailable",
+  "scan-capacity",
+  "invalid-limits",
+  "randomness-unavailable",
+  "not-linked",
+  "partition-held",
+  "no-cache",
+  "root-not-granted",
+  "grant-not-authorized",
+  "new-preview-required",
+  "invalid-text-range",
+]);
+export type SharedContextUnavailableReason = typeof SharedContextUnavailableReason.Type;
+const Unavailable = Schema.Struct({
+  kind: Schema.Literal("unavailable"),
+  reason: SharedContextUnavailableReason,
+});
 export const SharedContextPreviewResult = Schema.Union([
   Unavailable,
   Schema.Struct({
