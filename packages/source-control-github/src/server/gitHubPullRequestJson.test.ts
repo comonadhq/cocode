@@ -904,7 +904,7 @@ describe("review thread decoding", () => {
     expect(comments.map((comment) => comment.id)).toEqual(["t1", "t2"]);
   });
 
-  it("leaves out hidden thread comments, and a thread with none left", () => {
+  it("leaves out hidden thread comments, and a thread with none left on its last page", () => {
     const result = expectSuccess(
       decodeReviewThreadsJson(
         threadsJson([
@@ -925,12 +925,24 @@ describe("review thread decoding", () => {
               nodes: [{ id: "cocode", createdAt: "2026-07-01T00:00:00Z", isMinimized: true }],
             },
           },
+          {
+            id: "PRRT_first_page_hidden",
+            path: "apps/web/src/router.ts",
+            comments: {
+              totalCount: 12,
+              pageInfo: { hasNextPage: true, endCursor: "Y3Vyc29yOjEw" },
+              nodes: [{ id: "t9", createdAt: "2026-07-01T00:00:00Z", isMinimized: true }],
+            },
+          },
         ]),
       ),
     );
 
-    expect(result.threads.map((entry) => [entry.thread.id, entry.commentCount])).toEqual([
-      ["PRRT_hidden_root", 1],
+    expect(
+      result.threads.map((entry) => [entry.thread.id, entry.commentCount, entry.nextCommentCursor]),
+    ).toEqual([
+      ["PRRT_hidden_root", 1, null],
+      ["PRRT_first_page_hidden", 11, "Y3Vyc29yOjEw"],
     ]);
     expect(result.threads[0]?.thread.comments.map((comment) => comment.id)).toEqual(["t2"]);
   });

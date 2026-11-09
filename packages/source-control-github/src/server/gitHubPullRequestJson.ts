@@ -1335,9 +1335,10 @@ function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null)
     const path = trimmed(thread.path);
     const id = trimmed(thread.id);
     const loaded = nodesOf(thread.comments);
-    // Hidden comments are left out, as in `toComments`; a thread with none left is dropped.
     const comments = loaded.filter((comment) => !comment.isMinimized);
-    if (path === null || id === null || comments.length === 0) return [];
+    const nextCommentCursor = nextCursorOf(thread.comments.pageInfo);
+    if (path === null || id === null) return [];
+    if (comments.length === 0 && nextCommentCursor === null) return [];
     return [
       {
         thread: {
@@ -1351,7 +1352,7 @@ function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null)
           comments: comments.map((comment) => toThreadComment(comment, viewer)),
         },
         commentCount: thread.comments.totalCount - (loaded.length - comments.length),
-        nextCommentCursor: nextCursorOf(thread.comments.pageInfo),
+        nextCommentCursor,
       },
     ];
   });
