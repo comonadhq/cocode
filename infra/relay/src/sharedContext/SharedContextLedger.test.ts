@@ -1052,11 +1052,13 @@ it.effect(
           : "live";
       });
       const live = yield* leaseState;
+      const claimed = f.claim.run.state;
+      if (claimed._tag !== "claimed") throw new Error("Expected the claimed run");
       const db = yield* RelayDb.RelayDb;
       yield* db
         .update(Tables.relayScRuns)
         .set({
-          state: { ...f.claim.run.state, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
+          state: { ...claimed, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
           leaseExpiresAt: "1970-01-01T00:00:00.000Z",
         })
         .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
