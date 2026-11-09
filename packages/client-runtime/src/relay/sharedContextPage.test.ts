@@ -24,6 +24,7 @@ import type { SharedContextAccountData, SharedContextAccountView } from "./share
 
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
+const encodeRecord = Schema.encodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
 const decodeExposure = Schema.decodeSync(ExposureGrant);
@@ -746,7 +747,7 @@ describe("shared context page model", () => {
       { label: "Dismiss", command: { _tag: "resolve-review", resolution: "dismiss" } },
     ]);
     const contested = decodeRecord({
-      ...Schema.encodeSync(SharedRecord)(reviewItem("review-d", "Use npm for installs.")),
+      ...encodeRecord(reviewItem("review-d", "Use npm for installs.")),
       body: {
         _tag: "review-item",
         reason: "correction-dispute",
@@ -1449,6 +1450,79 @@ describe("shared context page model", () => {
       destructive: false,
     });
     expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
+  });
+
+  it("names each History row by its memory, says what an undone row means and lists deletions newest first", () => {
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 3,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const suppression = (
+      suppressionId: string,
+      recordId: string,
+      state: "active" | "reversed",
+    ) => ({
+      suppressionId,
+      record: { recordId, revision: 3 },
+      units: [{ sourceUnitId: "unit-a" }, { sourceUnitId: "unit-b" }],
+      claimFingerprint: "a".repeat(64),
+      state,
+      changedAt: 7,
+    });
+    const history = Page.buildPage(
+      account(
+        {
+          suppressions: [
+            suppression("suppression-a", "memory-a", "reversed"),
+            suppression("suppression-b", "memory-gone", "active"),
+          ],
+          deletions: [3, 9].map((changedAt) => ({
+            deletionId: `deletion-${changedAt}`,
+            scope: { _tag: "account-archive" },
+            state: "active-store-removed",
+            changedAt,
+          })),
+        },
+        [memory],
+      ),
+      context(),
+      "memories",
+      firstPages,
+    ).history;
+    expect(
+      history.suppressions.map(({ title, detail, status, view, undo }) => ({
+        title,
+        detail,
+        status: status.label,
+        view: view?.name ?? null,
+        undo: undo?.name ?? null,
+      })),
+    ).toEqual([
+      {
+        title: "Use pnpm.",
+        detail: "Back in automatic use.",
+        status: "Forgetting undone",
+        view: "View: Use pnpm.",
+        undo: null,
+      },
+      {
+        title: "Forgotten memory",
+        detail: "It and 2 evidence items are not used in briefs or day dream.",
+        status: "Excluded from automatic use",
+        view: "View: Forgotten memory",
+        undo: "Undo: Forgotten memory",
+      },
+    ]);
+    expect(history.deletions.map((row) => row.key)).toEqual(["deletion-9", "deletion-3"]);
   });
 
   it("shows an agent request that replaces a memory as a replacement with a review of that memory", () => {

@@ -415,7 +415,7 @@ export interface SuppressionRow {
   readonly detail: string;
   readonly state: Suppression["state"];
   readonly status: Status;
-  readonly view: RowAction | null;
+  readonly view: RowAction;
   readonly undo: RowAction | null;
 }
 

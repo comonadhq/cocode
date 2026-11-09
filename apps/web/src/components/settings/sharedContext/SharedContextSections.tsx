@@ -961,9 +961,7 @@ export function HistorySection({
           status={<StatusBadge status={row.status} />}
           control={
             <>
-              {row.view === null ? null : (
-                <RowButton action={row.view} variant="ghost-muted" {...controls} />
-              )}
+              <RowButton action={row.view} variant="ghost-muted" {...controls} />
               {row.undo === null ? null : <RowButton action={row.undo} {...controls} />}
             </>
           }

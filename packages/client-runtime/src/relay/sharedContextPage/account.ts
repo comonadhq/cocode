@@ -33,6 +33,7 @@ import {
   moveLinkText,
   named,
   plural,
+  shorten,
   type Names,
 } from "./shared.ts";
 
@@ -468,24 +469,27 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   return {
     title: SECTION_TITLES.history,
     summary: parts.length === 0 ? "Nothing forgotten or being deleted" : parts.join(" · "),
-    suppressions: overview.suppressions.map((suppression, index) => {
-      const title = `Forgotten memory ${index + 1}`;
+    suppressions: overview.suppressions.map((suppression) => {
+      const memory = data.records.find(
+        (record) => record.recordId === suppression.record.recordId,
+      )?.body;
+      const title = memory?._tag === "memory" ? shorten(memory.claim) : "Forgotten memory";
       const active = suppression.state === "active";
       return {
         key: suppression.suppressionId,
         title,
-        detail: `${plural(suppression.units.length, "supporting source unit", "supporting source units")} excluded from automatic use.`,
+        detail: active
+          ? `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
+          : "Back in automatic use.",
         state: suppression.state,
         status: active
           ? { label: "Excluded from automatic use", tone: "warning" }
           : { label: "Forgetting undone", tone: "neutral" },
-        view: active
-          ? named(`View: ${title}`, {
-              kind: "query",
-              label: "View",
-              query: { _tag: "record", recordId: suppression.record.recordId },
-            })
-          : null,
+        view: named(`View: ${title}`, {
+          kind: "query",
+          label: "View",
+          query: { _tag: "record", recordId: suppression.record.recordId },
+        }),
         undo: active
           ? named(
               `Undo: ${title}`,
@@ -502,12 +506,14 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
           : null,
       };
     }),
-    deletions: overview.deletions.map((deletion) => ({
-      key: deletion.deletionId,
-      scope: deletionScope(deletion.scope, names),
-      state: deletion.state,
-      status: deletionStatus[deletion.state],
-    })),
+    deletions: [...overview.deletions]
+      .sort((left, right) => right.changedAt - left.changedAt)
+      .map((deletion) => ({
+        key: deletion.deletionId,
+        scope: deletionScope(deletion.scope, names),
+        state: deletion.state,
+        status: deletionStatus[deletion.state],
+      })),
     deleteArchive: {
       kind: "delete",
       label: "Delete account archive",

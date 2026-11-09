@@ -17,7 +17,15 @@ import {
   type Records,
   type Tone,
 } from "./model.ts";
-import { SECTION_TITLES, formAction, named, paging, plural, type Names } from "./shared.ts";
+import {
+  SECTION_TITLES,
+  formAction,
+  named,
+  paging,
+  plural,
+  shorten,
+  type Names,
+} from "./shared.ts";
 
 const RECORD_EMPTY = {
   review:
@@ -51,10 +59,6 @@ export function loadedFilter(kinds: ReadonlyArray<SharedRecordKind>): RecordFilt
   return match ?? "all";
 }
 
-const shorten = (text: string) => {
-  const line = text.split("\n")[0] ?? text;
-  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
-};
 const ref = (record: SharedRecord): RecordRef => ({
   recordId: record.recordId,
   revision: record.revision,

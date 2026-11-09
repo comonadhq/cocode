@@ -699,14 +699,12 @@ export function HistorySection({
               description={row.detail}
               status={row.status}
             >
-              {row.view === null ? null : (
-                <IntentPill
-                  intent={row.view.intent}
-                  name={row.view.name}
-                  disabled={pending}
-                  onIntent={onIntent}
-                />
-              )}
+              <IntentPill
+                intent={row.view.intent}
+                name={row.view.name}
+                disabled={pending}
+                onIntent={onIntent}
+              />
               {row.undo === null ? null : (
                 <IntentPill
                   intent={row.undo.intent}

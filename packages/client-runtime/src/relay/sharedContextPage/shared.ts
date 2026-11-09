@@ -131,6 +131,11 @@ export const accountEnvironmentIds = (
 export const LIMIT_PROMISE =
   "History stays until you delete it. Reaching the limit pauses uploads. It removes nothing.";
 
+export const shorten = (text: string) => {
+  const line = text.split("\n")[0] ?? text;
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
+
 export const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 export const formAction = (label: string, form: PanelForm): PanelAction => ({
