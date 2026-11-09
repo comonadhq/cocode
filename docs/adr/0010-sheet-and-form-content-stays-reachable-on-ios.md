@@ -16,7 +16,7 @@ The scroll view frame was as tall as its content, so it had nothing to scroll.
 On the first layout pass the host has no size yet, so a `flex-1` root takes the height of its content.
 The root keeps that height after the host gets the sheet size.
 We pinned the root to the host edges. Then it measured 315 pt at the half detent and 596 pt at the full detent.
-The list then scrolled to the button. Upstream T3 Code made the same change.
+The list then scrolled to the button. The upstream project made the same change.
 
 A sweep of the iOS client found a second cause of the same symptom.
 React Native adds no keyboard inset to a scroll view unless `automaticallyAdjustKeyboardInsets` is set.
