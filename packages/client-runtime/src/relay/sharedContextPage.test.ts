@@ -84,6 +84,20 @@ const account = (
   nextImportGrants: null,
 });
 
+const dayDreamRun = (
+  runId: string,
+  state: OverviewInput["runs"][number]["state"],
+  patch: Partial<OverviewInput["runs"][number]> = {},
+): OverviewInput["runs"][number] => ({
+  runId,
+  purpose: "day-dream",
+  dueKey: "Europe/London:2026-11-09",
+  state,
+  inputCount: 12,
+  joinedRequests: 0,
+  ...patch,
+});
+
 const place = (
   environmentId: EnvironmentId,
   name: string,
@@ -787,6 +801,41 @@ describe("shared context page model", () => {
     ).dayDream;
     expect(dayDream.status).toEqual({ ...status, enabled: true });
   });
+
+  it.each([
+    {
+      name: "the lease runs past the relay read",
+      readAt: { readAt: "2026-11-09T02:05:00.000Z" },
+      status: { label: "Running on MacBook Pro", tone: "info" },
+    },
+    {
+      name: "the lease ended at the relay read",
+      readAt: { readAt: "2026-11-09T02:10:00.000Z" },
+      status: { label: "Waiting to be picked up again", tone: "warning" },
+    },
+    {
+      name: "the relay sends no read time",
+      readAt: {},
+      status: { label: "Running on MacBook Pro", tone: "info" },
+    },
+  ])(
+    "names the environment of a claimed run, or shows that its claim lapsed, when $name",
+    ({ readAt, status }) => {
+      const data = account({
+        ...readAt,
+        runs: [
+          dayDreamRun("run-a", {
+            _tag: "claimed",
+            environmentId: "env-a",
+            claimEpoch: 1,
+            leaseExpiresAt: "2026-11-09T02:10:00.000Z",
+          }),
+        ],
+      });
+      const runs = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
+      expect(runs.map((row) => row.status)).toEqual([status]);
+    },
+  );
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
     const empty = Page.buildPage(

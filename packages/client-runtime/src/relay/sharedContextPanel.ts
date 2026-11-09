@@ -290,7 +290,7 @@ export const runState = (state: RunState): string => {
         "recovery-hold": "Waiting for account recovery checks",
       }[state.reason];
     case "claimed":
-      return "Running on an eligible environment";
+      return "Claimed by an environment";
     case "published":
       return "Completed";
     case "cancelled":

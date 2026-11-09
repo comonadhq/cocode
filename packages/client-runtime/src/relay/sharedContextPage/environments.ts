@@ -208,10 +208,12 @@ const RUN_TONES = {
   cancelled: "neutral",
 } satisfies Record<RunState["_tag"], Tone>;
 
-const runStatus = (state: RunState): Status => ({
-  label: runState(state),
-  tone: RUN_TONES[state._tag],
-});
+function runStatus(state: RunState, names: Names, readAt: string | undefined): Status {
+  if (state._tag !== "claimed") return { label: runState(state), tone: RUN_TONES[state._tag] };
+  return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
+    ? { label: "Waiting to be picked up again", tone: "warning" }
+    : { label: `Running on ${names.environment(state.environmentId)}`, tone: RUN_TONES.claimed };
+}
 
 function unavailableModel(
   name: string,
@@ -360,7 +362,7 @@ export function buildDayDream(
     runs: overview.runs.map((run) => ({
       key: run.runId,
       title: `Run ${run.dueKey}`,
-      status: runStatus(run.state),
+      status: runStatus(run.state, names, overview.readAt),
       detail: `${plural(run.inputCount, "input", "inputs")} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
       outcomes: named(`Input outcomes: Run ${run.dueKey}`, {
         kind: "query",
