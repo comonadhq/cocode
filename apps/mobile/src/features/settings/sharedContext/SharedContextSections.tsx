@@ -8,7 +8,6 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Progress } from "../../../components/ui/Progress";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -98,6 +97,7 @@ export function AttentionSection({
   readonly attention: SharedContextPage.Attention;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
 }) {
+  const review = attention.review;
   return (
     <SettingsSection title={attention.title}>
       {attention.requests.map((request, index) => (
@@ -134,18 +134,16 @@ export function AttentionSection({
           />
         </DetailRow>
       ))}
-      {attention.review === null ? null : (
-        <View
-          className={attention.requests.length > 0 ? "border-t border-border-subtle" : undefined}
-        >
-          <ListRow
-            label={attention.review.label}
+      {review === null ? null : (
+        <DetailRow separated={attention.requests.length > 0} title={review.label}>
+          <ControlPill
+            variant="pill"
+            label={review.action}
+            accessibilityLabel={`${review.action}: ${review.label}`}
             disabled={pending}
-            onPress={() => {
-              if (attention.review !== null) onFilter(attention.review.filter);
-            }}
+            onPress={() => onFilter(review.filter)}
           />
-        </View>
+        </DetailRow>
       )}
       {attention.empty === null ? null : <EmptyRow text={attention.empty} />}
     </SettingsSection>
