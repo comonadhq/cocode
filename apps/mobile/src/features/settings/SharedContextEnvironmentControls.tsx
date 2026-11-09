@@ -255,6 +255,37 @@ export function SharedContextImportReview({
                     })
                   }
                 />
+                {content === null ||
+                content.entry.artifact.artifactKey !== entry.artifact.artifactKey ? null : (
+                  <View className="gap-3">
+                    <AppText className="font-cocode-medium">
+                      {TEXT.reviewedText(content.entry.artifact.relativePath)}
+                    </AppText>
+                    <AppText selectable>{content.text}</AppText>
+                    <View className="flex-row flex-wrap gap-2">
+                      <Button
+                        label={TEXT.previousText}
+                        disabled={busy || content.previous.length === 0}
+                        onPress={() => {
+                          const previous = content.previous.at(-1);
+                          if (previous !== undefined)
+                            void readPage(content.entry, previous, content.previous.slice(0, -1));
+                        }}
+                      />
+                      <Button
+                        label={TEXT.nextText}
+                        disabled={busy || content.next === null}
+                        onPress={() => {
+                          if (content.next !== null)
+                            void readPage(content.entry, content.next, [
+                              ...content.previous,
+                              content.offset,
+                            ]);
+                        }}
+                      />
+                    </View>
+                  </View>
+                )}
                 {(selected[entry.artifact.artifactKey] ?? [])
                   .slice(
                     (rangePages[entry.artifact.artifactKey] ?? 0) * 8,
@@ -348,36 +379,6 @@ export function SharedContextImportReview({
                 />
               ) : null}
             </View>
-            {content !== null ? (
-              <View className="gap-3">
-                <AppText className="font-cocode-medium">
-                  {TEXT.reviewedText(content.entry.artifact.relativePath)}
-                </AppText>
-                <AppText selectable>{content.text}</AppText>
-                <View className="flex-row flex-wrap gap-2">
-                  <Button
-                    label={TEXT.previousText}
-                    disabled={busy || content.previous.length === 0}
-                    onPress={() => {
-                      const previous = content.previous.at(-1);
-                      if (previous !== undefined)
-                        void readPage(content.entry, previous, content.previous.slice(0, -1));
-                    }}
-                  />
-                  <Button
-                    label={TEXT.nextText}
-                    disabled={busy || content.next === null}
-                    onPress={() => {
-                      if (content.next !== null)
-                        void readPage(content.entry, content.next, [
-                          ...content.previous,
-                          content.offset,
-                        ]);
-                    }}
-                  />
-                </View>
-              </View>
-            ) : null}
             <Button
               label={TEXT.approve}
               tone="primary"
