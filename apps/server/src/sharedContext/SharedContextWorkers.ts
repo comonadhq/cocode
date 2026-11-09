@@ -613,15 +613,37 @@ export const uploadOnce: Effect.Effect<
             operation: "uploadOnce",
             failure: "integrity",
           });
-        const staged = yield* relay.stageChunk(
-          {
-            manifest: item.manifest,
-            index: chunk.index,
-            digest: expected.digest,
-            base64: Base64.encode(chunk.bytes),
-          },
-          stamp,
-        );
+        const staged = yield* relay
+          .stageChunk(
+            {
+              manifest: item.manifest,
+              index: chunk.index,
+              digest: expected.digest,
+              base64: Base64.encode(chunk.bytes),
+            },
+            stamp,
+          )
+          .pipe(
+            Effect.catchIf(
+              (error) => error.failure === "capacity" || error.failure === "integrity",
+              (error) =>
+                Effect.succeed(
+                  error.failure === "capacity"
+                    ? ({ _tag: "held", reason: "capacity" } satisfies ItemResult)
+                    : ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult),
+                ),
+            ),
+          );
+        if (typeof staged !== "boolean") {
+          yield* store.settleUploads({
+            accountId: binding.accountId,
+            results: (staged._tag === "held" ? selected : [item]).map((upload) => ({
+              itemId: upload.itemId,
+              result: staged,
+            })),
+          });
+          return { kind: "held", reason: staged.reason } satisfies UploadStep;
+        }
         if (!staged) return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
       }
     }

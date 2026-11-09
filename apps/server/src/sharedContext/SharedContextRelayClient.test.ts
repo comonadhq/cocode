@@ -181,6 +181,8 @@ it.effect(
           traceId: "trace",
         },
       },
+      { status: 502, body: "<html>Bad gateway</html>" },
+      { status: 503, body: "<html>Service unavailable</html>" },
       { status: 200, body: { malformed: true } },
     ];
     let index = 0;
@@ -188,7 +190,14 @@ it.effect(
       const current = cases[index++];
       return current === undefined
         ? Promise.reject(new Error("Transport failed with Bearer fixture-secret"))
-        : Promise.resolve(Response.json(current.body, { status: current.status }));
+        : Promise.resolve(
+            typeof current.body === "string"
+              ? new Response(current.body, {
+                  status: current.status,
+                  headers: { "content-type": "text/html" },
+                })
+              : Response.json(current.body, { status: current.status }),
+          );
     });
     return Effect.gen(function* () {
       const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -217,6 +226,8 @@ it.effect(
         { failure: "policy", causePresent: true },
         { failure: "capacity", causePresent: true },
         { failure: "integrity", causePresent: true },
+        { failure: "relay-unreachable", causePresent: true },
+        { failure: "relay-unreachable", causePresent: true },
         { failure: "protocol-error", causePresent: true },
         { failure: "relay-unreachable", causePresent: true },
       ]);

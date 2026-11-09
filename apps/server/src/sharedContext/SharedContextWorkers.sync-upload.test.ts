@@ -2148,3 +2148,90 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect.each([
+  {
+    rejected: "capacity",
+    summary: { pending: 0, held: [{ reason: "capacity", count: 1 }], rejected: 0 },
+  },
+  { rejected: "integrity", summary: { pending: 0, held: [], rejected: 1 } },
+] as const)(
+  "settles a $rejected chunk rejection on the upload and keeps the account in sync",
+  ({ rejected, summary }) => {
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/chunks"))
+        return Promise.resolve(
+          Response.json(
+            {
+              _tag: "SharedContextUploadRejectedError",
+              code: "upload_rejected",
+              reason: rejected,
+              traceId: "trace",
+            },
+            { status: 409 },
+          ),
+        );
+      if (!request.path.endsWith("/binding"))
+        return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 2,
+          headChangeId: "change-two",
+        }),
+      );
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const unit = yield* captured;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities: [
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("local-project"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "local-project",
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      expect(yield* Workers.uploadOnce).toEqual({
+        kind: "held",
+        reason: rejected === "capacity" ? "capacity" : "integrity-mismatch",
+      });
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual(summary);
+      expect(
+        (yield* store.readPartitions).map(
+          (partition) => partition.kind === "active" && partition.mode,
+        ),
+      ).toEqual(["current"]);
+    }).pipe(Effect.provide(layer));
+  },
+);
