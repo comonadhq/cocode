@@ -298,6 +298,7 @@ export interface DayDream {
   readonly meaning: string;
   readonly status: Status & { readonly enabled: boolean; readonly blocker: string | null };
   readonly schedule: string;
+  readonly due: string | null;
   readonly models: ModelList;
   readonly checkModels: CheckModels;
   readonly edit: PanelAction;

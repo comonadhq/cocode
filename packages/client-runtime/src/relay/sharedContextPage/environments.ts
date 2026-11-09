@@ -351,6 +351,14 @@ export function buildDayDream(
     meaning: DAY_DREAM_MEANING,
     status,
     schedule: `${routine.schedule.localTime} · ${routine.schedule.timeZone}`,
+    due: Option.match(
+      overview.dueNow === undefined ? Option.none() : DateTime.make(overview.dueNow.dueAt),
+      {
+        onNone: () => null,
+        onSome: (at) =>
+          `Due at ${context.formatTime(at)} · waiting for an online environment with a ready model`,
+      },
+    ),
     models:
       rows.length === 0
         ? {

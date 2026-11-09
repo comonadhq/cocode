@@ -812,6 +812,7 @@ export function DayDreamSection({
           </Button>
         }
       />
+      {dayDream.due === null ? null : <Note>{dayDream.due}</Note>}
       {dayDream.runs.map((run) => (
         <SettingsRow
           key={run.key}

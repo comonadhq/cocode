@@ -898,6 +898,18 @@ describe("shared context page model", () => {
     expect(dayDream.olderRuns).toBe("3 older runs are not shown.");
   });
 
+  it("shows a nightly run that is due but not started yet", () => {
+    const due = (dueNow: Partial<OverviewInput> = {}) =>
+      Page.buildPage(account(dueNow), context(), "memories", firstPages).dayDream.due;
+    expect([
+      due({ dueNow: { dueKey: "Europe/London:2026-11-09", dueAt: "2026-11-09T03:00:00.000Z" } }),
+      due(),
+    ]).toEqual([
+      "Due at 2026-11-09T03:00:00.000Z · waiting for an online environment with a ready model",
+      null,
+    ]);
+  });
+
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
     const empty = Page.buildPage(
       account({ sharedProjects: [] }),

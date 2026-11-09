@@ -528,6 +528,7 @@ export function DayDreamSection({
           onPress={onCheckModels}
         />
       </DetailRow>
+      {dayDream.due === null ? null : <EmptyRow text={dayDream.due} separated />}
       {dayDream.runs.map((run) => (
         <DetailRow
           key={run.key}
