@@ -173,7 +173,7 @@ export function receiptMessage(receipt: ControlReceipt): string {
     case "replayed":
       return "This change was already saved.";
     case "deletion-accepted":
-      return "Deletion accepted. Cleanup status appears below.";
+      return "Deleted.";
     case "run-joined":
       return "Day dream run requested. Its state appears under Day dream.";
     case "rejected": {

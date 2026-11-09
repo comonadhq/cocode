@@ -276,11 +276,11 @@ describe("shared context page model", () => {
     ]);
     expect(page.history.deletions.map((row) => row.status.label)).toEqual([
       "Deletion accepted",
-      "Removed from active storage",
+      "Deleted",
       "Removed, cleanup pending",
       "Cleanup complete",
     ]);
-    expect(page.history.summary).toBe("3 deletions in progress");
+    expect(page.history.summary).toBe("2 deletions in progress");
   });
 
   it("asks before capture starts on a checkout and says what it uploads and that masking can miss secrets", () => {

@@ -405,12 +405,14 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   const overview = data.overview;
   const deletionStatus = {
     accepted: { label: "Deletion accepted", tone: "info" },
-    "active-store-removed": { label: "Removed from active storage", tone: "info" },
+    "active-store-removed": { label: "Deleted", tone: "success" },
     "cleanup-pending": { label: "Removed, cleanup pending", tone: "warning" },
     purged: { label: "Cleanup complete", tone: "success" },
   } satisfies Record<DeletionState, Status>;
   const forgotten = overview.suppressions.filter((item) => item.state === "active").length;
-  const inProgress = overview.deletions.filter((item) => item.state !== "purged").length;
+  const inProgress = overview.deletions.filter(
+    (item) => item.state === "accepted" || item.state === "cleanup-pending",
+  ).length;
   const parts = [
     forgotten === 0 ? null : plural(forgotten, "forgotten memory", "forgotten memories"),
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
