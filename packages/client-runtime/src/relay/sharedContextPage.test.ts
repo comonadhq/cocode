@@ -281,7 +281,7 @@ describe("shared context page model", () => {
     const resume = page.projects.rows[0]?.links[1];
     expect(resume?.state === "active" ? resume.capture.intent : null).toMatchObject({
       confirmation:
-        "Turn on capture for Linked checkout on MacBook Pro? Capture is paused for the whole account, so it starts only after you resume it. Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.",
+        "Turn on capture for Unknown project on MacBook Pro? Capture is paused for the whole account, so it starts only after you resume it. Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.",
     });
     const relink = Page.buildPage(
       account({
@@ -542,7 +542,7 @@ describe("shared context page model", () => {
       "Unknown environment · 706cc00b",
     ]);
     expect(page.projects.rows[0]?.links[0]).toMatchObject({
-      checkout: "Linked checkout",
+      checkout: "Project (not connected)",
       environment: "Unknown environment · 706cc00b",
     });
     expect(page.attention.requests[0]?.proposer).toBe(

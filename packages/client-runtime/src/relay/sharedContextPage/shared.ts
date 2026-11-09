@@ -228,7 +228,10 @@ export function namesFor(
   const checkout = (environmentId: EnvironmentId, localProjectId: ProjectId) =>
     projects.find(
       (item) => item.environmentId === environmentId && item.localProjectId === localProjectId,
-    )?.name ?? "Linked checkout";
+    )?.name ??
+    (reach(context.environments, environmentId) === "not-connected"
+      ? "Project (not connected)"
+      : "Unknown project");
   const title = (target: ExposureTarget) =>
     destinationLabel(
       target,
