@@ -407,8 +407,8 @@ function describeCommand(
       return "Stop excluding this memory and its known evidence. Deleted history stays deleted.";
     case "set-routine":
       return command.enabled
-        ? `Enable day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
-        : `Disable day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
+        ? `Turn on day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
+        : `Turn off day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
     case "request-run-now":
       return "Run day dream now. If a run is already open, this request joins it.";
     case "set-exposure":

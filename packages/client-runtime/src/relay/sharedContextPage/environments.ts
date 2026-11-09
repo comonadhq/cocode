@@ -425,11 +425,11 @@ export function buildDayDream(
     enable: routine.enabled
       ? null
       : control(
-          "Enable day dream",
+          "Turn on day dream",
           schedule(true),
           "At its scheduled time, an online environment runs day dream with that environment's default text generation model. Project overrides do not apply. Memories with clear support from your messages or repository files publish without review, and so do progress and work snapshots.",
         ),
-    disable: routine.enabled ? control("Disable day dream", schedule(false)) : null,
+    disable: routine.enabled ? control("Turn off day dream", schedule(false)) : null,
     runNow: routine.enabled
       ? control(
           "Run now",

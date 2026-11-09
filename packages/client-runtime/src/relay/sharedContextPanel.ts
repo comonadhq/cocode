@@ -157,10 +157,10 @@ export const capacityForm = (
   limitBytes = DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   enabled = false,
 ): PanelForm => ({
-  title: enabled ? "Archive limit" : "Enable shared context",
+  title: enabled ? "Archive limit" : "Turn on shared context",
   description:
     "History stays until you delete it. Reaching the limit pauses uploads without removing existing history.",
-  submitLabel: enabled ? "Save limit" : "Enable with this limit",
+  submitLabel: enabled ? "Save limit" : "Turn on with this limit",
   fields: [field("limit", "Archive limit in MiB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
@@ -181,7 +181,7 @@ export function receiptMessage(receipt: ControlReceipt): string {
     case "rejected": {
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",
-        "not-enabled": "Enable shared context first.",
+        "not-enabled": "Turn on shared context first.",
         "not-found": "This item is no longer available. Refresh and try again.",
         "stale-preview": "This preview changed. Review a new preview before you confirm.",
         "stale-revision": "This item changed. Refresh and review it again.",
@@ -613,7 +613,7 @@ function accountPreview(
     case "not-enabled":
       return {
         title: "Shared context is off",
-        text: "Enable shared context before continuing.",
+        text: "Turn on shared context before you continue.",
         confirm: null,
       };
     case "overview":

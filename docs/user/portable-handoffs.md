@@ -69,7 +69,7 @@ Missing or ambiguous branch matches keep the brief at project scope.
 
 Ordinary threads in a linked project receive the brief unless you turn sharing off for them.
 Scheduled task runs and guest-shared threads receive it only after you turn sharing on.
-Use **Add destination** under **Sharing** to search your threads and scheduled tasks, or use the switch in a scheduled task's editor.
+Use **Add destination** under **Where context goes** to search your threads and scheduled tasks, or use the switch in a scheduled task's editor.
 
 Use **Add memory** under **Memories and plans** to write a memory yourself.
 It shows as **Your memory** and takes priority over generated suggestions in its scope.

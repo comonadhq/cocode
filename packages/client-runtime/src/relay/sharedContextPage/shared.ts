@@ -33,7 +33,7 @@ export const SECTION_TITLES = {
   attention: "Needs your review",
   records: "Memories and plans",
   projects: "Shared projects",
-  destinations: "Sharing",
+  destinations: "Where context goes",
   imports: "Imports",
   dayDream: "Day dream",
   environments: "Environments",

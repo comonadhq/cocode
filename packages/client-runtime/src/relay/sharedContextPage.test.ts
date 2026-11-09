@@ -195,7 +195,7 @@ describe("shared context page model", () => {
       "Needs your review",
       "Memories and plans",
       "Shared projects",
-      "Sharing",
+      "Where context goes",
       "Imports",
       "Day dream",
       "Environments",
