@@ -103,6 +103,7 @@ export class SharedContextFormError extends Schema.TaggedError<SharedContextForm
 const decodeControl = Schema.decodeUnknownResult(UserControlCommand, { onExcessProperty: "error" });
 export const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 export const mib = 1_048_576;
+export const formatMib = (bytes: number) => String(Math.round((bytes / mib) * 10) / 10);
 export const field = (
   name: string,
   label: string,
@@ -160,10 +161,10 @@ export const capacityForm = (
   description:
     "History stays until you delete it. Reaching the limit pauses uploads without removing existing history.",
   submitLabel: enabled ? "Save limit" : "Enable with this limit",
-  fields: [field("limit", "Archive limit in MiB", String(limitBytes / mib), "number")],
+  fields: [field("limit", "Archive limit in MiB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
-    limitBytes: Number(values.limit) * mib,
+    limitBytes: Math.round(Number(values.limit) * mib),
   }),
 });
 

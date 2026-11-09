@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm, control, mib } from "../sharedContextPanel.ts";
+import { capacityForm, control, formatMib, mib } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -171,7 +171,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       detail:
         limit === null
           ? "No archive limit is set. History stays until you delete it."
-          : `${limit / mib} MiB archive limit. ${LIMIT_PROMISE}`,
+          : `${formatMib(limit)} MiB archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
       fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
     },
@@ -370,9 +370,9 @@ function describeCommand(
 ): string {
   switch (command._tag) {
     case "enable-shared-context":
-      return `Turn on a private account archive with a ${command.limitBytes / mib} MiB limit.`;
+      return `Turn on a private account archive with a ${formatMib(command.limitBytes)} MiB limit.`;
     case "set-storage-limit":
-      return `Set the archive limit to ${command.limitBytes / mib} MiB. Existing history stays.`;
+      return `Set the archive limit to ${formatMib(command.limitBytes)} MiB. Existing history stays.`;
     case "create-shared-project":
       return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
     case "confirm-project-link": {
