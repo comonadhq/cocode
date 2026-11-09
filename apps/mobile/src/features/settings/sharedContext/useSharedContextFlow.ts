@@ -21,7 +21,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
       now: DateTime.nowUnsafe,
       control: (command) => control({ session, command }),
       query: (request) => query({ session, query: request }),
-      status: (environmentId, projectId) => status({ environmentId, input: { projectId } }),
+      status: (environmentId, input) => status({ environmentId, input }),
       removeHeld: (environmentId, accountId) => removeHeld({ environmentId, input: { accountId } }),
     }),
   );

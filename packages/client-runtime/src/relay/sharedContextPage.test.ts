@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
 import {
+  AccountId,
   AccountOverview,
   ControlRequest,
   DayDreamReadiness,
@@ -337,7 +338,14 @@ describe("shared context page model", () => {
     {
       access: "settings-access",
       blocked: null,
-      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
+      targets: [
+        {
+          environmentId: macbook,
+          name: "MacBook Pro",
+          projectId: checkout,
+          accountId: AccountId.make("account-a"),
+        },
+      ],
     },
   ] as const)(
     "[control:sc-offline-environment-gates] SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
@@ -659,7 +667,14 @@ describe("shared context page model", () => {
     );
     expect(page.dayDream.checkModels).toEqual({
       label: "Check models",
-      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
+      targets: [
+        {
+          environmentId: macbook,
+          name: "MacBook Pro",
+          projectId: checkout,
+          accountId: AccountId.make("account-a"),
+        },
+      ],
       skipped: [
         { environmentId: meulyn, reason: "No project on meulyn." },
         { environmentId: studio, reason: "Studio is offline." },
@@ -1114,6 +1129,26 @@ describe("shared context page model", () => {
         firstPages,
       ).environments.rows[0]?.local,
     ).toMatchObject({ status: { label: "Sharing paused" }, clearHeld: null });
+  });
+
+  it("labels held data of another account and offers no Clear for it", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-b", reason: "account-switched" },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      status: { label: "Holds another account's data" },
+      detail:
+        "This environment holds local shared data for another account. Open that account's shared context to clear it.",
+      clearHeld: null,
+    });
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {

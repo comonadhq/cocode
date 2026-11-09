@@ -9,7 +9,7 @@ import {
   SharedProject,
   SharedRecord,
   UserControlCommand,
-  type AccountId,
+  AccountId,
   type AccountQuery,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
@@ -125,11 +125,11 @@ function harness(answers: Partial<FlowPorts> = {}) {
         answers.query?.(query) ?? Promise.resolve(success(decodeResult({ _tag: "not-found" })))
       );
     },
-    status: (environmentId, projectId) => {
-      statuses.push([environmentId, projectId]);
+    status: (environmentId, input) => {
+      statuses.push([environmentId, input.projectId]);
       return (
-        answers.status?.(environmentId, projectId) ??
-        Promise.resolve(success(heldStatus(projectId)))
+        answers.status?.(environmentId, input) ??
+        Promise.resolve(success(heldStatus(input.projectId)))
       );
     },
     removeHeld: (environmentId, accountId) => {
@@ -152,7 +152,12 @@ const access = (
   ...overrides,
 });
 const projectOnA = { environmentId: envA, localProjectId: projectA, name: "Project A" };
-const targetA: CheckTarget = { environmentId: envA, name: "ENV-A", projectId: projectA };
+const targetA: CheckTarget = {
+  environmentId: envA,
+  name: "ENV-A",
+  projectId: projectA,
+  accountId: AccountId.make("account-a"),
+};
 
 describe("shared context flow", () => {
   it.each([

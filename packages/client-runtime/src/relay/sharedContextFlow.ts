@@ -45,6 +45,7 @@ export interface CheckTarget {
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly projectId: ProjectId;
+  readonly accountId: AccountId;
 }
 
 export type Intent =
@@ -100,7 +101,7 @@ export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "cont
   readonly now: () => DateTime.Utc;
   readonly status: (
     environmentId: EnvironmentId,
-    projectId: ProjectId,
+    input: { readonly projectId: ProjectId; readonly accountId: AccountId },
   ) => Promise<AtomCommandResult<SharedContextStatusResult, unknown>>;
   readonly removeHeld: (
     environmentId: EnvironmentId,
@@ -451,7 +452,9 @@ async function clearHeld(
 }
 
 async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<Checked> {
-  const result = await ports.status(target.environmentId, target.projectId).catch(() => null);
+  const result = await ports
+    .status(target.environmentId, { projectId: target.projectId, accountId: target.accountId })
+    .catch(() => null);
   return result?._tag === "Success" && result.value.projectId === target.projectId
     ? { environmentId: target.environmentId, kind: "status", status: result.value }
     : {

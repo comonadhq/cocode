@@ -172,6 +172,7 @@ export class SharedContext extends Context.Service<
   {
     readonly status: (input: {
       readonly projectId: ProjectId;
+      readonly accountId?: AccountId;
     }) => Effect.Effect<ProjectSharedContextStatus, SharedContextStoreError>;
     readonly prepareTurnContext: (
       request: TurnContextRequest,
@@ -425,7 +426,10 @@ const make = Effect.gen(function* () {
       const step = yield* synchronize;
       const states = yield* store.readPartitions;
       const active = states.filter((state) => state.kind === "active");
-      const partition = active.length === 1 ? active[0] : states[0];
+      const partition =
+        active.length === 1
+          ? active[0]
+          : (states.find((state) => state.accountId === input.accountId) ?? states[0]);
       const availability: SharedContextAvailability =
         step.kind === "relay-failed" && step.failure === "relink-required"
           ? { kind: "relink-required" }

@@ -26,7 +26,10 @@ export const PartitionHoldReason = Schema.Literals([
 ]);
 export type PartitionHoldReason = typeof PartitionHoldReason.Type;
 
-export const SharedContextStatusInput = Schema.Struct({ projectId: ProjectId });
+export const SharedContextStatusInput = Schema.Struct({
+  projectId: ProjectId,
+  accountId: Schema.optionalKey(AccountId),
+});
 export const SharedContextStatusResult = Schema.Struct({
   projectId: ProjectId,
   localProjects: Schema.Array(Schema.Struct({ localProjectId: ProjectId, name: Schema.String })),

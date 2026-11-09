@@ -498,6 +498,12 @@ function localCheck(
         `This environment must be linked again before it shares new work. ${RELINK_STEPS} Then press Check, and clear held data if it shows.`,
       );
     case "held":
+      if (availability.accountId !== accountId)
+        return checked(
+          "Holds another account's data",
+          "warning",
+          "This environment holds local shared data for another account. Open that account's shared context to clear it.",
+        );
       return availability.reason === "recovery-hold"
         ? checked("Sharing paused", "warning", HELD_DATA_MEANING[availability.reason])
         : checked(
@@ -562,7 +568,12 @@ export function buildEnvironments(
             kind: "ready",
             label: "Check",
             name: `Check ${name}`,
-            target: { environmentId: id, name, projectId: project.localProjectId },
+            target: {
+              environmentId: id,
+              name,
+              projectId: project.localProjectId,
+              accountId: overview.accountId,
+            },
           }
         : {
             kind: "blocked",

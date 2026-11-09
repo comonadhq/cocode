@@ -551,6 +551,34 @@ it.effect("reports a relink the relay asks for, with or without a local partitio
   }).pipe(Effect.provide(serviceLayer(lookup)));
 });
 
+it.effect("reports the held data of the account that asks before another account's", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.SharedContextStore;
+    const viewer = AccountId.make("viewer-account");
+    yield* store.writePartitions([
+      { kind: "held", accountId: AccountId.make("another-account"), reason: "account-switched" },
+      { kind: "held", accountId: viewer, reason: "revoked" },
+    ]);
+    const service = yield* Service.SharedContext;
+    expect((yield* service.status({ projectId, accountId: viewer })).availability).toEqual({
+      kind: "held",
+      accountId: viewer,
+      reason: "revoked",
+    });
+  }).pipe(
+    Effect.provide(
+      serviceLayer(
+        Effect.fail(
+          new Relay.SharedContextRelayCallError({
+            operation: "binding",
+            failure: "relay-unreachable",
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect(
   "imports only the immutable reviewed view with bounded masked preview pages [control:sc-scanreplay-service-selection]",
   () => {
