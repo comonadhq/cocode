@@ -46,6 +46,7 @@ import {
   observeBinding,
   planSync,
   type CachedEntity,
+  type PartitionHoldReason,
   type PartitionState,
 } from "./sync.ts";
 
@@ -67,7 +68,14 @@ export type CaptureStep =
 export type SyncStep =
   | { readonly kind: "applied"; readonly through: AccountRevision; readonly caughtUp: boolean }
   | { readonly kind: "snapshot-page"; readonly refs: number; readonly done: boolean }
-  | { readonly kind: "held"; readonly reason: string }
+  | {
+      readonly kind: "held";
+      readonly reason: PartitionHoldReason | "no-partition" | "snapshot-page-limit";
+    }
+  | {
+      readonly kind: "relay-failed";
+      readonly failure: Exclude<SharedContextRelayClient.RelayCallFailure, "relay-unreachable">;
+    }
   | { readonly kind: "relay-unreachable" }
   | { readonly kind: "idle" };
 
@@ -457,7 +465,7 @@ export const syncOnce: Effect.Effect<
         yield* applyRelayFailure(error.failure, accountId);
         return error.failure === "relay-unreachable"
           ? ({ kind: "relay-unreachable" } satisfies SyncStep)
-          : ({ kind: "held", reason: error.failure } satisfies SyncStep);
+          : ({ kind: "relay-failed", failure: error.failure } satisfies SyncStep);
       }),
     }),
   );

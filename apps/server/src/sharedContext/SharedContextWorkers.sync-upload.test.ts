@@ -1538,7 +1538,10 @@ it.effect(
           mode: "snapshot-needed",
         },
       ]);
-      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "snapshot-changed" });
+      expect(yield* Workers.syncOnce).toEqual({
+        kind: "relay-failed",
+        failure: "snapshot-changed",
+      });
       const cached = yield* store.cacheSnapshot({
         accountId: accountId("account-one"),
         sharedProjectId: projectId("project-one"),
@@ -1905,7 +1908,10 @@ it.effect.each([
           record.body._tag === "memory" ? [record.body.claim] : [],
         ),
       }).toEqual({ mode, claims: ["Preserved old memory."] });
-      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "authority-revoked" });
+      expect(yield* Workers.syncOnce).toEqual({
+        kind: "relay-failed",
+        failure: "authority-revoked",
+      });
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "revoked" },
       ]);
@@ -1962,7 +1968,10 @@ it.effect(
             headChangeId: "change-one",
           }),
         );
-        expect(yield* Fiber.join(running)).toEqual({ kind: "held", reason: "connection-changed" });
+        expect(yield* Fiber.join(running)).toEqual({
+          kind: "relay-failed",
+          failure: "connection-changed",
+        });
         expect(yield* store.readPartitions).toEqual([
           { kind: "held", accountId: "account-one", reason: "account-switched" },
         ]);

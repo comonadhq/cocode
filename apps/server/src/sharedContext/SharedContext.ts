@@ -427,16 +427,18 @@ const make = Effect.gen(function* () {
       const active = states.filter((state) => state.kind === "active");
       const partition = active.length === 1 ? active[0] : states[0];
       const availability: SharedContextAvailability =
-        partition === undefined
-          ? { kind: "signed-out" }
-          : partition.kind === "held"
-            ? { kind: "held", accountId: partition.accountId, reason: partition.reason }
-            : {
-                kind: "active",
-                accountId: partition.accountId,
-                mode: partition.mode,
-                lastSyncedRevision: partition.cursor,
-              };
+        step.kind === "relay-failed" && step.failure === "relink-required"
+          ? { kind: "relink-required" }
+          : partition === undefined
+            ? { kind: "signed-out" }
+            : partition.kind === "held"
+              ? { kind: "held", accountId: partition.accountId, reason: partition.reason }
+              : {
+                  kind: "active",
+                  accountId: partition.accountId,
+                  mode: partition.mode,
+                  lastSyncedRevision: partition.cursor,
+                };
       const cache =
         partition === undefined
           ? null

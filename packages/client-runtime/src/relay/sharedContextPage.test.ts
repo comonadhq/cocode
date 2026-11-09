@@ -1004,6 +1004,28 @@ describe("shared context page model", () => {
     });
   });
 
+  it("says a linked environment that could not reach CoCode Connect has not synced yet", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "signed-out" },
+      relayUnreachable: true,
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      kind: "checked",
+      status: { label: "Not synced yet", tone: "warning" },
+      detail:
+        "This environment could not reach CoCode Connect, so it has not synced with your account yet.",
+      clearHeld: null,
+    });
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",

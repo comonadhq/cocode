@@ -535,6 +535,22 @@ it.effect("reports a relay it could not reach in every sync phase", () => {
   }).pipe(Effect.provide(serviceLayer(lookup)));
 });
 
+it.effect("reports a relink the relay asks for, with or without a local partition", () => {
+  const lookup = Effect.fail(
+    new Relay.SharedContextRelayCallError({ operation: "binding", failure: "relink-required" }),
+  );
+  return Effect.gen(function* () {
+    const service = yield* Service.SharedContext;
+    expect((yield* service.status({ projectId })).availability).toEqual({
+      kind: "relink-required",
+    });
+    yield* initialize;
+    expect((yield* service.status({ projectId })).availability).toEqual({
+      kind: "relink-required",
+    });
+  }).pipe(Effect.provide(serviceLayer(lookup)));
+});
+
 it.effect(
   "imports only the immutable reviewed view with bounded masked preview pages [control:sc-scanreplay-service-selection]",
   () => {

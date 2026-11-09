@@ -456,11 +456,17 @@ function localCheck(
   const availability = status.availability;
   switch (availability.kind) {
     case "signed-out":
-      return checked(
-        "Not linked to an account",
-        "warning",
-        "This environment is not linked to an account.",
-      );
+      return status.relayUnreachable === true
+        ? checked(
+            "Not synced yet",
+            "warning",
+            "This environment could not reach CoCode Connect, so it has not synced with your account yet.",
+          )
+        : checked(
+            "Not linked to an account",
+            "warning",
+            "This environment is not linked to an account.",
+          );
     case "relink-required":
       return checked(
         "Needs relink",
