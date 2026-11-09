@@ -61,6 +61,9 @@ ImportDoesNotApprove == IF branch = "import" THEN Import!ImportDoesNotApprove EL
 ImportIdempotence == IF branch = "import" THEN Import!ImportIdempotence ELSE TRUE
 DeletedImportStaysDeleted == IF branch = "import" THEN Import!DeletedImportStaysDeleted ELSE TRUE
 RoutineClaimsFenced == IF branch = "routine" THEN Routine!ClaimFenced ELSE TRUE
+ClaimByReadyWorker == IF branch = "routine" THEN Routine!ClaimByReadyWorker ELSE TRUE
+RejectionTerminal == IF branch = "routine" THEN Routine!RejectionTerminal ELSE TRUE
+RejectedPublishesNoEffects == IF branch = "routine" THEN Routine!RejectedPublishesNoEffects ELSE TRUE
 PublicationAuthority == IF branch = "routine" THEN Routine!PublicationAuthority ELSE TRUE
 ReceiptAtomic == IF branch = "routine" THEN Routine!ReceiptAtomic ELSE TRUE
 OneLogicalPublication == IF branch = "routine" THEN Routine!OneLogicalPublication ELSE TRUE
