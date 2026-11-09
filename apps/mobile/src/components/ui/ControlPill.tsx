@@ -39,11 +39,10 @@ export function ControlPill(props: {
     props.onPress?.();
   };
 
-  const iconTintClassName =
-    variant === "primary"
-      ? props.disabled
-        ? "accent-icon-subtle"
-        : "accent-primary-foreground"
+  const iconTintClassName = props.disabled
+    ? "accent-icon-subtle"
+    : variant === "primary"
+      ? "accent-primary-foreground"
       : variant === "danger"
         ? "accent-danger-foreground"
         : "accent-icon";
@@ -56,24 +55,24 @@ export function ControlPill(props: {
       : variant === "primary"
         ? "h-11 flex-row items-center justify-center gap-2 rounded-full px-5"
         : "h-11 flex-row items-center justify-center gap-2 rounded-full px-3.5",
-    variant === "primary"
-      ? props.disabled
-        ? "bg-subtle-strong"
-        : "bg-primary"
-      : variant === "danger"
-        ? "bg-danger"
-        : "bg-subtle",
+    props.disabled
+      ? "bg-subtle-strong"
+      : variant === "primary"
+        ? "bg-primary"
+        : variant === "danger"
+          ? "bg-danger"
+          : "bg-subtle",
     props.className,
   );
   const labelClassName = cn(
     "text-center text-xs font-cocode-bold",
-    variant === "primary"
-      ? props.disabled
-        ? "text-foreground-muted"
-        : "text-primary-foreground"
-      : variant === "danger"
-        ? "text-danger-foreground"
-        : "text-foreground",
+    props.disabled
+      ? "text-foreground-muted"
+      : variant === "primary"
+        ? "text-primary-foreground"
+        : variant === "danger"
+          ? "text-danger-foreground"
+          : "text-foreground",
   );
 
   if (

@@ -57,10 +57,12 @@ const SUCCESS_TOAST_MS = 4_000;
 export function SharedContextFlowToast(props: {
   readonly state: SharedContextFlow.FlowState;
   readonly flow: SharedContextFlow.Flow;
+  readonly busy: string | null;
 }) {
   const insets = useSafeAreaInsets();
   const tabInset = use(ScreenScrollViewBottomInset);
   const notice = props.state.step === null ? props.state.notice : null;
+  const busy = props.state.step === null && props.state.pending ? props.busy : null;
   const { close } = props.flow;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a timer hides a success toast after a few seconds
   useEffect(() => {
@@ -68,7 +70,17 @@ export function SharedContextFlowToast(props: {
     const timer = setTimeout(close, SUCCESS_TOAST_MS);
     return () => clearTimeout(timer);
   }, [notice, close]);
-  if (notice === null) return null;
+  const toast =
+    notice !== null ? (
+      <Toast
+        message={notice.text}
+        tone={notice.tone === "error" ? "danger" : "success"}
+        onDismiss={close}
+      />
+    ) : busy !== null ? (
+      <Toast message={busy} busy />
+    ) : null;
+  if (toast === null) return null;
   return (
     <Animated.View
       entering={FadeIn.duration(MOBILE_MOTION.enter).reduceMotion(ReduceMotion.System)}
@@ -78,11 +90,7 @@ export function SharedContextFlowToast(props: {
       pointerEvents="box-none"
       onAccessibilityEscape={close}
     >
-      <Toast
-        message={notice.text}
-        tone={notice.tone === "error" ? "danger" : "success"}
-        onDismiss={close}
-      />
+      {toast}
     </Animated.View>
   );
 }

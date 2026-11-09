@@ -1,4 +1,5 @@
 import type * as DateTime from "effect/DateTime";
+import type { Intent } from "./sharedContextFlow.ts";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 import type {
@@ -34,6 +35,30 @@ export function isDangerous(action: PanelAction): boolean {
     action.kind === "forget" ||
     (action.kind === "control" && action.destructive === true)
   );
+}
+
+export function busyLabel(intent: Intent): string | null {
+  switch (intent.kind) {
+    case "control":
+      return intent.confirmation === undefined ? "Saving…" : null;
+    case "clear-held":
+      return intent.confirmed ? "Clearing held data…" : null;
+    case "retry-import":
+      return "Queuing import…";
+    case "forget":
+    case "delete":
+    case "query":
+      return "Loading preview…";
+    case "work-scope":
+      return "Loading tasks…";
+    case "form":
+    case "scan":
+      return null;
+    default: {
+      const unhandled: never = intent;
+      return unhandled;
+    }
+  }
 }
 
 export function describeView(view: SharedContextAccountView, cloudConfigured: boolean): ViewState {

@@ -191,7 +191,7 @@ function EnableState({
           }
         />
       </PageScroll>
-      <SharedContextFlowToast state={flowState} flow={flow} />
+      <SharedContextFlowToast state={flowState} flow={flow} busy={null} />
       <SharedContextFlowSheet
         state={flowState}
         flow={flow}
@@ -223,6 +223,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     ),
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
+  const [active, setActive] = useState<SharedContextFlow.Intent | null>(null);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
@@ -258,7 +259,10 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     { ...view, refreshing: true },
     hasCloudPublicConfig(),
   );
-  const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, view.data);
+  const run = (intent: SharedContextFlow.Intent) => {
+    setActive(intent);
+    void flow.run(intent, view.data);
+  };
   const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
   const failure = SharedContextPage.refreshFailure(view, checkedTime);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {
@@ -372,7 +376,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           <Fragment key={key}>{sections[key]}</Fragment>
         ))}
       </PageScroll>
-      <SharedContextFlowToast state={state} flow={flow} />
+      <SharedContextFlowToast
+        state={state}
+        flow={flow}
+        busy={active === null ? null : SharedContextPage.busyLabel(active)}
+      />
       <SharedContextFlowSheet
         state={state}
         flow={flow}
