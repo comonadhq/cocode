@@ -379,7 +379,14 @@ const make = Effect.gen(function* () {
       });
     },
     Effect.scoped,
-    Effect.mapError(() => failure("generation-failed")),
+    Effect.tapError((cause) => Effect.logWarning("Day dream generation failed.", { cause })),
+    Effect.mapError((error) =>
+      failure(
+        error._tag === "TextGenerationError" && Schema.isSchemaError(error.cause)
+          ? "invalid-output"
+          : "generation-failed",
+      ),
+    ),
   );
   const textGeneratorReadiness = Effect.fn("DistillRunner.textGeneratorReadiness")(function* (
     selection: ModelSelection,

@@ -456,7 +456,7 @@ describe("DistillRunner", () => {
           reason: "echo-origin",
         };
         for (const [layer, failure] of [
-          [runnerLayer(() => Effect.succeed({})), "generation-failed"],
+          [runnerLayer(() => Effect.succeed({})), "invalid-output"],
           [
             runnerLayer(() =>
               Effect.fail(
