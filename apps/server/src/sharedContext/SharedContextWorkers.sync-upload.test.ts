@@ -1851,6 +1851,7 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
         pending: revoked === "capture-paused" ? 1 : 0,
         held: [],
         rejected: importsOnly ? 0 : 1,
+        rejectedReasons: importsOnly ? [] : [{ reason: "grant-mismatch", count: 1 }],
       });
     }).pipe(Effect.provide(layer));
   },
@@ -2163,7 +2164,8 @@ it.effect.each([
       expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
         pending: 0,
         held: [],
-        rejected: 33,
+        rejected: 0,
+        rejectedReasons: [],
       });
       expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 32 })).toEqual([]);
     }).pipe(Effect.provide(layer));
@@ -2173,9 +2175,22 @@ it.effect.each([
 it.effect.each([
   {
     rejected: "capacity",
-    summary: { pending: 0, held: [{ reason: "capacity", count: 1 }], rejected: 0 },
+    summary: {
+      pending: 0,
+      held: [{ reason: "capacity", count: 1 }],
+      rejected: 0,
+      rejectedReasons: [],
+    },
   },
-  { rejected: "integrity", summary: { pending: 0, held: [], rejected: 1 } },
+  {
+    rejected: "integrity",
+    summary: {
+      pending: 0,
+      held: [],
+      rejected: 1,
+      rejectedReasons: [{ reason: "integrity-mismatch", count: 1 }],
+    },
+  },
 ] as const)(
   "settles a $rejected chunk rejection on the upload and keeps the account in sync",
   ({ rejected, summary }) => {

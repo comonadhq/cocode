@@ -1109,7 +1109,7 @@ describe("shared context page model", () => {
       status: { label: "Local data held" },
       detail:
         "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again. Clearing discards uploads that were not sent. Cloud history stays.",
-      held: [
+      notes: [
         {
           key: "capacity",
           text: "3 uploads held until storage space is free. Raise the storage limit or delete history.",
@@ -1165,7 +1165,7 @@ describe("shared context page model", () => {
       ).environments.rows[0]?.local,
     ).toMatchObject({
       detail:
-        "2 uploads waiting, 0 rejected, 0 held. Capture is paused, so captured uploads wait until it resumes.",
+        "2 uploads waiting, 0 held, 0 not shared. Capture is paused, so captured uploads wait until it resumes.",
     });
   });
 
@@ -1206,6 +1206,34 @@ describe("shared context page model", () => {
       },
     ]);
     expect(rows("offline")[0]?.retry?.blocked).toBe("MacBook Pro is offline.");
+  });
+
+  it("explains uploads that CoCode Connect did not share and leaves out the user's own changes", () => {
+    const result = decodeStatus({
+      ...checked(),
+      uploads: {
+        pending: 1,
+        rejected: 2,
+        held: [],
+        rejectedReasons: [{ reason: "grant-mismatch", count: 2 }],
+      },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      detail: "1 upload waiting, 0 held, 2 not shared.",
+      notes: [
+        {
+          key: "grant-mismatch",
+          text: "2 uploads not shared: the import approval no longer matches.",
+        },
+      ],
+    });
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {

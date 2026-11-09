@@ -480,7 +480,7 @@ const make = Effect.gen(function* () {
               },
         uploads:
           partition === undefined
-            ? { pending: 0, held: [], rejected: 0 }
+            ? { pending: 0, held: [], rejected: 0, rejectedReasons: [] }
             : yield* store.uploadSummary({ accountId: partition.accountId }),
       };
     }),

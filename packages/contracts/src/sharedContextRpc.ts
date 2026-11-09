@@ -13,6 +13,7 @@ import {
   MaskedRange,
   ProviderRootId,
   PublicationHold,
+  PublicationRejection,
   SharedProjectId,
   UnitRange,
 } from "./sharedContext.ts";
@@ -63,6 +64,9 @@ export const SharedContextStatusResult = Schema.Struct({
     pending: NonNegativeInt,
     rejected: NonNegativeInt,
     held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
+    rejectedReasons: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ reason: PublicationRejection, count: NonNegativeInt })),
+    ),
   }),
 });
 export type SharedContextStatusResult = typeof SharedContextStatusResult.Type;

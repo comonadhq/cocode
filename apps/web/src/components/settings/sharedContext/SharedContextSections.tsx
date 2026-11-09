@@ -862,7 +862,7 @@ function LocalStatus({
         {local.detail}
       </span>
       {checked}
-      {local.held.map((item) => (
+      {local.notes.map((item) => (
         <span key={item.key}>{item.text}</span>
       ))}
     </span>

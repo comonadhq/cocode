@@ -13,6 +13,7 @@ import {
   type ProviderRootGrant,
   type ProviderRootId,
   type PublicationHold,
+  type PublicationRejection,
   type RecordId,
   type SharedProjectId,
   type Suppression,
@@ -375,7 +376,10 @@ export type LocalCheck =
       readonly kind: "checked";
       readonly status: Status;
       readonly detail: string;
-      readonly held: ReadonlyArray<{ readonly key: PublicationHold; readonly text: string }>;
+      readonly notes: ReadonlyArray<{
+        readonly key: PublicationHold | PublicationRejection;
+        readonly text: string;
+      }>;
       readonly clearHeld: ClearHeld | null;
     };
 

@@ -476,7 +476,7 @@ it.effect(
         relayUnreachable: false,
         availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 2 },
         link: { kind: "linked", sharedProjectId: "service-shared-project", captureEnabled: true },
-        uploads: { pending: 2, held: [], rejected: 0 },
+        uploads: { pending: 2, held: [], rejected: 0, rejectedReasons: [] },
       });
       yield* store.settleUploads({
         accountId,
@@ -488,6 +488,7 @@ it.effect(
         pending: 1,
         held: [{ reason: "capacity", count: 1 }],
         rejected: 0,
+        rejectedReasons: [],
       });
       expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
         kind: "shared-history-retained",

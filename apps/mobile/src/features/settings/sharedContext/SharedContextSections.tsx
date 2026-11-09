@@ -646,7 +646,7 @@ function LocalCheckRow(props: {
       title={props.local.status.label}
       description={props.local.detail}
       notes={[
-        ...props.local.held.map((item) => item.text),
+        ...props.local.notes.map((item) => item.text),
         clearHeld?.blocked ?? null,
         props.checked,
       ]}

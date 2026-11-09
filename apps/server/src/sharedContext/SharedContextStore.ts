@@ -31,6 +31,7 @@ import {
   SourceUnitManifest,
   ProjectLink,
   PublicationHold,
+  PublicationRejection,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
@@ -87,6 +88,9 @@ export const UploadSummary = Schema.Struct({
   pending: NonNegativeInt,
   held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
   rejected: NonNegativeInt,
+  rejectedReasons: Schema.Array(
+    Schema.Struct({ reason: PublicationRejection, count: NonNegativeInt }),
+  ),
 });
 export type UploadSummary = typeof UploadSummary.Type;
 export const RetainedHistory = Schema.Struct({
@@ -376,6 +380,14 @@ const decodePreviewRequest = Schema.decodeUnknownEffect(
 const decodeAccount = Schema.decodeUnknownEffect(AccountId);
 const encodeParsedImport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeDeliveryIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(DeliveryId)));
+
+const USER_ACTION_REJECTIONS: ReadonlySet<PublicationRejection> = new Set([
+  "link-inactive",
+  "link-generation-stale",
+  "capture-disabled-after-capture",
+  "deleted-source",
+  "suppressed-evidence",
+]);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -963,21 +975,25 @@ const make = Effect.gen(function* () {
         yield* sql`SELECT manifest_json, outcome_json FROM shared_context_outbox WHERE account_id = ${parsed.accountId}`,
       );
       let pending = 0;
-      let rejected = 0;
+      const rejected = new Map<PublicationRejection, number>();
       const held = new Map<PublicationHold, number>();
       for (const row of rows) {
         const outcome = row.outcome_json;
         if (outcome === null) pending += 1;
-        else if (outcome._tag === "rejected") rejected += 1;
+        else if (outcome._tag === "rejected" && !USER_ACTION_REJECTIONS.has(outcome.reason))
+          rejected.set(outcome.reason, (rejected.get(outcome.reason) ?? 0) + 1);
         else if (outcome._tag === "held")
           held.set(outcome.reason, (held.get(outcome.reason) ?? 0) + 1);
       }
+      const counts = <Reason extends string>(map: ReadonlyMap<Reason, number>) =>
+        [...map]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([reason, count]) => ({ reason, count }));
       return {
         pending,
-        rejected,
-        held: [...held]
-          .sort(([left], [right]) => left.localeCompare(right))
-          .map(([reason, count]) => ({ reason, count })),
+        rejected: [...rejected.values()].reduce((sum, count) => sum + count, 0),
+        rejectedReasons: counts(rejected),
+        held: counts(held),
       };
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "uploadSummary", cause })),

@@ -10,6 +10,7 @@ import {
   type ProviderRootGrant,
   type ProviderRootKind,
   type PublicationHold,
+  type PublicationRejection,
   type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
@@ -475,6 +476,21 @@ function heldUploads(reason: PublicationHold, count: number): string {
 const RELINK_STEPS =
   "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host.";
 
+const NOT_SHARED = {
+  "link-inactive": "the project link ended",
+  "link-generation-stale": "the project was linked again",
+  "capture-disabled-after-capture": "capture was turned off",
+  "deleted-source": "the source was deleted",
+  "suppressed-evidence": "the source was forgotten",
+  "stale-claim": "a newer day dream run took over",
+  "routine-disabled": "day dream was turned off",
+  "expected-revision-conflict": "the record changed first",
+  "grant-mismatch": "the import approval no longer matches",
+  "runtime-origin": "agent guidance is not shared",
+  "out-of-scope": "they fall outside the shared project",
+  "integrity-mismatch": "the uploaded data did not match",
+} satisfies Record<PublicationRejection, string>;
+
 function localCheck(
   status: SharedContextStatusResult | undefined,
   accountId: AccountId,
@@ -484,16 +500,22 @@ function localCheck(
 ): LocalCheck {
   if (status === undefined) return { kind: "unchecked" };
   const uploads = status.uploads;
-  const held = uploads.held.map((item) => ({
-    key: item.reason,
-    text: heldUploads(item.reason, item.count),
-  }));
+  const notes = [
+    ...uploads.held.map((item) => ({
+      key: item.reason,
+      text: heldUploads(item.reason, item.count),
+    })),
+    ...(uploads.rejectedReasons ?? []).map((item) => ({
+      key: item.reason,
+      text: `${plural(item.count, "upload", "uploads")} not shared: ${NOT_SHARED[item.reason]}.`,
+    })),
+  ];
   const checked = (
     label: string,
     tone: Tone,
     detail: string,
     clearHeld: ClearHeld | null = null,
-  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, held, clearHeld });
+  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, notes, clearHeld });
   const availability = status.availability;
   switch (availability.kind) {
     case "signed-out":
@@ -548,7 +570,7 @@ function localCheck(
         shown.label,
         shown.tone,
         [
-          `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held.`,
+          `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held, ${uploads.rejected} not shared.`,
           ...(capturePaused && uploads.pending > 0
             ? ["Capture is paused, so captured uploads wait until it resumes."]
             : []),
