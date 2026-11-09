@@ -160,7 +160,8 @@ export function buildProjects(
         detail:
           "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
       };
-    const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
+    const selection = currentWorkSelection(data, link);
+    const selected = selection?.workScopeId ?? null;
     const snapshot =
       selected === null
         ? undefined
@@ -210,9 +211,7 @@ export function buildProjects(
         label:
           selected === null
             ? "Work scope: automatic exact-branch matching"
-            : snapshot?.body._tag === "working-snapshot"
-              ? `Work scope: ${snapshot.body.workScope.label}`
-              : "Work scope: selected task",
+            : `Work scope: ${selection?.label ?? (snapshot?.body._tag === "working-snapshot" ? snapshot.body.workScope.label : "selected task")}`,
         choose: named(`Choose work scope for ${place}`, {
           kind: "work-scope",
           label: "Choose work scope",

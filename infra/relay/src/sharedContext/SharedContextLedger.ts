@@ -3662,19 +3662,20 @@ const make = Effect.gen(function* () {
             item.generation === command.expectedGeneration,
         );
         if (link === undefined) return { _tag: "rejected", reason: "link-conflict" };
-        if (
-          command.workScopeId !== null &&
-          !(yield* workScopesFor(actor.accountId, link.sharedProjectId)).some(
-            (scope) => scope.workScopeId === command.workScopeId,
-          )
-        )
-          return { _tag: "rejected", reason: "not-found" };
+        const chosen =
+          command.workScopeId === null
+            ? null
+            : (yield* workScopesFor(actor.accountId, link.sharedProjectId)).find(
+                (scope) => scope.workScopeId === command.workScopeId,
+              );
+        if (chosen === undefined) return { _tag: "rejected", reason: "not-found" };
         const selection = yield* decodeScWorkScopeSelection({
           environmentId: command.environmentId,
           localProjectId: command.localProjectId,
           sharedProjectId: link.sharedProjectId,
           linkGeneration: link.generation,
           workScopeId: command.workScopeId,
+          ...(chosen === null ? {} : { label: chosen.label }),
           changedAt: write.revision,
         }).pipe(
           Effect.mapError(

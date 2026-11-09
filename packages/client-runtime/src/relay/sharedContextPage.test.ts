@@ -1543,6 +1543,32 @@ describe("shared context page model", () => {
     expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
   });
 
+  it("labels a selected task from the account controls, whatever the records filter", () => {
+    const row = Page.buildPage(
+      account({
+        links: [link("checkout-a", "active")],
+        controls: {
+          ...baseOverview.controls,
+          workScopeSelections: [
+            {
+              environmentId: "env-a",
+              localProjectId: "checkout-a",
+              sharedProjectId: "project-a",
+              linkGeneration: 2,
+              workScopeId: "work-a",
+              label: "Fix relay pool",
+              changedAt: 3,
+            },
+          ],
+        },
+      }),
+      context(),
+      "review",
+      firstPages,
+    ).projects.rows[0]?.links[0];
+    expect(row?.state === "active" ? row.workScope.label : null).toBe("Work scope: Fix relay pool");
+  });
+
   it("names a progress row by the text of its plan item", () => {
     const routine = { _tag: "routine", runId: "run-a", claimEpoch: 1 } as const;
     const plan = decodeRecord({

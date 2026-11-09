@@ -2367,6 +2367,7 @@ it.effect(
           sharedProjectId: f.projectId,
           linkGeneration: 1,
           workScopeId: "selected-work",
+          label: "selected-work",
           changedAt: selected.accountRevision,
         },
       ]);

@@ -424,6 +424,7 @@ export const WorkScopeSelection = Schema.Struct({
   sharedProjectId: SharedProjectId,
   linkGeneration: LinkGeneration,
   workScopeId: Schema.NullOr(WorkScopeId),
+  label: Schema.optionalKey(TrimmedNonEmptyString),
   changedAt: AccountRevision,
 });
 export type WorkScopeSelection = typeof WorkScopeSelection.Type;
