@@ -395,7 +395,7 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
-    "[control:sc-runner-profile-limits] counts UTF-8 packet bytes and input count without dropping selected source text",
+    "[control:sc-runner-budget] counts UTF-8 packet bytes and input count without dropping selected source text",
     () =>
       Effect.gen(function* () {
         const requests: SharedContextProposalsInput[] = [];

@@ -2,6 +2,7 @@
 
 This contract records the accepted shared-context behavior for executable traceability.
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
+[ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority
@@ -30,7 +31,8 @@ The current setting governs execution. Context already delivered remains outside
 
 Account authentication protects protocol authority. It cannot stop another process that already controls the same operating-system account and its credentials.
 CLI-linked environments can hold Supabase session credentials. The shared-context interface does not claim resistance to their theft.
-The distiller receives text with no tool access, which limits its ability to use instructions embedded in source material.
+Day dream starts its model in an empty temporary directory with masked source text.
+Some agent runners keep read-only command access there, as ADR 0011 records. Their output still needs schema and evidence checks before publication.
 
 ## Sources and portable records
 
@@ -136,9 +138,12 @@ The implementation declares its log-retention policy before release.
 Automatic use stays held until deletion and control recovery is established.
 
 [criterion:SC-SCHEDULE] Explicitly configured day dream becomes due nightly in the persistent account timezone and supports Run now.
-Missing eligible environments or configured models leave a visible pending reason.
+Missing eligible environments leave a visible pending reason.
+A nightly run that is due before any environment starts it shows its due time.
 
 [criterion:SC-CLAIM] Shared authority controls claim expiry and rejects stale generations. Recovery can repeat computation.
+An environment asks for a claim only when its model is ready and a run can be due.
+A whole batch that publication rejects for a reason other than a stale claim or disablement fails every selected input once. It calls the model no second time under that claim.
 
 [criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
 
@@ -148,8 +153,9 @@ Disablement revokes publication rights. Capture pause does not disable a separat
 [criterion:SC-COVERAGE] Per-input identities, revisions, and outcomes cover late completion and later turns independently of the model summary.
 Routine output cannot authorize itself as new evidence.
 
-[criterion:SC-RUNNER] An eligible model profile defines access, enforced capability restrictions, input bounds, execution bounds, parallelism, and fidelity evidence.
-An unsupported restriction or unavailable model rejects execution without a provider or model fallback.
+[criterion:SC-RUNNER] Day dream runs on an environment with that environment's text generation model, through the same selection and fallback as thread titles.
+Each run uses a fresh empty temporary directory and no checkout investigation.
+Every output passes strict schema, evidence, masking, and budget checks before publication.
 
 [criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
 A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
@@ -174,8 +180,9 @@ Independent exports, provider logs, and backups retain their declared limits.
 [criterion:SC-SURFACES] Applicable web, desktop, mobile, RPC, MCP, and routine paths share authority and destination-permission rules.
 Local, relay, and tunnel paths retain those rules.
 
-[criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner restrictions, adapter verification, and current change-specific proof.
+[criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner isolation, adapter verification, and current change-specific proof.
 Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.
+Old clients and servers keep decoding the routine controls, the status result, and stored pending reasons.
 
 ## Shared context page
 
@@ -197,9 +204,8 @@ An import request tells the user to reject it after their own import.
 [criterion:SCP-REVIEW] Review items show under To review with Accept and Dismiss, and with Keep current when they contest a memory.
 Needs your review counts them and leads to that list.
 
-[criterion:SCP-DAYDREAM] A model check uses any project on each environment.
-It shows, for each environment, the text generation model that day dream uses there, or the reason it has none.
-An environment with no project, or with another blocker, shows its own reason.
+[criterion:SCP-DAYDREAM] A model check shows, for each environment, the text generation model that day dream uses there, or the reason it has none.
+The check uses any project on each environment. An environment with no project, or with another blocker, shows its own reason.
 
 [criterion:SCP-PROJECT] Creating a shared project states that the project stays.
 Linking a project shows a hint until a shared project exists.

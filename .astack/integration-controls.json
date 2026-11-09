@@ -551,7 +551,7 @@
       "controls": [
         "sc-runner-plan-context",
         "sc-runner-output-authority",
-        "sc-runner-profile-limits",
+        "sc-runner-budget",
         "sc-runner-output-limits",
         "sc-runner-parallelism",
         "sc-runner-runtime",
