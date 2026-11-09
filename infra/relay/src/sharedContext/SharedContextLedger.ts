@@ -5359,10 +5359,22 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
+          const lastDueKey = scheduleRows[0]?.lastDueKey ?? null;
           const due = Routine.nightlyDue(live.controls.routine.schedule, {
             nowEpochMs: now,
-            lastDueKey: scheduleRows[0]?.lastDueKey ?? null,
+            lastDueKey,
           });
+          const next = Routine.nightlyDue(live.controls.routine.schedule, {
+            nowEpochMs: now,
+            lastDueKey: due.kind === "due" ? due.dueKey : lastDueKey,
+          });
+          const nothingDue: Sc.ClaimResult =
+            next.kind === "not-due"
+              ? {
+                  _tag: "nothing-due",
+                  nextDueAt: DateTime.formatIso(DateTime.makeUnsafe(next.nextDueAtEpochMs)),
+                }
+              : { _tag: "nothing-due" };
           let scheduled = false;
           if (due.kind === "due" && !runs.some((run) => run.dueKey === due.dueKey)) {
             yield* requestRun(write, request.purpose, due.dueKey);
@@ -5390,7 +5402,7 @@ const make = Effect.gen(function* () {
           );
           if (row === undefined) {
             if (!scheduled) write.skipCommit();
-            return { _tag: "nothing-due" };
+            return nothingDue;
           }
           const run = yield* runView(env.accountId, row);
           const facts = yield* sourceFacts(env.accountId);
@@ -5637,7 +5649,7 @@ const make = Effect.gen(function* () {
                 );
               yield* write.changed({ _tag: "run", runId: run.runId });
             } else if (!scheduled) write.skipCommit();
-            return { _tag: "nothing-due" };
+            return nothingDue;
           }
           if (deferred.length > 0) {
             yield* createPendingRun(

@@ -1424,63 +1424,68 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("waits for complete immutable fragment groups [control:sc-coverage-late-input]", () =>
-  Effect.gen(function* () {
-    const f = yield* setupCapture("fragments");
-    const group = Hex.encode(sha256(new TextEncoder().encode("one immutable observation")));
-    const first = sourceManifest({
-      ...f.manifest,
-      sourceUnitId: "fragment-0",
-      fragment: { group, index: 0, count: 2 },
-    });
-    const second = sourceManifest({
-      ...f.manifest,
-      sourceUnitId: "fragment-1",
-      fragment: { group, index: 1, count: 2 },
-    });
-    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: first });
-    const archived = yield* f.ledger.publish(
-      f.env,
-      publication({ idempotencyKey: "fragment-0", batch: { _tag: "captured", items: [first] } }),
-    );
-    expect(archived.items).toEqual([
-      {
-        index: 0,
-        result: { _tag: "published", ref: { _tag: "source", sourceUnitId: first.sourceUnitId } },
-      },
-    ]);
-    yield* f.ledger.control(
-      f.actor,
-      control({
-        idempotencyKey: "routine",
-        command: {
-          _tag: "set-routine",
-          enabled: true,
-          schedule: { localTime: "02:00", timeZone: "UTC" },
+it.effect(
+  "waits for complete immutable fragment groups and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("fragments");
+      const group = Hex.encode(sha256(new TextEncoder().encode("one immutable observation")));
+      const first = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "fragment-0",
+        fragment: { group, index: 0, count: 2 },
+      });
+      const second = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "fragment-1",
+        fragment: { group, index: 1, count: 2 },
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: first });
+      const archived = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "fragment-0", batch: { _tag: "captured", items: [first] } }),
+      );
+      expect(archived.items).toEqual([
+        {
+          index: 0,
+          result: { _tag: "published", ref: { _tag: "source", sourceUnitId: first.sourceUnitId } },
         },
-      }),
-    );
-    yield* f.ledger.control(
-      f.actor,
-      control({
-        idempotencyKey: "run",
-        command: { _tag: "request-run-now", purpose: "day-dream" },
-      }),
-    );
-    expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({ _tag: "nothing-due" });
-    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: second });
-    yield* f.ledger.publish(
-      f.env,
-      publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
-    );
-    const ready = yield* f.ledger.claim(f.env, claimRequest);
-    if (ready._tag !== "claimed")
-      throw new Error("Expected complete source group after late arrival");
-    expect(ready.inputs).toEqual([
-      { sourceUnitId: first.sourceUnitId },
-      { sourceUnitId: second.sourceUnitId },
-    ]);
-  }).pipe(Effect.provide(testLayer)),
+      ]);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({
+        _tag: "nothing-due",
+        nextDueAt: expect.stringMatching(/T02:00:00\.000Z$/),
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: second });
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
+      );
+      const ready = yield* f.ledger.claim(f.env, claimRequest);
+      if (ready._tag !== "claimed")
+        throw new Error("Expected complete source group after late arrival");
+      expect(ready.inputs).toEqual([
+        { sourceUnitId: first.sourceUnitId },
+        { sourceUnitId: second.sourceUnitId },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
