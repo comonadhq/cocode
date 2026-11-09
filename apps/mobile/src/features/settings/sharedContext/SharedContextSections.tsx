@@ -534,7 +534,6 @@ export function DayDreamSection({
       </DetailRow>
       <DetailRow
         separated
-        live
         title={
           running
             ? SharedContextPage.LABELS.checkingModels
@@ -652,7 +651,6 @@ function LocalCheckRow(props: {
   return (
     <DetailRow
       nested
-      live
       title={props.local.status.label}
       description={props.local.detail}
       notes={[
