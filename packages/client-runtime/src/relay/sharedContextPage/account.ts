@@ -77,7 +77,18 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
   const overview = data.overview;
   const paused = overview.controls.capturePaused;
   const active = overview.links.filter((link) => link.state === "active");
-  const capturing = active.filter((link) => link.captureEnabled).length;
+  const enabled = active.filter((link) => link.captureEnabled);
+  const capturing = enabled.filter(
+    (link) =>
+      overview.environments.find((binding) => binding.environmentId === link.environmentId)
+        ?.state === "bound",
+  ).length;
+  const limit = overview.usage.limitBytes;
+  const changeLimit = formAction(
+    "Change limit",
+    capacityForm(limit ?? DEFAULT_SHARED_CONTEXT_LIMIT_BYTES, true),
+  );
+  const full = overview.usage.state === "uploads-paused";
   const coverage: Coverage =
     overview.sharedProjects.length === 0
       ? {
@@ -105,7 +116,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
               detail: "Capture is paused for the whole account. Existing history stays.",
               next: null,
             }
-          : capturing === 0
+          : enabled.length === 0
             ? {
                 kind: "capture-off",
                 label: "Capture is off for every linked checkout",
@@ -113,14 +124,24 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
                 detail: "Turn on capture for a checkout under Shared projects.",
                 next: null,
               }
-            : {
-                kind: "capturing",
-                label: `Capturing ${plural(capturing, "linked checkout", "linked checkouts")}`,
-                tone: "success",
-                detail: "New work from these checkouts goes to your private archive.",
-                next: null,
-              };
-  const limit = overview.usage.limitBytes;
+            : capturing === 0
+              ? {
+                  kind: "needs-relink",
+                  label: "Linked environments need a relink",
+                  tone: "warning",
+                  detail:
+                    "Capture is on, but no environment with a capturing checkout can share new work. See Environments.",
+                  next: null,
+                }
+              : {
+                  kind: "capturing",
+                  label: `Capturing ${plural(capturing, "linked checkout", "linked checkouts")}`,
+                  tone: full ? "warning" : "success",
+                  detail: full
+                    ? "The archive is at its limit. New work waits on your environments until you raise the limit or delete history."
+                    : "New work from these checkouts goes to your private archive.",
+                  next: full ? changeLimit : null,
+                };
   const usageStatus = {
     ok: { label: "Below the limit", tone: "success" },
     "near-limit": { label: "Near the limit", tone: "warning" },
@@ -152,10 +173,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       status: usageStatus[overview.usage.state],
       fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
     },
-    changeLimit: formAction(
-      "Change limit",
-      capacityForm(limit ?? DEFAULT_SHARED_CONTEXT_LIMIT_BYTES, true),
-    ),
+    changeLimit,
   };
 }
 

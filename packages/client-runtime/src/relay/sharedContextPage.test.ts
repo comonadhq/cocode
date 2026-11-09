@@ -294,6 +294,37 @@ describe("shared context page model", () => {
       status: { label: "Stopped · environment needs relink", tone: "warning" },
       detail: "MacBook Pro must be linked again before this checkout shares new work.",
     });
+    const coverage = (overview: Partial<OverviewInput>) =>
+      Page.buildPage(account(overview), context(), "memories", firstPages).summary.coverage;
+    const relinkEnvironment = { environmentId: "env-a", state: "relink-required" } as const;
+    expect(
+      coverage({
+        environments: [
+          { ...relinkEnvironment, lastSyncedRevision: 42 },
+          { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+        ],
+        links: [link("checkout-a", "active"), link("checkout-b", "active", true, "env-b")],
+        usage: { ...baseOverview.usage, state: "uploads-paused" },
+      }),
+    ).toMatchObject({
+      kind: "capturing",
+      label: "Capturing 1 linked checkout",
+      tone: "warning",
+      detail:
+        "The archive is at its limit. New work waits on your environments until you raise the limit or delete history.",
+      next: { kind: "form", label: "Change limit" },
+    });
+    expect(
+      coverage({
+        environments: [{ ...relinkEnvironment, lastSyncedRevision: 42 }],
+        links: [link("checkout-a", "active")],
+      }),
+    ).toMatchObject({
+      kind: "needs-relink",
+      label: "Linked environments need a relink",
+      tone: "warning",
+      next: null,
+    });
     expect(page.history.deletions.map((row) => row.status.label)).toEqual([
       "Deletion accepted",
       "Deleted",

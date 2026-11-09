@@ -117,7 +117,13 @@ export interface Summary {
 }
 
 export type Coverage = Status & {
-  readonly kind: "no-projects" | "no-links" | "paused" | "capture-off" | "capturing";
+  readonly kind:
+    | "no-projects"
+    | "no-links"
+    | "paused"
+    | "capture-off"
+    | "needs-relink"
+    | "capturing";
   readonly detail: string;
   readonly next: PanelAction | null;
 };
