@@ -42,7 +42,7 @@ import {
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import * as Legacy from "../persistence/schema.ts";
 import * as Capture from "@cocode/shared/sharedContext/capture";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
@@ -1253,6 +1253,38 @@ const make = Effect.gen(function* () {
     const digest = yield* digestValue({ accountId, revision: head?.revision, ...view });
     return { ...view, digest };
   });
+  const supersedeContesting = Effect.fn("relay.shared_context.supersede_contesting")(function* (
+    write: AccountWrite,
+    recordId: Sc.RecordId,
+  ) {
+    const contesting = yield* db
+      .update(Tables.relayScRecords)
+      .set({ state: "superseded", changedAt: write.revision })
+      .where(
+        and(
+          eq(Tables.relayScRecords.accountId, write.accountId),
+          eq(Tables.relayScRecords.kind, "review-item"),
+          eq(Tables.relayScRecords.state, "active"),
+          sql`${Tables.relayScRecords.body}->'contests'->>'recordId' = ${recordId}`,
+        ),
+      )
+      .returning({ recordId: Tables.relayScRecords.recordId })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "supersede-contesting", cause }),
+        ),
+      );
+    for (const item of contesting) {
+      const contestingId = yield* decodeScRecordId(item.recordId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-contesting", cause }),
+        ),
+      );
+      yield* write.changed({ _tag: "record", recordId: contestingId });
+    }
+  });
   const applyDeletion = Effect.fn("relay.shared_context.apply_deletion")(function* (
     write: AccountWrite,
     scope: Sc.DeletionScope,
@@ -1420,6 +1452,7 @@ const make = Effect.gen(function* () {
               new SharedContextLedgerPersistenceError({ operation: "purge-record-body", cause }),
           ),
         );
+      yield* supersedeContesting(write, record.recordId);
       yield* db
         .delete(Tables.relayScRecordEvidence)
         .where(
@@ -2586,6 +2619,7 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* write.changed({ _tag: "record", recordId });
+    yield* supersedeContesting(write, recordId);
   });
   const forgetPreview = Effect.fn("relay.shared_context.forget_preview")(function* (
     accountId: AccountId,
@@ -3586,7 +3620,11 @@ const make = Effect.gen(function* () {
                   item.record.recordId === body.contests?.recordId &&
                   item.record.revision === body.contests.revision,
               );
-        if (body.contests !== null && contested === undefined)
+        if (
+          command.resolution === "accept-candidate" &&
+          body.contests !== null &&
+          contested === undefined
+        )
           return { _tag: "rejected", reason: "stale-revision" };
         const refs: Sc.EntityRef[] = [{ _tag: "record", recordId: target.record.recordId }];
         if (command.resolution === "accept-candidate") {

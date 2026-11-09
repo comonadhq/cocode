@@ -1541,6 +1541,28 @@ it.effect(
         sources: [{ sourceUnitId: next.sourceUnitId }],
         contests: { recordId: correction.recordId, revision: correction.revision },
       });
+      const changed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "change-contested-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "The owner changed the disputed claim.",
+            supersedes: { recordId: correction.recordId, revision: correction.revision },
+          },
+        }),
+      );
+      expect(changed.outcome._tag).toBe("applied");
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["review-item"],
+          after: null,
+          limit: 100,
+        }),
+      ).toEqual({ _tag: "records", records: [], next: null });
       const finished = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (finished._tag !== "overview") throw new Error("Expected persisted per-input outcomes");
       expect(
