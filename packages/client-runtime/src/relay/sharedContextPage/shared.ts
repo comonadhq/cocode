@@ -144,9 +144,16 @@ export const formAction = (label: string, form: PanelForm): PanelAction => ({
   form,
 });
 export const named = (name: string, intent: PanelAction): RowAction => ({ name, intent });
-export const destinationLabel = (target: ExposureTarget, title: string | null) => {
+export const destinationLabel = (
+  target: ExposureTarget,
+  title: string | null,
+  connected = true,
+) => {
   const kind = target._tag === "thread" ? "thread" : "scheduled task";
-  if (title === null) return `Unknown ${kind}`;
+  if (title === null)
+    return connected
+      ? `Unknown ${kind}`
+      : `${target._tag === "thread" ? "Thread" : "Scheduled task"} (not connected)`;
   return title.trim() === "" ? `Untitled ${kind}` : title;
 };
 
@@ -222,7 +229,11 @@ export function namesFor(
       (item) => item.environmentId === environmentId && item.localProjectId === localProjectId,
     )?.name ?? "Linked checkout";
   const title = (target: ExposureTarget) =>
-    destinationLabel(target, context.destination(target)?.title ?? null);
+    destinationLabel(
+      target,
+      context.destination(target)?.title ?? null,
+      reach(context.environments, target.environmentId) !== "not-connected",
+    );
   const destination = (target: ExposureTarget) =>
     `“${title(target)}” on ${environment(target.environmentId)}`;
   const scope = (value: RecordScope) => recordScopeName(value, project);

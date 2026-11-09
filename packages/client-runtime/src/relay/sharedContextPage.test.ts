@@ -549,9 +549,17 @@ describe("shared context page model", () => {
       "Requested by day dream on Unknown environment · 706cc00b",
     );
     expect(page.destinations.rows.map((row) => row.sharing.name)).toEqual([
-      "Sharing for “Unknown thread” on meulyn",
+      "Sharing for “Thread (not connected)” on meulyn",
       "Sharing for “Untitled thread” on meulyn",
     ]);
+    expect(
+      Page.buildPage(
+        data,
+        context({ environments: [place(meulyn, "meulyn")], projects: [] }),
+        "memories",
+        firstPages,
+      ).destinations.rows[0]?.label,
+    ).toBe("Unknown thread");
   });
 
   it.each([
