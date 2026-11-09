@@ -98,14 +98,17 @@ A disconnected environment can show a stale cached brief.
 At its scheduled time, day dream turns captured work into memories, progress, work snapshots, and plan proposals.
 Memories with clear support from your messages or repository files publish directly, and so do progress and work snapshots.
 Uncertain, imported, and disputed memories and plan changes wait under **To review**.
-An environment runs day dream with its default text generation model, set in **Settings → Threads → Text generation model**.
+Turn day dream on to start unattended consolidation. Turn it off to stop it.
+
+Each environment runs day dream with its default text generation model, set in **Settings → Threads → Text generation model**.
 Project overrides do not apply. The mobile app has no model picker, so change the model on web or desktop.
 When that model cannot run, day dream uses the same fallback as thread titles.
-Press **Check models** to see the model that each connected environment uses, or why it has none.
-The check runs only when you press it. It skips environments that are offline or connected without settings access, and says why.
-Turn day dream on to start unattended consolidation. Turn it off to stop it.
-Day dream preserves a result for each selected input.
-A run waits until an online environment with a ready model and a linked project picks it up.
+The model starts in an empty temporary folder, not in your checkout. A coding agent such as Codex keeps the read-only command access that it has for thread titles.
+Press **Check models** to see the model that each environment uses, or why it has none.
+The check runs only when you press it. It skips an environment that this device is not connected to, or is connected to without settings access, and says why.
+
+A run waits until an online environment with a ready model and a linked project picks it up. Until then, **Day dream** shows when the run was due.
+Day dream keeps a result for each selected input. A run shows **Failed** when every input failed, and **Completed with failures** when some did.
 Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its capture and brief delivery. Its history stays until you delete it.
@@ -119,3 +122,17 @@ Each deletion shows a preview of what it removes before you confirm.
 **Forget** on a memory excludes the memory and its evidence from automatic use in briefs and day dream.
 Undo that under **History and deletion**.
 Content already sent to a provider remains in that provider conversation.
+
+### Fix sync problems
+
+Press **Check** on an environment under **Environments** to see its uploads and held data.
+
+- **Uploads paused at the limit**: the archive reached its limit. New work waits on your environments. CoCode removes nothing. Press **Change limit**, or delete history.
+- **Needs relink**: link the environment to your account again before it can share new work. Link it in CoCode Connect with **Settings → Sharing & access** in its desktop app, or `cocode connect link` on a command-line host. Then press **Check**. Unlink its projects if you want capture to stop instead.
+- **Revoked**: the environment no longer shares with your account. Link it again in CoCode Connect to share from it.
+- **Local data held**: the environment keeps shared data that it did not send, for example after a relink or an account switch. Link it again first if it needs a relink, then press **Clear held data**. Clearing discards the uploads that the environment did not send. Your cloud history stays.
+- **Sharing paused**: CoCode Connect checks your account data. Sharing resumes on its own after the check.
+- **Linked to another account**: the environment shares its new work with a different CoCode account. Link it to this account in CoCode Connect to share from it here.
+- **Holds another account's data**: open shared context for that account to clear the data.
+- **Cannot reach your CoCode account**: changes wait on the environment until it reaches your account again.
+- **Update CoCode on** an environment: that environment runs an older CoCode version, which cannot run day dream. Update it.
