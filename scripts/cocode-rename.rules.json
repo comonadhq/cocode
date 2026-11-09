@@ -99,12 +99,12 @@
     {
       "id": "markdown-tarball",
       "reason": "Vendored tarball filename. The version token is inside the archive's own package.json.",
-      "pattern": "react-native-enriched-markdown-1\\.2\\.0-t3\\.16-[0-9a-f]+\\.tgz"
+      "pattern": "react-native-enriched-markdown-1\\.2\\.0-t3\\.\\d+-[0-9a-f]+\\.tgz"
     },
     {
       "id": "markdown-version",
       "reason": "Version string packed inside the vendored markdown tarball.",
-      "pattern": "1\\.2\\.0-t3\\.16"
+      "pattern": "1\\.2\\.0-t3\\.\\d+"
     },
     {
       "id": "screens-tarball",
