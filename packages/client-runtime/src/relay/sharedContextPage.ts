@@ -8,13 +8,7 @@ import type {
   RecordFilter,
   ViewState,
 } from "./sharedContextPage/model.ts";
-import {
-  LABELS,
-  LIMIT_PROMISE,
-  formAction,
-  knownProjects,
-  namesFor,
-} from "./sharedContextPage/shared.ts";
+import { LABELS, formAction, knownProjects, namesFor } from "./sharedContextPage/shared.ts";
 import { buildAttention, buildHistory, buildSummary } from "./sharedContextPage/account.ts";
 import { buildRecords } from "./sharedContextPage/records.ts";
 import { buildDestinations, buildProjects } from "./sharedContextPage/projects.ts";
@@ -66,7 +60,8 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
       return {
         kind: "disabled",
         title: "Turn on shared context",
-        detail: LIMIT_PROMISE,
+        detail:
+          "Turning on creates a private archive. Nothing uploads until you link a project and turn on capture.",
         enable: formAction("Turn on", capacityForm()),
       };
     case "ready":
