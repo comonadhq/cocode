@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md"],
+  "tests": [".astack/sheet-bottom-reach.check.mjs"],
+  "links": [
+    { "criterion": "SHEET-ROOT-PINNED", "controls": ["sheet-root-pinned"] },
+    { "criterion": "KEYBOARD-INSET-REACH", "controls": ["keyboard-inset-reach"] }
+  ]
+}
