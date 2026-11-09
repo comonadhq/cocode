@@ -849,9 +849,7 @@ function LocalStatus({
       </span>
       {checked}
       {local.held.map((item) => (
-        <span key={item.reason}>
-          {item.reason}: {item.count}
-        </span>
+        <span key={item.key}>{item.text}</span>
       ))}
     </span>
   );

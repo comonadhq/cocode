@@ -12,9 +12,19 @@ import {
   ImportPreviewId,
   MaskedRange,
   ProviderRootId,
+  PublicationHold,
   SharedProjectId,
   UnitRange,
 } from "./sharedContext.ts";
+
+export const PartitionHoldReason = Schema.Literals([
+  "unlinked",
+  "account-switched",
+  "revoked",
+  "relink-required",
+  "recovery-hold",
+]);
+export type PartitionHoldReason = typeof PartitionHoldReason.Type;
 
 export const SharedContextStatusInput = Schema.Struct({ projectId: ProjectId });
 export const SharedContextStatusResult = Schema.Struct({
@@ -26,7 +36,11 @@ export const SharedContextStatusResult = Schema.Struct({
   availability: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("signed-out") }),
     Schema.Struct({ kind: Schema.Literal("relink-required") }),
-    Schema.Struct({ kind: Schema.Literal("held"), accountId: AccountId, reason: Schema.String }),
+    Schema.Struct({
+      kind: Schema.Literal("held"),
+      accountId: AccountId,
+      reason: PartitionHoldReason,
+    }),
     Schema.Struct({
       kind: Schema.Literal("active"),
       accountId: AccountId,
@@ -45,7 +59,7 @@ export const SharedContextStatusResult = Schema.Struct({
   uploads: Schema.Struct({
     pending: NonNegativeInt,
     rejected: NonNegativeInt,
-    held: Schema.Array(Schema.Struct({ reason: Schema.String, count: NonNegativeInt })),
+    held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
   }),
 });
 export type SharedContextStatusResult = typeof SharedContextStatusResult.Type;

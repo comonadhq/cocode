@@ -1026,6 +1026,40 @@ describe("shared context page model", () => {
     });
   });
 
+  it("explains held local data and held uploads in words with a next step", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "revoked" },
+      uploads: {
+        pending: 0,
+        rejected: 0,
+        held: [
+          { reason: "capacity", count: 3 },
+          { reason: "incomplete-upload", count: 1 },
+        ],
+      },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      status: { label: "Local data held" },
+      detail:
+        "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again. Clearing discards uploads that were not sent. Cloud history stays.",
+      held: [
+        {
+          key: "capacity",
+          text: "3 uploads held until storage space is free. Raise the storage limit or delete history.",
+        },
+        { key: "incomplete-upload", text: "1 upload interrupted. CoCode tries again." },
+      ],
+    });
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",

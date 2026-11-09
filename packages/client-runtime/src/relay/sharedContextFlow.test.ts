@@ -93,9 +93,9 @@ const heldStatus = (projectId: string) =>
     projectId,
     localProjects: [],
     distillOffers: [],
-    availability: { kind: "held", accountId: "account-a", reason: "relink" },
+    availability: { kind: "held", accountId: "account-a", reason: "relink-required" },
     link: { kind: "unlinked" },
-    uploads: { pending: 0, rejected: 0, held: [{ reason: "relink", count: 2 }] },
+    uploads: { pending: 0, rejected: 0, held: [{ reason: "capacity", count: 2 }] },
   });
 const idleChecks = {
   checking: new Set(),
@@ -325,7 +325,7 @@ describe("shared context flow", () => {
     expect(step).toMatchObject({
       kind: "confirm",
       title: "Clear held data",
-      text: "Clear held local shared data on ENV-A? Pending uploads will be discarded. Cloud history stays.",
+      text: "Clear held local shared data on ENV-A? This environment needed a new link. After you link it again in CoCode Connect, clear the held data to share from it again. Uploads that were not sent are discarded. Cloud history stays.",
       destructive: true,
     });
     expect(sent.removed).toEqual([]);

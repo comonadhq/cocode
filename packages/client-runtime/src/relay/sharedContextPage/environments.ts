@@ -9,6 +9,7 @@ import {
   type ImportGrantId,
   type ProviderRootGrant,
   type ProviderRootKind,
+  type PublicationHold,
   type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
@@ -23,6 +24,7 @@ import {
   type PanelChoice,
   type PanelContext,
 } from "../sharedContextPanel.ts";
+import { HELD_DATA_MEANING } from "../sharedContextFlow.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type {
   ClearHeld,
@@ -438,6 +440,22 @@ export function buildDayDream(
   };
 }
 
+function heldUploads(reason: PublicationHold, count: number): string {
+  const uploads = plural(count, "upload", "uploads");
+  switch (reason) {
+    case "capacity":
+      return `${uploads} held until storage space is free. Raise the storage limit or delete history.`;
+    case "incomplete-upload":
+      return `${uploads} interrupted. CoCode tries again.`;
+    case "recovery-hold":
+      return `${uploads} paused while CoCode Connect checks your account data.`;
+    default: {
+      const unhandled: never = reason;
+      return unhandled;
+    }
+  }
+}
+
 function localCheck(
   status: SharedContextStatusResult | undefined,
   accountId: AccountId,
@@ -446,7 +464,10 @@ function localCheck(
 ): LocalCheck {
   if (status === undefined) return { kind: "unchecked" };
   const uploads = status.uploads;
-  const held = uploads.held.map((item) => ({ reason: item.reason, count: item.count }));
+  const held = uploads.held.map((item) => ({
+    key: item.reason,
+    text: heldUploads(item.reason, item.count),
+  }));
   const checked = (
     label: string,
     tone: Tone,
@@ -477,7 +498,7 @@ function localCheck(
       return checked(
         "Local data held",
         "warning",
-        `Local shared data is held: ${availability.reason}. Clearing it discards pending uploads. Cloud history stays.`,
+        `${HELD_DATA_MEANING[availability.reason]} Clearing discards uploads that were not sent. Cloud history stays.`,
         { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
       );
     case "active": {
@@ -498,7 +519,7 @@ function localCheck(
       return checked(
         shown.label,
         shown.tone,
-        `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${held.reduce((sum, item) => sum + item.count, 0)} held.`,
+        `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held.`,
       );
     }
     default: {

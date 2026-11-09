@@ -5,7 +5,10 @@ import type {
   ProviderRootGrant,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import type {
+  PartitionHoldReason,
+  SharedContextStatusResult,
+} from "@cocode/contracts/sharedContextRpc";
 import type * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
@@ -52,6 +55,7 @@ export type Intent =
       readonly environmentId: EnvironmentId;
       readonly name: string;
       readonly accountId: AccountId;
+      readonly reason: PartitionHoldReason;
       readonly confirmed: boolean;
     };
 
@@ -123,6 +127,18 @@ type Checked =
       readonly status: SharedContextStatusResult;
     }
   | { readonly environmentId: EnvironmentId; readonly kind: "failed"; readonly text: string };
+
+export const HELD_DATA_MEANING = {
+  unlinked:
+    "This environment is not linked to CoCode Connect. Its local shared data is held until you link it again.",
+  "account-switched":
+    "This environment now shares with a different account. Its local shared data for this account is held.",
+  revoked:
+    "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again.",
+  "relink-required":
+    "This environment needed a new link. After you link it again in CoCode Connect, clear the held data to share from it again.",
+  "recovery-hold": "Sharing is paused while CoCode Connect checks your account data.",
+} satisfies Record<PartitionHoldReason, string>;
 
 const idle: FlowState = {
   step: null,
@@ -254,6 +270,7 @@ export function clearHeldData(
     environmentId: environment.environmentId,
     name: environment.name,
     accountId: status.availability.accountId,
+    reason: status.availability.reason,
     confirmed: false,
   };
 }
@@ -306,7 +323,7 @@ async function runIntent(
             step: {
               kind: "confirm",
               title: intent.label,
-              text: `Clear held local shared data on ${intent.name}? Pending uploads will be discarded. Cloud history stays.`,
+              text: `Clear held local shared data on ${intent.name}? ${HELD_DATA_MEANING[intent.reason]} Uploads that were not sent are discarded. Cloud history stays.`,
               confirm: { ...intent, confirmed: true },
               destructive: true,
             },

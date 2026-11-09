@@ -30,8 +30,10 @@ import {
   SharedProjectId,
   SourceUnitManifest,
   ProjectLink,
+  PublicationHold,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
+import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
 import type { CachedSource, CacheSnapshot } from "./brief.ts";
 import { maskCredentials, planChunks, type MaskedText } from "@cocode/shared/sharedContext/capture";
 import {
@@ -83,7 +85,7 @@ export const DeliveryRecord = Schema.Struct({
 export type DeliveryRecord = typeof DeliveryRecord.Type;
 export const UploadSummary = Schema.Struct({
   pending: NonNegativeInt,
-  held: Schema.Array(Schema.Struct({ reason: Schema.String, count: NonNegativeInt })),
+  held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
   rejected: NonNegativeInt,
 });
 export type UploadSummary = typeof UploadSummary.Type;
@@ -179,13 +181,7 @@ export const Partition = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("held"),
     accountId: AccountId,
-    reason: Schema.Literals([
-      "unlinked",
-      "account-switched",
-      "revoked",
-      "relink-required",
-      "recovery-hold",
-    ]),
+    reason: PartitionHoldReason,
   }),
 ]);
 const decodePartitions = Schema.decodeUnknownEffect(Schema.Array(Partition));
@@ -931,7 +927,7 @@ const make = Effect.gen(function* () {
       );
       let pending = 0;
       let rejected = 0;
-      const held = new Map<string, number>();
+      const held = new Map<PublicationHold, number>();
       for (const row of rows) {
         const outcome = row.outcome_json;
         if (outcome === null) pending += 1;
