@@ -422,7 +422,7 @@ const make = Effect.gen(function* () {
   });
   return SharedContext.of({
     status: Effect.fn("SharedContext.status")(function* (input) {
-      yield* synchronize;
+      const step = yield* synchronize;
       const states = yield* store.readPartitions;
       const active = states.filter((state) => state.kind === "active");
       const partition = active.length === 1 ? active[0] : states[0];
@@ -463,6 +463,7 @@ const make = Effect.gen(function* () {
         localProjects,
         distillOffers: [],
         ...(Option.isNone(runner) ? {} : { dayDream: yield* runner.value.status }),
+        relayUnreachable: step.kind === "relay-unreachable",
         link:
           link === undefined
             ? { kind: "unlinked" }

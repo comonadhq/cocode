@@ -22,6 +22,7 @@ export const SharedContextStatusResult = Schema.Struct({
   localProjects: Schema.Array(Schema.Struct({ localProjectId: ProjectId, name: Schema.String })),
   distillOffers: Schema.Tuple([]),
   dayDream: Schema.optionalKey(DayDreamReadiness),
+  relayUnreachable: Schema.optionalKey(Schema.Boolean),
   availability: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("signed-out") }),
     Schema.Struct({ kind: Schema.Literal("relink-required") }),

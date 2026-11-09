@@ -974,6 +974,36 @@ describe("shared context page model", () => {
     ).toEqual(["Relink is not available yet.", "Check it to see its sync state."]);
   });
 
+  it("says an environment is offline when its check could not reach CoCode Connect, whatever its sync phase", () => {
+    const status = (
+      mode: "snapshot-needed" | "reconciling" | "current",
+      relayUnreachable: boolean,
+    ) =>
+      decodeStatus({
+        ...checked(),
+        availability: { kind: "active", accountId: "account-a", mode, lastSyncedRevision: 40 },
+        relayUnreachable,
+      });
+    const label = (result: SharedContextStatusResult) => {
+      const local = Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local;
+      return local?.kind === "checked" ? local.status : null;
+    };
+    expect(
+      (["snapshot-needed", "reconciling", "current"] as const).map((mode) =>
+        label(status(mode, true)),
+      ),
+    ).toEqual(Array.from({ length: 3 }, () => ({ label: "Offline", tone: "warning" })));
+    expect(label(status("reconciling", false))).toEqual({
+      label: "Checking account settings",
+      tone: "info",
+    });
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",

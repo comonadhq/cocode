@@ -485,11 +485,13 @@ function localCheck(
         "snapshot-needed": { label: "Preparing account history", tone: "info" },
         reconciling: { label: "Checking account settings", tone: "info" },
         current: { label: "In sync", tone: "success" },
-        "relay-unreachable": { label: "Offline, changes waiting", tone: "warning" },
+        "relay-unreachable": { label: "Offline", tone: "warning" },
       } satisfies Record<typeof availability.mode, Status>;
+      const shown =
+        mode[status.relayUnreachable === true ? "relay-unreachable" : availability.mode];
       return checked(
-        mode[availability.mode].label,
-        mode[availability.mode].tone,
+        shown.label,
+        shown.tone,
         `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${held.reduce((sum, item) => sum + item.count, 0)} held.`,
       );
     }

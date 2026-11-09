@@ -473,6 +473,7 @@ it.effect(
         projectId,
         localProjects: [],
         distillOffers: [],
+        relayUnreachable: false,
         availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 2 },
         link: { kind: "linked", sharedProjectId: "service-shared-project", captureEnabled: true },
         uploads: { pending: 2, held: [], rejected: 0 },
@@ -508,6 +509,31 @@ it.effect(
       });
     }).pipe(Effect.provide(serviceLayer(Effect.succeed(binding)))),
 );
+
+it.effect("reports a relay it could not reach in every sync phase", () => {
+  const lookup = Effect.fail(
+    new Relay.SharedContextRelayCallError({ operation: "binding", failure: "relay-unreachable" }),
+  );
+  return Effect.gen(function* () {
+    const store = yield* Store.SharedContextStore;
+    yield* store.writePartitions([
+      {
+        kind: "active",
+        accountId,
+        bindingId,
+        epoch,
+        cursor: null,
+        lastChangeId: null,
+        mode: "snapshot-needed",
+      },
+    ]);
+    const service = yield* Service.SharedContext;
+    expect(yield* service.status({ projectId })).toMatchObject({
+      availability: { kind: "active", mode: "snapshot-needed" },
+      relayUnreachable: true,
+    });
+  }).pipe(Effect.provide(serviceLayer(lookup)));
+});
 
 it.effect(
   "imports only the immutable reviewed view with bounded masked preview pages [control:sc-scanreplay-service-selection]",
