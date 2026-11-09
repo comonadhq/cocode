@@ -1409,6 +1409,24 @@ it.effect(
           },
         }),
       );
+      const forgetPreviewAgain = yield* f.ledger.query(f.actor, {
+        _tag: "forget-preview",
+        record: { recordId: memory.recordId, revision: memory.revision },
+      });
+      if (forgetPreviewAgain._tag !== "forget-preview")
+        throw new Error("Expected a second forget preview");
+      const forgetAgain = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "forget-again",
+          command: {
+            _tag: "forget-memory",
+            record: { recordId: memory.recordId, revision: memory.revision },
+            previewDigest: forgetPreviewAgain.preview.digest,
+          },
+        }),
+      );
+      expect(forgetAgain.outcome).toEqual({ _tag: "rejected", reason: "stale-revision" });
       const forgotten = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (forgotten._tag !== "overview") throw new Error("Expected suppression controls");
       const [suppression] = forgotten.overview.suppressions;

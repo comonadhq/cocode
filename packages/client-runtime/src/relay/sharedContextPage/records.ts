@@ -158,11 +158,18 @@ export function buildRecords(
 
 function recordRow(record: SharedRecord, data: SharedContextAccountData, names: Names): RecordRow {
   const body = record.body;
-  const provenance = {
+  const forgotten = data.overview.suppressions.find(
+    (suppression) =>
+      suppression.state === "active" &&
+      suppression.record.recordId === record.recordId &&
+      suppression.record.revision === record.revision,
+  );
+  const author = {
     user: "Added by you",
     routine: "From day dream",
     import: "Imported",
   }[record.author._tag];
+  const provenance = forgotten === undefined ? author : `${author} · Not used automatically`;
   const row = (
     kindLabel: string,
     scopeLabel: string,
@@ -194,10 +201,10 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
   switch (body._tag) {
     case "memory":
       return row(
-        "Memory",
+        forgotten === undefined ? "Memory" : "Forgotten memory",
         names.scope(body.scope),
         body.claim,
-        "neutral",
+        forgotten === undefined ? "neutral" : "warning",
         [],
         [
           formAction(
@@ -212,7 +219,13 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
               data,
             ),
           ),
-          { kind: "forget", label: "Forget", record: ref(record) },
+          forgotten === undefined
+            ? { kind: "forget", label: "Forget", record: ref(record) }
+            : control("Undo forgetting", {
+                _tag: "reverse-suppression",
+                suppressionId: forgotten.suppressionId,
+                expectedChangedAt: forgotten.changedAt,
+              }),
           ...body.evidence.map((evidence, index): PanelAction => ({
             kind: "query",
             label: `Evidence ${index + 1}`,

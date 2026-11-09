@@ -1236,6 +1236,58 @@ describe("shared context page model", () => {
     });
   });
 
+  it("marks a forgotten memory and offers Undo forgetting instead of Forget", () => {
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 3,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const row = Page.buildPage(
+      account(
+        {
+          suppressions: [
+            {
+              suppressionId: "suppression-a",
+              record: { recordId: "memory-a", revision: 3 },
+              units: [],
+              claimFingerprint: "a".repeat(64),
+              state: "active",
+              changedAt: 7,
+            },
+          ],
+        },
+        [memory],
+      ),
+      context(),
+      "memories",
+      firstPages,
+    ).records.rows[0];
+    expect(row).toMatchObject({
+      kindLabel: "Forgotten memory",
+      tone: "warning",
+      provenance: "From day dream · Not used automatically",
+    });
+    expect(row?.more.map((action) => action.intent)).toContainEqual({
+      kind: "control",
+      label: "Undo forgetting",
+      command: {
+        _tag: "reverse-suppression",
+        suppressionId: "suppression-a",
+        expectedChangedAt: 7,
+      },
+      destructive: false,
+    });
+    expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",

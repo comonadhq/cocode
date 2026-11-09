@@ -3429,7 +3429,16 @@ const make = Effect.gen(function* () {
       }
       case "forget-memory": {
         const preview = yield* forgetPreview(write.accountId, command.record);
-        if (preview === null) return { _tag: "rejected", reason: "stale-revision" };
+        if (
+          preview === null ||
+          (yield* suppressionsFor(write.accountId)).some(
+            (item) =>
+              item.state === "active" &&
+              item.record.recordId === command.record.recordId &&
+              item.record.revision === command.record.revision,
+          )
+        )
+          return { _tag: "rejected", reason: "stale-revision" };
         if (preview.digest !== command.previewDigest)
           return { _tag: "rejected", reason: "stale-preview" };
         const target = (yield* allRecords(write.accountId)).find(
