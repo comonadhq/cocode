@@ -183,7 +183,8 @@ export function receiptMessage(receipt: ControlReceipt): string {
         "not-found": "This item is no longer available. Refresh and try again.",
         "stale-preview": "This preview changed. Review a new preview before you confirm.",
         "stale-revision": "This item changed. Refresh and review it again.",
-        "proposal-superseded": "This plan proposal has been replaced. Review the current proposal.",
+        "proposal-superseded":
+          "The accepted plan changed after this proposal was made. Refresh to see the current plan.",
         "link-conflict": "This project link changed. Refresh and choose the link again.",
         "unknown-environment": "Link this environment to your account first.",
         "unqualified-profile": "Day dream could not turn on. Refresh and try again.",

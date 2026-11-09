@@ -3597,7 +3597,13 @@ const make = Effect.gen(function* () {
         });
         if (ref === null) return { _tag: "rejected", reason: "capacity" };
         if (accepted !== undefined) yield* supersede(write, accepted.record.recordId);
-        yield* supersede(write, target.record.recordId);
+        for (const item of records)
+          if (
+            item.state === "active" &&
+            item.record.body._tag === "plan-proposal" &&
+            item.record.body.sharedProjectId === command.sharedProjectId
+          )
+            yield* supersede(write, item.record.recordId);
         return { _tag: "applied", refs: [{ _tag: "record", recordId: ref.recordId }] };
       }
       case "resolve-review": {

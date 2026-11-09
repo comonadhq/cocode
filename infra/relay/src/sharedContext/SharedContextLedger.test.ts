@@ -2098,6 +2098,7 @@ it.effect(
         return { recordId: record.recordId, revision: record.revision };
       });
       const first = yield* propose(0, null, "Original accepted work");
+      yield* propose(3, null, "Sibling work on the same baseline");
       yield* f.ledger.control(
         f.actor,
         control({
@@ -2118,6 +2119,15 @@ it.effect(
         limit: 100,
       });
       if (records._tag !== "records") throw new Error("Expected accepted work");
+      const proposals = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["plan-proposal"],
+        after: null,
+        limit: 100,
+      });
+      if (proposals._tag !== "records") throw new Error("Expected open proposals");
+      expect(proposals.records.map((record) => record.recordId)).toEqual([]);
       const accepted = records.records[0];
       if (accepted === undefined) throw new Error("Expected the exact accepted baseline");
       const replacement = yield* propose(
