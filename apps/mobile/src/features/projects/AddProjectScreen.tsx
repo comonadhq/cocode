@@ -171,6 +171,7 @@ function AddProjectShell(props: { readonly children: ReactNode; readonly title: 
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
           paddingHorizontal: Platform.OS === "android" ? 16 : 20,
           paddingTop: 16,

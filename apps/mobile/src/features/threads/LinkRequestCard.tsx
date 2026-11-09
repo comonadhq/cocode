@@ -329,6 +329,7 @@ function LinkRequestSheet(props: {
         contentContainerClassName="gap-5 p-5"
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <View className="gap-1">
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
