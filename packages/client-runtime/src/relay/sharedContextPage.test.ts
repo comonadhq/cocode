@@ -1920,7 +1920,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment, marks threads in a linked project on by default and keeps other threads and scheduled tasks off until the owner turns sharing on", () => {
+  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices with scheduled tasks first, groups them by environment, marks threads in a linked project on by default and keeps other threads and scheduled tasks off until the owner turns sharing on", () => {
     const threads = Array.from({ length: 611 }, (_, index) => ({
       target: {
         _tag: "thread",
@@ -1963,14 +1963,15 @@ describe("shared context page model", () => {
           changedAt: 1,
         }),
       ],
-      cap: 50,
+      cap: Page.DESTINATION_CHOICE_CAP,
     };
     const all = Page.chooseDestinations({ ...input, query: "" });
     expect(all.groups.map((group) => [group.label, group.options.length])).toEqual([
-      ["MacBook Pro", 50],
+      ["meulyn", 2],
+      ["MacBook Pro", Page.DESTINATION_CHOICE_CAP - 2],
     ]);
-    expect(all.more).toBe("563 more. Search to narrow the list.");
-    expect(all.groups[0]?.options.slice(0, 4)).toMatchObject([
+    expect(all.more).toBe(`${613 - Page.DESTINATION_CHOICE_CAP} more. Search to narrow the list.`);
+    expect(all.groups[1]?.options.slice(0, 4)).toMatchObject([
       {
         label: "Thread 0",
         status: { label: "On by default for your own turns" },
@@ -2013,8 +2014,8 @@ describe("shared context page model", () => {
         },
       },
     ]);
-    expect(all.groups[0]?.options[0]?.sharing.intent).not.toHaveProperty("confirmation");
-    expect(all.groups[0]?.options[1]?.sharing.intent).not.toHaveProperty("confirmation");
+    expect(all.groups[1]?.options[0]?.sharing.intent).not.toHaveProperty("confirmation");
+    expect(all.groups[1]?.options[1]?.sharing.intent).not.toHaveProperty("confirmation");
     const audit = Page.chooseDestinations({ ...input, query: " AUDIT " });
     expect(audit).toMatchObject({
       groups: [

@@ -16,8 +16,6 @@ import { useQuietThreadShells } from "../../../state/entities";
 import { serverEnvironment } from "../../../state/server";
 import { DetailRow, ToggleSwitch, type RunIntent } from "./SharedContextRows";
 
-const CHOICE_CAP = 25;
-
 export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
   Atom.make((get) =>
     environmentIds.flatMap((environmentId) =>
@@ -52,19 +50,19 @@ export function SharedContextDestinationChooser(props: {
   const tasks = useAtomValue(scheduledTaskCandidates(connected));
   const choices = SharedContextPage.chooseDestinations({
     candidates: [
+      ...tasks,
       ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
         target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
         title: thread.title,
         localProjectId: thread.projectId,
       })),
-      ...tasks,
     ],
     environments: props.environments,
     accountEnvironments: props.accountEnvironments,
     exposures: props.exposures,
     links: props.links,
     query,
-    cap: CHOICE_CAP,
+    cap: SharedContextPage.DESTINATION_CHOICE_CAP,
   });
   return (
     <View className="border-t border-border-subtle">

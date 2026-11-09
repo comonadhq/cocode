@@ -28,8 +28,6 @@ import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
 import { type Origin, useReturnFocus } from "./SharedContextFlowDialog";
 
-const CHOICE_CAP = 40;
-
 const scheduledTaskListsAtom = environmentAtomList(
   "web-shared-context-scheduled-tasks",
   (environmentId) => serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -96,7 +94,7 @@ export function SharedContextDestinationChooser({
     exposures,
     links,
     query,
-    cap: CHOICE_CAP,
+    cap: SharedContextPage.DESTINATION_CHOICE_CAP,
   });
   return (
     <Dialog

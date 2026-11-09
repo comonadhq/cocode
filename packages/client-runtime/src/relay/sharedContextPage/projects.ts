@@ -417,6 +417,8 @@ function nothingToChoose(
   return away.length === 0 ? lead : `${lead} Not connected from this device: ${away.join(", ")}.`;
 }
 
+export const DESTINATION_CHOICE_CAP = 40;
+
 export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
   readonly environments: ReadonlyArray<EnvironmentAccess>;
@@ -429,9 +431,13 @@ export function chooseDestinations(input: {
   const query = input.query.trim();
   const needle = query.toLowerCase();
   const accountIds = accountEnvironmentIds(input.accountEnvironments);
-  const candidates = input.candidates.filter((candidate) =>
+  const onAccount = input.candidates.filter((candidate) =>
     accountIds.has(candidate.target.environmentId),
   );
+  const candidates = [
+    ...onAccount.filter((candidate) => candidate.target._tag === "scheduled-task"),
+    ...onAccount.filter((candidate) => candidate.target._tag !== "scheduled-task"),
+  ];
   const matches = candidates.filter(
     (candidate) =>
       candidate.title.toLowerCase().includes(needle) ||
