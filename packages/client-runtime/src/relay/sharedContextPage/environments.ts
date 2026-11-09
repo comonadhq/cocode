@@ -1,14 +1,15 @@
 import type { EnvironmentId } from "@cocode/contracts";
-import type {
-  AccountId,
-  DayDreamReadiness,
-  EnvironmentBindingView,
-  ImportGrant,
-  ImportGrantId,
-  ProviderRootGrant,
-  ProviderRootKind,
-  RunState,
-  UserControlCommand,
+import {
+  InputOutcome,
+  type AccountId,
+  type DayDreamReadiness,
+  type DayDreamRun,
+  type EnvironmentBindingView,
+  type ImportGrant,
+  type ImportGrantId,
+  type ProviderRootGrant,
+  type ProviderRootKind,
+  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import {
@@ -201,18 +202,46 @@ export function buildImports(
   };
 }
 
-const RUN_TONES = {
-  pending: "warning",
-  claimed: "info",
-  published: "success",
-  cancelled: "neutral",
-} satisfies Record<RunState["_tag"], Tone>;
+const OUTCOME_WORDS = {
+  processed: "processed",
+  failed: "failed",
+  ineligible: "skipped",
+  cancelled: "cancelled",
+} satisfies Record<InputOutcome["outcome"], string>;
 
-function runStatus(state: RunState, names: Names, readAt: string | undefined): Status {
-  if (state._tag !== "claimed") return { label: runState(state), tone: RUN_TONES[state._tag] };
-  return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
-    ? { label: "Waiting to be picked up again", tone: "warning" }
-    : { label: `Running on ${names.environment(state.environmentId)}`, tone: RUN_TONES.claimed };
+const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
+  run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
+
+function runStatus(run: DayDreamRun, names: Names, readAt: string | undefined): Status {
+  const state = run.state;
+  switch (state._tag) {
+    case "pending":
+      return { label: runState(state), tone: "warning" };
+    case "claimed":
+      return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
+        ? { label: "Waiting to be picked up again", tone: "warning" }
+        : { label: `Running on ${names.environment(state.environmentId)}`, tone: "info" };
+    case "published":
+      return outcomeCount(run, "failed") === 0
+        ? { label: runState(state), tone: "success" }
+        : outcomeCount(run, "processed") === 0
+          ? { label: "Failed", tone: "error" }
+          : { label: "Completed with failures", tone: "warning" };
+    case "cancelled":
+      return { label: runState(state), tone: "neutral" };
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+}
+
+function runInputs(run: DayDreamRun): string {
+  const counts = InputOutcome.fields.outcome.literals.flatMap((outcome) => {
+    const count = outcomeCount(run, outcome);
+    return count === 0 ? [] : [`${count} ${OUTCOME_WORDS[outcome]}`];
+  });
+  return counts.length === 0 ? plural(run.inputCount, "input", "inputs") : counts.join(", ");
 }
 
 function unavailableModel(
@@ -362,8 +391,8 @@ export function buildDayDream(
     runs: overview.runs.map((run) => ({
       key: run.runId,
       title: `Run ${run.dueKey}`,
-      status: runStatus(run.state, names, overview.readAt),
-      detail: `${plural(run.inputCount, "input", "inputs")} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
+      status: runStatus(run, names, overview.readAt),
+      detail: `${runInputs(run)} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
       outcomes: named(`Input outcomes: Run ${run.dueKey}`, {
         kind: "query",
         label: "Input outcomes",

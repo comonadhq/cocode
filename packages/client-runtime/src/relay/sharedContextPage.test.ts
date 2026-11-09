@@ -837,6 +837,40 @@ describe("shared context page model", () => {
     },
   );
 
+  it.each([
+    {
+      name: "every input was processed",
+      outcomes: { processed: 3, failed: 0, ineligible: 0 },
+      status: { label: "Completed", tone: "success" },
+      counts: "3 processed",
+    },
+    {
+      name: "some inputs failed",
+      outcomes: { processed: 3, failed: 9, ineligible: 1 },
+      status: { label: "Completed with failures", tone: "warning" },
+      counts: "3 processed, 9 failed, 1 skipped",
+    },
+    {
+      name: "every selected input failed",
+      outcomes: { processed: 0, failed: 12, ineligible: 0 },
+      status: { label: "Failed", tone: "error" },
+      counts: "12 failed",
+    },
+  ])("shows a published run with its input results when $name", ({ outcomes, status, counts }) => {
+    const inputOutcomes = (["processed", "failed", "ineligible"] as const).flatMap((outcome) =>
+      Array.from({ length: outcomes[outcome] }, (_, index) => ({
+        input: { sourceUnitId: `${outcome}-${index}` },
+        outcome,
+        ...(outcome === "failed" ? { reason: "generation-failed" as const } : {}),
+      })),
+    );
+    const data = account({
+      runs: [dayDreamRun("run-a", { _tag: "published", publishedAt: 5 }, { inputOutcomes })],
+    });
+    const [row] = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
+    expect([row?.status, row?.detail.split(" · ")[0]]).toEqual([status, counts]);
+  });
+
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
     const empty = Page.buildPage(
       account({ sharedProjects: [] }),
