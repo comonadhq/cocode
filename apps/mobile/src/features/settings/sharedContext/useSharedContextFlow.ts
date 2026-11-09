@@ -3,6 +3,7 @@ import {
   managedRelaySessionAtom,
   type ManagedRelaySession,
 } from "@cocode/client-runtime/relay";
+import * as DateTime from "effect/DateTime";
 import { useState, useSyncExternalStore } from "react";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -17,6 +18,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
   const [flow] = useState(() =>
     SharedContextFlow.createFlow({
       isCurrent: () => appAtomRegistry.get(managedRelaySessionAtom) === session,
+      now: DateTime.nowUnsafe,
       control: (command) => control({ session, command }),
       query: (request) => query({ session, query: request }),
       status: (environmentId, projectId) => status({ environmentId, input: { projectId } }),

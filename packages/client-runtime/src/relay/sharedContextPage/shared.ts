@@ -55,6 +55,8 @@ export const LABELS = {
   signIn: "Sign in",
   refresh: "Refresh shared context",
   checked: (time: string) => `Checked ${time}`,
+  checking: "Checking…",
+  checkingModels: "Checking models…",
   cancel: "Cancel",
   close: "Close",
   previous: "Previous",

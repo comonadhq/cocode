@@ -97,7 +97,13 @@ const heldStatus = (projectId: string) =>
     link: { kind: "unlinked" },
     uploads: { pending: 0, rejected: 0, held: [{ reason: "relink", count: 2 }] },
   });
-const idleChecks = { running: false, statuses: new Map(), failed: new Map() };
+const idleChecks = {
+  checking: new Set(),
+  statuses: new Map(),
+  failed: new Map(),
+  checkedAt: new Map(),
+};
+const checkedAt = DateTime.makeUnsafe("2026-11-09T09:30:00.000Z");
 
 const success = <A>(value: A): AtomCommandResult<A, unknown> => AsyncResult.success(value);
 
@@ -108,6 +114,7 @@ function harness(answers: Partial<FlowPorts> = {}) {
   const removed: Array<readonly [EnvironmentId, AccountId]> = [];
   const flow = createFlow({
     isCurrent: answers.isCurrent ?? (() => true),
+    now: () => checkedAt,
     control: (command) => {
       controls.push(command);
       return answers.control?.(command) ?? Promise.resolve(success(applied));
@@ -513,7 +520,7 @@ describe("shared context flow", () => {
 
     const first = flow.checkEnvironments(checkModels.targets);
     const second = flow.checkEnvironments(checkModels.targets);
-    expect(flow.getSnapshot().checks.running).toBe(true);
+    expect(flow.getSnapshot().checks.checking).toEqual(new Set([envA, envE]));
     answer.resolve(success(heldStatus(projectA)));
     await Promise.all([first, second]);
 
@@ -530,9 +537,10 @@ describe("shared context flow", () => {
       { environmentId: envD, reason: "No project on ENV-D." },
     ]);
     expect(flow.getSnapshot().checks).toEqual({
-      running: false,
+      checking: new Set(),
       statuses: new Map([[envA, heldStatus(projectA)]]),
       failed: new Map([[envE, "Could not check ENV-E. Try again."]]),
+      checkedAt: new Map([[envA, checkedAt]]),
     });
   });
 

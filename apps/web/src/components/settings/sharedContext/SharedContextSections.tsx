@@ -789,7 +789,13 @@ export function DayDreamSection({
         control={<IntentButton intent={dayDream.edit} {...controls} />}
       />
       <SettingsRow
-        title={models.kind === "unchecked" ? models.hint : "Models on checked environments"}
+        title={
+          checking
+            ? SharedContextPage.LABELS.checkingModels
+            : models.kind === "unchecked"
+              ? models.hint
+              : "Models on checked environments"
+        }
         description={check.blocked ?? SharedContextPage.LABELS.dayDreamModel.web}
         status={
           lines.length === 0 ? null : (
@@ -827,7 +833,13 @@ export function DayDreamSection({
   );
 }
 
-function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }) {
+function LocalStatus({
+  local,
+  checked,
+}: {
+  readonly local: SharedContextPage.LocalCheck;
+  readonly checked: string | null;
+}) {
   if (local.kind === "unchecked") return null;
   return (
     <span className="flex flex-col gap-1">
@@ -835,6 +847,7 @@ function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }
         <StatusBadge status={local.status} />
         {local.detail}
       </span>
+      {checked}
       {local.held.map((item) => (
         <span key={item.reason}>
           {item.reason}: {item.count}
@@ -847,12 +860,14 @@ function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }
 export function EnvironmentsSection({
   environments,
   checking,
+  checked,
   onCheck,
   onClearHeld,
   ...controls
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
-  readonly checking: boolean;
+  readonly checking: ReadonlySet<EnvironmentId>;
+  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => void;
   readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
 }) {
@@ -876,8 +891,10 @@ export function EnvironmentsSection({
             }
             description={row.detail}
             status={
-              row.local.kind === "checked" ? (
-                <LocalStatus local={row.local} />
+              checking.has(row.key) ? (
+                SharedContextPage.LABELS.checking
+              ) : row.local.kind === "checked" ? (
+                <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
               ) : check.kind === "blocked" ? (
                 check.reason
               ) : null
@@ -902,8 +919,8 @@ export function EnvironmentsSection({
                   size="xs"
                   variant="ghost-muted"
                   aria-label={check.name}
-                  aria-busy={checking}
-                  disabled={controls.busy || checking || check.kind === "blocked"}
+                  aria-busy={checking.has(row.key)}
+                  disabled={controls.busy || checking.size > 0 || check.kind === "blocked"}
                   onClick={(event) => {
                     if (check.kind === "ready") onCheck(check.target, event.currentTarget);
                   }}

@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { SharedContextFlow, type ManagedRelaySession } from "@cocode/client-runtime/relay";
+import * as DateTime from "effect/DateTime";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
 
 import { sharedContextAccount, sharedContextLocal } from "../../../cloud/sharedContextState";
@@ -19,6 +20,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
         const current = registry.get(sharedContextAccount.viewAtom);
         return current.kind !== "signed-out" && current.session === session;
       },
+      now: DateTime.nowUnsafe,
       control: (command) => control({ session, command }),
       query: (request) => query({ session, query: request }),
       status: (environmentId, projectId) => status({ environmentId, input: { projectId } }),

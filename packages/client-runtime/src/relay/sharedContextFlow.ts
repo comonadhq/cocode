@@ -6,6 +6,7 @@ import type {
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import type * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
@@ -78,9 +79,10 @@ export interface Notice {
 }
 
 export interface EnvironmentChecks {
-  readonly running: boolean;
+  readonly checking: ReadonlySet<EnvironmentId>;
   readonly statuses: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
   readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly checkedAt: ReadonlyMap<EnvironmentId, DateTime.Utc>;
 }
 
 export interface FlowState {
@@ -91,6 +93,7 @@ export interface FlowState {
 }
 
 export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "control" | "query"> {
+  readonly now: () => DateTime.Utc;
   readonly status: (
     environmentId: EnvironmentId,
     projectId: ProjectId,
@@ -125,7 +128,7 @@ const idle: FlowState = {
   step: null,
   notice: null,
   pending: false,
-  checks: { running: false, statuses: new Map(), failed: new Map() },
+  checks: { checking: new Set(), statuses: new Map(), failed: new Map(), checkedAt: new Map() },
 };
 
 const failure = (error: unknown): Notice => ({
@@ -175,8 +178,11 @@ export function createFlow(ports: FlowPorts) {
       if (!state.pending) set({ ...state, step: null, notice: null });
     },
     async checkEnvironments(targets: ReadonlyArray<CheckTarget>) {
-      if (state.checks.running || !ports.isCurrent()) return;
-      set({ ...state, checks: { ...state.checks, running: true } });
+      if (state.checks.checking.size > 0 || !ports.isCurrent()) return;
+      set({
+        ...state,
+        checks: { ...state.checks, checking: new Set(targets.map((item) => item.environmentId)) },
+      });
       const checked = await Promise.all(targets.map((target) => checkEnvironment(target, ports)));
       if (!ports.isCurrent()) {
         set(idle);
@@ -184,16 +190,20 @@ export function createFlow(ports: FlowPorts) {
       }
       const statuses = new Map(state.checks.statuses);
       const failed = new Map(state.checks.failed);
+      const checkedAt = new Map(state.checks.checkedAt);
+      const now = ports.now();
       for (const item of checked) {
         if (item.kind === "status") {
           statuses.set(item.environmentId, item.status);
           failed.delete(item.environmentId);
+          checkedAt.set(item.environmentId, now);
         } else {
           statuses.delete(item.environmentId);
           failed.set(item.environmentId, item.text);
+          checkedAt.delete(item.environmentId);
         }
       }
-      set({ ...state, checks: { running: false, statuses, failed } });
+      set({ ...state, checks: { checking: new Set(), statuses, failed, checkedAt } });
     },
   };
 }
@@ -434,6 +444,8 @@ async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<
 
 function uncheck(checks: EnvironmentChecks, environmentId: EnvironmentId): EnvironmentChecks {
   const statuses = new Map(checks.statuses);
+  const checkedAt = new Map(checks.checkedAt);
   statuses.delete(environmentId);
-  return { ...checks, statuses };
+  checkedAt.delete(environmentId);
+  return { ...checks, statuses, checkedAt };
 }

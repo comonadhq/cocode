@@ -51,6 +51,9 @@ type ViewState<Kind extends SharedContextPage.ViewState["kind"]> = Extract<
   { readonly kind: Kind }
 >;
 
+const shortTime = (at: DateTime.Utc) =>
+  DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 const shortDateTime = (at: DateTime.Utc) =>
   DateTime.toDate(at).toLocaleString([], {
     month: "short",
@@ -296,7 +299,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <DayDreamSection
         dayDream={page.dayDream}
         pending={pending}
-        running={state.checks.running}
+        running={state.checks.checking.size > 0}
         skipped={[
           ...page.dayDream.checkModels.skipped.map((skip) => skip.reason),
           ...state.checks.failed.values(),
@@ -309,7 +312,15 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <EnvironmentsSection
         environments={page.environments}
         pending={pending}
-        running={state.checks.running}
+        checking={state.checks.checking}
+        checked={
+          new Map(
+            [...state.checks.checkedAt].map(([id, at]) => [
+              id,
+              SharedContextPage.LABELS.checked(shortTime(at)),
+            ]),
+          )
+        }
         failed={state.checks.failed}
         onIntent={run}
         onCheck={(target) => void flow.checkEnvironments([target])}
@@ -320,11 +331,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <StatusFootnote
-        text={SharedContextPage.checkedStatus(view, (at) =>
-          DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
-        )}
-      />
+      <StatusFootnote text={SharedContextPage.checkedStatus(view, shortTime)} />
       <SharedContextFlowNotice state={state} flow={flow} />
       {SharedContextPage.SECTION_ORDER.map((key) => (
         <Fragment key={key}>{sections[key]}</Fragment>

@@ -304,7 +304,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
-        checking={flowState.checks.running}
+        checking={flowState.checks.checking.size > 0}
         failures={failures}
         onCheckModels={(opener) => void shared.check(page.dayDream.checkModels.targets, opener)}
         {...controls}
@@ -313,7 +313,17 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     environments: (
       <EnvironmentsSection
         environments={page.environments}
-        checking={flowState.checks.running}
+        checking={flowState.checks.checking}
+        checked={
+          new Map(
+            [...flowState.checks.checkedAt].map(([id, at]) => [
+              id,
+              SharedContextPage.LABELS.checked(
+                formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
+              ),
+            ]),
+          )
+        }
         onCheck={(target, opener) => void shared.check([target], opener)}
         onClearHeld={(environmentId, opener) => {
           const environment = environments.find((item) => item.environmentId === environmentId);

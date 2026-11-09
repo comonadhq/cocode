@@ -513,7 +513,13 @@ export function DayDreamSection({
       <DetailRow
         separated
         live
-        title={models.kind === "unchecked" ? models.hint : "Models on checked environments"}
+        title={
+          running
+            ? SharedContextPage.LABELS.checkingModels
+            : models.kind === "unchecked"
+              ? models.hint
+              : "Models on checked environments"
+        }
         description={SharedContextPage.LABELS.dayDreamModel.mobile}
         notes={[
           dayDream.checkModels.blocked,
@@ -553,14 +559,16 @@ export function DayDreamSection({
 export function EnvironmentsSection({
   environments,
   pending,
-  running,
+  checking,
+  checked,
   failed,
   onIntent,
   onCheck,
   clearHeld,
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
-  readonly running: boolean;
+  readonly checking: ReadonlySet<EnvironmentId>;
+  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => (() => void) | null;
@@ -577,13 +585,14 @@ export function EnvironmentsSection({
               row.detail,
               row.check.kind === "blocked" ? row.check.reason : null,
               failed.get(row.key) ?? null,
+              checking.has(row.key) ? SharedContextPage.LABELS.checking : null,
             ]}
           >
             <ControlPill
               variant="pill"
               label={row.check.label}
               accessibilityLabel={row.check.name}
-              disabled={pending || running || row.check.kind === "blocked"}
+              disabled={pending || checking.size > 0 || row.check.kind === "blocked"}
               onPress={() => {
                 if (row.check.kind === "ready") onCheck(row.check.target);
               }}
@@ -599,7 +608,12 @@ export function EnvironmentsSection({
             ))}
           </DetailRow>
           {row.local.kind === "unchecked" ? null : (
-            <LocalCheckRow local={row.local} pending={pending} clear={clearHeld(row.key)} />
+            <LocalCheckRow
+              local={row.local}
+              checked={checked.get(row.key) ?? null}
+              pending={pending}
+              clear={clearHeld(row.key)}
+            />
           )}
         </View>
       ))}
@@ -610,6 +624,7 @@ export function EnvironmentsSection({
 
 function LocalCheckRow(props: {
   readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
+  readonly checked: string | null;
   readonly pending: boolean;
   readonly clear: (() => void) | null;
 }) {
@@ -623,6 +638,7 @@ function LocalCheckRow(props: {
       notes={[
         ...props.local.held.map((item) => `${item.reason}: ${item.count}`),
         clearHeld?.blocked ?? null,
+        props.checked,
       ]}
     >
       {clearHeld === null ? null : (
