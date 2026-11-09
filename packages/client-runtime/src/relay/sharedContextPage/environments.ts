@@ -568,15 +568,19 @@ function localCheck(
         "snapshot-needed": { label: "Preparing account history", tone: "info" },
         reconciling: { label: "Checking account settings", tone: "info" },
         current: { label: "In sync", tone: "success" },
-        "relay-unreachable": { label: "Offline", tone: "warning" },
+        "relay-unreachable": { label: "Cannot reach your CoCode account", tone: "warning" },
       } satisfies Record<typeof availability.mode, Status>;
-      const shown =
-        mode[status.relayUnreachable === true ? "relay-unreachable" : availability.mode];
+      const unreachable = status.relayUnreachable === true;
+      const shown = mode[unreachable ? "relay-unreachable" : availability.mode];
+      const held = uploads.held.reduce((sum, item) => sum + item.count, 0);
       return checked(
         shown.label,
         shown.tone,
         [
-          `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held, ${uploads.rejected} not shared.`,
+          `${plural(uploads.pending, "upload", "uploads")} waiting, ${held} held, ${uploads.rejected} not shared.`,
+          ...(unreachable && uploads.pending + held > 0
+            ? ["Changes wait on this environment until it reaches your account."]
+            : []),
           ...(capturePaused && uploads.pending > 0
             ? ["Capture is paused, so captured uploads wait until it resumes."]
             : []),

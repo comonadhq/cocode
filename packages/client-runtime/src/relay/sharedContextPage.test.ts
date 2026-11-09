@@ -1241,31 +1241,45 @@ describe("shared context page model", () => {
     );
   });
 
-  it("says an environment is offline when its check could not reach CoCode Connect, whatever its sync phase", () => {
+  it("says an environment cannot reach the account when its check could not reach CoCode Connect, whatever its sync phase", () => {
     const status = (
       mode: "snapshot-needed" | "reconciling" | "current",
       relayUnreachable: boolean,
+      pending = 0,
     ) =>
       decodeStatus({
         ...checked(),
         availability: { kind: "active", accountId: "account-a", mode, lastSyncedRevision: 40 },
+        uploads: { pending, rejected: 0, held: [] },
         relayUnreachable,
       });
-    const label = (result: SharedContextStatusResult) => {
-      const local = Page.buildPage(
+    const local = (result: SharedContextStatusResult) => {
+      const row = Page.buildPage(
         account(),
         context({ checks: new Map([[macbook, result]]) }),
         "memories",
         firstPages,
       ).environments.rows[0]?.local;
-      return local?.kind === "checked" ? local.status : null;
+      return row?.kind === "checked" ? { status: row.status, detail: row.detail } : null;
     };
     expect(
-      (["snapshot-needed", "reconciling", "current"] as const).map((mode) =>
-        label(status(mode, true)),
+      (["snapshot-needed", "reconciling", "current"] as const).map(
+        (mode) => local(status(mode, true))?.status,
       ),
-    ).toEqual(Array.from({ length: 3 }, () => ({ label: "Offline", tone: "warning" })));
-    expect(label(status("reconciling", false))).toEqual({
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        label: "Cannot reach your CoCode account",
+        tone: "warning",
+      })),
+    );
+    expect([
+      local(status("current", true))?.detail,
+      local(status("current", true, 2))?.detail,
+    ]).toEqual([
+      "0 uploads waiting, 0 held, 0 not shared.",
+      "2 uploads waiting, 0 held, 0 not shared. Changes wait on this environment until it reaches your account.",
+    ]);
+    expect(local(status("reconciling", false))?.status).toEqual({
       label: "Checking account settings",
       tone: "info",
     });
