@@ -25,6 +25,7 @@ import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGe
 import {
   investigationUnsupported,
   SharedContextProposalsOutput,
+  toSharedContextProposals,
   TranscriptionPostProcessingOutput,
 } from "@cocode/provider-core/server/textGenerationOperations";
 import {
@@ -362,12 +363,13 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
     Effect.fn("MuseTextGeneration.generateSharedContextProposals")(function* (input) {
-      return yield* runMuseJson({
+      const reply = yield* runMuseJson({
         operation: "generateSharedContextProposals",
         prompt: input.prompt,
         outputSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
       });
+      return toSharedContextProposals(reply);
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));

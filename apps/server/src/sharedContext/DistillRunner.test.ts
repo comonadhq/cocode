@@ -7,7 +7,10 @@ import {
 import { RecordRef, SharedRecord, WorkScope } from "@cocode/contracts/sharedContext";
 import { SourceUnitManifest } from "@cocode/contracts/sharedContext";
 import type { SharedContextProposalsInput } from "@cocode/provider-core/server/textGeneration";
-import { SharedContextProposalsOutput } from "@cocode/provider-core/server/textGenerationOperations";
+import {
+  SharedContextProposalsOutput,
+  toSharedContextProposals,
+} from "@cocode/provider-core/server/textGenerationOperations";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import { stableStringify } from "@cocode/shared/relaySigning";
@@ -164,6 +167,7 @@ const runnerLayer = (
         generateSharedContextProposals: (request) =>
           reply(request).pipe(
             Effect.flatMap(decodeReply),
+            Effect.map(toSharedContextProposals),
             Effect.catchTags({
               SchemaError: (cause) =>
                 Effect.fail(

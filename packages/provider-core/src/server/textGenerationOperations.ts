@@ -1,12 +1,17 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@cocode/contracts";
-import { ModelCandidate } from "@cocode/contracts/sharedContext";
+import {
+  type ChatAttachment,
+  type ModelSelection,
+  NonNegativeInt,
+  TextGenerationError,
+} from "@cocode/contracts";
+import { CoverageGap, ModelCandidate } from "@cocode/contracts/sharedContext";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { extractJsonObject } from "@cocode/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, SharedContextProposalsResult } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -21,8 +26,38 @@ import {
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
+const [memoryCandidate, progressCandidate, planChangeCandidate, snapshotCandidate] =
+  ModelCandidate.members;
+const ProposalGap = Schema.Struct({
+  ...CoverageGap.fields,
+  droppedBytes: Schema.NullOr(NonNegativeInt).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+});
 export const SharedContextProposalsOutput = Schema.Struct({
-  candidates: Schema.Array(ModelCandidate),
+  candidates: Schema.Array(
+    Schema.Union([
+      memoryCandidate,
+      progressCandidate,
+      planChangeCandidate,
+      Schema.Struct({ ...snapshotCandidate.fields, gaps: Schema.Array(ProposalGap) }),
+    ]),
+  ),
+});
+
+export const toSharedContextProposals = ({
+  candidates,
+}: typeof SharedContextProposalsOutput.Type): SharedContextProposalsResult => ({
+  candidates: candidates.map((candidate) =>
+    candidate._tag === "working-snapshot"
+      ? {
+          ...candidate,
+          gaps: candidate.gaps.map(({ droppedBytes, ...gap }) =>
+            droppedBytes === null ? gap : { ...gap, droppedBytes },
+          ),
+        }
+      : candidate,
+  ),
 });
 
 export type Operation = keyof ProviderTextGeneration;
@@ -174,13 +209,14 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
 
   const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
     Effect.fn(`${name}.generateSharedContextProposals`)(function* (input) {
-      return yield* run({
+      const reply = yield* run({
         operation: "generateSharedContextProposals",
         cwd: input.cwd,
         prompt: input.prompt,
         outputSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
       });
+      return toSharedContextProposals(reply);
     });
 
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
