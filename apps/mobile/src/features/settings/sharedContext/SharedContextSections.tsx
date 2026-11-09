@@ -1,4 +1,4 @@
-import type { SharedContextFlow, SharedContextPage } from "@cocode/client-runtime/relay";
+import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
 import { useState, type ReactNode } from "react";
@@ -477,15 +477,15 @@ export function DayDreamSection({
   running,
   skipped,
   onIntent,
-  onFindModels,
+  onCheckModels,
 }: Controls & {
   readonly dayDream: SharedContextPage.DayDream;
   readonly running: boolean;
   readonly skipped: ReadonlyArray<string>;
-  readonly onFindModels: () => void;
+  readonly onCheckModels: () => void;
 }) {
   const toggle = dayDream.status.enabled ? dayDream.disable : dayDream.enable;
-  const offers = dayDream.offers;
+  const models = dayDream.models;
   return (
     <SettingsSection title={dayDream.title} footer={dayDream.meaning}>
       <DetailRow
@@ -507,26 +507,25 @@ export function DayDreamSection({
           <IntentPill intent={dayDream.runNow} disabled={pending} onIntent={onIntent} />
         )}
       </DetailRow>
-      <DetailRow separated title={dayDream.schedule} notes={[dayDream.model, dayDream.limits]}>
+      <DetailRow separated title={dayDream.schedule}>
         <IntentPill intent={dayDream.edit} disabled={pending} onIntent={onIntent} />
       </DetailRow>
       <DetailRow
         separated
         live
-        title={
-          offers.kind === "unchecked"
-            ? offers.hint
-            : offers.kind === "none"
-              ? offers.reason
-              : offers.summary
-        }
-        notes={[dayDream.findModels.blocked, ...skipped]}
+        title={models.kind === "unchecked" ? models.hint : "Models on checked environments"}
+        description={SharedContextPage.LABELS.dayDreamModel.mobile}
+        notes={[
+          dayDream.checkModels.blocked,
+          ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
+          ...skipped,
+        ]}
       >
         <ControlPill
           variant="primary"
-          label={dayDream.findModels.label}
-          disabled={pending || running || dayDream.findModels.blocked !== null}
-          onPress={onFindModels}
+          label={dayDream.checkModels.label}
+          disabled={pending || running || dayDream.checkModels.blocked !== null}
+          onPress={onCheckModels}
         />
       </DetailRow>
       {dayDream.runs.map((run) => (

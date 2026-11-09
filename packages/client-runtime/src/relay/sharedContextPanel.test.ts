@@ -3,10 +3,8 @@ import {
   AccountOverview,
   AccountQueryResult,
   ControlRequest,
-  DistillOffer,
   SharedRecord,
 } from "@cocode/contracts/sharedContext";
-import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
@@ -74,11 +72,9 @@ const request = Schema.decodeSync(ControlRequest)({
   changedAt: 1,
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
-const decodeOffer = Schema.decodeSync(DistillOffer);
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeAccountResult = Schema.decodeSync(AccountQueryResult);
-const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
@@ -121,115 +117,6 @@ describe("shared context account controls", () => {
     expect(Panel.previewResult(changed, pending).confirm).toMatchObject({
       kind: "control",
       command: { _tag: "delete-scope", previewDigest: "b".repeat(64) },
-    });
-  });
-  it("[control:sc-profile-client-exact-selection] does not silently enable another qualified model", () => {
-    const offer = decodeOffer({
-      driver: "pi",
-      model: "local-test",
-      enforced: [
-        "exact-model",
-        "no-tools",
-        "no-mcp",
-        "no-shell",
-        "no-hooks",
-        "temporary-workspace",
-      ],
-      bounds: {
-        maxInputBytes: 65536,
-        maxOutputBytes: 16384,
-        timeoutMs: 120000,
-        maxParallel: 1,
-        maxInputsPerRun: 32,
-      },
-      qualification: { catalogEntry: "synthetic-test-only", evidenceDigest: "c".repeat(64) },
-    });
-    const checked = (accountId: string, model: string) =>
-      decodeStatus({
-        projectId: "checkout-a",
-        localProjects: [],
-        distillOffers: [{ ...offer, model }],
-        availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 1 },
-        link: { kind: "unlinked" },
-        uploads: { pending: 0, rejected: 0, held: [] },
-      });
-    const status = (accountId: string, model: string) =>
-      new Map([[environmentId, checked(accountId, model)]]);
-    const withOffer = { ...context, checks: status("account-a", "local-test") };
-    const first = buildPage(data, withOffer, "memories", firstPages).dayDream;
-    expect(first).toMatchObject({
-      enable: null,
-      runNow: null,
-      edit: { label: "Schedule and model" },
-    });
-    const twice = buildPage(
-      data,
-      {
-        ...context,
-        checks: new Map([
-          [environmentId, checked("account-a", "local-test")],
-          [EnvironmentId.make("env-b"), checked("account-a", "local-test")],
-        ]),
-      },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(twice.offers).toEqual({
-      kind: "available",
-      count: 1,
-      summary: "1 qualified model found.",
-    });
-    if (twice.edit.kind !== "form") throw new Error("Schedule and model is not a form");
-    expect(twice.edit.form.fields[2]?.choices?.map((option) => option.label)).toEqual([
-      "No model",
-      "Pi · local-test",
-    ]);
-    const profile = {
-      driver: offer.driver,
-      model: offer.model,
-      bounds: offer.bounds,
-      qualification: offer.qualification,
-    };
-    const routine = (enabled: boolean) => ({
-      ...data,
-      overview: {
-        ...overview,
-        controls: {
-          ...overview.controls,
-          routine: { ...overview.controls.routine, enabled, profile },
-        },
-      },
-    });
-    const selected = routine(false);
-    expect(buildPage(selected, withOffer, "memories", firstPages).dayDream).toMatchObject({
-      enable: {
-        kind: "control",
-        command: {
-          _tag: "set-routine",
-          enabled: true,
-          profile: { model: "local-test", qualification: offer.qualification },
-        },
-      },
-      runNow: null,
-    });
-    const unavailable = buildPage(
-      selected,
-      { ...context, checks: status("account-a", "other-model") },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(unavailable).toMatchObject({ enable: null, runNow: null });
-    const otherAccount = buildPage(
-      selected,
-      { ...context, checks: status("account-b", "local-test") },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(otherAccount).toMatchObject({ enable: null, offers: { kind: "none" } });
-    expect(buildPage(routine(true), withOffer, "memories", firstPages).dayDream).toMatchObject({
-      enable: null,
-      disable: { kind: "control", command: { _tag: "set-routine", enabled: false } },
-      runNow: { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
     });
   });
   it("states in the deletion preview of a shared project that the project goes and its checkouts unlink", () => {

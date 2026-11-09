@@ -305,7 +305,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         dayDream={page.dayDream}
         checking={flowState.checks.running}
         failures={failures}
-        onFindModels={(opener) => void shared.check(page.dayDream.findModels.targets, opener)}
+        onCheckModels={(opener) => void shared.check(page.dayDream.checkModels.targets, opener)}
         {...controls}
       />
     ),

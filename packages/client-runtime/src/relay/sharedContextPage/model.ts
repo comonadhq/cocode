@@ -296,10 +296,8 @@ export interface DayDream {
   readonly meaning: string;
   readonly status: Status & { readonly enabled: boolean; readonly blocker: string | null };
   readonly schedule: string;
-  readonly model: string | null;
-  readonly limits: string | null;
-  readonly offers: OfferState;
-  readonly findModels: FindModels;
+  readonly models: ModelList;
+  readonly checkModels: CheckModels;
   readonly edit: PanelAction;
   readonly enable: PanelAction | null;
   readonly disable: PanelAction | null;
@@ -307,12 +305,14 @@ export interface DayDream {
   readonly runs: ReadonlyArray<RunRow>;
 }
 
-export type OfferState =
+export type ModelList =
   | { readonly kind: "unchecked"; readonly hint: string }
-  | { readonly kind: "none"; readonly reason: string }
-  | { readonly kind: "available"; readonly count: number; readonly summary: string };
+  | {
+      readonly kind: "checked";
+      readonly rows: ReadonlyArray<{ readonly key: EnvironmentId; readonly text: string }>;
+    };
 
-export interface FindModels {
+export interface CheckModels {
   readonly label: string;
   readonly targets: ReadonlyArray<CheckTarget>;
   readonly skipped: ReadonlyArray<{

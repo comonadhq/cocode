@@ -289,11 +289,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         pending={pending}
         running={state.checks.running}
         skipped={[
-          ...page.dayDream.findModels.skipped.map((skip) => skip.reason),
+          ...page.dayDream.checkModels.skipped.map((skip) => skip.reason),
           ...state.checks.failed.values(),
         ]}
         onIntent={run}
-        onFindModels={() => void flow.checkEnvironments(page.dayDream.findModels.targets)}
+        onCheckModels={() => void flow.checkEnvironments(page.dayDream.checkModels.targets)}
       />
     ),
     environments: (

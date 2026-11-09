@@ -1,6 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES, type EnvironmentId, type ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type {
-  DistillProfile,
   ExposureTarget,
   ProjectLink,
   RecordScope,
@@ -62,6 +61,11 @@ export const LABELS = {
   next: "Next",
   pageOf: (page: number, pages: number) => `${page} / ${pages}`,
   search: "Search threads and scheduled tasks",
+  dayDreamModel: {
+    web: "Change it in Settings → Threads → Text generation model. Project overrides do not apply.",
+    mobile:
+      "This app has no model picker. Change it on web or desktop in Settings → Threads → Text generation model.",
+  },
   clearSearch: "Clear search",
   importReview: {
     title: (folder: string) => `Review import · ${folder}`,
@@ -210,8 +214,3 @@ export function paging<Cursor>(
     next: next === null ? null : { label: "Next", name: `Next page of ${subject}`, after: next },
   };
 }
-
-export const modelName = (profile: DistillProfile) =>
-  `${PROVIDER_DISPLAY_NAMES[profile.driver] ?? profile.driver} · ${profile.model}`;
-export const limitsText = (profile: DistillProfile) =>
-  `Each run: up to ${profile.bounds.maxInputBytes / 1024} KiB input, ${profile.bounds.maxOutputBytes / 1024} KiB output, ${profile.bounds.timeoutMs / 1000} seconds.`;

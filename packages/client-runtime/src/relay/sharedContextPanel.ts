@@ -175,7 +175,7 @@ export function receiptMessage(receipt: ControlReceipt): string {
         "proposal-superseded": "This plan proposal has been replaced. Review the current proposal.",
         "link-conflict": "This project link changed. Refresh and choose the link again.",
         "unknown-environment": "Link this environment to your account first.",
-        "unqualified-profile": "Choose a qualified model before enabling day dream.",
+        "unqualified-profile": "Day dream could not turn on. Refresh and try again.",
         "invalid-schedule": "Check the local time and time zone.",
         "root-not-granted": "Approve this import folder before continuing.",
         "idempotency-conflict": "This request changed. Refresh and submit the change again.",
@@ -286,8 +286,6 @@ export const runState = (state: RunState): string => {
     case "pending":
       return {
         "routine-disabled": "Waiting: day dream is off",
-        "no-profile": "Waiting: no model selected",
-        "unqualified-profile": "Waiting: model qualification required",
         "no-eligible-environment": "Waiting for an eligible environment",
         "recovery-hold": "Waiting for account recovery checks",
       }[state.reason];

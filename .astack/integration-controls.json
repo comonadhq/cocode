@@ -558,7 +558,6 @@
         "sc-runner-fragment-coverage",
         "sc-runner-proposals-only",
         "sc-source-origin",
-        "sc-profile-client-exact-selection",
         "sc-runner-text-generation-model",
         "sc-runner-temporary-workspace"
       ]
@@ -724,7 +723,11 @@
     },
     {
       "criterion": "SCP-DAYDREAM",
-      "controls": ["sc-daydream-any-project", "sc-daydream-model-shown"]
+      "controls": [
+        "sc-daydream-any-project",
+        "sc-daydream-model-shown",
+        "sc-daydream-client-models"
+      ]
     },
     {
       "criterion": "SCP-PROJECT",

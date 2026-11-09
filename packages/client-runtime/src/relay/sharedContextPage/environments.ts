@@ -1,6 +1,7 @@
+import type { EnvironmentId } from "@cocode/contracts";
 import type {
   AccountId,
-  DistillProfile,
+  DayDreamReadiness,
   EnvironmentBindingView,
   ImportGrant,
   ImportGrantId,
@@ -14,7 +15,6 @@ import {
   choice,
   control,
   field,
-  json,
   runState,
   type PanelAction,
   type PanelChoice,
@@ -39,8 +39,6 @@ import {
   accessBlocker,
   formAction,
   importBlocker,
-  limitsText,
-  modelName,
   named,
   paging,
   plural,
@@ -51,7 +49,7 @@ import {
 import { unlinkAction } from "./projects.ts";
 
 const DAY_DREAM_MEANING =
-  "Each night, day dream turns captured work into memories, progress, work snapshots and plan proposals. Clear memories that your messages or repository files support, progress and work snapshots publish directly. Uncertain, imported and disputed memories and plan changes wait under To review.";
+  "At its scheduled time, day dream turns captured work into memories, progress, work snapshots and plan proposals. Memories with clear support from your messages or repository files publish directly, and so do progress and work snapshots. Uncertain, imported and disputed memories and plan changes wait under To review.";
 function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelChoice>): PanelAction {
   const source = { claude: "Claude", codex: "Codex", configured: "Markdown" }[kind];
   const contents =
@@ -203,12 +201,6 @@ export function buildImports(
   };
 }
 
-const sameProfile = (offer: DistillProfile, profile: DistillProfile) =>
-  offer.driver === profile.driver &&
-  offer.model === profile.model &&
-  json(offer.bounds) === json(profile.bounds) &&
-  json(offer.qualification) === json(profile.qualification);
-
 const RUN_TONES = {
   pending: "warning",
   claimed: "info",
@@ -221,86 +213,104 @@ const runStatus = (state: RunState): Status => ({
   tone: RUN_TONES[state._tag],
 });
 
+function unavailableModel(
+  name: string,
+  dayDream: Extract<DayDreamReadiness, { readonly _tag: "unavailable" }>,
+): string {
+  const provider = dayDream.provider;
+  switch (dayDream.reason) {
+    case "not-ready":
+      return provider === null
+        ? `${name}: no text generation provider is ready`
+        : `${name}: ${provider} is not ready for text generation`;
+    case "off":
+      return provider === null
+        ? `${name}: the selected text generator is not available`
+        : `${name}: the text generator ${provider} is off`;
+    case "settings-unreadable":
+      return `${name}: its settings could not be read`;
+    default: {
+      const unhandled: never = dayDream.reason;
+      return unhandled;
+    }
+  }
+}
+
+function modelRow(
+  name: string,
+  status: SharedContextStatusResult,
+  accountId: AccountId,
+  linked: boolean,
+): { readonly text: string; readonly ready: boolean } {
+  const blocked = (text: string) => ({ text, ready: false });
+  const dayDream = status.dayDream;
+  if (dayDream === undefined) return blocked(`Update CoCode on ${name} to run day dream`);
+  const availability = status.availability;
+  if (availability.kind === "relink-required") return blocked(`${name} needs a relink`);
+  if (availability.kind === "held") return blocked(`${name} holds local shared data`);
+  if (availability.kind === "signed-out" || availability.accountId !== accountId)
+    return blocked(`${name} does not share with this account`);
+  if (!linked) return blocked(`No linked project on ${name}`);
+  switch (dayDream._tag) {
+    case "ready":
+      return {
+        text: `${name}: ${dayDream.provider} · ${dayDream.model}${dayDream.replaces === null ? "" : ` (${dayDream.replaces} is not offered by this account)`}`,
+        ready: true,
+      };
+    case "unavailable":
+      return blocked(unavailableModel(name, dayDream));
+    default: {
+      const unhandled: never = dayDream;
+      return unhandled;
+    }
+  }
+}
+
 export function buildDayDream(
   data: SharedContextAccountData,
   context: PageContext,
   environments: Environments,
+  names: Names,
 ): DayDream {
-  const routine = data.overview.controls.routine;
-  const profile = routine.profile;
-  const offers = [
-    ...new Map(
-      [...context.checks.values()]
-        .flatMap((status) =>
-          status.availability.kind === "active" &&
-          status.availability.accountId === data.overview.accountId
-            ? status.distillOffers
-            : [],
-        )
-        .map((offer): [string, DistillProfile] => {
-          const offered = {
-            driver: offer.driver,
-            model: offer.model,
-            bounds: offer.bounds,
-            qualification: offer.qualification,
-          };
-          return [json(offered), offered];
-        }),
-    ).values(),
-  ];
-  const exact = profile !== null && offers.some((offer) => sameProfile(offer, profile));
-  const profiles: ReadonlyArray<DistillProfile> = [
-    ...offers,
-    ...(profile !== null && profile.qualification !== null && !exact ? [profile] : []),
-  ];
-  const off = (label: string, blocker: string | null): DayDream["status"] => ({
-    label,
-    tone: blocker === null ? "neutral" : "warning",
-    enabled: false,
-    blocker,
-  });
+  const overview = data.overview;
+  const routine = overview.controls.routine;
+  const linked = (id: EnvironmentId) =>
+    overview.links.some((link) => link.environmentId === id && link.state === "active");
+  const rows = [...context.checks].map(([id, status]) => ({
+    key: id,
+    ...modelRow(names.environment(id), status, overview.accountId, linked(id)),
+  }));
+  const blocker = !overview.links.some((link) => link.state === "active")
+    ? "No environment has a linked project, so day dream has nothing to run on."
+    : rows.length > 0 && !rows.some((row) => row.ready)
+      ? "No checked environment can run day dream. Check models lists why."
+      : null;
   const status: DayDream["status"] = routine.enabled
-    ? { label: "On", tone: "success", enabled: true, blocker: null }
-    : profile === null
-      ? off("Off · no model", "Choose a qualified model to turn on day dream.")
-      : profile.qualification === null
-        ? off("Off · model not qualified", "Choose a qualified model to turn on day dream.")
-        : exact
-          ? off("Off", null)
-          : context.checks.size === 0
-            ? off(
-                "Off · model not checked",
-                "Find qualified models to confirm that the selected model is available.",
-              )
-            : off(
-                "Off · model unavailable",
-                "No checked environment offers the selected model. Day dream never falls back to another model.",
-              );
+    ? { label: "On", tone: blocker === null ? "success" : "warning", enabled: true, blocker }
+    : { label: "Off", tone: "neutral", enabled: false, blocker: null };
   const targets = environments.rows.flatMap((row) =>
     row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
   );
+  const schedule = (enabled: boolean): UserControlCommand => ({
+    _tag: "set-routine",
+    enabled,
+    schedule: routine.schedule,
+    profile: null,
+  });
   return {
     title: SECTION_TITLES.dayDream,
     meaning: DAY_DREAM_MEANING,
     status,
     schedule: `${routine.schedule.localTime} · ${routine.schedule.timeZone}`,
-    model: profile === null ? null : modelName(profile),
-    limits: profile === null ? null : limitsText(profile),
-    offers:
-      context.checks.size === 0
+    models:
+      rows.length === 0
         ? {
             kind: "unchecked",
-            hint: "Not checked yet. The check asks each connected environment once.",
+            hint: "Each environment runs day dream with its default text generation model. Press Check models to see them.",
           }
-        : offers.length === 0
-          ? { kind: "none", reason: "No checked environment offers a qualified model." }
-          : {
-              kind: "available",
-              count: offers.length,
-              summary: `${plural(offers.length, "qualified model", "qualified models")} found.`,
-            },
-    findModels: {
-      label: "Find qualified models",
+        : { kind: "checked", rows: rows.map(({ key, text }) => ({ key, text })) },
+    checkModels: {
+      label: "Check models",
       targets,
       skipped: environments.rows.flatMap((row) =>
         row.binding === "relink-required"
@@ -316,47 +326,30 @@ export function buildDayDream(
             ? "Link an environment to your account first."
             : "No connected environment can be checked.",
     },
-    edit: formAction("Schedule and model", {
+    edit: formAction("Edit schedule", {
       title: "Day dream schedule",
       description:
-        "Day dream needs a qualified model that runs with no tools, no shell and a temporary workspace. It never falls back to another model. A run waits when no eligible environment is online.",
+        "Day dream runs at this local time each day. A run waits until an online environment with a ready model and a linked project picks it up.",
       submitLabel: "Save schedule",
       fields: [
         field("time", "Local time", routine.schedule.localTime, "time"),
         field("zone", "Time zone", routine.schedule.timeZone),
-        choice(
-          "profile",
-          "Model",
-          [
-            { value: "none", label: "No model" },
-            ...profiles.map((item) => ({ value: json(item), label: modelName(item) })),
-          ],
-          profile === null ? "none" : json(profile),
-        ),
       ],
       command: (values) => ({
         _tag: "set-routine",
-        enabled: routine.enabled && values.profile !== "none",
+        enabled: routine.enabled,
         schedule: { localTime: values.time, timeZone: values.zone },
-        profile: profiles.find((item) => json(item) === values.profile) ?? null,
+        profile: null,
       }),
     }),
-    enable:
-      routine.enabled || !exact
-        ? null
-        : control(
-            "Enable day dream",
-            { _tag: "set-routine", enabled: true, schedule: routine.schedule, profile },
-            "Enable day dream with this exact model and its limits? Clear memories, progress and work snapshots publish without review. Day dream never falls back to another model.",
-          ),
-    disable: routine.enabled
-      ? control("Disable day dream", {
-          _tag: "set-routine",
-          enabled: false,
-          schedule: routine.schedule,
-          profile,
-        })
-      : null,
+    enable: routine.enabled
+      ? null
+      : control(
+          "Enable day dream",
+          schedule(true),
+          "At its scheduled time, an online environment runs day dream with that environment's default text generation model. Project overrides do not apply. Memories with clear support from your messages or repository files publish without review, and so do progress and work snapshots.",
+        ),
+    disable: routine.enabled ? control("Disable day dream", schedule(false)) : null,
     runNow: routine.enabled
       ? control(
           "Run now",
@@ -364,7 +357,7 @@ export function buildDayDream(
           "Run day dream now? It joins or waits for an eligible shared run.",
         )
       : null,
-    runs: data.overview.runs.map((run) => ({
+    runs: overview.runs.map((run) => ({
       key: run.runId,
       title: `Run ${run.dueKey}`,
       status: runStatus(run.state),

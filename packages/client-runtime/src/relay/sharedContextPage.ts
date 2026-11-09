@@ -104,7 +104,7 @@ export function buildPage(
     projects: projectSection,
     destinations: buildDestinations(data, context, names),
     imports: buildImports(data, context, cursors.importsAfter, names),
-    dayDream: buildDayDream(data, context, environments),
+    dayDream: buildDayDream(data, context, environments, names),
     environments,
     history: buildHistory(data, names),
   };

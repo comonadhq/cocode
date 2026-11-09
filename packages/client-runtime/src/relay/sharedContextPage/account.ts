@@ -30,8 +30,6 @@ import {
   SECTION_TITLES,
   formAction,
   importBlocker,
-  limitsText,
-  modelName,
   named,
   plural,
   type Names,
@@ -364,7 +362,9 @@ function describeCommand(
     case "reverse-suppression":
       return "Stop excluding this memory and its known evidence. Deleted history stays deleted.";
     case "set-routine":
-      return `${command.enabled ? "Enable" : "Disable"} day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. ${command.profile === null ? "No model selected." : `Model: ${modelName(command.profile)}. ${limitsText(command.profile)}`}`;
+      return command.enabled
+        ? `Enable day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
+        : `Disable day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
     case "request-run-now":
       return "Run day dream now. It joins or waits for an eligible shared run.";
     case "set-exposure":

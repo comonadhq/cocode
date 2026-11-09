@@ -397,7 +397,7 @@ const checkable = {
 
 it.each([
   {
-    control: "Find qualified models",
+    control: "Check models",
     work: async (button: Locator) => {
       let finishCheck = (_result: Awaited<ReturnType<StatusRun>>) => {};
       relay.status = () =>

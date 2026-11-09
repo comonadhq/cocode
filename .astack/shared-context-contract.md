@@ -198,6 +198,7 @@ An import request tells the user to reject it after their own import.
 Needs your review counts them and leads to that list.
 
 [criterion:SCP-DAYDREAM] A model check uses any project on each environment.
+It shows, for each environment, the text generation model that day dream uses there, or the reason it has none.
 An environment with no project, or with another blocker, shows its own reason.
 
 [criterion:SCP-PROJECT] Creating a shared project states that the project stays.

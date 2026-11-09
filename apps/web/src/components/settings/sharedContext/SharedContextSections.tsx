@@ -736,37 +736,27 @@ export function ImportsSection({
   );
 }
 
-function offerText(offers: SharedContextPage.OfferState) {
-  switch (offers.kind) {
-    case "unchecked":
-      return offers.hint;
-    case "none":
-      return offers.reason;
-    case "available":
-      return offers.summary;
-    default: {
-      const unhandled: never = offers;
-      return unhandled;
-    }
-  }
-}
-
 export function DayDreamSection({
   dayDream,
   checking,
   failures,
-  onFindModels,
+  onCheckModels,
   ...controls
 }: Controls & {
   readonly dayDream: SharedContextPage.DayDream;
   readonly checking: boolean;
   readonly failures: ReadonlyArray<string>;
-  readonly onFindModels: (opener: HTMLElement) => void;
+  readonly onCheckModels: (opener: HTMLElement) => void;
 }) {
   const status = dayDream.status;
   const toggle = status.enabled ? dayDream.disable : dayDream.enable;
-  const find = dayDream.findModels;
-  const reasons = [...find.skipped.map((item) => item.reason), ...failures];
+  const check = dayDream.checkModels;
+  const models = dayDream.models;
+  const lines = [
+    ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
+    ...check.skipped.map((item) => item.reason),
+    ...failures,
+  ];
   return (
     <SettingsSection id={SECTION_IDS.dayDream} title={dayDream.title}>
       <SettingsRow
@@ -796,18 +786,16 @@ export function DayDreamSection({
       />
       <SettingsRow
         title={dayDream.schedule}
-        description={dayDream.model ?? undefined}
-        status={dayDream.limits}
         control={<IntentButton intent={dayDream.edit} {...controls} />}
       />
       <SettingsRow
-        title={offerText(dayDream.offers)}
-        description={find.blocked ?? undefined}
+        title={models.kind === "unchecked" ? models.hint : "Models on checked environments"}
+        description={check.blocked ?? SharedContextPage.LABELS.dayDreamModel.web}
         status={
-          reasons.length === 0 ? null : (
+          lines.length === 0 ? null : (
             <ul className="space-y-0.5">
-              {reasons.map((reason) => (
-                <li key={reason}>{reason}</li>
+              {lines.map((line) => (
+                <li key={line}>{line}</li>
               ))}
             </ul>
           )
@@ -816,11 +804,11 @@ export function DayDreamSection({
           <Button
             size="xs"
             variant="outline"
-            disabled={controls.busy || checking || find.blocked !== null}
+            disabled={controls.busy || checking || check.blocked !== null}
             aria-busy={checking}
-            onClick={(event) => onFindModels(event.currentTarget)}
+            onClick={(event) => onCheckModels(event.currentTarget)}
           >
-            {find.label}
+            {check.label}
           </Button>
         }
       />

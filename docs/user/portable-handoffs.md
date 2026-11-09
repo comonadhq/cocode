@@ -96,7 +96,7 @@ A disconnected environment can show a stale cached brief.
 **Environments** shows the account link and sync state of each environment.
 
 At its scheduled time, day dream turns captured work into memories, progress, work snapshots, and plan proposals.
-Clear memories that your messages or repository files support publish directly, and so do progress and work snapshots.
+Memories with clear support from your messages or repository files publish directly, and so do progress and work snapshots.
 Uncertain, imported, and disputed memories and plan changes wait under **To review**.
 An environment runs day dream with its default text generation model, set in **Settings → Threads → Text generation model**.
 Project overrides do not apply. The mobile app has no model picker, so change the model on web or desktop.

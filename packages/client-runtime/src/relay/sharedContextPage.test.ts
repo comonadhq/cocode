@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/con
 import {
   AccountOverview,
   ControlRequest,
+  DayDreamReadiness,
   ExposureGrant,
   ImportGrant,
   ImportGrantId,
@@ -10,6 +11,7 @@ import {
   SharedRecordKind,
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
+import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -24,6 +26,22 @@ const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
 const decodeExposure = Schema.decodeSync(ExposureGrant);
+const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
+const checked = (dayDream?: typeof DayDreamReadiness.Encoded) =>
+  decodeStatus({
+    projectId: "checkout-a",
+    localProjects: [],
+    distillOffers: [],
+    ...(dayDream === undefined ? {} : { dayDream }),
+    availability: {
+      kind: "active",
+      accountId: "account-a",
+      mode: "current",
+      lastSyncedRevision: 42,
+    },
+    link: { kind: "unlinked" },
+    uploads: { pending: 0, rejected: 0, held: [] },
+  });
 
 const macbook = EnvironmentId.make("env-a");
 const meulyn = EnvironmentId.make("env-b");
@@ -330,8 +348,8 @@ describe("shared context page model", () => {
           ? { kind: "ready", label: "Check", name: "Check MacBook Pro", target: targets[0] }
           : { kind: "blocked", label: "Check", name: "Check MacBook Pro", reason: blocked },
       );
-      expect(page.dayDream.findModels.targets).toEqual(targets);
-      expect(page.dayDream.findModels.skipped).toEqual(
+      expect(page.dayDream.checkModels.targets).toEqual(targets);
+      expect(page.dayDream.checkModels.skipped).toEqual(
         blocked === null ? [] : [{ environmentId: macbook, reason: blocked }],
       );
     },
@@ -624,8 +642,8 @@ describe("shared context page model", () => {
       "memories",
       firstPages,
     );
-    expect(page.dayDream.findModels).toEqual({
-      label: "Find qualified models",
+    expect(page.dayDream.checkModels).toEqual({
+      label: "Check models",
       targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
       skipped: [
         { environmentId: meulyn, reason: "No project on meulyn." },
@@ -638,7 +656,7 @@ describe("shared context page model", () => {
       ],
       blocked: null,
     });
-    expect(page.dayDream.offers.kind).toBe("unchecked");
+    expect(page.dayDream.models.kind).toBe("unchecked");
     expect(page.environments.rows.map((row) => row.check.kind)).toEqual([
       "ready",
       "blocked",
@@ -646,6 +664,128 @@ describe("shared context page model", () => {
       "blocked",
       "ready",
     ]);
+  });
+
+  it("[control:sc-daydream-client-models] lists the model day dream uses on each checked environment, or why it has none, and turns on with no model choice", () => {
+    const studio = EnvironmentId.make("env-c");
+    const laptop = EnvironmentId.make("env-d");
+    const data = account({
+      environments: [macbook, meulyn, studio, laptop].map((environmentId) => ({
+        environmentId,
+        state: "bound",
+        lastSyncedRevision: 42,
+      })),
+      links: [link("checkout-a", "active"), link("checkout-c", "active", true, "env-c")],
+    });
+    const page = Page.buildPage(
+      data,
+      context({
+        environments: [
+          place(macbook, "MacBook Pro"),
+          place(meulyn, "meulyn"),
+          place(studio, "Studio"),
+          place(laptop, "Laptop"),
+        ],
+        checks: new Map([
+          [
+            macbook,
+            checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null }),
+          ],
+          [meulyn, checked({ _tag: "ready", provider: "Claude", model: "Haiku", replaces: null })],
+          [studio, checked({ _tag: "unavailable", reason: "not-ready", provider: "Claude" })],
+          [laptop, checked()],
+        ]),
+      }),
+      "memories",
+      firstPages,
+    );
+    const dayDream = page.dayDream;
+    expect(dayDream.status).toEqual({
+      label: "Off",
+      tone: "neutral",
+      enabled: false,
+      blocker: null,
+    });
+    expect(dayDream.checkModels.label).toBe("Check models");
+    expect(dayDream.models).toEqual({
+      kind: "checked",
+      rows: [
+        { key: macbook, text: "MacBook Pro: Codex · GPT-5.4" },
+        { key: meulyn, text: "No linked project on meulyn" },
+        { key: studio, text: "Studio: Claude is not ready for text generation" },
+        { key: laptop, text: "Update CoCode on Laptop to run day dream" },
+      ],
+    });
+    expect(dayDream.enable).toMatchObject({
+      kind: "control",
+      command: {
+        _tag: "set-routine",
+        enabled: true,
+        schedule: { localTime: "03:00", timeZone: "Europe/London" },
+        profile: null,
+      },
+    });
+    if (dayDream.edit.kind !== "form") throw new Error("Schedule is not a form");
+    expect(dayDream.edit.form.fields.map((item) => item.name)).toEqual(["time", "zone"]);
+    expect(
+      buildControl(dayDream.edit.form, { time: "04:30", zone: "Europe/London" }),
+    ).toMatchObject({
+      _tag: "Success",
+      success: {
+        _tag: "set-routine",
+        enabled: false,
+        schedule: { localTime: "04:30", timeZone: "Europe/London" },
+        profile: null,
+      },
+    });
+  });
+
+  it.each([
+    {
+      name: "no linked project",
+      links: [],
+      checks: [],
+      status: {
+        label: "On",
+        tone: "warning",
+        blocker: "No environment has a linked project, so day dream has nothing to run on.",
+      },
+    },
+    {
+      name: "no checked environment can run it",
+      links: [link("checkout-a", "active")],
+      checks: [
+        [macbook, checked({ _tag: "unavailable", reason: "not-ready", provider: null })],
+      ] as const,
+      status: {
+        label: "On",
+        tone: "warning",
+        blocker: "No checked environment can run day dream. Check models lists why.",
+      },
+    },
+    {
+      name: "a checked environment can run it",
+      links: [link("checkout-a", "active")],
+      checks: [
+        [macbook, checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null })],
+      ] as const,
+      status: { label: "On", tone: "success", blocker: null },
+    },
+  ])("says whether day dream that is on can run when $name", ({ links, checks, status }) => {
+    const data = account({
+      controls: {
+        ...baseOverview.controls,
+        routine: { ...baseOverview.controls.routine, enabled: true },
+      },
+      links,
+    });
+    const dayDream = Page.buildPage(
+      data,
+      context({ checks: new Map(checks) }),
+      "memories",
+      firstPages,
+    ).dayDream;
+    expect(dayDream.status).toEqual({ ...status, enabled: true });
   });
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {

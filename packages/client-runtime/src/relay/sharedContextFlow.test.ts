@@ -497,15 +497,15 @@ describe("shared context flow", () => {
         })),
       },
     };
-    const findModels = buildPage(
+    const checkModels = buildPage(
       bound,
       { environments, projects, destinationTitle: () => null, checks: new Map() },
       "memories",
       firstPages,
-    ).dayDream.findModels;
+    ).dayDream.checkModels;
 
-    const first = flow.checkEnvironments(findModels.targets);
-    const second = flow.checkEnvironments(findModels.targets);
+    const first = flow.checkEnvironments(checkModels.targets);
+    const second = flow.checkEnvironments(checkModels.targets);
     expect(flow.getSnapshot().checks.running).toBe(true);
     answer.resolve(success(heldStatus(projectA)));
     await Promise.all([first, second]);
@@ -514,7 +514,7 @@ describe("shared context flow", () => {
       [envA, projectA],
       [envE, projectE],
     ]);
-    expect(findModels.skipped).toEqual([
+    expect(checkModels.skipped).toEqual([
       {
         environmentId: envB,
         reason: "Connect to ENV-B with settings access to use this.",
