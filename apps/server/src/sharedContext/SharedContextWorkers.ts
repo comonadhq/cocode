@@ -572,7 +572,16 @@ export const uploadOnce: Effect.Effect<
       return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies UploadStep;
     if (partition.mode !== "current")
       return { kind: "held", reason: partition.mode } satisfies UploadStep;
-    const pending = yield* store.pendingUploads({ accountId: binding.accountId, limit: 32 });
+    const cached = yield* store.cacheSnapshot({
+      accountId: binding.accountId,
+      sharedProjectId: null,
+    });
+    if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
+    const pending = yield* store.pendingUploads({
+      accountId: binding.accountId,
+      limit: 32,
+      origins: cached.controls.capturePaused ? "imports" : "all",
+    });
     const first = pending[0];
     if (first === undefined) return { kind: "idle" } satisfies UploadStep;
     const origin = first.manifest.origin;
@@ -582,13 +591,6 @@ export const uploadOnce: Effect.Effect<
         : item.manifest.origin._tag === "import" &&
           item.manifest.origin.importGrantId === origin.importGrantId,
     );
-    const cached = yield* store.cacheSnapshot({
-      accountId: binding.accountId,
-      sharedProjectId: null,
-    });
-    if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
-    if (origin._tag === "capture" && cached.controls.capturePaused)
-      return { kind: "held", reason: "policy" } satisfies UploadStep;
     const decisions = candidates.map((item) => ({
       item,
       rejection: uploadRejection(item.manifest, binding, cached),

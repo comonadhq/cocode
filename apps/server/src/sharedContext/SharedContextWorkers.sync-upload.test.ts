@@ -1576,7 +1576,7 @@ it.effect(
   },
 );
 
-it.effect.each(["provider-root", "project-link", "active"] as const)(
+it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as const)(
   "reconciles %s imports without blocking other sources [control:sc-import-upload-quarantine]",
   (revoked) => {
     const stagedUnits: string[] = [];
@@ -1739,10 +1739,18 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
         units:
           revoked === "active"
             ? [allowed.unit]
-            : [
-                denied.unit,
-                { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
-              ],
+            : revoked === "capture-paused"
+              ? [
+                  {
+                    ...unit,
+                    manifest: manifest({ ...unit.manifest, sourceUnitId: "0-paused-capture" }),
+                  },
+                  allowed.unit,
+                ]
+              : [
+                  denied.unit,
+                  { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
+                ],
         gaps: [],
       });
       const entities: CachedEntity[] = [
@@ -1753,6 +1761,7 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
             ...controls,
             controls: {
               ...controls.controls,
+              capturePaused: revoked === "capture-paused",
               providerRoots: imports.map(({ grant }) => ({
                 rootId: grant.rootId,
                 environmentId,
@@ -1817,7 +1826,8 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
         mode: "current",
         replaceSnapshot: false,
       });
-      if (revoked === "active") {
+      const importsOnly = revoked === "active" || revoked === "capture-paused";
+      if (importsOnly) {
         expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
       } else {
         const rejected = yield* Workers.uploadOnce;
@@ -1833,16 +1843,14 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
           )?.origin,
         ).toEqual(denied.unit.manifest.origin);
       }
-      expect(stagedUnits).toEqual([
-        revoked === "active" ? allowed.unit.manifest.sourceUnitId : "z-active",
-      ]);
+      expect(stagedUnits).toEqual([importsOnly ? allowed.unit.manifest.sourceUnitId : "z-active"]);
       expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
-        revoked === "active" ? "imported" : "captured",
+        importsOnly ? "imported" : "captured",
       ]);
       expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
-        pending: 0,
+        pending: revoked === "capture-paused" ? 1 : 0,
         held: [],
-        rejected: revoked === "active" ? 0 : 1,
+        rejected: importsOnly ? 0 : 1,
       });
     }).pipe(Effect.provide(layer));
   },

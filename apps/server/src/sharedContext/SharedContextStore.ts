@@ -128,6 +128,7 @@ export class SharedContextStore extends Context.Service<
     readonly pendingUploads: (input: {
       readonly accountId: AccountId;
       readonly limit: number;
+      readonly origins?: "all" | "imports";
     }) => Effect.Effect<ReadonlyArray<PendingUpload>, SharedContextStoreError>;
     readonly settleUploads: (input: {
       readonly accountId: AccountId;
@@ -231,7 +232,11 @@ const decodeStoredUpload = Schema.decodeUnknownEffect(
   ),
 );
 const decodeUploadRequest = Schema.decodeUnknownEffect(
-  Schema.Struct({ accountId: AccountId, limit: PositiveInt }),
+  Schema.Struct({
+    accountId: AccountId,
+    limit: PositiveInt,
+    origins: Schema.optionalKey(Schema.Literals(["all", "imports"])),
+  }),
 );
 const CachedValue = Schema.Struct({
   key: Schema.String,
@@ -567,6 +572,7 @@ const make = Effect.gen(function* () {
           const rows = yield* decodeUploadRows(
             yield* sql`SELECT item_id, manifest_json, masked_text FROM shared_context_outbox
           WHERE account_id = ${parsed.accountId} AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')
+          AND (${parsed.origins ?? "all"} = 'all' OR json_extract(manifest_json, '$.origin._tag') = 'import')
           ORDER BY item_id LIMIT ${parsed.limit}`,
           );
           return rows.map((row) => ({

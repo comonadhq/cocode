@@ -464,6 +464,7 @@ function localCheck(
   accountId: AccountId,
   name: string,
   blocked: string | null,
+  capturePaused: boolean,
 ): LocalCheck {
   if (status === undefined) return { kind: "unchecked" };
   const uploads = status.uploads;
@@ -530,7 +531,12 @@ function localCheck(
       return checked(
         shown.label,
         shown.tone,
-        `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held.`,
+        [
+          `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${uploads.held.reduce((sum, item) => sum + item.count, 0)} held.`,
+          ...(capturePaused && uploads.pending > 0
+            ? ["Capture is paused, so captured uploads wait until it resumes."]
+            : []),
+        ].join(" "),
       );
     }
     default: {
@@ -613,7 +619,7 @@ export function buildEnvironments(
       connection: connection[reach(context.environments, id)],
       detail: detail[binding.state],
       check,
-      local: localCheck(status, overview.accountId, name, blocked),
+      local: localCheck(status, overview.accountId, name, blocked, overview.controls.capturePaused),
       unlink:
         binding.state === "relink-required"
           ? active.map((link) =>

@@ -1151,6 +1151,24 @@ describe("shared context page model", () => {
     });
   });
 
+  it("says captured uploads wait while capture is paused", () => {
+    const result = decodeStatus({
+      ...checked(),
+      uploads: { pending: 2, rejected: 0, held: [] },
+    });
+    expect(
+      Page.buildPage(
+        account({ controls: { ...baseOverview.controls, capturePaused: true } }),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      detail:
+        "2 uploads waiting, 0 rejected, 0 held. Capture is paused, so captured uploads wait until it resumes.",
+    });
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",
