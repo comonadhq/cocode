@@ -474,6 +474,7 @@ export const Deletion = Schema.Struct({
   deletionId: DeletionId,
   scope: DeletionScope,
   state: DeletionState,
+  label: Schema.optionalKey(TrimmedNonEmptyString),
   changedAt: AccountRevision,
 });
 export type Deletion = typeof Deletion.Type;

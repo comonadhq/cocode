@@ -505,7 +505,7 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
       .sort((left, right) => right.changedAt - left.changedAt)
       .map((deletion) => ({
         key: deletion.deletionId,
-        scope: deletionScope(deletion.scope, names),
+        scope: deletion.label ?? deletionScope(deletion.scope, names),
         state: deletion.state,
         status: deletionStatus[deletion.state],
       })),

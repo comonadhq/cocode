@@ -1841,6 +1841,26 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("names a deleted shared project in its History deletion row", () =>
+  Effect.gen(function* () {
+    const f = yield* setupCapture("deleted-name");
+    const scope = { _tag: "shared-project", sharedProjectId: f.projectId } as const;
+    const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+    if (preview._tag !== "deletion-preview") throw new Error("Expected a project deletion preview");
+    yield* f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "delete-project",
+        command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+      }),
+    );
+    const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+    if (overview._tag !== "overview") throw new Error("Expected the account overview");
+    expect(overview.overview.sharedProjects).toEqual([]);
+    expect(overview.overview.deletions.map((deletion) => deletion.label)).toEqual(["deleted-name"]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect(
   "keeps reviewed imports behind their exact user grant [control:sc-scanreplay-selection-grant]",
   () =>

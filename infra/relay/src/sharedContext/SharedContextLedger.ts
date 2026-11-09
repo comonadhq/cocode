@@ -4563,21 +4563,17 @@ const make = Effect.gen(function* () {
           operation: "read-usage",
           cause: "usage missing",
         });
-      const storedProjects = yield* db
+      const projectRows = yield* db
         .select()
         .from(Tables.relayScSharedProjects)
-        .where(
-          and(
-            eq(Tables.relayScSharedProjects.accountId, actor.accountId),
-            isNull(Tables.relayScSharedProjects.deletedAt),
-          ),
-        )
+        .where(eq(Tables.relayScSharedProjects.accountId, actor.accountId))
         .pipe(
           Effect.mapError(
             (cause) =>
               new SharedContextLedgerPersistenceError({ operation: "read-projects", cause }),
           ),
         );
+      const storedProjects = projectRows.filter((row) => row.deletedAt === null);
       const sharedProjects = yield* decodeScSharedProjectArray(storedProjects).pipe(
         Effect.mapError(
           (cause) =>
@@ -4717,7 +4713,14 @@ const make = Effect.gen(function* () {
         olderRunCount: Math.max(0, runRows.length - OVERVIEW_RUN_LIMIT),
         ...dueNow,
         readAt,
-        deletions,
+        deletions: deletions.map((deletion) => {
+          const scope = deletion.scope;
+          const name =
+            scope._tag === "shared-project"
+              ? projectRows.find((row) => row.sharedProjectId === scope.sharedProjectId)?.name
+              : undefined;
+          return name === undefined ? deletion : { ...deletion, label: name };
+        }),
         suppressions,
         pendingRequests,
         reviewItems: activeRecords.filter((item) => item.record.body._tag === "review-item").length,
