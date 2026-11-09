@@ -840,6 +840,46 @@ it.effect(
         paused: accepted.overview.controls.capturePaused,
         requests: accepted.overview.pendingRequests,
       }).toEqual({ paused: true, requests: [] });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "propose-stale",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "thread", driver: "codex" },
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "personal" },
+              statement: "Replace a memory that is gone.",
+              supersedes: { recordId: "missing-memory", revision: 1 },
+            },
+          },
+        }),
+      );
+      const stalePending = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (stalePending._tag !== "overview") throw new Error("Expected the stale request");
+      const [stale] = stalePending.overview.pendingRequests;
+      if (stale === undefined) throw new Error("Expected a stale user review request");
+      const staleDecision = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-stale",
+          command: {
+            _tag: "decide-control-request",
+            requestId: stale.requestId,
+            decision: "accept",
+          },
+        }),
+      );
+      const afterStale = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (afterStale._tag !== "overview") throw new Error("Expected the request after a rejection");
+      expect({
+        outcome: staleDecision.outcome,
+        pending: afterStale.overview.pendingRequests.map((item) => item.requestId),
+      }).toEqual({
+        outcome: { _tag: "rejected", reason: "stale-revision" },
+        pending: [stale.requestId],
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 

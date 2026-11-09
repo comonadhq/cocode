@@ -3961,34 +3961,35 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-        yield* db
-          .update(Tables.relayScControlRequests)
-          .set({
-            state: command.decision === "accept" ? "accepted" : "rejected",
-            changedAt: write.revision,
-          })
-          .where(
-            and(
-              eq(Tables.relayScControlRequests.accountId, actor.accountId),
-              eq(Tables.relayScControlRequests.requestId, command.requestId),
-            ),
-          )
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SharedContextLedgerPersistenceError({
-                  operation: "resolve-control-request",
-                  cause,
-                }),
-            ),
-          );
+        const resolveRequest = (state: "pending" | "accepted" | "rejected") =>
+          db
+            .update(Tables.relayScControlRequests)
+            .set({ state, changedAt: write.revision })
+            .where(
+              and(
+                eq(Tables.relayScControlRequests.accountId, actor.accountId),
+                eq(Tables.relayScControlRequests.requestId, command.requestId),
+              ),
+            )
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "resolve-control-request",
+                    cause,
+                  }),
+              ),
+            );
+        yield* resolveRequest(command.decision === "accept" ? "accepted" : "rejected");
         yield* write.changed({ _tag: "control-request", requestId: command.requestId });
-        if (command.decision === "accept")
-          return yield* applyControl(actor, request.command, write);
-        return {
-          _tag: "applied",
-          refs: [{ _tag: "control-request", requestId: command.requestId }],
-        };
+        if (command.decision === "reject")
+          return {
+            _tag: "applied",
+            refs: [{ _tag: "control-request", requestId: command.requestId }],
+          };
+        const outcome = yield* applyControl(actor, request.command, write);
+        if (outcome._tag === "rejected") yield* resolveRequest("pending");
+        return outcome;
       }
       case "delete-scope":
         return yield* applyDeletion(write, command.scope, command.previewDigest);
