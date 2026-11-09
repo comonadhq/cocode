@@ -527,7 +527,8 @@
         "sc-relink-queue-target",
         "sc-noenv-stale-pause-queue",
         "sc-db-run-state-disable",
-        "sc-db-run-state-revoke"
+        "sc-db-run-state-revoke",
+        "sc-publication-candidate-bytes"
       ]
     },
     {

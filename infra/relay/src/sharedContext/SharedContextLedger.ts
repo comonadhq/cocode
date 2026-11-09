@@ -122,6 +122,7 @@ const encodeScControlEnvelope = Schema.encodeEffect(Sc.ControlEnvelope);
 const encodeScControlReceipt = Schema.encodeEffect(Sc.ControlReceipt);
 const encodeScDeletionScope = Schema.encodeEffect(Sc.DeletionScope);
 const encodeScImportGrant = Schema.encodeEffect(Sc.ImportGrant);
+const encodeScModelCandidates = Schema.encodeEffect(Schema.Array(Sc.ModelCandidate));
 const encodeScPublicationEnvelope = Schema.encodeEffect(Sc.PublicationEnvelope);
 const encodeScPublicationReceipt = Schema.encodeEffect(Sc.PublicationReceipt);
 const encodeScRecordAuthor = Schema.encodeEffect(Sc.RecordAuthor);
@@ -2687,8 +2688,14 @@ const make = Effect.gen(function* () {
     );
     if (fence.kind === "fenced")
       return rejected(fence.reason === "routine-disabled" ? "routine-disabled" : "stale-claim");
+    const candidates = yield* encodeScModelCandidates(batch.candidates).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "encode-run-candidates", cause }),
+      ),
+    );
     if (
-      new TextEncoder().encode(stableStringify(batch)).byteLength >
+      new TextEncoder().encode(stableStringify(candidates)).byteLength >
       Routine.DAY_DREAM_BOUNDS.maxOutputBytes
     )
       return rejected("integrity-mismatch");

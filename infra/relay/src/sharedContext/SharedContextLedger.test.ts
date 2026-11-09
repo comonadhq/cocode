@@ -19,6 +19,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
+import { stableStringify } from "@cocode/shared/relaySigning";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
 import { eq, sql } from "drizzle-orm";
 
@@ -952,6 +954,49 @@ it.effect.each([
       }
     }
   }).pipe(Effect.provide(testLayer)),
+);
+
+const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
+  const memory = (claim: string): Sc.ModelCandidate => ({
+    _tag: "memory",
+    scope: { _tag: "project", sharedProjectId: projectId },
+    claim,
+    certainty: "clear",
+    evidence: [evidence],
+    supersedes: null,
+  });
+  const overhead = new TextEncoder().encode(stableStringify([memory("")])).byteLength;
+  return memory("k".repeat(DAY_DREAM_BOUNDS.maxOutputBytes - overhead + extra));
+};
+
+it.effect.each([
+  { name: "at the limit", extra: 0, result: "published" },
+  { name: "one byte over", extra: 1, result: "integrity-mismatch" },
+] as const)(
+  "[control:sc-publication-candidate-bytes] limits the candidates of a run result, not its outcomes, $name",
+  ({ extra, result }) =>
+    Effect.gen(function* () {
+      const f = yield* setupClaimedRun(`candidate-bytes-${extra}`);
+      const input = { sourceUnitId: f.manifest.sourceUnitId };
+      const receipt = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: f.claim.run.runId,
+            claimEpoch: f.claim.claimEpoch,
+            candidates: [paddedMemory(f.projectId, input, extra)],
+            outcomes: [{ input, outcome: "processed" }],
+          },
+        }),
+      );
+      expect(
+        receipt.items.map((item) =>
+          item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+        ),
+      ).toEqual([result]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
