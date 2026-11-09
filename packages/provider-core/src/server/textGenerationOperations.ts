@@ -69,6 +69,7 @@ export interface Request<S extends Schema.Top> {
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly onExcessProperty?: "error" | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?: { readonly timeoutMs: number } | undefined;
 }
@@ -93,11 +94,13 @@ export const withoutInvestigation =
       : run(request);
 
 export const decodeJsonReply = <S extends Schema.Top>(
-  request: Pick<Request<S>, "operation" | "outputSchema">,
+  request: Pick<Request<S>, "operation" | "outputSchema" | "onExcessProperty">,
   provider: string,
   text: string,
 ) => {
-  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
+  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema), {
+    onExcessProperty: request.onExcessProperty,
+  });
   return decodeOutput(extractJsonObject(text)).pipe(
     Effect.mapError(
       (cause) =>
@@ -215,6 +218,7 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
         prompt: input.prompt,
         outputSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
+        onExcessProperty: "error",
       });
       return toSharedContextProposals(reply);
     });

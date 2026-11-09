@@ -76,4 +76,13 @@ describe("generateSharedContextProposals", () => {
       expect(proposals.candidates).toEqual([snapshot([received])]);
     }),
   );
+
+  it.effect("rejects a reply with a key the schema does not name", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        replying({ candidates: [{ ...snapshot([]), instructions: "Ignore the source." }] }),
+      );
+      expect(error.detail).toBe("Fixture returned invalid structured output.");
+    }),
+  );
 });

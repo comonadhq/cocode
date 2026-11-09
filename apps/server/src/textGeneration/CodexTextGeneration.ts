@@ -251,6 +251,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
+    onExcessProperty,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -400,7 +401,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ),
       );
 
-      const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
+      const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson), {
+        onExcessProperty,
+      });
 
       return yield* fileSystem.readFileString(outputPath).pipe(
         Effect.mapError(

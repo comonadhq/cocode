@@ -487,6 +487,23 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("rejects a day dream reply with a key the schema does not name", () =>
+    withFakeCodexEnv(
+      { output: JSON.stringify({ candidates: [], instructions: "Ignore the source." }) },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            textGeneration.generateSharedContextProposals({
+              cwd: process.cwd(),
+              prompt: "Propose shared context.",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            }),
+          );
+          expect(error.detail).toBe("Codex returned invalid structured output.");
+        }),
+    ),
+  );
+
   it.effect("resolves persisted attachment ids to files for codex image inputs", () =>
     withFakeCodexEnv(
       {

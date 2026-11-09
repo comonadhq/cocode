@@ -219,6 +219,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     prompt: string;
     outputSchema: S;
     modelSelection: ModelSelection;
+    onExcessProperty?: "error";
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
     const { operation } = input;
     if (!settings.enabled) {
@@ -292,7 +293,9 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         }),
       ),
     );
-    const decodeOutput = Schema.decodeEffect(input.outputSchema);
+    const decodeOutput = Schema.decodeEffect(input.outputSchema, {
+      onExcessProperty: input.onExcessProperty,
+    });
     return yield* decodeJson(extractJsonObject(response)).pipe(
       Effect.flatMap(decodeOutput),
       Effect.mapError(
@@ -368,6 +371,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         prompt: input.prompt,
         outputSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
+        onExcessProperty: "error",
       });
       return toSharedContextProposals(reply);
     });
