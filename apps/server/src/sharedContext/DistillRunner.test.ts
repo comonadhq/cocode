@@ -1,4 +1,9 @@
-import { ProviderInstanceId, ServerProvider, TextGenerationError } from "@cocode/contracts";
+import {
+  ProviderInstanceId,
+  ServerProvider,
+  type ServerSettings as ServerSettingsValue,
+  TextGenerationError,
+} from "@cocode/contracts";
 import { RecordRef, SharedRecord, WorkScope } from "@cocode/contracts/sharedContext";
 import { SourceUnitManifest } from "@cocode/contracts/sharedContext";
 import type { SharedContextProposalsInput } from "@cocode/provider-core/server/textGeneration";
@@ -6,6 +11,7 @@ import { SharedContextProposalsOutput } from "@cocode/provider-core/server/textG
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import { stableStringify } from "@cocode/shared/relaySigning";
+import type { DeepPartial } from "@cocode/shared/Struct";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -33,6 +39,7 @@ const decodeWorkScope = Schema.decodeSync(WorkScope);
 const decodeProvider = Schema.decodeSync(ServerProvider);
 const decodeReply = Schema.decodeUnknownEffect(SharedContextProposalsOutput);
 const copiedRecord = Schema.decodeSync(RecordRef)({ recordId: "memory-old", revision: 1 });
+const apiGenerator = ProviderInstanceId.make("router");
 const textGenerationModel = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5",
@@ -147,6 +154,9 @@ const registry = (snapshots: ReadonlyArray<ServerProvider>) =>
 const runnerLayer = (
   reply: (request: SharedContextProposalsInput) => Effect.Effect<unknown, TextGenerationError>,
   snapshots: ReadonlyArray<ServerProvider> = [provider()],
+  settings: DeepPartial<ServerSettingsValue> = {
+    textGenerationModelSelection: textGenerationModel,
+  },
 ) =>
   DistillRunner.layer.pipe(
     Layer.provide(
@@ -168,8 +178,19 @@ const runnerLayer = (
       }),
     ),
     Layer.provide(registry(snapshots)),
-    Layer.provide(Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined })),
-    Layer.provide(ServerSettings.layerTest({ textGenerationModelSelection: textGenerationModel })),
+    Layer.provide(
+      Layer.mock(TextGenerators.TextGenerators)({
+        runner: (id) =>
+          Effect.succeed(
+            id === apiGenerator ? () => Effect.die("Status cannot generate") : undefined,
+          ),
+        listModels: ({ id }) =>
+          Effect.succeed({
+            models: id === apiGenerator ? [{ id: "some/model", name: "Some Model" }] : [],
+          }),
+      }),
+    ),
+    Layer.provide(ServerSettings.layerTest(settings)),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
@@ -664,10 +685,51 @@ describe("DistillRunner", () => {
       snapshots: [provider({ status: "error", auth: { status: "unauthenticated" } })],
       expected: { _tag: "unavailable", reason: "not-ready", provider: "Codex" },
     },
-  ] as const)("[control:sc-daydream-model-shown] status $name", ({ snapshots, expected }) =>
+    {
+      name: "names the Codex model that replaces a slug this account does not offer",
+      snapshots: [
+        provider({
+          models: [
+            { slug: "gpt-5-mini", name: "GPT-5 mini", isCustom: false, capabilities: null },
+            { slug: "gpt-5", name: "GPT-5", isCustom: false, isDefault: true, capabilities: null },
+          ],
+        }),
+      ],
+      settings: { textGenerationModelSelection: { ...textGenerationModel, model: "gpt-6-luna" } },
+      expected: { _tag: "ready", provider: "Codex", model: "GPT-5", replaces: "gpt-6-luna" },
+    },
+    {
+      name: "keeps a configured Codex custom model that the account list leaves out",
+      snapshots: [provider()],
+      settings: {
+        textGenerationModelSelection: { ...textGenerationModel, model: "team-model" },
+        providerInstances: { codex: { driver: "codex", config: { customModels: ["team-model"] } } },
+      },
+      expected: { _tag: "ready", provider: "Codex", model: "team-model", replaces: null },
+    },
+    {
+      name: "names an API text generator and its model",
+      snapshots: [],
+      settings: {
+        textGenerators: {
+          router: { kind: "openaiCompatible", baseUrl: "https://api.test/v1", label: "Router" },
+        },
+        textGenerationModelSelection: { instanceId: apiGenerator, model: "some/model" },
+      },
+      expected: { _tag: "ready", provider: "Router", model: "Some Model", replaces: null },
+    },
+  ] as const)("[control:sc-daydream-model-shown] status $name", (row) =>
     Effect.gen(function* () {
       const runner = yield* DistillRunner.DistillRunner;
-      expect(yield* runner.status).toEqual(expected);
-    }).pipe(Effect.provide(runnerLayer(() => Effect.die("Status cannot generate"), snapshots))),
+      expect(yield* runner.status).toEqual(row.expected);
+    }).pipe(
+      Effect.provide(
+        runnerLayer(
+          () => Effect.die("Status cannot generate"),
+          row.snapshots,
+          "settings" in row ? row.settings : undefined,
+        ),
+      ),
+    ),
   );
 });

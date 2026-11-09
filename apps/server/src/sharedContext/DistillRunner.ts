@@ -1,8 +1,11 @@
 import {
+  type ModelSelection,
   PROVIDER_DISPLAY_NAMES,
+  type ServerProvider,
   type ServerSettings as ServerSettingsValue,
   textGeneratorForSelection,
 } from "@cocode/contracts";
+import { readCustomModelEntries } from "@cocode/shared/model";
 import {
   ContentDigest,
   ModelCandidate,
@@ -23,11 +26,14 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { resolveCodexTextGenerationModel } from "../textGeneration/CodexTextGeneration.ts";
+import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import { generatorLabel } from "../textGeneration/TextGenerators.ts";
 
 export interface DistillInput {
@@ -312,30 +318,47 @@ const completeBundle = (entries: readonly [IndexedInput, ...IndexedInput[]]) => 
   );
 };
 
-const readiness = (
-  target: TextGeneration.TextGenerationTarget,
+const decodeCustomModels = Schema.decodeUnknownOption(
+  Schema.Struct({ customModels: Schema.optionalKey(Schema.Unknown) }),
+);
+
+const runningModel = (
+  snapshot: ServerProvider,
+  settings: ServerSettingsValue,
+  requested: string,
+) => {
+  if (snapshot.driver !== "codex") return { model: requested, replaces: null };
+  const config = decodeCustomModels(settings.providerInstances[snapshot.instanceId]?.config);
+  const picked = resolveCodexTextGenerationModel(
+    snapshot.models,
+    readCustomModelEntries(Option.isSome(config) ? config.value.customModels : undefined).map(
+      (entry) => entry.slug,
+    ),
+    requested,
+  );
+  return {
+    model: picked.model,
+    replaces: picked.match === "family" || picked.match === "fallback" ? requested : null,
+  };
+};
+
+const providerReadiness = (
+  snapshot: ServerProvider | undefined,
   settings: ServerSettingsValue,
   nowMs: number,
+  requested: string,
 ): DayDreamReadiness => {
-  const model = target.selection.model;
-  if (target.kind === "text-generator") {
-    const config = textGeneratorForSelection(settings, target.selection.instanceId);
-    const provider = config === undefined ? null : generatorLabel(config);
-    return config?.enabled === true && provider !== null
-      ? { _tag: "ready", provider, model, replaces: null }
-      : { _tag: "unavailable", reason: "off", provider };
-  }
-  const snapshot = target.provider;
   if (snapshot === undefined) return { _tag: "unavailable", reason: "not-ready", provider: null };
   const provider =
     snapshot.displayName ?? PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? snapshot.driver;
-  if (!TextGeneration.isReadyForTextGeneration(snapshot, settings, nowMs, model))
+  if (!TextGeneration.isReadyForTextGeneration(snapshot, settings, nowMs, requested))
     return { _tag: "unavailable", reason: "not-ready", provider };
+  const { model, replaces } = runningModel(snapshot, settings, requested);
   return {
     _tag: "ready",
     provider,
     model: snapshot.models.find((candidate) => candidate.slug === model)?.name ?? model,
-    replaces: null,
+    replaces,
   };
 };
 
@@ -343,6 +366,7 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const resolveTarget = yield* TextGeneration.makeTargetResolver;
+  const textGenerators = yield* TextGenerators.TextGenerators;
   const fileSystem = yield* FileSystem.FileSystem;
   const digests = yield* Digest.Digest;
   const lock = yield* Semaphore.make(1);
@@ -360,6 +384,29 @@ const make = Effect.gen(function* () {
     Effect.scoped,
     Effect.mapError(() => failure("generation-failed")),
   );
+  const textGeneratorReadiness = Effect.fn("DistillRunner.textGeneratorReadiness")(function* (
+    selection: ModelSelection,
+    settings: ServerSettingsValue,
+  ) {
+    const config = textGeneratorForSelection(settings, selection.instanceId);
+    if (config === undefined || !config.enabled)
+      return {
+        _tag: "unavailable",
+        reason: "off",
+        provider: config === undefined ? null : generatorLabel(config),
+      } satisfies DayDreamReadiness;
+    const listed = yield* textGenerators
+      .listModels({ id: selection.instanceId })
+      .pipe(Effect.orElseSucceed(() => ({ models: [] })));
+    return {
+      _tag: "ready",
+      provider: generatorLabel(config),
+      model:
+        listed.models.find((candidate) => candidate.id === selection.model)?.name ??
+        selection.model,
+      replaces: null,
+    } satisfies DayDreamReadiness;
+  });
   return DistillRunner.of({
     status: Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings;
@@ -367,7 +414,14 @@ const make = Effect.gen(function* () {
         "generateSharedContextProposals",
         settings.textGenerationModelSelection,
       );
-      return readiness(target, settings, DateTime.toEpochMillis(yield* DateTime.now));
+      return target.kind === "text-generator"
+        ? yield* textGeneratorReadiness(target.selection, settings)
+        : providerReadiness(
+            target.provider,
+            settings,
+            DateTime.toEpochMillis(yield* DateTime.now),
+            target.selection.model,
+          );
     }).pipe(
       Effect.catchTags({
         ServerSettingsError: () =>
