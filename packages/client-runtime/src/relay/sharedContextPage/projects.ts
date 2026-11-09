@@ -134,14 +134,25 @@ export function buildProjects(
               item.body.workScope.workScopeId === selected,
           );
     const offline = reach(context.environments, link.environmentId) === "offline";
+    const relink =
+      overview.environments.find((binding) => binding.environmentId === link.environmentId)
+        ?.state === "relink-required";
+    const paused = overview.controls.capturePaused;
     return {
       ...common,
       state: "active",
-      status: link.captureEnabled
-        ? { label: "Capture on", tone: "success" }
-        : { label: "Capture off", tone: "neutral" },
-      detail:
-        offline && link.captureEnabled ? `Capture waits for ${environment} to reconnect.` : null,
+      status: !link.captureEnabled
+        ? { label: "Capture off", tone: "neutral" }
+        : paused
+          ? { label: "Paused for the whole account", tone: "warning" }
+          : relink
+            ? { label: "Stopped · environment needs relink", tone: "warning" }
+            : { label: "Capture on", tone: "success" },
+      detail: relink
+        ? `${environment} must be linked again before this checkout shares new work.`
+        : offline && link.captureEnabled
+          ? `Capture waits for ${environment} to reconnect.`
+          : null,
       capture: {
         checked: link.captureEnabled,
         name: `Capture for ${place}`,
@@ -156,7 +167,9 @@ export function buildProjects(
             },
             enabled: !link.captureEnabled,
           },
-          link.captureEnabled ? undefined : `Turn on capture for ${place}? ${CAPTURE_UPLOADS}`,
+          link.captureEnabled
+            ? undefined
+            : `Turn on capture for ${place}? ${paused ? "Capture is paused for the whole account, so it starts only after you resume it. " : ""}${CAPTURE_UPLOADS}`,
         ),
       },
       workScope: {

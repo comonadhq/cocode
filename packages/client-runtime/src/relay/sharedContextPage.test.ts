@@ -269,11 +269,31 @@ describe("shared context page model", () => {
       ).summary.capture.status.label,
     ).toBe("On");
     expect(page.projects.rows[0]?.links.map((row) => row.status.label)).toEqual([
-      "Capture on",
+      "Paused for the whole account",
       "Capture off",
       "Replaced by a newer link",
       "Unlinked",
     ]);
+    const resume = page.projects.rows[0]?.links[1];
+    expect(resume?.state === "active" ? resume.capture.intent : null).toMatchObject({
+      confirmation:
+        "Turn on capture for Linked checkout on MacBook Pro? Capture is paused for the whole account, so it starts only after you resume it. Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.",
+    });
+    const relink = Page.buildPage(
+      account({
+        environments: [
+          { environmentId: "env-a", state: "relink-required", lastSyncedRevision: 42 },
+        ],
+        links: [link("checkout-a", "active", true)],
+      }),
+      context(),
+      "memories",
+      firstPages,
+    ).projects.rows[0]?.links[0];
+    expect(relink).toMatchObject({
+      status: { label: "Stopped · environment needs relink", tone: "warning" },
+      detail: "MacBook Pro must be linked again before this checkout shares new work.",
+    });
     expect(page.history.deletions.map((row) => row.status.label)).toEqual([
       "Deletion accepted",
       "Deleted",
