@@ -492,8 +492,16 @@ function accountPreview(
         ? item.body.statement
         : item?.body._tag === "plan-proposal" || item?.body._tag === "accepted-plan"
           ? item.body.items.map((row) => row.text).join("\n")
-          : "Related shared record";
+          : item?.body._tag === "working-snapshot"
+            ? `Work snapshot · ${project(item.body.workScope.sharedProjectId)}`
+            : item?.body._tag === "progress"
+              ? `Progress · ${project(item.body.sharedProjectId)}`
+              : item?.body._tag === "review-item"
+                ? `Suggestion: ${item.body.candidate}`
+                : "Related shared record";
   };
+  const count = (value: number, one: string, many: string) =>
+    `${value} ${value === 1 ? one : many}`;
   switch (result._tag) {
     case "forget-preview": {
       const memory = find(result.preview.record)?.body;
@@ -505,10 +513,10 @@ function accountPreview(
             ? [`Applies to: ${recordScopeName(memory.scope, project)}`]
             : []),
           "",
-          `${result.preview.units.length} supporting source units will be excluded from automatic use.`,
+          `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
           ...result.preview.collateral.map(
             (item) =>
-              `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "keeps other support" : "will remain without evidence"}`,
+              `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "Kept, has other evidence" : "Stays, with no evidence left"}`,
           ),
         ].join("\n"),
         confirm: control(
@@ -525,13 +533,26 @@ function accountPreview(
     }
     case "deletion-preview": {
       const scope = result.preview.scope;
-      const removed =
-        scope._tag === "shared-project"
-          ? `\nThe shared project ${project(scope.sharedProjectId)} is removed. Its linked checkouts are unlinked, and their capture stops.`
-          : "";
+      const units = result.preview.unitCount;
+      const target = scope._tag === "record" ? scope.recordId : null;
       return {
-        title: "Delete this shared history?",
-        text: `${result.preview.unitCount} source units will be removed.${removed}\n${result.preview.derived.map((item) => `${recordName(item.record)}: ${item.outcome === "invalidated" ? "will be invalidated" : "keeps other support"}`).join("\n")}\n\nThis does not delete local provider history.`,
+        title: target === null ? "Delete this shared history?" : "Delete this record?",
+        text: [
+          target === null
+            ? `${count(units, "captured item", "captured items")} will be removed.`
+            : `Deletes this record${units === 0 ? "" : ` and ${count(units, "captured copy", "captured copies")} that agents received`}.`,
+          ...(scope._tag === "shared-project"
+            ? [
+                `The shared project ${project(scope.sharedProjectId)} is removed. Its linked checkouts are unlinked, and their capture stops.`,
+              ]
+            : []),
+          ...result.preview.derived.map(
+            (item) =>
+              `${recordName(item.record)}: ${item.record.recordId === target ? "Deleted" : item.outcome === "invalidated" ? "Deleted, no evidence left" : "Kept, has other evidence"}`,
+          ),
+          "",
+          "This does not delete local provider history.",
+        ].join("\n"),
         confirm: control(
           "Delete shared history",
           {

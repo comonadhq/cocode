@@ -82,7 +82,7 @@ A request to delete, forget, decide a plan, or resolve a suggestion needs a fres
 The page shows when it last checked your account. Refresh it to see changes made on another device.
 
 To bring in older memories, plans, or projects, approve a provider folder under **Imports** and review an import preview.
-Select the exact artifacts and ranges before you approve the import.
+Select the exact files and entry ranges before you approve the import.
 Imports preserve the reviewed file version if the live file changes.
 Imported memories and plans stay suggestions until you review them.
 

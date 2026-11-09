@@ -346,7 +346,10 @@ export function enqueueOutcome(result: SharedContextEnqueueImportResult): {
 } {
   switch (result.kind) {
     case "queued":
-      return { queued: true, message: `${result.units} source units queued for upload.` };
+      return {
+        queued: true,
+        message: `${result.units} ${result.units === 1 ? "item" : "items"} queued for upload.`,
+      };
     case "new-preview-required":
       return {
         queued: false,

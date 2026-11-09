@@ -99,7 +99,7 @@ describe("shared context account controls", () => {
     });
     expect(Panel.previewResult(result, pending, review.request)).toEqual({
       title: "Delete this shared history?",
-      text: "Requested: Delete shared history: Account archive.\n\n3 source units will be removed.\n\n\nThis does not delete local provider history.",
+      text: "Requested: Delete shared history: Account archive.\n\n3 captured items will be removed.\n\nThis does not delete local provider history.",
       confirm: {
         kind: "control",
         label: "Approve: Delete shared history: Account archive",
@@ -122,6 +122,96 @@ describe("shared context account controls", () => {
       command: { _tag: "delete-scope", previewDigest: "b".repeat(64) },
     });
   });
+  it("counts what a delete or forget removes in plain words with plurals", () => {
+    const routine = { _tag: "routine", runId: "run-a", claimEpoch: 1 } as const;
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const snapshot = decodeRecord({
+      recordId: "snapshot-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "working-snapshot",
+        workScope: {
+          sharedProjectId: "project-a",
+          workScopeId: "work-a",
+          environmentId: "env-a",
+          threadId: null,
+          label: "Fix relay pool",
+          branch: null,
+        },
+        summary: "Pool size raised.",
+        covers: [],
+        gaps: [],
+        acceptedPlan: null,
+      },
+    });
+    const loaded = {
+      ...data,
+      overview: decodeOverview({
+        ...Schema.encodeSync(AccountOverview)(overview),
+        sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      }),
+      records: [memory, snapshot],
+    };
+    const deletion = decodeResult({
+      _tag: "deletion-preview",
+      preview: {
+        scope: { _tag: "record", recordId: "memory-a" },
+        unitCount: 1,
+        derived: [
+          { record: { recordId: "memory-a", revision: 1 }, outcome: "invalidated" },
+          { record: { recordId: "snapshot-a", revision: 1 }, outcome: "invalidated" },
+          { record: { recordId: "unknown-a", revision: 1 }, outcome: "keeps-other-support" },
+        ],
+        digest: "a".repeat(64),
+      },
+    });
+    expect(Panel.previewResult(deletion, loaded)).toMatchObject({
+      title: "Delete this record?",
+      text: [
+        "Deletes this record and 1 captured copy that agents received.",
+        "Use pnpm.: Deleted",
+        "Work snapshot · CoCode: Deleted, no evidence left",
+        "Related shared record: Kept, has other evidence",
+        "",
+        "This does not delete local provider history.",
+      ].join("\n"),
+    });
+    const forget = decodeResult({
+      _tag: "forget-preview",
+      preview: {
+        record: { recordId: "memory-a", revision: 1 },
+        units: [{ sourceUnitId: "unit-a" }],
+        collateral: [
+          { record: { recordId: "snapshot-a", revision: 1 }, outcome: "remains-without-evidence" },
+        ],
+        digest: "a".repeat(64),
+      },
+    });
+    expect(Panel.previewResult(forget, loaded).text).toBe(
+      [
+        "Use pnpm.",
+        "Applies to: Personal",
+        "",
+        "This memory and 1 evidence item stop being used in briefs and day dream.",
+        "Work snapshot · CoCode: Stays, with no evidence left",
+      ].join("\n"),
+    );
+  });
+
   it("states in the deletion preview of a shared project that the project goes and its checkouts unlink", () => {
     const named = {
       ...data,
@@ -140,7 +230,7 @@ describe("shared context account controls", () => {
       },
     });
     expect(Panel.previewResult(preview, named).text).toBe(
-      "2 source units will be removed.\nThe shared project CoCode is removed. Its linked checkouts are unlinked, and their capture stops.\n\n\nThis does not delete local provider history.",
+      "2 captured items will be removed.\nThe shared project CoCode is removed. Its linked checkouts are unlinked, and their capture stops.\n\nThis does not delete local provider history.",
     );
   });
   it("[control:sc-workscope-client-selection] offers bounded project choices for a checkout and preserves the selected link generation", () => {

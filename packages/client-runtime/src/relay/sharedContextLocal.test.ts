@@ -217,7 +217,7 @@ describe("immutable import review", () => {
         return AsyncResult.success({ kind: "queued", units: 1 });
       },
     });
-    expect(queued).toEqual({ queued: true, message: "1 source units queued for upload." });
+    expect(queued).toEqual({ queued: true, message: "1 item queued for upload." });
     expect(calls).toEqual([
       selection.success,
       {

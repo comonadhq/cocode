@@ -86,7 +86,7 @@ export const LABELS = {
       `Review is unavailable. ${UNAVAILABLE_REASONS[reason]}`,
     readFailed: "Reviewed content could not be loaded. Try again.",
     volume: (preview: ImportPreview) =>
-      `${preview.volume.contentFilesRead} files read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
+      `${plural(preview.volume.contentFilesRead, "file", "files")} read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
     omitted: (preview: ImportPreview) =>
       `${preview.omittedEntries} preview entries and ${preview.omittedOutcomes} outcomes could not fit. Use a smaller folder for a fuller review.`,
     skipped: (path: string, kind: SkippedOutcome) => `${path}: ${SKIPPED_OUTCOMES[kind]}`,
@@ -94,10 +94,10 @@ export const LABELS = {
     nextOutcomes: "Next outcomes",
     select: (path: string) => `Select ${path}`,
     entry: (entry: SharedContextPreviewEntry) =>
-      `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${entry.masking.length} masked ranges`,
+      `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${plural(entry.masking.length, "masked range", "masked ranges")}`,
     readText: "Read reviewed text",
-    firstItem: "First source item",
-    lastItem: "Last source item",
+    firstItem: "First entry number",
+    lastItem: "Last entry number",
     previousRanges: "Previous ranges",
     nextRanges: "Next ranges",
     previousFiles: "Previous files",

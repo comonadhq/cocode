@@ -186,7 +186,7 @@ describe("shared context flow", () => {
         _tag: "deletion-preview",
         preview: { scope: recordScope, unitCount: 2, derived: [], digest: "b".repeat(64) },
       },
-      title: "Delete this shared history?",
+      title: "Delete this record?",
       confirm: { _tag: "delete-scope", scope: recordScope, previewDigest: "b".repeat(64) },
     },
   ] as const)(
@@ -280,7 +280,7 @@ describe("shared context flow", () => {
     expect(flow.getSnapshot().step).toEqual({
       kind: "review",
       title: "Forget this memory?",
-      text: "Requested: Forget a memory.\n\nBuild the relay HTTP app once per isolate.\nApplies to: CoCode\n\n2 supporting source units will be excluded from automatic use.",
+      text: "Requested: Forget a memory.\n\nBuild the relay HTTP app once per isolate.\nApplies to: CoCode\n\nThis memory and 2 evidence items stop being used in briefs and day dream.",
       confirm: {
         kind: "control",
         label: "Approve: Forget a memory",
@@ -541,7 +541,7 @@ describe("shared context flow", () => {
       await refreshed;
       expect(flow.getSnapshot().step).toMatchObject({
         kind: "review",
-        title: "Delete this shared history?",
+        title: "Delete this record?",
       });
 
       const switched = flow.run(remove, data);

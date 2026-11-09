@@ -442,7 +442,7 @@ function deletionScope(scope: DeletionScope, names: Names): string {
     case "thread-history":
       return `Thread history of ${names.destination({ _tag: "thread", environmentId: scope.environmentId, threadId: scope.threadId })}`;
     case "source-units":
-      return plural(scope.sourceUnitIds.length, "source unit", "source units");
+      return plural(scope.sourceUnitIds.length, "captured item", "captured items");
     default: {
       const unhandled: never = scope;
       return unhandled;
