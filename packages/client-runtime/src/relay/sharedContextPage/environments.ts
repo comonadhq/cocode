@@ -597,7 +597,7 @@ export function buildEnvironments(
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<EnvironmentBindingView["state"], Status>;
   const connection = {
-    offline: { label: "Offline", tone: "neutral" },
+    "not-connected": { label: "Not connected from this device", tone: "neutral" },
     "no-settings-access": { label: "Connected without settings access", tone: "warning" },
     "settings-access": { label: "Connected", tone: "success" },
   } satisfies Record<Reach, Status>;

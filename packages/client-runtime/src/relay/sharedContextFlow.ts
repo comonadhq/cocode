@@ -292,7 +292,10 @@ export function folderPicker(
   if (environment === undefined)
     return { kind: "typed", reason: "Choose an environment to browse its folders." };
   if (!environment.connected)
-    return { kind: "typed", reason: `${environment.name} is offline. Type the folder path.` };
+    return {
+      kind: "typed",
+      reason: `${environment.name} is not connected from this device. Type the folder path.`,
+    };
   if (!environment.canReadFiles)
     return {
       kind: "typed",

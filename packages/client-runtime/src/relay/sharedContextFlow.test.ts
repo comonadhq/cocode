@@ -568,7 +568,7 @@ describe("shared context flow", () => {
         environmentId: envB,
         reason: "Connect to ENV-B with settings access to use this.",
       },
-      { environmentId: envC, reason: "ENV-C is offline." },
+      { environmentId: envC, reason: "Connect to ENV-C from this device to use this." },
       { environmentId: envD, reason: "No project on ENV-D." },
     ]);
     expect(flow.getSnapshot().checks).toEqual({
@@ -650,7 +650,10 @@ describe("shared context flow", () => {
     {
       name: "an offline environment",
       chosen: "env-c",
-      picker: { kind: "typed", reason: "ENV-C is offline. Type the folder path." },
+      picker: {
+        kind: "typed",
+        reason: "ENV-C is not connected from this device. Type the folder path.",
+      },
     },
     {
       name: "an environment without file access",

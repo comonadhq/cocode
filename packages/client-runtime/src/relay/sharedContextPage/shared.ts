@@ -22,7 +22,7 @@ import {
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type { PageContext, Paging, RowAction, SectionKey } from "./model.ts";
 
-export type Reach = "offline" | "no-settings-access" | "settings-access";
+export type Reach = "not-connected" | "no-settings-access" | "settings-access";
 
 const SHARED_CONTEXT = "Shared context";
 
@@ -138,7 +138,7 @@ export const environmentLabel = (
 
 export function reach(environments: ReadonlyArray<EnvironmentAccess>, id: EnvironmentId): Reach {
   const environment = environments.find((item) => item.environmentId === id);
-  if (environment === undefined || !environment.connected) return "offline";
+  if (environment === undefined || !environment.connected) return "not-connected";
   return environment.canWriteSettings ? "settings-access" : "no-settings-access";
 }
 
@@ -146,8 +146,8 @@ export function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id
   const name = environmentLabel(environments, id);
   const access = reach(environments, id);
   switch (access) {
-    case "offline":
-      return `${name} is offline.`;
+    case "not-connected":
+      return `Connect to ${name} from this device to use this.`;
     case "no-settings-access":
       return `Connect to ${name} with settings access to use this.`;
     case "settings-access":

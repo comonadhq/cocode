@@ -95,7 +95,7 @@ export function buildPage(
 ): Page {
   const projects = knownProjects(context);
   const names = namesFor(data, context, projects);
-  const projectSection = buildProjects(data, context, projects, names);
+  const projectSection = buildProjects(data, projects, names);
   const environments = buildEnvironments(data, context, projects, names);
   return {
     summary: buildSummary(data, projectSection),

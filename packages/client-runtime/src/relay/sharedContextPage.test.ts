@@ -378,17 +378,20 @@ describe("shared context page model", () => {
   it.each([
     {
       access: "offline",
-      blocked: "MacBook Pro is offline.",
+      blocked: "Connect to MacBook Pro from this device to use this.",
+      connection: { label: "Not connected from this device", tone: "neutral" },
       targets: [],
     },
     {
       access: "no-settings-access",
       blocked: "Connect to MacBook Pro with settings access to use this.",
+      connection: { label: "Connected without settings access", tone: "warning" },
       targets: [],
     },
     {
       access: "settings-access",
       blocked: null,
+      connection: { label: "Connected", tone: "success" },
       targets: [
         {
           environmentId: macbook,
@@ -400,7 +403,7 @@ describe("shared context page model", () => {
     },
   ] as const)(
     "[control:sc-offline-environment-gates] SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
-    ({ access, blocked, targets }) => {
+    ({ access, blocked, connection, targets }) => {
       const data = account({
         controls: { ...baseOverview.controls, providerRoots: [activeRoot] },
         links: [link("checkout-a", "active")],
@@ -426,6 +429,11 @@ describe("shared context page model", () => {
       expect(page.dayDream.checkModels.skipped).toEqual(
         blocked === null ? [] : [{ environmentId: macbook, reason: blocked }],
       );
+      expect(page.environments.rows[0]?.connection).toEqual(connection);
+      expect(page.projects.rows[0]?.links[0]).toMatchObject({
+        status: { label: "Capture on" },
+        detail: null,
+      });
     },
   );
 
@@ -628,7 +636,7 @@ describe("shared context page model", () => {
         "memories",
         firstPages,
       ).attention.requests[0]?.review?.blocked,
-    ).toBe("MacBook Pro is offline.");
+    ).toBe("Connect to MacBook Pro from this device to use this.");
     const revoked = account({
       controls: {
         ...baseOverview.controls,
@@ -728,7 +736,10 @@ describe("shared context page model", () => {
       ],
       skipped: [
         { environmentId: meulyn, reason: "No project on meulyn." },
-        { environmentId: studio, reason: "Studio is offline." },
+        {
+          environmentId: studio,
+          reason: "Connect to Studio from this device to use this.",
+        },
         {
           environmentId: laptop,
           reason: "Connect to Laptop with settings access to use this.",
@@ -1256,7 +1267,9 @@ describe("shared context page model", () => {
         },
       },
     ]);
-    expect(rows("offline")[0]?.retry?.blocked).toBe("MacBook Pro is offline.");
+    expect(rows("offline")[0]?.retry?.blocked).toBe(
+      "Connect to MacBook Pro from this device to use this.",
+    );
   });
 
   it("explains uploads that CoCode Connect did not share and leaves out the user's own changes", () => {
@@ -1695,7 +1708,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("SCP-OFFLINE-1 names offline environments when the destination chooser has nothing to list", () => {
+  it("SCP-OFFLINE-1 names environments that are not connected when the destination chooser has nothing to list", () => {
     const input = { candidates: [], links: [], exposures: [], query: "", cap: 50 };
     expect(
       [
@@ -1704,8 +1717,8 @@ describe("shared context page model", () => {
         [],
       ].map((environments) => Page.chooseDestinations({ ...input, environments }).empty),
     ).toEqual([
-      "No threads or scheduled tasks yet. meulyn is offline.",
-      "No environment is connected. MacBook Pro is offline. meulyn is offline.",
+      "No threads or scheduled tasks yet. Not connected from this device: meulyn.",
+      "Connect to an environment from this device to list its threads and scheduled tasks. Not connected from this device: MacBook Pro, meulyn.",
       "Link an environment to your account first.",
     ]);
   });

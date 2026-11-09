@@ -31,7 +31,6 @@ import {
   formAction,
   named,
   plural,
-  reach,
   type Names,
 } from "./shared.ts";
 import { memoryForm } from "./records.ts";
@@ -54,7 +53,6 @@ export function unlinkAction(link: ProjectLink, place: string): RowAction {
 
 export function buildProjects(
   data: SharedContextAccountData,
-  context: PageContext,
   projects: PanelContext["projects"],
   names: Names,
 ): Projects {
@@ -133,7 +131,6 @@ export function buildProjects(
               item.body.workScope.sharedProjectId === link.sharedProjectId &&
               item.body.workScope.workScopeId === selected,
           );
-    const offline = reach(context.environments, link.environmentId) === "offline";
     const relink =
       overview.environments.find((binding) => binding.environmentId === link.environmentId)
         ?.state === "relink-required";
@@ -150,9 +147,7 @@ export function buildProjects(
             : { label: "Capture on", tone: "success" },
       detail: relink
         ? `${environment} must be linked again before this checkout shares new work.`
-        : offline && link.captureEnabled
-          ? `Capture waits for ${environment} to reconnect.`
-          : null,
+        : null,
       capture: {
         checked: link.captureEnabled,
         name: `Capture for ${place}`,
@@ -342,14 +337,14 @@ export function buildDestinations(
 
 function nothingToChoose(environments: ReadonlyArray<EnvironmentAccess>): string {
   if (environments.length === 0) return "Link an environment to your account first.";
-  const offline = environments
+  const away = environments
     .filter((environment) => !environment.connected)
-    .map((environment) => `${environment.name} is offline.`);
+    .map((environment) => environment.name);
   const lead =
-    offline.length === environments.length
-      ? "No environment is connected."
+    away.length === environments.length
+      ? "Connect to an environment from this device to list its threads and scheduled tasks."
       : "No threads or scheduled tasks yet.";
-  return [lead, ...offline].join(" ");
+  return away.length === 0 ? lead : `${lead} Not connected from this device: ${away.join(", ")}.`;
 }
 
 export function chooseDestinations(input: {

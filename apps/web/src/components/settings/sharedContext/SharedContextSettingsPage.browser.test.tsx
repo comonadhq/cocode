@@ -635,7 +635,7 @@ it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch whi
   await expect.element(taskSharing()).toBeDisabled();
 });
 
-it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is offline", async () => {
+it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is not connected", async () => {
   setup({
     overview: {
       controls: { ...controls, providerRoots: [claudeHome] },
@@ -672,6 +672,12 @@ it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import re
     )
     .toBeDisabled();
   await expect
-    .element(page.elementLocator(attention).getByText("MacBook Pro is offline.", { exact: true }))
+    .element(
+      page
+        .elementLocator(attention)
+        .getByText("Connect to MacBook Pro from this device to use this.", {
+          exact: true,
+        }),
+    )
     .toBeVisible();
 });
