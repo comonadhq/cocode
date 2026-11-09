@@ -4,8 +4,9 @@ import {
   type ManagedRelaySession,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
+import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
@@ -195,6 +196,25 @@ function FlowForm(props: {
               />
             ))}
           </SettingsSection>
+        ) : field.kind === "time" ? (
+          <View key={field.name} className="gap-2">
+            <AppText textRole="footnote" className="px-2 font-cocode-medium text-foreground-muted">
+              {field.label}
+            </AppText>
+            <DateTimePicker
+              value={wallClock(values[field.name] ?? field.value)}
+              mode="time"
+              display={Platform.OS === "ios" ? "spinner" : "default"}
+              presentation="inline"
+              disabled={props.pending}
+              onValueChange={(_, selected) =>
+                change(
+                  field.name,
+                  `${String(selected.getHours()).padStart(2, "0")}:${String(selected.getMinutes()).padStart(2, "0")}`,
+                )
+              }
+            />
+          </View>
         ) : (
           <View key={field.name} className="gap-2">
             <AppText textRole="footnote" className="px-2 font-cocode-medium text-foreground-muted">
@@ -232,6 +252,13 @@ function FlowForm(props: {
       )}
     </View>
   );
+}
+
+function wallClock(value: string): Date {
+  const [hours = 0, minutes = 0] = value.split(":").map(Number);
+  const time = new Date();
+  time.setHours(Number.isInteger(hours) ? hours : 0, Number.isInteger(minutes) ? minutes : 0, 0, 0);
+  return time;
 }
 
 function PagedText({ text }: { readonly text: string }) {
