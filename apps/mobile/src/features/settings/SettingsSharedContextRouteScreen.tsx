@@ -7,7 +7,8 @@ import {
 import type { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
@@ -86,10 +87,14 @@ export function SettingsSharedContextRouteScreen() {
   );
 }
 
-function PageScroll(props: { readonly children: ReactNode }) {
+function PageScroll(props: {
+  readonly children: ReactNode;
+  readonly refreshControl?: ReactElement;
+}) {
   const insets = useSafeAreaInsets();
   return (
     <ScreenScrollView
+      refreshControl={props.refreshControl}
       className="flex-1"
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
@@ -224,6 +229,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
   const [active, setActive] = useState<SharedContextFlow.Intent | null>(null);
+  const [pulled, setPulled] = useState(false);
+  if (pulled && !view.refreshing) setPulled(false);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
@@ -363,7 +370,17 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <PageScroll>
+      <PageScroll
+        refreshControl={
+          <RefreshControl
+            refreshing={pulled && view.refreshing}
+            onRefresh={() => {
+              setPulled(true);
+              refresh();
+            }}
+          />
+        }
+      >
         <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
         {failure === null ? null : (
           <SettingsSection>
