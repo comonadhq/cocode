@@ -18,9 +18,12 @@ export function mcpRouteAccess(
   route: ConnectionRoute,
   relayHttpBaseUrl: string | undefined,
 ): McpRouteAccess {
-  const mcpUrl = environmentMcpUrl({ entry: routeEntry(entry, route), relayHttpBaseUrl });
-  if (mcpUrl === null) return { _tag: "NoAddress" };
   const kind = connectionRouteKind(route);
+  const mcpUrl = environmentMcpUrl({
+    entry: routeEntry(entry, route),
+    relayHttpBaseUrl: kind === "relay" ? relayHttpBaseUrl : undefined,
+  });
+  if (mcpUrl === null) return { _tag: "NoAddress" };
   switch (kind) {
     case "ssh":
       return { _tag: "NoAddress" };
