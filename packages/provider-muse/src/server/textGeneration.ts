@@ -24,6 +24,7 @@ import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalo
 import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGeneration";
 import {
   investigationUnsupported,
+  SharedContextProposalsOutput,
   TranscriptionPostProcessingOutput,
 } from "@cocode/provider-core/server/textGenerationOperations";
 import {
@@ -359,6 +360,15 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
+    Effect.fn("MuseTextGeneration.generateSharedContextProposals")(function* (input) {
+      return yield* runMuseJson({
+        operation: "generateSharedContextProposals",
+        prompt: input.prompt,
+        outputSchema: SharedContextProposalsOutput,
+        modelSelection: input.modelSelection,
+      });
+    });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
@@ -368,5 +378,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateSharedContextProposals,
   } satisfies ProviderTextGeneration;
 });

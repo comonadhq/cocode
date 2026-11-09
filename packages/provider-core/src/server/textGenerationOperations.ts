@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@cocode/contracts";
+import { ModelCandidate } from "@cocode/contracts/sharedContext";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { extractJsonObject } from "@cocode/shared/schemaJson";
 
@@ -20,6 +21,9 @@ import {
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
+export const SharedContextProposalsOutput = Schema.Struct({
+  candidates: Schema.Array(ModelCandidate),
+});
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -168,6 +172,17 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       });
     });
 
+  const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
+    Effect.fn(`${name}.generateSharedContextProposals`)(function* (input) {
+      return yield* run({
+        operation: "generateSharedContextProposals",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchema: SharedContextProposalsOutput,
+        modelSelection: input.modelSelection,
+      });
+    });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -187,5 +202,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateSharedContextProposals,
   } satisfies ProviderTextGeneration;
 }
