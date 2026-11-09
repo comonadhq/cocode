@@ -59,6 +59,7 @@ const context: PageContext = {
   projects: [],
   destination: () => null,
   checks: new Map(),
+  failed: new Map(),
   formatTime: DateTime.formatIso,
 };
 const request = Schema.decodeSync(ControlRequest)({

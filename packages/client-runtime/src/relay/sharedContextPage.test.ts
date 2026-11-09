@@ -120,6 +120,7 @@ const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
       ? { target, title: "Fix relay 1102", localProjectId: checkout }
       : null,
   checks: new Map(),
+  failed: new Map(),
   formatTime: DateTime.formatIso,
   ...patch,
 });
@@ -929,6 +930,21 @@ describe("shared context page model", () => {
         schedule: { localTime: "04:30", timeZone: "Europe/London" },
         profile: null,
       },
+    });
+  });
+
+  it("shows a failed check on its environment row and with the day dream models", () => {
+    const failure = "Could not check MacBook Pro. Try again.";
+    const page = Page.buildPage(
+      account(),
+      context({ failed: new Map([[macbook, failure]]) }),
+      "memories",
+      firstPages,
+    );
+    expect(page.environments.rows[0]?.local).toEqual({ kind: "failed", text: failure });
+    expect(page.dayDream.models).toEqual({
+      kind: "checked",
+      rows: [{ key: macbook, text: failure }],
     });
   });
 

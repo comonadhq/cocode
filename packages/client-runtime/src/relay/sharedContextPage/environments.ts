@@ -349,6 +349,7 @@ export function buildDayDream(
     key: id,
     ...modelRow(names.environment(id), status, overview.accountId, linked(id)),
   }));
+  const failures = [...context.failed].map(([key, text]) => ({ key, text }));
   const blocker = !overview.links.some((link) => link.state === "active")
     ? "No environment has a linked project, so day dream has nothing to run on."
     : rows.length > 0 && !rows.some((row) => row.ready)
@@ -380,12 +381,12 @@ export function buildDayDream(
       },
     ),
     models:
-      rows.length === 0
+      rows.length === 0 && failures.length === 0
         ? {
             kind: "unchecked",
             hint: "Each environment runs day dream with its default text generation model. Press Check models to see them.",
           }
-        : { kind: "checked", rows: rows.map(({ key, text }) => ({ key, text })) },
+        : { kind: "checked", rows: [...rows.map(({ key, text }) => ({ key, text })), ...failures] },
     checkModels: {
       label: "Check models",
       targets,
@@ -494,12 +495,14 @@ const NOT_SHARED = {
 
 function localCheck(
   status: SharedContextStatusResult | undefined,
+  failed: string | undefined,
   accountId: AccountId,
   name: string,
   blocked: string | null,
   capturePaused: boolean,
 ): LocalCheck {
-  if (status === undefined) return { kind: "unchecked" };
+  if (status === undefined)
+    return failed === undefined ? { kind: "unchecked" } : { kind: "failed", text: failed };
   const uploads = status.uploads;
   const notes = [
     ...uploads.held.map((item) => ({
@@ -658,7 +661,14 @@ export function buildEnvironments(
       connection: connection[reach(context.environments, id)],
       detail: detail[binding.state],
       check,
-      local: localCheck(status, overview.accountId, name, blocked, overview.controls.capturePaused),
+      local: localCheck(
+        status,
+        context.failed.get(id),
+        overview.accountId,
+        name,
+        blocked,
+        overview.controls.capturePaused,
+      ),
       unlink:
         binding.state === "relink-required"
           ? active.map((link) =>

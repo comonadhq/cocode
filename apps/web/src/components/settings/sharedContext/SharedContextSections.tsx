@@ -752,13 +752,11 @@ export function ImportsSection({
 export function DayDreamSection({
   dayDream,
   checking,
-  failures,
   onCheckModels,
   ...controls
 }: Controls & {
   readonly dayDream: SharedContextPage.DayDream;
   readonly checking: boolean;
-  readonly failures: ReadonlyArray<string>;
   readonly onCheckModels: (opener: HTMLElement) => void;
 }) {
   const status = dayDream.status;
@@ -768,7 +766,6 @@ export function DayDreamSection({
   const lines = [
     ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
     ...check.skipped.map((item) => item.reason),
-    ...failures,
   ];
   return (
     <SettingsSection id={SECTION_IDS.dayDream} title={dayDream.title}>
@@ -850,10 +847,9 @@ function LocalStatus({
   local,
   checked,
 }: {
-  readonly local: SharedContextPage.LocalCheck;
+  readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
   readonly checked: string | null;
 }) {
-  if (local.kind === "unchecked") return null;
   return (
     <span className="flex flex-col gap-1">
       <span className="flex flex-wrap items-center gap-1.5">
@@ -904,11 +900,16 @@ export function EnvironmentsSection({
             status={
               checking.has(row.key) ? (
                 SharedContextPage.LABELS.checking
-              ) : row.local.kind === "checked" ? (
-                <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
-              ) : check.kind === "blocked" ? (
-                check.reason
-              ) : null
+              ) : (
+                <span className="flex flex-col gap-1">
+                  {row.local.kind === "checked" ? (
+                    <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
+                  ) : row.local.kind === "failed" ? (
+                    <span role="alert">{row.local.text}</span>
+                  ) : null}
+                  {check.kind === "blocked" ? <span>{check.reason}</span> : null}
+                </span>
+              )
             }
             control={
               <div className="flex flex-wrap items-center gap-1.5">

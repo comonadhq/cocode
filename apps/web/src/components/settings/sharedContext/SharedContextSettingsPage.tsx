@@ -218,6 +218,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       environments,
       projects,
       checks: flowState.checks.statuses,
+      failed: flowState.checks.failed,
       formatTime: (at) => formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat),
       destination: (target) => {
         if (target._tag === "scheduled-task")
@@ -252,7 +253,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const checked = SharedContextPage.checkedStatus(view, (at) =>
     formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
   );
-  const failures = [...flowState.checks.failed.values()];
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
     sharedContextAccount.filterRecords(
@@ -309,7 +309,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <DayDreamSection
         dayDream={page.dayDream}
         checking={flowState.checks.checking.size > 0}
-        failures={failures}
         onCheckModels={(opener) => void shared.check(page.dayDream.checkModels.targets, opener)}
         {...controls}
       />

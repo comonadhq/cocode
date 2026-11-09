@@ -226,6 +226,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           : { target, title: thread.title, localProjectId: thread.projectId };
       },
       checks: state.checks.statuses,
+      failed: state.checks.failed,
       formatTime: shortDateTime,
     },
     loaded,
@@ -306,10 +307,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         dayDream={page.dayDream}
         pending={pending}
         running={state.checks.checking.size > 0}
-        skipped={[
-          ...page.dayDream.checkModels.skipped.map((skip) => skip.reason),
-          ...state.checks.failed.values(),
-        ]}
+        skipped={page.dayDream.checkModels.skipped.map((skip) => skip.reason)}
         onIntent={run}
         onCheckModels={() => void flow.checkEnvironments(page.dayDream.checkModels.targets)}
       />
@@ -327,7 +325,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
             ]),
           )
         }
-        failed={state.checks.failed}
         onIntent={run}
         onCheck={(target) => void flow.checkEnvironments([target])}
         clearHeld={clearHeld}

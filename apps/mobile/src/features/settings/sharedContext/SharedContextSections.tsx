@@ -575,7 +575,6 @@ export function EnvironmentsSection({
   pending,
   checking,
   checked,
-  failed,
   onIntent,
   onCheck,
   clearHeld,
@@ -583,7 +582,6 @@ export function EnvironmentsSection({
   readonly environments: SharedContextPage.Environments;
   readonly checking: ReadonlySet<EnvironmentId>;
   readonly checked: ReadonlyMap<EnvironmentId, string>;
-  readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => (() => void) | null;
 }) {
@@ -598,7 +596,7 @@ export function EnvironmentsSection({
               row.connection.label,
               row.detail,
               row.check.kind === "blocked" ? row.check.reason : null,
-              failed.get(row.key) ?? null,
+              row.local.kind === "failed" ? row.local.text : null,
               checking.has(row.key) ? SharedContextPage.LABELS.checking : null,
             ]}
           >
@@ -621,7 +619,7 @@ export function EnvironmentsSection({
               />
             ))}
           </DetailRow>
-          {row.local.kind === "unchecked" ? null : (
+          {row.local.kind !== "checked" ? null : (
             <LocalCheckRow
               local={row.local}
               checked={checked.get(row.key) ?? null}

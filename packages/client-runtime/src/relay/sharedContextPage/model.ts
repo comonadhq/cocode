@@ -64,6 +64,7 @@ export interface PageContext {
   readonly projects: PanelContext["projects"];
   readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
 }
 
@@ -383,6 +384,7 @@ export interface EnvironmentRow {
 
 export type LocalCheck =
   | { readonly kind: "unchecked" }
+  | { readonly kind: "failed"; readonly text: string }
   | {
       readonly kind: "checked";
       readonly status: Status;
