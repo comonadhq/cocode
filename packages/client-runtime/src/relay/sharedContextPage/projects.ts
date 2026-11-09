@@ -35,6 +35,9 @@ import {
 } from "./shared.ts";
 import { memoryForm } from "./records.ts";
 
+const WHILE_LINKED = "It receives eligible shared context while its project is linked.";
+const NOT_LINKED_YET = "It receives shared context only after you link its project.";
+
 export function unlinkAction(link: ProjectLink, place: string): RowAction {
   return named(
     `Unlink ${place}`,
@@ -253,38 +256,71 @@ export function buildProjects(
   };
 }
 
+type ProjectLinkState = "linked" | "not-linked" | "unknown";
+
 interface Sharing {
   readonly enabled: boolean;
   readonly status: Status;
+  readonly project: ProjectLinkState;
 }
 
-const granted = (grant: ExposureGrant): Sharing =>
-  grant.enabled
-    ? { enabled: true, status: { label: "Sharing on", tone: "success" } }
-    : { enabled: false, status: { label: "Sharing off", tone: "neutral" } };
-
-function defaultSharing(
-  candidate: DestinationCandidate,
+function projectLinkState(
+  candidate: DestinationCandidate | null,
   links: ReadonlyArray<ProjectLink>,
-): Sharing {
-  if (candidate.target._tag === "scheduled-task")
-    return { enabled: false, status: { label: "Not shared", tone: "neutral" } };
-  const linked = links.some(
+): ProjectLinkState {
+  if (candidate === null || candidate.localProjectId === null) return "unknown";
+  return links.some(
     (link) =>
       link.state === "active" &&
       link.environmentId === candidate.target.environmentId &&
       link.localProjectId === candidate.localProjectId,
-  );
-  return linked
-    ? { enabled: true, status: { label: "Sharing on by default", tone: "success" } }
-    : { enabled: false, status: { label: "Not shared · project not linked", tone: "neutral" } };
+  )
+    ? "linked"
+    : "not-linked";
+}
+
+function granted(grant: ExposureGrant, project: ProjectLinkState): Sharing {
+  if (!grant.enabled)
+    return { enabled: false, status: { label: "Sharing off", tone: "neutral" }, project };
+  switch (project) {
+    case "linked":
+      return { enabled: true, status: { label: "Sharing on", tone: "success" }, project };
+    case "not-linked":
+      return {
+        enabled: true,
+        status: { label: "Sharing on · project not linked", tone: "warning" },
+        project,
+      };
+    case "unknown":
+      return { enabled: true, status: { label: "Sharing on", tone: "neutral" }, project };
+    default: {
+      const unhandled: never = project;
+      return unhandled;
+    }
+  }
+}
+
+function defaultSharing(target: ExposureTarget, project: ProjectLinkState): Sharing {
+  if (project === "not-linked")
+    return {
+      enabled: false,
+      status: { label: "Not shared · project not linked", tone: "neutral" },
+      project,
+    };
+  return target._tag === "thread" && project === "linked"
+    ? {
+        enabled: true,
+        status: { label: "On by default for your own turns", tone: "success" },
+        project,
+      }
+    : { enabled: false, status: { label: "Not shared", tone: "neutral" }, project };
 }
 
 function destinationRow(
   target: ExposureTarget,
   title: string,
   environments: ReadonlyArray<EnvironmentAccess>,
-  { enabled, status }: Sharing,
+  { enabled, status, project }: Sharing,
 ): DestinationRow {
   const environment = environmentLabel(environments, target.environmentId);
   const place = `“${title}” on ${environment}`;
@@ -303,7 +339,7 @@ function destinationRow(
         { _tag: "set-exposure", target, enabled: !enabled },
         enabled
           ? undefined
-          : `Turn sharing on for ${place}? It can then receive eligible shared context from your account archive.`,
+          : `Turn sharing on for ${place}? ${project === "not-linked" ? NOT_LINKED_YET : WHILE_LINKED}`,
       ),
     },
   };
@@ -319,13 +355,16 @@ export function buildDestinations(
       exposure.target,
       names.title(exposure.target),
       context.environments,
-      granted(exposure),
+      granted(
+        exposure,
+        projectLinkState(context.destination(exposure.target), data.overview.links),
+      ),
     ),
   );
   return {
     title: SECTION_TITLES.destinations,
     meaning:
-      "Threads in a linked project receive shared context unless you turn sharing off. Scheduled tasks and guest-shared threads receive it only after you turn sharing on.",
+      "A thread or scheduled task receives shared context only while its project is linked. Your own turns in a linked project's threads receive it unless you turn sharing off. Scheduled tasks and guest-shared threads receive it only after you turn sharing on.",
     add: "Add destination",
     rows,
     empty:
@@ -380,12 +419,13 @@ export function chooseDestinations(input: {
   for (const candidate of matches.slice(0, input.cap)) {
     const options = groups.get(candidate.target.environmentId) ?? [];
     const grant = grants.get(exposureKey(candidate.target));
+    const project = projectLinkState(candidate, input.links);
     options.push(
       destinationRow(
         candidate.target,
         destinationLabel(candidate.target, candidate.title),
         input.environments,
-        grant === undefined ? defaultSharing(candidate, input.links) : granted(grant),
+        grant === undefined ? defaultSharing(candidate.target, project) : granted(grant, project),
       ),
     );
     groups.set(candidate.target.environmentId, options);

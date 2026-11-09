@@ -45,7 +45,7 @@ export function useScheduledTaskCandidates(
             ({
               target: { _tag: "scheduled-task", environmentId, scheduledTaskId: task.id },
               title: task.title,
-              localProjectId: null,
+              localProjectId: task.projectId,
             }) satisfies SharedContextPage.DestinationCandidate,
         );
   });

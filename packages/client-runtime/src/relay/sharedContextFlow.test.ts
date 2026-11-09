@@ -545,7 +545,7 @@ describe("shared context flow", () => {
       {
         environments,
         projects,
-        destinationTitle: () => null,
+        destination: () => null,
         checks: new Map(),
         formatTime: DateTime.formatIso,
       },

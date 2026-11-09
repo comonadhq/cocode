@@ -114,8 +114,10 @@ const place = (
 const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
   environments: [place(macbook, "MacBook Pro")],
   projects: [{ environmentId: macbook, localProjectId: checkout, name: "cocode" }],
-  destinationTitle: (target) =>
-    target._tag === "thread" && target.threadId === "thread-a" ? "Fix relay 1102" : null,
+  destination: (target) =>
+    target._tag === "thread" && target.threadId === "thread-a"
+      ? { target, title: "Fix relay 1102", localProjectId: checkout }
+      : null,
   checks: new Map(),
   formatTime: DateTime.formatIso,
   ...patch,
@@ -476,8 +478,10 @@ describe("shared context page model", () => {
       context({
         environments: [place(meulyn, "meulyn", "offline")],
         projects: [],
-        destinationTitle: (target) =>
-          target._tag === "thread" && target.threadId === "thread-blank" ? " " : null,
+        destination: (target) =>
+          target._tag === "thread" && target.threadId === "thread-blank"
+            ? { target, title: " ", localProjectId: null }
+            : null,
       }),
       "memories",
       firstPages,
@@ -584,7 +588,7 @@ describe("shared context page model", () => {
       firstPages,
     );
     const text =
-      "Turn sharing on for “Fix relay 1102” on MacBook Pro. It can then receive eligible shared context from your account archive.";
+      "Turn sharing on for “Fix relay 1102” on MacBook Pro. It receives eligible shared context while its project is linked.";
     expect(page.attention.requests[0]).toMatchObject({
       title: "Change context sharing",
       description: text,
@@ -1651,7 +1655,7 @@ describe("shared context page model", () => {
     expect(all.groups[0]?.options.slice(0, 4)).toMatchObject([
       {
         label: "Thread 0",
-        status: { label: "Sharing on by default" },
+        status: { label: "On by default for your own turns" },
         sharing: {
           checked: true,
           intent: { label: "Turn sharing off", command: { _tag: "set-exposure", enabled: false } },
@@ -1672,7 +1676,7 @@ describe("shared context page model", () => {
             label: "Turn sharing on",
             command: { _tag: "set-exposure", enabled: true },
             confirmation:
-              "Turn sharing on for “Thread 2” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+              "Turn sharing on for “Thread 2” on MacBook Pro? It receives eligible shared context while its project is linked.",
           },
         },
       },
@@ -1686,7 +1690,7 @@ describe("shared context page model", () => {
             label: "Turn sharing on",
             command: { _tag: "set-exposure", enabled: true },
             confirmation:
-              "Turn sharing on for “Thread 3” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+              "Turn sharing on for “Thread 3” on MacBook Pro? It receives shared context only after you link its project.",
           },
         },
       },
@@ -1708,7 +1712,7 @@ describe("shared context page model", () => {
                 intent: {
                   command: { _tag: "set-exposure", enabled: true },
                   confirmation:
-                    "Turn sharing on for “Nightly dependency audit” on meulyn? It can then receive eligible shared context from your account archive.",
+                    "Turn sharing on for “Nightly dependency audit” on meulyn? It receives eligible shared context while its project is linked.",
                 },
               },
             },
@@ -1723,6 +1727,31 @@ describe("shared context page model", () => {
       more: null,
       empty: "No thread or scheduled task matches “zzz”.",
     });
+    const granted = Page.buildPage(
+      account({
+        links: [link("checkout-a", "active"), link("checkout-unlinked", "unlinked")],
+        controls: {
+          ...baseOverview.controls,
+          exposures: ["thread-1", "thread-3"].map((threadId) => ({
+            target: { _tag: "thread", environmentId: "env-a", threadId },
+            enabled: true,
+            changedAt: 1,
+          })),
+        },
+      }),
+      context({
+        destination: (target) =>
+          threads.find(
+            (thread) => target._tag === "thread" && thread.target.threadId === target.threadId,
+          ) ?? null,
+      }),
+      "memories",
+      firstPages,
+    ).destinations.rows;
+    expect(granted.map((row) => row.status)).toEqual([
+      { label: "Sharing on", tone: "success" },
+      { label: "Sharing on · project not linked", tone: "warning" },
+    ]);
   });
 
   it("SCP-OFFLINE-1 names environments that are not connected when the destination chooser has nothing to list", () => {

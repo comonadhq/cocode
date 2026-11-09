@@ -402,7 +402,7 @@ function describeCommand(
       return "Run day dream now. If a run is already open, this request joins it.";
     case "set-exposure":
       return command.enabled
-        ? `Turn sharing on for ${names.destination(command.target)}. It can then receive eligible shared context from your account archive.`
+        ? `Turn sharing on for ${names.destination(command.target)}. It receives eligible shared context while its project is linked.`
         : `Turn sharing off for ${names.destination(command.target)}.`;
     case "set-provider-root":
       return command.enabled

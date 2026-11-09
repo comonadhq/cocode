@@ -219,18 +219,23 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       projects,
       checks: flowState.checks.statuses,
       formatTime: (at) => formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat),
-      destinationTitle: (target) =>
-        target._tag === "thread"
-          ? (threads.find(
-              (thread) =>
-                thread.environmentId === target.environmentId && thread.id === target.threadId,
-            )?.title ?? null)
-          : (tasks.find(
+      destination: (target) => {
+        if (target._tag === "scheduled-task")
+          return (
+            tasks.find(
               (task) =>
                 task.target._tag === "scheduled-task" &&
                 task.target.environmentId === target.environmentId &&
                 task.target.scheduledTaskId === target.scheduledTaskId,
-            )?.title ?? null),
+            ) ?? null
+          );
+        const thread = threads.find(
+          (item) => item.environmentId === target.environmentId && item.id === target.threadId,
+        );
+        return thread === undefined
+          ? null
+          : { target, title: thread.title, localProjectId: thread.projectId };
+      },
     },
     loaded,
     view,

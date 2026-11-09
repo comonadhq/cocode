@@ -57,7 +57,7 @@ const context: PageContext = {
     },
   ],
   projects: [],
-  destinationTitle: () => null,
+  destination: () => null,
   checks: new Map(),
   formatTime: DateTime.formatIso,
 };

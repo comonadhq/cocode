@@ -201,7 +201,7 @@ export function namesFor(
       (item) => item.environmentId === environmentId && item.localProjectId === localProjectId,
     )?.name ?? "Linked checkout";
   const title = (target: ExposureTarget) =>
-    destinationLabel(target, context.destinationTitle(target));
+    destinationLabel(target, context.destination(target)?.title ?? null);
   const destination = (target: ExposureTarget) =>
     `“${title(target)}” on ${environment(target.environmentId)}`;
   const scope = (value: RecordScope) => recordScopeName(value, project);

@@ -25,7 +25,7 @@ export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArra
       ).map((task): SharedContextPage.DestinationCandidate => ({
         target: { _tag: "scheduled-task", environmentId, scheduledTaskId: task.id },
         title: task.title,
-        localProjectId: null,
+        localProjectId: task.projectId,
       })),
     ),
   ),

@@ -62,7 +62,7 @@ export type LiveAction = RowAction & { readonly blocked: string | null };
 export interface PageContext {
   readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly projects: PanelContext["projects"];
-  readonly destinationTitle: (target: ExposureTarget) => string | null;
+  readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
   readonly formatTime: (at: DateTime.Utc) => string;
 }
