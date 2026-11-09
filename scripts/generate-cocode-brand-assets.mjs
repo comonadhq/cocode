@@ -228,6 +228,8 @@ const OUTPUTS = {
     mac: "assets/prod/black-macos-1024.png",
     universal: "assets/prod/black-universal-1024.png",
     appleTouch: "assets/prod/cocode-black-web-apple-touch-180.png",
+    webIcon192: "assets/prod/cocode-black-web-icon-192x192.png",
+    webIcon512: "assets/prod/cocode-black-web-icon-512x512.png",
     favicon16: "assets/prod/cocode-black-web-favicon-16x16.png",
     favicon32: "assets/prod/cocode-black-web-favicon-32x32.png",
     faviconIco: "assets/prod/cocode-black-web-favicon.ico",
@@ -238,6 +240,8 @@ const OUTPUTS = {
     mac: "assets/nightly/nightly-macos-1024.png",
     universal: "assets/nightly/nightly-universal-1024.png",
     appleTouch: "assets/nightly/nightly-web-apple-touch-180.png",
+    webIcon192: "assets/nightly/nightly-web-icon-192x192.png",
+    webIcon512: "assets/nightly/nightly-web-icon-512x512.png",
     favicon16: "assets/nightly/nightly-web-favicon-16x16.png",
     favicon32: "assets/nightly/nightly-web-favicon-32x32.png",
     faviconIco: "assets/nightly/nightly-web-favicon.ico",
@@ -248,6 +252,8 @@ const OUTPUTS = {
     mac: "assets/dev/blueprint-macos-1024.png",
     universal: "assets/dev/blueprint-universal-1024.png",
     appleTouch: "assets/dev/blueprint-web-apple-touch-180.png",
+    webIcon192: "assets/dev/blueprint-web-icon-192x192.png",
+    webIcon512: "assets/dev/blueprint-web-icon-512x512.png",
     favicon16: "assets/dev/blueprint-web-favicon-16x16.png",
     favicon32: "assets/dev/blueprint-web-favicon-32x32.png",
     faviconIco: "assets/dev/blueprint-web-favicon.ico",
@@ -266,6 +272,8 @@ for (const [name, palette] of Object.entries(VARIANTS)) {
   write(paths.mac, tile1024);
   write(paths.universal, tile1024);
   write(paths.appleTouch, renderIcon(180, palette, "tile"));
+  write(paths.webIcon192, renderIcon(192, palette, "tile"));
+  write(paths.webIcon512, renderIcon(512, palette, "tile"));
   const favicon16 = renderIcon(16, palette, "tile");
   const favicon32 = renderIcon(32, palette, "tile");
   write(paths.favicon16, favicon16);
@@ -287,6 +295,8 @@ const dev = VARIANTS.development;
 write("apps/web/public/favicon-16x16.png", renderIcon(16, dev, "tile"));
 write("apps/web/public/favicon-32x32.png", renderIcon(32, dev, "tile"));
 write("apps/web/public/apple-touch-icon.png", renderIcon(180, dev, "tile"));
+write("apps/web/public/icon-192x192.png", renderIcon(192, dev, "tile"));
+write("apps/web/public/icon-512x512.png", renderIcon(512, dev, "tile"));
 write(
   "apps/web/public/favicon.ico",
   encodeIco([

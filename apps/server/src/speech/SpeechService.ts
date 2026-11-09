@@ -32,6 +32,7 @@ import {
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
+import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
@@ -608,11 +609,12 @@ const make = Effect.gen(function* () {
               Effect.tryPromise({
                 try: (signal) => {
                   signal.addEventListener("abort", () => dropModel(inference), { once: true });
+                  const hint = nativeSpeechLanguage(inference.languages, language);
                   return inference.transcribe(
                     pcm,
                     {
                       timestamps: "none",
-                      ...(language === "auto" ? {} : { language }),
+                      ...(hint ? { language: hint } : {}),
                       ...(translateToEnglish
                         ? { task: "translate" as const, targetLanguage: "en" as const }
                         : {}),
@@ -744,10 +746,11 @@ const make = Effect.gen(function* () {
         streamModel.supportsVocabulary && !translateToEnglish && customWords.length
           ? customWords
           : undefined;
+      const hint = nativeSpeechLanguage(streamModel.languages, language);
       await streamModel.begin(
         {
           timestamps: "none",
-          ...(language === "auto" ? {} : { language }),
+          ...(hint ? { language: hint } : {}),
           ...(translateToEnglish ? { task: "translate", targetLanguage: "en" } : {}),
           ...(vocabulary ? { vocabulary } : {}),
         },

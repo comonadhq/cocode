@@ -69,8 +69,9 @@ class CoCodeReviewDiffModule : Module() {
       AsyncFunction("scrollToTop") { view: CoCodeReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)
       }
-      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, rowsJson: String ->
-        view.setRowsJson(rowsJson)
+      AsyncFunction("setRowsJson") { view: CoCodeReviewDiffView, rows: String, resetKey: String ->
+        view.setContentResetKey(resetKey)
+        view.setRowsJson(rows)
       }
       AsyncFunction("setTokensJson") { view: CoCodeReviewDiffView, tokensJson: String ->
         view.setTokensJson(tokensJson)

@@ -5,7 +5,13 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@cocode/client-runtime/state/runtime";
-import { MessageId, ThreadId, type ScopedThreadRef } from "@cocode/contracts";
+import {
+  MessageId,
+  ThreadId,
+  type ModelSelection,
+  type RuntimeMode,
+  type ScopedThreadRef,
+} from "@cocode/contracts";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
@@ -18,6 +24,7 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 export function useStartSideChat() {
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+  const setRuntimeMode = useAtomCommand(threadEnvironment.setRuntimeMode, { reportFailure: false });
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const openLinkedThread = useOpenLinkedThread();
 
@@ -30,7 +37,11 @@ export function useStartSideChat() {
     Dialog.alert("Side chat not started", error instanceof Error ? error.message : fallback);
   };
 
-  return async (source: ScopedThreadRef, prompt: string): Promise<boolean> => {
+  return async (
+    source: ScopedThreadRef,
+    prompt: string,
+    settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
+  ): Promise<boolean> => {
     const targetThreadId = ThreadId.make(uuidv4());
     const fork = await forkSideChat({
       environmentId: source.environmentId,
@@ -65,6 +76,21 @@ export function useStartSideChat() {
       discard();
       return false;
     }
+    if (settings.runtimeMode !== sideChat.runtimeMode) {
+      const mode = await setRuntimeMode({
+        environmentId: source.environmentId,
+        input: {
+          threadId: targetThreadId,
+          runtimeMode: settings.runtimeMode,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (mode._tag === "Failure") {
+        alertFailure(mode, "Could not set the side chat's permission mode.");
+        discard();
+        return false;
+      }
+    }
     const turn = await startTurn({
       environmentId: source.environmentId,
       input: {
@@ -75,8 +101,9 @@ export function useStartSideChat() {
           text: prompt,
           attachments: [],
         },
+        modelSelection: settings.modelSelection,
         titleSeed: deriveThreadTitleSeed({ text: prompt, attachments: [] }),
-        runtimeMode: sideChat.runtimeMode,
+        runtimeMode: settings.runtimeMode,
         interactionMode: "default",
         createdAt: new Date().toISOString(),
       },

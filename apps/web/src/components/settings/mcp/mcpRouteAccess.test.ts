@@ -53,6 +53,12 @@ describe("mcpRouteAccess", () => {
       access: { _tag: "ThisDevice", mcpUrl: "http://localhost:3773/mcp" },
     },
     {
+      name: "loopback keeps its own address when the relay address is known",
+      route: direct("http://localhost:3773/"),
+      relayHttpBaseUrl: RELAY_HTTP_BASE_URL,
+      access: { _tag: "ThisDevice", mcpUrl: "http://localhost:3773/mcp" },
+    },
+    {
       name: "plain http on a LAN address cannot finish an OAuth sign-in",
       route: direct("http://192.168.1.10:3773/"),
       access: { _tag: "Cleartext", mcpUrl: "http://192.168.1.10:3773/mcp" },

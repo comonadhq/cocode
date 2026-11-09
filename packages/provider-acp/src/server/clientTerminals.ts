@@ -1,3 +1,4 @@
+import * as Channel from "effect/Channel";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -292,17 +293,21 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
 
           const pump = (stream: typeof child.stdout, channel: "stdout" | "stderr") =>
             stream.pipe(
+              Stream.tap(
+                (chunk) =>
+                  options.onOutput?.({
+                    sessionId: request.sessionId,
+                    terminalId,
+                    channel,
+                    chunk,
+                    final: false,
+                  }) ?? Effect.void,
+              ),
+              // Keep each pipe's UTF-8 decoder independent and preserve literal BOMs.
+              Stream.pipeThroughChannel(Channel.decodeText("utf-8", { ignoreBOM: true })),
+              Stream.encodeText,
               Stream.runForEach((chunk) =>
-                Effect.gen(function* () {
-                  yield* (
-                    options.onOutput?.({
-                      sessionId: request.sessionId,
-                      terminalId,
-                      channel,
-                      chunk,
-                      final: false,
-                    }) ?? Effect.void
-                  );
+                Effect.sync(() => {
                   appendOutput(record.buffer, chunk);
                   enforceTotalOutputLimit();
                 }),

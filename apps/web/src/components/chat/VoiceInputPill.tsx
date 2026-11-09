@@ -43,7 +43,10 @@ export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number 
 
 export function VoiceInputPill({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-8 w-48 min-w-0 shrink-0 items-center gap-2 sm:h-7 sm:w-64">
+    <div
+      data-slot="voice-input-pill"
+      className="flex h-8 w-48 min-w-0 shrink-0 items-center gap-2 sm:h-7 sm:w-64"
+    >
       {children}
     </div>
   );

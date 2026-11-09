@@ -5,6 +5,41 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { cacheKey, seedPreparedCache } from "./server-compile-cache.ts";
 
+it("rejects ambiguous bundled server entries before importing them", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-cache-ambiguous-"));
+  try {
+    const dist = NodePath.join(root, "app.asar/apps/server/dist");
+    NodeFS.mkdirSync(dist, { recursive: true });
+    for (const file of ["binCli-fixture.mjs", "server-fixture.mjs", "server-unrelated.mjs"]) {
+      NodeFS.writeFileSync(NodePath.join(dist, file), "throw Error('Unexpected import');");
+    }
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import {generatePreparedServerCache} from ${JSON.stringify(new URL("./server-compile-cache.ts", import.meta.url).href)}; await generatePreparedServerCache(${JSON.stringify(root)});`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          NODE_COMPILE_CACHE: undefined,
+          NODE_DISABLE_COMPILE_CACHE: undefined,
+        },
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("Ambiguous bundled server entry");
+    expect(NodeFS.existsSync(NodePath.join(root, "server-compile-cache/manifest.json"))).toBe(
+      false,
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("seeds relocated cache entries without allowing writes into shipped resources", () => {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-prepared-test-")),
@@ -77,21 +112,33 @@ it.each(["app", "server"])(
       const consumer = NodePath.join(root, "relocated", "resources");
       const relative = `${archive}.asar/apps/server/dist/binCli-fixture.mjs`;
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(producer, relative)), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(producer, relative), "export const answer = 42;");
+      NodeFS.writeFileSync(
+        NodePath.join(producer, relative),
+        "export const answer = 42; export const loadServer = () => import('./server-fixture.mjs');",
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-fixture.mjs`),
+        "export const answer = 43;",
+      );
       run(
         `import {generatePreparedServerCache} from ${JSON.stringify(helper)}; await generatePreparedServerCache(${JSON.stringify(producer)});`,
       );
       NodeFS.cpSync(producer, consumer, { recursive: true });
       const consume = (home: string, appImage = false) =>
         run(
-          `if (${appImage}) process.env.APPIMAGE = "fixture"; import {enablePreparedServerCache} from ${JSON.stringify(helper)}; import {pathToFileURL} from 'node:url'; if(!enablePreparedServerCache(${JSON.stringify(NodePath.join(consumer, relative))},${JSON.stringify(NodePath.join(root, home))})) throw Error('cache disabled'); const m = await import(pathToFileURL(${JSON.stringify(NodePath.join(consumer, relative))}).href); if(m.answer!==42) throw Error('source fallback failed');`,
+          `if (${appImage}) process.env.APPIMAGE = "fixture"; import {enablePreparedServerCache} from ${JSON.stringify(helper)}; import {pathToFileURL} from 'node:url'; if(!enablePreparedServerCache(${JSON.stringify(NodePath.join(consumer, relative))},${JSON.stringify(NodePath.join(root, home))})) throw Error('cache disabled'); const m = await import(pathToFileURL(${JSON.stringify(NodePath.join(consumer, relative))}).href); if(m.answer!==42 || (await m.loadServer()).answer!==43) throw Error('source fallback failed');`,
         );
       const prepared = NodePath.join(consumer, "server-compile-cache");
       NodeFS.chmodSync(prepared, 0o555);
-      expect(consume("first-user")).toContain("was accepted");
-      expect(consume("appimage-user", true)).toContain("was accepted");
-      expect(NodeFS.readdirSync(NodePath.join(root, "appimage-user", "server"))).toEqual([]);
-      NodeFS.chmodSync(prepared, 0o755);
+      try {
+        const first = consume("first-user");
+        expect(first).toMatch(/binCli-fixture\.mjs was accepted/);
+        expect(first).toMatch(/server-fixture\.mjs was accepted/);
+        expect(consume("appimage-user", true)).toContain("was accepted");
+        expect(NodeFS.readdirSync(NodePath.join(root, "appimage-user", "server"))).toEqual([]);
+      } finally {
+        NodeFS.chmodSync(prepared, 0o755);
+      }
       for (const file of NodeFS.readdirSync(prepared).filter((file) => file !== "manifest.json")) {
         NodeFS.writeFileSync(NodePath.join(prepared, file), "broken");
       }

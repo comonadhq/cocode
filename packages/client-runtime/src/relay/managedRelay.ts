@@ -52,6 +52,7 @@ import type {
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextRecoveryHoldError } from "@cocode/contracts/sharedContextRelay";
+import { relayRequestFailureDetail } from "./errorPresentation.ts";
 
 export interface ManagedRelayDpopProofInput {
   readonly method: HttpMethod.HttpMethod;
@@ -162,8 +163,9 @@ export class ManagedRelayRequestFailedError extends Schema.TaggedError<ManagedRe
   },
 ) {
   override get message(): string {
-    const message = `Could not ${this.action}.`;
-    return this.transportFailed ? `${message} ${NETWORK_BLOCKING_HINT}` : message;
+    if (this.transportFailed) return `Could not ${this.action}. ${NETWORK_BLOCKING_HINT}`;
+    const detail = relayRequestFailureDetail(this);
+    return detail ? `Could not ${this.action}: ${detail}` : `Could not ${this.action}.`;
   }
 }
 

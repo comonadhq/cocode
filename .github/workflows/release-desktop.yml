@@ -257,6 +257,7 @@ jobs:
           cp "native/resource-monitor/target/${{ inputs.rust_target }}/release/cocode-resource-monitor" "$target_dir/cocode-resource-monitor"
 
       - name: Build CLI archive
+        id: build_cli
         if: inputs.cli_archive
         shell: bash
         env:
@@ -272,29 +273,30 @@ jobs:
             echo "::error::CLI archive notarisation requires APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER."
             exit 1
           fi
-          key_path="$RUNNER_TEMP/AuthKey_cli_${APPLE_API_KEY_ID}.p8"
-          (umask 077; printf '%s' "$APPLE_API_KEY" > "$key_path")
+          key_dir="$(mktemp -d "$RUNNER_TEMP/cocode-cli-notary.XXXXXXXX")"
+          trap 'rm -rf "$key_dir"' EXIT
+          key_path="$key_dir/AuthKey.p8"
+          (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
           export APPLE_API_KEY="$key_path"
+          extra_args=()
+          # Older release refs lack deferred notarization and still wait here.
+          cli_help="$(node scripts/build-cli-archive.ts --help)"
+          if [[ "$cli_help" == *--notary-submission-file* ]]; then
+            extra_args=(--notary-submission-file "$RUNNER_TEMP/cocode-cli-notary-submission")
+            echo "deferred_notarization=true" >> "$GITHUB_OUTPUT"
+          fi
           node scripts/build-cli-archive.ts \
             --platform mac \
             --arch arm64 \
             --version "${{ inputs.version }}" \
             --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
-            --output-dir release-cli
+            --output-dir release-cli \
+            ${extra_args[@]+"${extra_args[@]}"}
 
       - name: Smoke-test CLI archive
         if: inputs.cli_archive
         shell: bash
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
-
-      - name: Upload CLI archive
-        if: inputs.cli_archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: cli-mac-arm64
-          path: release-cli/*
-          if-no-files-found: error
-          compression-level: 0
 
       - name: Build desktop artifact
         shell: bash
@@ -337,6 +339,38 @@ jobs:
             echo "macOS signing enabled. Passkey entitlements need MACOS_PROVISIONING_PROFILE."
           fi
           vp run dist:desktop:artifact "${args[@]}"
+
+      # The CLI was submitted without waiting so Apple reviews it while the
+      # desktop builds. Notarization does not change the archive bytes, but
+      # nothing uploads them, so nothing publishes them, until Apple accepts.
+      # With signing configured, a missing submission id fails this step.
+      - name: Await CLI notarization
+        if: inputs.cli_archive && steps.build_cli.outputs.deferred_notarization == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${APPLE_API_KEY:-}" ]]; then
+            key_dir="$(mktemp -d "$RUNNER_TEMP/cocode-cli-notary.XXXXXXXX")"
+            trap 'rm -rf "$key_dir"' EXIT
+            key_path="$key_dir/AuthKey.p8"
+            (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
+            export APPLE_API_KEY="$key_path"
+          fi
+          node scripts/build-cli-archive.ts await-notarization \
+            --submission-file "$RUNNER_TEMP/cocode-cli-notary-submission"
+
+      - name: Upload notarized CLI archive
+        if: inputs.cli_archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cli-mac-arm64
+          path: release-cli/*
+          if-no-files-found: error
+          compression-level: 0
 
       # Warm installs only touch the store index, so new content means a fetch.
       - name: Check staged install cache for new content

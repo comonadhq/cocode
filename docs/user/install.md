@@ -25,11 +25,14 @@ curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_ACCESS_TOKEN=<token> s
 ```
 
 `install.sh` itself is a public bootstrap; it downloads nothing without the
-token. It installs `cocode` to `~/.local/bin`. It supports macOS on Apple silicon
-and Linux on x64 and arm64 with glibc. It does not support musl systems such as
-Alpine. Set `COCODE_VERSION` to pin an exact version. `cocode update` and the
-background service authenticate with the token from `cocode connect`, or with
-`COCODE_ACCESS_TOKEN`.
+token. It installs `cocode` to `~/.local/bin`. If that folder is not on your
+`PATH` yet, the installer says so and, for zsh, bash on Linux, and fish, prints
+a command to add it. If a `cocode` that the installer or the desktop app did not
+create is already there, it leaves that one alone and stops. It supports macOS
+on Apple silicon and Linux on x64 and arm64 with glibc. It does not support musl
+systems such as Alpine. Set `COCODE_VERSION` to pin an exact version.
+`cocode update` and the background service authenticate with the token from
+`cocode connect`, or with `COCODE_ACCESS_TOKEN`.
 
 | Task                                  | Command                                                                     |
 | ------------------------------------- | --------------------------------------------------------------------------- |
@@ -56,6 +59,11 @@ With Node.js 20.11 or newer, you can run CoCode from npm instead:
 ```bash
 npx @comonad/cocode
 ```
+
+It offers to install the `cocode` command first. If you say no, it asks again
+at the next minor release, and `npx @comonad/cocode install` installs it later.
+`npx @comonad/cocode` always runs the version npm picked, even when a `cocode`
+is installed.
 
 To keep the `cocode` command, install the package globally:
 
@@ -101,10 +109,13 @@ the app does not download them directly.
 
 ### The `cocode` command
 
-The desktop app includes the `cocode` command-line tool. To run it from any
-terminal, open **Settings → About** and choose **Install** next to
-**cocode command**. That adds a `cocode` link to a folder on your `PATH`. Open a new
-terminal afterwards. **Remove** takes it off again.
+The desktop app includes the `cocode` command-line tool. A new install sets it up
+on first launch; after an update, or any time, choose **Install** next to
+**cocode command** in **Settings → About**. It adds a `cocode` link in
+`~/.local/bin` (or `~/bin`). Open a new terminal afterwards. If the folder is not
+on your `PATH`, **Add to PATH** on the Welcome page or in **Settings → About**
+adds one line to your shell's startup file. **Remove** takes it off, and the app
+does not add it again. If you already have another `cocode`, it stays as it is.
 
 ### Open a project from a terminal
 
@@ -163,11 +174,13 @@ on the environment's machine. An unlisted version is unverified.
 
 When a provider CLI is behind its latest release, its provider card shows the
 available version. **Update now** runs the installer that owns the CLI
-(Homebrew, or a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or the
-CLI's own update command when CoCode cannot tell. Update a CLI installed with
-mise through mise. Cursor and Antigravity update with CoCode. Homebrew installs
-compare against the version Homebrew offers, which can trail the npm release by
-a few hours.
+(Homebrew, mise, or a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or
+the CLI's own update command when CoCode cannot tell. CoCode runs `mise upgrade`
+only for a tool your mise config requests as `latest` when the provider's binary
+path is a mise shim or under the tool's `installs/<tool>/latest` link; update a
+pinned version, or a path into one version's directory, through mise yourself.
+Cursor and Antigravity update with CoCode. Homebrew installs compare against the
+version Homebrew offers, which can trail the npm release by a few hours.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom

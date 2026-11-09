@@ -10,7 +10,7 @@ TEMPORARY: Node's `--build-sea` output for Linux arm64 cannot load on kernels wi
 
 ## npm package
 
-`publish_cli` publishes the `@comonad/cocode` package after `release`, and `deploy_web` waits for it. The package name comes from `BRAND_NPM_PACKAGE`. The npm package `cocode` belongs to someone else. The package holds only the launcher `scripts/npm-launcher/cocode.mjs`, which installs the `cocode` command.
+`build_bundle` builds the version-matched `cocode.tgz` with `node scripts/build-npm-launcher.ts` and uploads it as the `npm-launcher` artifact. `publish_cli` publishes the `@comonad/cocode` package after `release`, and `deploy_web` waits for it. It checks out only what it needs to set up Node.js, downloads that exact upload by the artifact ID that `build_bundle` outputs (never by name), checks that the tarball version is the release version, and runs `npm publish` on the tarball. The package name comes from `BRAND_NPM_PACKAGE`. The npm package `cocode` belongs to someone else. The package holds only the launcher `scripts/npm-launcher/cocode.mjs`, which installs the `cocode` command.
 
 On the first run of a version, the launcher downloads that version's archive from the release feed. It compares the archive with `SHA256SUMS`, then unpacks it into `<CoCode home>/runtime/versions/<version>`. This is the layout that `install.sh` and `cocode update` use. Later runs start that copy and make no requests.
 

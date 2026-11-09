@@ -160,7 +160,9 @@ function ConnectAgentGuide({
           description={
             mcpUrl === null
               ? "This environment has no address that agents can use."
-              : "Agents on this device use this address. Each route below gives another address."
+              : relayHttpBaseUrl
+                ? "This is the CoCode Connect address. Agents can use it from anywhere. Each route below gives another address."
+                : "Agents on this device use this address. Each route below gives another address."
           }
         >
           {mcpUrl === null ? null : (
