@@ -412,10 +412,36 @@ it.effect(
       const body = maskCredentials("Visible local work.", { detectors: [], marks: [] });
       const bytes = new TextEncoder().encode(body.text);
       const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
+      const unit = (sourceUnitId: string, sharedProjectId: string) => ({
+        accountId,
+        body,
+        manifest: manifest({
+          sourceUnitId,
+          sharedProjectId,
+          streamKey: `${sourceUnitId}-stream`,
+          range: { first: 0, last: 0 },
+          origin: {
+            _tag: "capture",
+            environmentId,
+            bindingId,
+            localProjectId: `${sourceUnitId}-checkout`,
+            threadId: `${sourceUnitId}-thread`,
+            linkGeneration: 1,
+            policyRevision: 2,
+          },
+          sourceClass: "owner-input",
+          gaps: [],
+          masking: body.ranges,
+          byteLength: bytes.length,
+          contentDigest: digest,
+          chunks: [{ index: 0, digest, byteLength: bytes.length }],
+        }),
+      });
       yield* store.commitCapture({
         throughSequence: null,
         gaps: [],
         units: [
+          unit("service-other-project-unit", "service-other-shared-project"),
           {
             accountId,
             body,
@@ -449,7 +475,7 @@ it.effect(
         distillOffers: [],
         availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 2 },
         link: { kind: "linked", sharedProjectId: "service-shared-project", captureEnabled: true },
-        uploads: { pending: 1, held: [], rejected: 0 },
+        uploads: { pending: 2, held: [], rejected: 0 },
       });
       yield* store.settleUploads({
         accountId,
@@ -458,7 +484,7 @@ it.effect(
         ],
       });
       expect((yield* service.status({ projectId })).uploads).toEqual({
-        pending: 0,
+        pending: 1,
         held: [{ reason: "capacity", count: 1 }],
         rejected: 0,
       });

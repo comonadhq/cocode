@@ -1832,9 +1832,11 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
       expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
         revoked === "active" ? "imported" : "captured",
       ]);
-      expect(
-        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
-      ).toEqual({ pending: 0, held: [], rejected: revoked === "active" ? 0 : 1 });
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
+        pending: 0,
+        held: [],
+        rejected: revoked === "active" ? 0 : 1,
+      });
     }).pipe(Effect.provide(layer));
   },
 );
@@ -2137,9 +2139,7 @@ it.effect.each([
             origin: source.origin._tag === "capture" ? source.origin.linkGeneration : null,
           })),
       ).toEqual(Array.from({ length: 33 }, () => ({ project: "project-one", origin: 1 })));
-      expect(
-        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
-      ).toEqual({
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
         pending: 0,
         held: [],
         rejected: 33,

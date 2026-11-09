@@ -474,10 +474,7 @@ const make = Effect.gen(function* () {
         uploads:
           partition === undefined
             ? { pending: 0, held: [], rejected: 0 }
-            : yield* store.uploadSummary({
-                accountId: partition.accountId,
-                sharedProjectId: link?.sharedProjectId ?? null,
-              }),
+            : yield* store.uploadSummary({ accountId: partition.accountId }),
       };
     }),
     prepareTurnContext: Effect.fn("SharedContext.prepareTurnContext")(function* (request) {

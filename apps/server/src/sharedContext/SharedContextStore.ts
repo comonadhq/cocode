@@ -129,7 +129,6 @@ export class SharedContextStore extends Context.Service<
     }) => Effect.Effect<void, SharedContextStoreError>;
     readonly uploadSummary: (input: {
       readonly accountId: AccountId;
-      readonly sharedProjectId: SharedProjectId | null;
     }) => Effect.Effect<UploadSummary, SharedContextStoreError>;
     readonly retainedHistory: (input: {
       readonly accountId: AccountId;
@@ -926,7 +925,7 @@ const make = Effect.gen(function* () {
     "SharedContextStore.uploadSummary",
   )(
     function* (input) {
-      const parsed = yield* decodeSnapshotRequest(input);
+      const parsed = yield* decodeHistoryRequest(input);
       const rows = yield* decodeSummaryRows(
         yield* sql`SELECT manifest_json, outcome_json FROM shared_context_outbox WHERE account_id = ${parsed.accountId}`,
       );
@@ -934,11 +933,6 @@ const make = Effect.gen(function* () {
       let rejected = 0;
       const held = new Map<string, number>();
       for (const row of rows) {
-        if (
-          parsed.sharedProjectId !== null &&
-          row.manifest_json.sharedProjectId !== parsed.sharedProjectId
-        )
-          continue;
         const outcome = row.outcome_json;
         if (outcome === null) pending += 1;
         else if (outcome._tag === "rejected") rejected += 1;
