@@ -18,7 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { createManagedRelaySession } from "./managedRelayState.ts";
 import type { EnvironmentAccess } from "./sharedContextFlow.ts";
-import { buildControl } from "./sharedContextPanel.ts";
+import { buildControl, previewResult } from "./sharedContextPanel.ts";
 import * as Page from "./sharedContextPage.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 
@@ -1286,6 +1286,53 @@ describe("shared context page model", () => {
       destructive: false,
     });
     expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
+  });
+
+  it("shows an agent request that replaces a memory as a replacement with a review of that memory", () => {
+    const row = Page.buildPage(
+      account({
+        pendingRequests: [
+          request({
+            _tag: "correct-memory",
+            scope: { _tag: "personal" },
+            statement: "Use vp, not pnpm.",
+            supersedes: { recordId: "memory-a", revision: 2 },
+          }),
+        ],
+      }),
+      context(),
+      "memories",
+      firstPages,
+    ).attention.requests[0];
+    expect(row).toMatchObject({
+      title: "Replace memory",
+      description:
+        "Replace a memory for Personal with “Use vp, not pnpm.”. Review the memory it replaces before you approve.",
+      approve: null,
+      review: { intent: { kind: "query", query: { _tag: "record", recordId: "memory-a" } } },
+    });
+    const intent = row?.review?.intent;
+    if (intent?.kind !== "query" || intent.request === undefined)
+      throw new Error("Expected a reviewed request");
+    const replaced = decodeRecord({
+      recordId: "memory-a",
+      revision: 2,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    expect(
+      previewResult({ _tag: "record", record: replaced }, account(), intent.request).confirm,
+    ).toMatchObject({
+      kind: "control",
+      command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
+    });
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {

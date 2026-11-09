@@ -410,6 +410,12 @@ export function previewResult(
         sameRef(result.record, command.reviewItem) &&
         result.record.body._tag === "review-item";
       break;
+    case "correct-memory":
+      current =
+        result._tag === "record" &&
+        command.supersedes !== null &&
+        sameRef(result.record, command.supersedes);
+      break;
     default:
       break;
   }

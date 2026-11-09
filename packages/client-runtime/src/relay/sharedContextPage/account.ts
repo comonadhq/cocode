@@ -194,7 +194,10 @@ function requestRow(
   names: Names,
 ): RequestRow {
   const command = request.command;
-  const title = CONTROL_TITLES[command._tag];
+  const title =
+    command._tag === "correct-memory" && command.supersedes !== null
+      ? "Replace memory"
+      : CONTROL_TITLES[command._tag];
   const environment = names.environment(request.environmentId);
   const proposer = request.proposer;
   const row = (
@@ -236,6 +239,22 @@ function requestRow(
       },
       null,
     );
+  const direct = (change: DirectCommand): RequestRow => {
+    const description = describeCommand(change, data, names);
+    return row(
+      description,
+      description,
+      null,
+      named(
+        `Approve: ${title} · ${description}`,
+        control(
+          "Approve",
+          { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
+          description,
+        ),
+      ),
+    );
+  };
   switch (command._tag) {
     case "delete-scope":
       return review(
@@ -286,6 +305,14 @@ function requestRow(
             null,
           );
     }
+    case "correct-memory":
+      if (command.supersedes !== null)
+        return review(
+          `Replace a memory for ${names.scope(command.scope)} with “${command.statement}”`,
+          "Review the memory it replaces before you approve.",
+          { _tag: "record", recordId: command.supersedes.recordId },
+        );
+      return direct(command);
     case "decide-control-request":
       return row(
         "Decide another request",
@@ -300,27 +327,12 @@ function requestRow(
     case "set-work-scope":
     case "unlink-project":
     case "set-capture":
-    case "correct-memory":
     case "reverse-suppression":
     case "set-routine":
     case "request-run-now":
     case "set-exposure":
-    case "set-provider-root": {
-      const description = describeCommand(command, data, names);
-      return row(
-        description,
-        description,
-        null,
-        named(
-          `Approve: ${title} · ${description}`,
-          control(
-            "Approve",
-            { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
-            description,
-          ),
-        ),
-      );
-    }
+    case "set-provider-root":
+      return direct(command);
     default: {
       const unhandled: never = command;
       return unhandled;
