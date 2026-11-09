@@ -365,14 +365,38 @@ describe("shared context account controls", () => {
         decodeAccountResult({ _tag: "work-scopes", link, scopes: foreign, next: null }),
       )._tag,
     ).toBe("Failure");
-    const more = Panel.workScopePage(
+    const firstPage = Panel.workScopePage(
       offPage,
       action,
       decodeAccountResult({ _tag: "work-scopes", link, scopes, next: "work-b" }),
     );
-    expect(more).toMatchObject({
+    expect(firstPage).toMatchObject({
       _tag: "Success",
-      success: { more: { kind: "work-scope", after: "work-b" } },
+      success: {
+        pages: [{ kind: "work-scope", label: "Next page of tasks", after: "work-b" }],
+      },
+    });
+    const [workA] = scopes;
+    if (workA === undefined) throw new Error("The work-a scope is missing");
+    const secondPage = Panel.workScopePage(
+      offPage,
+      { ...action, after: workA.workScopeId },
+      decodeAccountResult({ _tag: "work-scopes", link, scopes: [workA], next: null }),
+    );
+    if (secondPage._tag !== "Success") throw new Error("The second page was rejected");
+    expect(secondPage.success.pages).toEqual([
+      { ...action, label: "First page of tasks", after: null },
+    ]);
+    const kept = secondPage.success.form;
+    expect(kept.fields[0]?.choices?.map((item) => item.label)).toEqual([
+      "Automatic (matches branch)",
+      "Current: a chosen task",
+      "work-a · main",
+    ]);
+    expect(Panel.initialValues(kept)).toEqual({ workScope: '"work-b"' });
+    expect(Panel.buildControl(kept, { workScope: '"work-b"' })).toMatchObject({
+      _tag: "Success",
+      success: { _tag: "set-work-scope", workScopeId: "work-b" },
     });
     expect(form.fields[0]?.choices?.map((item) => item.label)).toEqual([
       "Automatic (matches branch)",

@@ -66,7 +66,11 @@ export type Intent =
     };
 
 export type Step =
-  | { readonly kind: "form"; readonly form: PanelForm; readonly more: PanelAction | null }
+  | {
+      readonly kind: "form";
+      readonly form: PanelForm;
+      readonly pages: ReadonlyArray<PanelAction>;
+    }
   | {
       readonly kind: "confirm";
       readonly title: string;
@@ -315,7 +319,7 @@ async function runIntent(
 ): Promise<Outcome> {
   switch (intent.kind) {
     case "form":
-      return { step: { kind: "form", form: intent.form, more: null }, notice: null };
+      return { step: { kind: "form", form: intent.form, pages: [] }, notice: null };
     case "scan":
       return { step: { kind: "scan", root: intent.root }, notice: null };
     case "control":
@@ -365,7 +369,7 @@ async function runIntent(
       const page = workScopePage(data, intent, result.value);
       if (Result.isFailure(page)) return { step: from, notice: failure(page.failure) };
       return {
-        step: { kind: "form", form: page.success.form, more: page.success.more ?? null },
+        step: { kind: "form", form: page.success.form, pages: page.success.pages },
         notice: null,
       };
     }

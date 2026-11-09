@@ -250,8 +250,16 @@ export function workScopePage(
       }),
     );
   const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
+  const kept =
+    selected === null || response.scopes.some((scope) => scope.workScopeId === selected)
+      ? null
+      : selected;
+  const ids = [...(kept === null ? [] : [kept]), ...response.scopes.map((s) => s.workScopeId)];
   const choices = [
     { value: "null", label: "Automatic (matches branch)" },
+    ...(kept === null
+      ? []
+      : [{ value: json(kept), label: `Current: ${taskLabel(data, kept) ?? "a chosen task"}` }]),
     ...response.scopes.map((scope) => ({
       value: json(scope.workScopeId),
       label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
@@ -269,30 +277,23 @@ export function workScopePage(
     description:
       "This task applies only to this checkout. Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
     submitLabel: "Save task",
-    fields: [
-      choice(
-        "workScope",
-        "Task",
-        choices,
-        choices.some((item) => item.value === json(selected)) ? json(selected) : "",
-      ),
-    ],
+    fields: [choice("workScope", "Task", choices, json(selected))],
     command: (values) => ({
       _tag: "set-work-scope",
       environmentId: link.environmentId,
       localProjectId: link.localProjectId,
       expectedGeneration: link.generation,
       workScopeId:
-        values.workScope === "null"
-          ? null
-          : response.scopes.find((scope) => json(scope.workScopeId) === values.workScope)
-              ?.workScopeId,
+        values.workScope === "null" ? null : ids.find((id) => json(id) === values.workScope),
     }),
   } satisfies PanelForm;
-  return Result.succeed({
-    form,
-    ...(response.next === null ? {} : { more: { ...action, after: response.next } }),
-  });
+  const pages: ReadonlyArray<PanelAction> = [
+    ...(action.after === null ? [] : [{ ...action, label: "First page of tasks", after: null }]),
+    ...(response.next === null
+      ? []
+      : [{ ...action, label: "Next page of tasks", after: response.next }]),
+  ];
+  return Result.succeed({ form, pages });
 }
 
 const OUTCOMES = {

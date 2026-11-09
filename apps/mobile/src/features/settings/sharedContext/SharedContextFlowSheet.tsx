@@ -111,7 +111,7 @@ function StepBody(
         <FlowForm
           key={step.form.key ?? step.form.title}
           form={step.form}
-          more={step.more}
+          pages={step.pages}
           pending={state.pending}
           onSubmit={(values) => void props.flow.submit(values)}
           onMore={props.run}
@@ -169,7 +169,7 @@ function StepBody(
 
 function FlowForm(props: {
   readonly form: SharedContextPanel.PanelForm;
-  readonly more: SharedContextPanel.PanelAction | null;
+  readonly pages: ReadonlyArray<SharedContextPanel.PanelAction>;
   readonly pending: boolean;
   readonly onSubmit: (values: Readonly<Record<string, string>>) => void;
   readonly onMore: (intent: SharedContextPanel.PanelAction) => void;
@@ -240,16 +240,15 @@ function FlowForm(props: {
         fullWidth
         onPress={() => props.onSubmit(values)}
       />
-      {props.more === null ? null : (
+      {props.pages.map((page) => (
         <Button
-          label={props.more.label}
+          key={page.label}
+          label={page.label}
           disabled={props.pending}
           fullWidth
-          onPress={() => {
-            if (props.more !== null) props.onMore(props.more);
-          }}
+          onPress={() => props.onMore(page)}
         />
-      )}
+      ))}
     </View>
   );
 }
