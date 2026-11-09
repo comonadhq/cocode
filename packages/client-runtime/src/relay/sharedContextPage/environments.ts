@@ -12,6 +12,8 @@ import {
   type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import {
   choice,
   control,
@@ -236,6 +238,22 @@ function runStatus(run: DayDreamRun, names: Names, readAt: string | undefined): 
   }
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function runTitle(run: DayDreamRun, formatTime: PageContext["formatTime"]): string {
+  const requested = Option.match(
+    run.requestedAt === undefined ? Option.none() : DateTime.make(run.requestedAt),
+    { onNone: () => "", onSome: (at) => ` · ${formatTime(at)}` },
+  );
+  if (run.dueKey.startsWith("manual:")) return `Run now${requested}`;
+  if (run.dueKey.startsWith("followup:")) return `Follow-up run${requested}`;
+  const night = /:(\d{4})-(\d{2})-(\d{2})$/.exec(run.dueKey);
+  const month = MONTHS[Number(night?.[2]) - 1];
+  return night === null || month === undefined
+    ? `Day dream run${requested}`
+    : `Scheduled run · ${Number(night[3])} ${month} ${night[1]}`;
+}
+
 function runInputs(run: DayDreamRun): string {
   const counts = InputOutcome.fields.outcome.literals.flatMap((outcome) => {
     const count = outcomeCount(run, outcome);
@@ -388,17 +406,24 @@ export function buildDayDream(
           "Run day dream now? It joins or waits for an eligible shared run.",
         )
       : null,
-    runs: overview.runs.map((run) => ({
-      key: run.runId,
-      title: `Run ${run.dueKey}`,
-      status: runStatus(run, names, overview.readAt),
-      detail: `${runInputs(run)} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
-      outcomes: named(`Input outcomes: Run ${run.dueKey}`, {
-        kind: "query",
-        label: "Input outcomes",
-        query: { _tag: "run", runId: run.runId },
-      }),
-    })),
+    runs: overview.runs.map((run) => {
+      const title = runTitle(run, context.formatTime);
+      return {
+        key: run.runId,
+        title,
+        status: runStatus(run, names, overview.readAt),
+        detail: `${runInputs(run)} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
+        outcomes: named(`Input outcomes: ${title}`, {
+          kind: "query",
+          label: "Input outcomes",
+          query: { _tag: "run", runId: run.runId },
+        }),
+      };
+    }),
+    olderRuns:
+      overview.olderRunCount === undefined || overview.olderRunCount === 0
+        ? null
+        : `${plural(overview.olderRunCount, "older run is", "older runs are")} not shown.`,
   };
 }
 

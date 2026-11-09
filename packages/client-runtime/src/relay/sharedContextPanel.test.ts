@@ -6,6 +6,7 @@ import {
   SharedRecord,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
 import { buildPage, type PageContext, type PageCursors } from "./sharedContextPage.ts";
@@ -58,6 +59,7 @@ const context: PageContext = {
   projects: [],
   destinationTitle: () => null,
   checks: new Map(),
+  formatTime: DateTime.formatIso,
 };
 const request = Schema.decodeSync(ControlRequest)({
   requestId: "request-a",

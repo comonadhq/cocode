@@ -13,6 +13,7 @@ import {
   type AccountQuery,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -499,7 +500,13 @@ describe("shared context flow", () => {
     };
     const checkModels = buildPage(
       bound,
-      { environments, projects, destinationTitle: () => null, checks: new Map() },
+      {
+        environments,
+        projects,
+        destinationTitle: () => null,
+        checks: new Map(),
+        formatTime: DateTime.formatIso,
+      },
       "memories",
       firstPages,
     ).dayDream.checkModels;

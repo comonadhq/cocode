@@ -51,6 +51,14 @@ type ViewState<Kind extends SharedContextPage.ViewState["kind"]> = Extract<
   { readonly kind: Kind }
 >;
 
+const shortDateTime = (at: DateTime.Utc) =>
+  DateTime.toDate(at).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
 export function SettingsSharedContextRouteScreen() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
   const insets = useSafeAreaInsets();
@@ -210,6 +218,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
                 task.target.scheduledTaskId === target.scheduledTaskId,
             )?.title ?? null),
       checks: state.checks.statuses,
+      formatTime: shortDateTime,
     },
     loaded,
     view,

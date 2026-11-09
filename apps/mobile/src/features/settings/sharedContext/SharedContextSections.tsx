@@ -544,6 +544,7 @@ export function DayDreamSection({
           />
         </DetailRow>
       ))}
+      {dayDream.olderRuns === null ? null : <EmptyRow text={dayDream.olderRuns} separated />}
     </SettingsSection>
   );
 }

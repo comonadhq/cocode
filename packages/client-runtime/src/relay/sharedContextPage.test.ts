@@ -116,6 +116,7 @@ const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
   destinationTitle: (target) =>
     target._tag === "thread" && target.threadId === "thread-a" ? "Fix relay 1102" : null,
   checks: new Map(),
+  formatTime: DateTime.formatIso,
   ...patch,
 });
 
@@ -869,6 +870,32 @@ describe("shared context page model", () => {
     });
     const [row] = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
     expect([row?.status, row?.detail.split(" · ")[0]]).toEqual([status, counts]);
+  });
+
+  it("titles day dream runs by what started them and says how many older runs are hidden", () => {
+    const data = account({
+      runs: [
+        dayDreamRun(
+          "run-c",
+          { _tag: "pending", reason: "no-eligible-environment" },
+          { dueKey: "manual:57", requestedAt: "2026-11-09T14:02:00.000Z" },
+        ),
+        dayDreamRun("run-b", { _tag: "published", publishedAt: 50 }),
+        dayDreamRun(
+          "run-a",
+          { _tag: "published", publishedAt: 40 },
+          { dueKey: "followup:run-z:41" },
+        ),
+      ],
+      olderRunCount: 3,
+    });
+    const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+    expect(dayDream.runs.map((row) => [row.title, row.outcomes.name])).toEqual([
+      ["Run now · 2026-11-09T14:02:00.000Z", "Input outcomes: Run now · 2026-11-09T14:02:00.000Z"],
+      ["Scheduled run · 9 Nov 2026", "Input outcomes: Scheduled run · 9 Nov 2026"],
+      ["Follow-up run", "Input outcomes: Follow-up run"],
+    ]);
+    expect(dayDream.olderRuns).toBe("3 older runs are not shown.");
   });
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {

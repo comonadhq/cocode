@@ -821,6 +821,7 @@ export function DayDreamSection({
           control={<RowButton action={run.outcomes} variant="ghost-muted" {...controls} />}
         />
       ))}
+      {dayDream.olderRuns === null ? null : <Note>{dayDream.olderRuns}</Note>}
     </SettingsSection>
   );
 }

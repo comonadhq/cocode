@@ -13,7 +13,7 @@ import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { formatShortTimestamp } from "../../../timestampFormat";
+import { formatDayAwareTimestamp, formatShortTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
   Empty,
@@ -218,6 +218,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       environments,
       projects,
       checks: flowState.checks.statuses,
+      formatTime: (at) => formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat),
       destinationTitle: (target) =>
         target._tag === "thread"
           ? (threads.find(

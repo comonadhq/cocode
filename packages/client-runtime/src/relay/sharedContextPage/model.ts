@@ -1,4 +1,5 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type * as DateTime from "effect/DateTime";
 import {
   SharedRecordKind,
   type ControlRequestId,
@@ -61,6 +62,7 @@ export interface PageContext {
   readonly projects: PanelContext["projects"];
   readonly destinationTitle: (target: ExposureTarget) => string | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly formatTime: (at: DateTime.Utc) => string;
 }
 
 export type ViewState =
@@ -303,6 +305,7 @@ export interface DayDream {
   readonly disable: PanelAction | null;
   readonly runNow: PanelAction | null;
   readonly runs: ReadonlyArray<RunRow>;
+  readonly olderRuns: string | null;
 }
 
 export type ModelList =
