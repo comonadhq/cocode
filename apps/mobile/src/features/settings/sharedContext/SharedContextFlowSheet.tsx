@@ -115,12 +115,6 @@ function FlowSheet(props: FlowHost & { readonly step: Step }) {
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
-        {state.notice === null ? null : (
-          <Notice
-            message={state.notice.text}
-            tone={state.notice.tone === "error" ? "danger" : "default"}
-          />
-        )}
         <StepBody {...props} run={run} importing={importing} onImporting={setImporting} />
       </ScrollView>
     </Sheet>
@@ -159,6 +153,7 @@ function StepBody(
           key={step.form.key ?? step.form.title}
           form={step.form}
           pages={step.pages}
+          notice={state.notice}
           pending={state.pending}
           onSubmit={(values) => void props.flow.submit(values)}
           onMore={props.run}
@@ -170,6 +165,7 @@ function StepBody(
           <AppText selectable textRole="body" className="text-foreground">
             {step.text}
           </AppText>
+          <FlowNotice notice={state.notice} />
           <Button
             label={step.confirm.label}
             tone={step.destructive ? "danger" : "primary"}
@@ -183,6 +179,7 @@ function StepBody(
       return (
         <View className="gap-5">
           <PagedText key={step.text} text={step.text} />
+          <FlowNotice notice={state.notice} />
           {step.confirm === null ? null : (
             <Button
               label={step.confirm.label}
@@ -214,9 +211,16 @@ function StepBody(
   }
 }
 
+function FlowNotice({ notice }: { readonly notice: SharedContextFlow.Notice | null }) {
+  return notice === null ? null : (
+    <Notice message={notice.text} tone={notice.tone === "error" ? "danger" : "default"} />
+  );
+}
+
 function FlowForm(props: {
   readonly form: SharedContextPanel.PanelForm;
   readonly pages: ReadonlyArray<SharedContextPanel.PanelAction>;
+  readonly notice: SharedContextFlow.Notice | null;
   readonly pending: boolean;
   readonly onSubmit: (values: Readonly<Record<string, string>>) => void;
   readonly onMore: (intent: SharedContextPanel.PanelAction) => void;
@@ -280,6 +284,7 @@ function FlowForm(props: {
           </View>
         ),
       )}
+      <FlowNotice notice={props.notice} />
       <Button
         label={props.form.submitLabel}
         tone="primary"
