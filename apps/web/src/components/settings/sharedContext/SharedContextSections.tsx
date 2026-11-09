@@ -727,7 +727,21 @@ export function ImportsSection({
           key={grant.key}
           title={grant.project}
           description={grant.detail}
-          status={<StatusBadge status={grant.status} />}
+          status={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={grant.status} />
+              {grant.retry?.blocked ?? null}
+            </span>
+          }
+          control={
+            grant.retry === null ? null : (
+              <RowButton
+                action={grant.retry}
+                disabled={grant.retry.blocked !== null}
+                {...controls}
+              />
+            )
+          }
         />
       ))}
       <Paging paging={imports.paging} busy={controls.busy} cursor={cursor} />

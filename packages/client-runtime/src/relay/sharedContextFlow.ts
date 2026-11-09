@@ -7,13 +7,15 @@ import type {
 } from "@cocode/contracts/sharedContext";
 import type {
   PartitionHoldReason,
+  SharedContextEnqueueImportResult,
+  SharedContextEnqueueImportInput,
   SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import type * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
-import type { ImportApprovalPorts } from "./sharedContextLocal.ts";
+import { enqueueOutcome, type ImportApprovalPorts } from "./sharedContextLocal.ts";
 import {
   buildControl,
   confirmed,
@@ -107,6 +109,10 @@ export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "cont
     environmentId: EnvironmentId,
     accountId: AccountId,
   ) => Promise<AtomCommandResult<void, unknown>>;
+  readonly enqueue: (
+    environmentId: EnvironmentId,
+    input: typeof SharedContextEnqueueImportInput.Type,
+  ) => Promise<AtomCommandResult<SharedContextEnqueueImportResult, unknown>>;
 }
 
 export type FlowData = SharedContextAccountData | null;
@@ -332,6 +338,19 @@ async function runIntent(
             },
             notice: null,
           };
+    case "retry-import": {
+      const result = await ports.enqueue(intent.environmentId, {
+        previewId: intent.previewId,
+        importGrantId: intent.importGrantId,
+      });
+      if (result._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      const outcome = enqueueOutcome(result.value);
+      return {
+        step: from,
+        notice: { tone: outcome.queued ? "success" : "error", text: outcome.message },
+      };
+    }
     case "work-scope": {
       if (data === null) return { step: from, notice: null };
       const result = await ports.query(workScopeQuery(intent));

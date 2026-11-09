@@ -292,6 +292,7 @@ export interface GrantRow {
   readonly detail: string;
   readonly state: ImportGrant["state"];
   readonly status: Status;
+  readonly retry: LiveAction | null;
 }
 
 export interface DayDream {

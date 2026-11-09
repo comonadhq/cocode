@@ -446,7 +446,17 @@ export function ImportsSection({
           title={grant.project}
           description={grant.detail}
           status={grant.status}
-        />
+          notes={[grant.retry?.blocked ?? null]}
+        >
+          {grant.retry === null ? null : (
+            <IntentPill
+              intent={grant.retry.intent}
+              name={grant.retry.name}
+              disabled={pending || grant.retry.blocked !== null}
+              onIntent={onIntent}
+            />
+          )}
+        </DetailRow>
       ))}
       {imports.paging === null ? null : (
         <PagingRow

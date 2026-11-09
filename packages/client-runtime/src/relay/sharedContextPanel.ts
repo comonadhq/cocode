@@ -7,6 +7,8 @@ import {
   type ControlRequest,
   type DeletionScope,
   type ExposureTarget,
+  type ImportGrantId,
+  type ImportPreviewId,
   type InputOutcome,
   type ProviderRootGrant,
   type ProjectLink,
@@ -69,6 +71,13 @@ export type PanelAction =
       readonly label: string;
       readonly link: ProjectLink;
       readonly after: WorkScopeId | null;
+    }
+  | {
+      readonly kind: "retry-import";
+      readonly label: string;
+      readonly environmentId: EnvironmentId;
+      readonly previewId: ImportPreviewId;
+      readonly importGrantId: ImportGrantId;
     };
 export interface PanelContext {
   readonly projects: ReadonlyArray<{

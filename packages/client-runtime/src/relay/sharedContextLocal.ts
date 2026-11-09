@@ -337,9 +337,16 @@ export async function approveImport(
   });
   if (!current()) return stale;
   if (result._tag === "Failure") return { queued: false, message: requestFailure(result) };
-  switch (result.value.kind) {
+  return enqueueOutcome(result.value);
+}
+
+export function enqueueOutcome(result: SharedContextEnqueueImportResult): {
+  readonly queued: boolean;
+  readonly message: string;
+} {
+  switch (result.kind) {
     case "queued":
-      return { queued: true, message: `${result.value.units} source units queued for upload.` };
+      return { queued: true, message: `${result.units} source units queued for upload.` };
     case "new-preview-required":
       return {
         queued: false,
@@ -348,10 +355,10 @@ export async function approveImport(
     case "unavailable":
       return {
         queued: false,
-        message: `The import was not queued. ${UNAVAILABLE_REASONS[result.value.reason]}`,
+        message: `The import was not queued. ${UNAVAILABLE_REASONS[result.reason]}`,
       };
     default: {
-      const unhandled: never = result.value;
+      const unhandled: never = result;
       return unhandled;
     }
   }

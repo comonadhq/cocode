@@ -1169,6 +1169,45 @@ describe("shared context page model", () => {
     });
   });
 
+  it("labels an approved import grant Approved and offers to queue its upload again", () => {
+    const grant = decodeGrant({
+      importGrantId: "grant-a",
+      environmentId: "env-a",
+      bindingId: "binding-a",
+      previewId: "preview-a",
+      rootId: "root-a",
+      sharedProjectId: "project-a",
+      selections: [],
+      generation: 1,
+      state: "authorized",
+      grantedBy: "account-a",
+    });
+    const rows = (access: "offline" | "settings-access") =>
+      Page.buildPage(
+        { ...account(), importGrants: [grant] },
+        context({ environments: [place(macbook, "MacBook Pro", access)] }),
+        "memories",
+        firstPages,
+      ).imports.grants;
+    expect(rows("settings-access")).toMatchObject([
+      {
+        status: { label: "Approved", tone: "info" },
+        retry: {
+          name: "Queue upload again: CoCode from MacBook Pro",
+          blocked: null,
+          intent: {
+            kind: "retry-import",
+            label: "Queue upload",
+            environmentId: "env-a",
+            previewId: "preview-a",
+            importGrantId: "grant-a",
+          },
+        },
+      },
+    ]);
+    expect(rows("offline")[0]?.retry?.blocked).toBe("MacBook Pro is offline.");
+  });
+
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
     const correction = decodeRecord({
       recordId: "correction-a",

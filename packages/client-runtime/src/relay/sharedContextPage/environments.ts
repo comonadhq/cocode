@@ -180,7 +180,7 @@ export function buildImports(
         };
   };
   const grantStatus = {
-    authorized: { label: "Approved, waiting for upload", tone: "info" },
+    authorized: { label: "Approved", tone: "info" },
     uploaded: { label: "Imported", tone: "success" },
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<ImportGrant["state"], Status>;
@@ -198,6 +198,22 @@ export function buildImports(
       detail: `${plural(grant.selections.length, "selected file", "selected files")} from ${names.environment(grant.environmentId)}`,
       state: grant.state,
       status: grantStatus[grant.state],
+      retry:
+        grant.state === "authorized"
+          ? {
+              ...named(
+                `Queue upload again: ${names.project(grant.sharedProjectId)} from ${names.environment(grant.environmentId)}`,
+                {
+                  kind: "retry-import",
+                  label: "Queue upload",
+                  environmentId: grant.environmentId,
+                  previewId: grant.previewId,
+                  importGrantId: grant.importGrantId,
+                },
+              ),
+              blocked: accessBlocker(context.environments, grant.environmentId),
+            }
+          : null,
     })),
     paging: paging("imports", after, data.nextImportGrants),
     detectionLimit:

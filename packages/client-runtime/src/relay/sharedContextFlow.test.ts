@@ -5,6 +5,8 @@ import {
   ControlReceipt,
   ControlRequest,
   DeletionScope,
+  ImportGrantId,
+  ImportPreviewId,
   RecordRef,
   SharedProject,
   SharedRecord,
@@ -136,6 +138,9 @@ function harness(answers: Partial<FlowPorts> = {}) {
       removed.push([environmentId, accountId]);
       return answers.removeHeld?.(environmentId, accountId) ?? Promise.resolve(success(undefined));
     },
+    enqueue: (environmentId, input) =>
+      answers.enqueue?.(environmentId, input) ??
+      Promise.resolve(success({ kind: "queued", units: 1 })),
   });
   return { flow, sent: { controls, queries, statuses, removed } };
 }
@@ -313,6 +318,31 @@ describe("shared context flow", () => {
       notice: { tone: "success", text: "Saved." },
       pending: false,
       checks: idleChecks,
+    });
+  });
+
+  it("queues an approved import again and says why when the environment cannot queue it", async () => {
+    const calls: unknown[] = [];
+    const { flow } = harness({
+      enqueue: async (environmentId, input) => {
+        calls.push([environmentId, input]);
+        return success({ kind: "unavailable", reason: "relay-unreachable" });
+      },
+    });
+    await flow.run(
+      {
+        kind: "retry-import",
+        label: "Queue upload",
+        environmentId: envA,
+        previewId: ImportPreviewId.make("preview-a"),
+        importGrantId: ImportGrantId.make("grant-a"),
+      },
+      data,
+    );
+    expect(calls).toEqual([[envA, { previewId: "preview-a", importGrantId: "grant-a" }]]);
+    expect(flow.getSnapshot().notice).toEqual({
+      tone: "error",
+      text: "The import was not queued. CoCode Connect cannot be reached from this environment. Try again when it is online.",
     });
   });
 
