@@ -98,12 +98,14 @@ A disconnected environment can show a stale cached brief.
 At its scheduled time, day dream turns captured work into memories, progress, work snapshots, and plan proposals.
 Clear memories that your messages or repository files support publish directly, and so do progress and work snapshots.
 Uncertain, imported, and disputed memories and plan changes wait under **To review**.
-It requires a qualified model and never falls back to another model.
-Press **Find qualified models** to ask each connected environment which qualified models it offers.
+An environment runs day dream with its default text generation model, set in **Settings → Threads → Text generation model**.
+Project overrides do not apply. The mobile app has no model picker, so change the model on web or desktop.
+When that model cannot run, day dream uses the same fallback as thread titles.
+Press **Check models** to see the model that each connected environment uses, or why it has none.
 The check runs only when you press it. It skips environments that are offline or connected without settings access, and says why.
-Then choose a model in **Schedule and model** and turn day dream on. Turn it off to stop unattended consolidation.
+Turn day dream on to start unattended consolidation. Turn it off to stop it.
 Day dream preserves a result for each selected input.
-An unavailable model leaves the run pending.
+A run waits until an online environment with a ready model and a linked project picks it up.
 Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its capture and brief delivery. Its history stays until you delete it.
