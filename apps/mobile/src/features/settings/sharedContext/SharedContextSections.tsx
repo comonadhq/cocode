@@ -293,7 +293,9 @@ export function ProjectsSection({
           }}
         />
       )}
-      {projects.linkHint === null ? null : <EmptyRow text={projects.linkHint} separated />}
+      {projects.linkHint === null || projects.empty !== null ? null : (
+        <EmptyRow text={projects.linkHint} separated />
+      )}
     </SettingsSection>
   );
 }
