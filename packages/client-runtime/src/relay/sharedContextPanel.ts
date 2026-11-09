@@ -246,12 +246,12 @@ export function workScopePage(
   )
     return Result.fail(
       new SharedContextFormError({
-        message: "Work choices changed. Refresh the project link and try again.",
+        message: "Task choices changed. Refresh the project link and try again.",
       }),
     );
   const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
   const choices = [
-    { value: "null", label: "Automatic exact-branch matching" },
+    { value: "null", label: "Automatic (matches branch)" },
     ...response.scopes.map((scope) => ({
       value: json(scope.workScopeId),
       label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
@@ -265,14 +265,14 @@ export function workScopePage(
       action.after,
       response.scopes,
     ]),
-    title: "Choose work scope",
+    title: "Choose task",
     description:
-      "This choice applies only to this checkout. Automatic matching needs one exact branch match. Missing or ambiguous branches keep project context.",
-    submitLabel: "Save work selection",
+      "This task applies only to this checkout. Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
+    submitLabel: "Save task",
     fields: [
       choice(
         "workScope",
-        "Work scope",
+        "Task",
         choices,
         choices.some((item) => item.value === json(selected)) ? json(selected) : "",
       ),
@@ -370,9 +370,21 @@ export function progressText(
   return `${item?.text ?? `Plan item ${progress.planItemKey}`}: ${progress.state === "done" ? "Done" : "In progress"}`;
 }
 
+export function taskLabel(data: SharedContextAccountData, id: WorkScopeId): string | null {
+  const chosen = data.overview.controls.workScopeSelections?.find(
+    (item) => item.workScopeId === id && item.label !== undefined,
+  )?.label;
+  if (chosen !== undefined) return chosen;
+  for (const record of data.records)
+    if (record.body._tag === "working-snapshot" && record.body.workScope.workScopeId === id)
+      return record.body.workScope.label;
+  return null;
+}
+
 export function recordScopeName(
   scope: RecordScope,
   project: (id: SharedProjectId) => string,
+  task: (id: WorkScopeId) => string | null,
 ): string {
   switch (scope._tag) {
     case "personal":
@@ -380,7 +392,7 @@ export function recordScopeName(
     case "project":
       return project(scope.sharedProjectId);
     case "work":
-      return `${project(scope.sharedProjectId)} · selected work`;
+      return `${project(scope.sharedProjectId)} · ${task(scope.workScopeId) ?? "a task"}`;
     default: {
       const unhandled: never = scope;
       return unhandled;
@@ -509,7 +521,7 @@ function accountPreview(
         text: [
           recordName(result.preview.record),
           ...(memory?._tag === "memory"
-            ? [`Applies to: ${recordScopeName(memory.scope, project)}`]
+            ? [`Applies to: ${recordScopeName(memory.scope, project, (id) => taskLabel(data, id))}`]
             : []),
           "",
           `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,

@@ -13,6 +13,7 @@ import {
   exposureKey,
   field,
   json,
+  taskLabel,
   type PanelContext,
   type PanelForm,
 } from "../sharedContextPanel.ts";
@@ -160,17 +161,7 @@ export function buildProjects(
         detail:
           "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
       };
-    const selection = currentWorkSelection(data, link);
-    const selected = selection?.workScopeId ?? null;
-    const snapshot =
-      selected === null
-        ? undefined
-        : data.records.find(
-            (item) =>
-              item.body._tag === "working-snapshot" &&
-              item.body.workScope.sharedProjectId === link.sharedProjectId &&
-              item.body.workScope.workScopeId === selected,
-          );
+    const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
     const relink =
       overview.environments.find((binding) => binding.environmentId === link.environmentId)
         ?.state === "relink-required";
@@ -210,11 +201,11 @@ export function buildProjects(
       workScope: {
         label:
           selected === null
-            ? "Work scope: automatic exact-branch matching"
-            : `Work scope: ${selection?.label ?? (snapshot?.body._tag === "working-snapshot" ? snapshot.body.workScope.label : "selected task")}`,
-        choose: named(`Choose work scope for ${place}`, {
+            ? "Task: automatic (matches branch)"
+            : `Task: ${taskLabel(data, selected) ?? "a chosen task"}`,
+        choose: named(`Choose task for ${place}`, {
           kind: "work-scope",
-          label: "Choose work scope",
+          label: "Choose task",
           link,
           after: null,
         }),
@@ -222,9 +213,9 @@ export function buildProjects(
           selected === null
             ? null
             : named(
-                `Clear work selection for ${place}`,
+                `Clear task for ${place}`,
                 control(
-                  "Clear work selection",
+                  "Clear task",
                   {
                     _tag: "set-work-scope",
                     environmentId: link.environmentId,
@@ -232,7 +223,7 @@ export function buildProjects(
                     expectedGeneration: link.generation,
                     workScopeId: null,
                   },
-                  "Clear this task choice? Automatic matching attaches only one exact branch match. Missing or ambiguous branches keep project context.",
+                  "Clear the task? Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
                 ),
               ),
       },

@@ -63,8 +63,8 @@ Pausing stops new history uploads and keeps existing history.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
 The brief includes current memories, accepted plans, and relevant work with source references.
 Each machine uses its own checkout and provider credentials.
-Use **Choose work scope** on a linked checkout to select a saved task.
-Clear that choice to use exact branch matching again.
+Use **Choose task** on a linked checkout to pick a saved task.
+Clear the task to match by branch again.
 Missing or ambiguous branch matches keep the brief at project scope.
 
 Ordinary threads in a linked project receive the brief unless you turn sharing off for them.

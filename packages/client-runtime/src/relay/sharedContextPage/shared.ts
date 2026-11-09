@@ -16,6 +16,7 @@ import {
   json,
   mib,
   recordScopeName,
+  taskLabel,
   type PanelAction,
   type PanelContext,
   type PanelForm,
@@ -236,7 +237,8 @@ export function namesFor(
     );
   const destination = (target: ExposureTarget) =>
     `“${title(target)}” on ${environment(target.environmentId)}`;
-  const scope = (value: RecordScope) => recordScopeName(value, project);
+  const scope = (value: RecordScope) =>
+    recordScopeName(value, project, (id) => taskLabel(data, id));
   return { environment, project, checkout, title, destination, scope };
 }
 export type Names = ReturnType<typeof namesFor>;

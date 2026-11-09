@@ -286,7 +286,7 @@ describe("shared context account controls", () => {
     };
     expect(activeLink(linked).workScope.choose.intent).toEqual({
       kind: "work-scope",
-      label: "Choose work scope",
+      label: "Choose task",
       link,
       after: null,
     });
@@ -309,22 +309,20 @@ describe("shared context account controls", () => {
     const offPage = { ...linked, overview: selectedOverview, records: [] };
     const offPageRow = activeLink(offPage);
     expect(offPageRow.status.label).toBe("Capture off");
-    expect(offPageRow.workScope.label).toBe("Work scope: selected task");
+    expect(offPageRow.workScope.label).toBe("Task: a chosen task");
     expect(offPageRow.workScope.clear?.intent).toMatchObject({
       kind: "control",
-      label: "Clear work selection",
+      label: "Clear task",
       command: { _tag: "set-work-scope", expectedGeneration: 2, workScopeId: null },
     });
     expect(activeLink(linked).workScope).toMatchObject({
-      label: "Work scope: automatic exact-branch matching",
+      label: "Task: automatic (matches branch)",
       clear: null,
     });
-    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe(
-      "Work scope: work-b",
-    );
+    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe("Task: work-b");
     const action = {
       kind: "work-scope",
-      label: "Choose work scope",
+      label: "Choose task",
       link,
       after: null,
     } satisfies Extract<Panel.PanelAction, { readonly kind: "work-scope" }>;
@@ -377,7 +375,7 @@ describe("shared context account controls", () => {
       success: { more: { kind: "work-scope", after: "work-b" } },
     });
     expect(form.fields[0]?.choices?.map((item) => item.label)).toEqual([
-      "Automatic exact-branch matching",
+      "Automatic (matches branch)",
       "work-a · main",
       "work-b · main",
     ]);

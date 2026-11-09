@@ -1566,7 +1566,7 @@ describe("shared context page model", () => {
       "review",
       firstPages,
     ).projects.rows[0]?.links[0];
-    expect(row?.state === "active" ? row.workScope.label : null).toBe("Work scope: Fix relay pool");
+    expect(row?.state === "active" ? row.workScope.label : null).toBe("Task: Fix relay pool");
   });
 
   it("names a progress row by the text of its plan item", () => {
