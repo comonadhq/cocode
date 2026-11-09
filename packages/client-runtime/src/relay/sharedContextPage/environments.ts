@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import {
   choice,
   control,
+  dayDreamWaitsFor,
   field,
   outcomeCount,
   runStatus,
@@ -353,7 +354,7 @@ export function buildDayDream(
       {
         onNone: () => null,
         onSome: (at) =>
-          `Due at ${context.formatTime(at)} · waiting for an online environment with a ready model`,
+          `Due at ${context.formatTime(at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
       },
     ),
     models:
@@ -416,7 +417,7 @@ export function buildDayDream(
       return {
         key: run.runId,
         title,
-        status: runStatus(run, overview.readAt, names.environment),
+        status: runStatus(run, overview, names.environment),
         detail:
           run.joinedRequests === 0
             ? runInputs(run)

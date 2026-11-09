@@ -1166,16 +1166,38 @@ describe("shared context page model", () => {
     expect(dayDream.olderRuns).toBe("3 older runs are not shown.");
   });
 
-  it("shows a nightly run that is due but not started yet", () => {
-    const due = (dueNow: Partial<OverviewInput> = {}) =>
-      Page.buildPage(account(dueNow), context(), "memories", firstPages).dayDream.due;
-    expect([
-      due({ dueNow: { dueKey: "Europe/London:2026-11-09", dueAt: "2026-11-09T03:00:00.000Z" } }),
-      due(),
-    ]).toEqual([
-      "Due at 2026-11-09T03:00:00.000Z · waiting for an online environment with a ready model",
-      null,
-    ]);
+  it.each([
+    {
+      name: "a project is linked",
+      links: [link("checkout-a", "active")],
+      waiting: "an online environment with a ready model",
+    },
+    { name: "no project is linked", links: [], waiting: "a linked project" },
+  ])(
+    "says what a due night and a waiting Run now run wait for when $name",
+    ({ links, waiting }) => {
+      const data = account({
+        links,
+        dueNow: { dueKey: "Europe/London:2026-11-09", dueAt: "2026-11-09T03:00:00.000Z" },
+        runs: [
+          dayDreamRun(
+            "run-a",
+            { _tag: "pending", reason: "no-eligible-environment" },
+            { dueKey: "manual:57" },
+          ),
+        ],
+      });
+      const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+      expect([dayDream.due, dayDream.runs[0]?.status.label, runOutcomesHeading(data)]).toEqual([
+        `Due at 2026-11-09T03:00:00.000Z · waiting for ${waiting}`,
+        `Waiting for ${waiting}`,
+        `Waiting for ${waiting}`,
+      ]);
+    },
+  );
+
+  it("shows no due line when no nightly run is due", () => {
+    expect(Page.buildPage(account(), context(), "memories", firstPages).dayDream.due).toBeNull();
   });
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {

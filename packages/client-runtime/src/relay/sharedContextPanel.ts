@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   UserControlCommand,
+  type AccountOverview,
   type AccountQuery,
   type AccountQueryResult,
   type ControlReceipt,
@@ -339,9 +340,14 @@ const SOURCE_CLASSES = {
 export const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
   run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
 
+export const dayDreamWaitsFor = (links: ReadonlyArray<ProjectLink>) =>
+  links.some((link) => link.state === "active")
+    ? "an online environment with a ready model"
+    : "a linked project";
+
 export function runStatus(
   run: DayDreamRun,
-  readAt: string | undefined,
+  overview: Pick<AccountOverview, "readAt" | "links">,
   environment?: (id: EnvironmentId) => string,
 ): Status {
   const state = run.state;
@@ -350,13 +356,14 @@ export function runStatus(
       return {
         label: {
           "routine-disabled": "Waiting: day dream is off",
-          "no-eligible-environment": "Waiting for an online environment with a ready model",
+          "no-eligible-environment": `Waiting for ${dayDreamWaitsFor(overview.links)}`,
           "recovery-hold": "Waiting for account recovery checks",
         }[state.reason],
         tone: "warning",
       };
     case "claimed":
-      return readAt !== undefined && Date.parse(state.leaseExpiresAt) <= Date.parse(readAt)
+      return overview.readAt !== undefined &&
+        Date.parse(state.leaseExpiresAt) <= Date.parse(overview.readAt)
         ? { label: "Waiting to be picked up again", tone: "warning" }
         : {
             label:
@@ -630,7 +637,7 @@ function accountPreview(
     case "run":
       return {
         title: "Day dream input outcomes",
-        text: `${runStatus(result.run, data.overview.readAt).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
+        text: `${runStatus(result.run, data.overview).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
         confirm: null,
       };
     case "not-found":
