@@ -153,7 +153,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
     meaning: SHARED_CONTEXT_MEANING,
     coverage,
     capture: {
-      title: "Capture",
+      title: "Capture for the whole account",
       checked: !paused,
       name: "Capture for the whole account",
       intent: control(paused ? "Resume capture" : "Pause capture", {
@@ -162,7 +162,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
         enabled: paused,
       }),
       meaning: CAPTURE_MEANING,
-      status: paused ? { label: "Paused", tone: "warning" } : { label: "On", tone: "success" },
+      status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
     },
     usage: {
       title: `${(overview.usage.storedBytes / mib).toFixed(1)} MiB stored`,

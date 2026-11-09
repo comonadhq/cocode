@@ -303,9 +303,8 @@ export function SummarySection({
       }
     >
       <SettingsRow
-        title={summary.coverage.label}
+        title={<StatusBadge status={summary.coverage} />}
         description={summary.coverage.detail}
-        status={summary.meaning}
         control={
           next === null ? null : <IntentButton intent={next} variant="default" {...controls} />
         }
@@ -337,6 +336,7 @@ export function SummarySection({
         }
         control={<IntentButton intent={summary.changeLimit} {...controls} />}
       />
+      <Note>{summary.meaning}</Note>
     </SettingsSection>
   );
 }

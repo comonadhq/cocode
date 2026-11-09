@@ -269,7 +269,7 @@ describe("shared context page model", () => {
         "memories",
         firstPages,
       ).summary.capture.status.label,
-    ).toBe("On");
+    ).toBe("Allowed");
     expect(page.projects.rows[0]?.links.map((row) => row.status.label)).toEqual([
       "Paused for the whole account",
       "Capture off",
