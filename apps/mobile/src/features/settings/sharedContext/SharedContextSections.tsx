@@ -156,16 +156,20 @@ export function RecordsSection({
   records,
   selected,
   loading,
+  failure,
   pending,
   onIntent,
   onFilter,
   onPage,
+  onRetry,
 }: Controls & {
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
   readonly loading: string;
+  readonly failure: SharedContextPage.LoadFailure | null;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly onPage: (after: RecordId | null) => void;
+  readonly onRetry: () => void;
 }) {
   const settled = selected === records.filter;
   return (
@@ -227,8 +231,12 @@ export function RecordsSection({
             />
           )}
         </>
-      ) : (
+      ) : failure === null || failure.retrying ? (
         <DetailRow live separated title={loading} />
+      ) : (
+        <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
+          <Button label={failure.retry} onPress={onRetry} />
+        </DetailRow>
       )}
       <ActionRow
         label={records.addMemory.label}

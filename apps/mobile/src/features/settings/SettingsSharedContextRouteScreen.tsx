@@ -243,6 +243,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     hasCloudPublicConfig(),
   );
   const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, view.data);
+  const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
+  const failure = SharedContextPage.refreshFailure(view, checkedTime);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {
     setRequested(next);
     sharedContextAccount.filterRecords(
@@ -275,9 +277,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         records={page.records}
         selected={requested ?? loaded}
         loading={refreshing.title}
+        failure={failure}
         pending={pending}
         onIntent={run}
         onFilter={changeFilter}
+        onRetry={refresh}
         onPage={(after) => sharedContextAccount.recordsPage(appAtomRegistry, view.session, after)}
       />
     ),
@@ -340,6 +344,13 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   return (
     <>
       <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
+      {failure === null ? null : (
+        <SettingsSection>
+          <DetailRow live title={failure.title} description={failure.detail}>
+            <Button label={failure.retry} loading={failure.retrying} onPress={refresh} />
+          </DetailRow>
+        </SettingsSection>
+      )}
       <SharedContextFlowNotice state={state} flow={flow} />
       {SharedContextPage.SECTION_ORDER.map((key) => (
         <Fragment key={key}>{sections[key]}</Fragment>
