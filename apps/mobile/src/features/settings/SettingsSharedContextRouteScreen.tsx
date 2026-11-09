@@ -203,6 +203,7 @@ function EnableState({
         data={null}
         session={view.session}
         context={{ projects: environments.projects }}
+        environments={environments.access}
       />
     </>
   );
@@ -404,6 +405,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         data={view.data}
         session={view.session}
         context={{ projects: environments.projects }}
+        environments={environments.access}
       />
     </>
   );

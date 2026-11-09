@@ -1,9 +1,10 @@
 import {
+  SharedContextFlow,
   SharedContextPage,
   SharedContextPanel,
   type ManagedRelaySession,
-  type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
+import type { EnvironmentId } from "@cocode/contracts";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { use, useEffect, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
@@ -13,12 +14,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenScrollViewBottomInset } from "../../../components/ui/ScreenScrollView";
 import { Sheet } from "../../../components/ui/Sheet";
 import { Toast } from "../../../components/ui/Toast";
 import { MOBILE_MOTION } from "../../../lib/designTokens";
+import { filesystemEnvironment } from "../../../state/filesystem";
+import { useEnvironmentQuery } from "../../../state/query";
 import { SettingsSection } from "../components/SettingsSection";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
 
@@ -30,6 +34,7 @@ interface FlowHost {
   readonly data: SharedContextFlow.FlowData;
   readonly session: ManagedRelaySession;
   readonly context: SharedContextPanel.PanelContext;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
 }
 
 export function SharedContextFlowSheet(props: FlowHost) {
@@ -155,6 +160,7 @@ function StepBody(
           form={step.form}
           pages={step.pages}
           notice={state.notice}
+          environments={props.environments}
           pending={state.pending}
           onSubmit={(values) => void props.flow.submit(values)}
           onMore={props.run}
@@ -222,6 +228,7 @@ function FlowForm(props: {
   readonly form: SharedContextPanel.PanelForm;
   readonly pages: ReadonlyArray<SharedContextPanel.PanelAction>;
   readonly notice: SharedContextFlow.Notice | null;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly pending: boolean;
   readonly onSubmit: (values: Readonly<Record<string, string>>) => void;
   readonly onMore: (intent: SharedContextPanel.PanelAction) => void;
@@ -229,6 +236,9 @@ function FlowForm(props: {
   const [values, setValues] = useState(() => SharedContextPanel.initialValues(props.form));
   const change = (name: string, value: string) =>
     setValues((current) => ({ ...current, [name]: value }));
+  const picker = props.form.fields.some((field) => field.name === "environment")
+    ? SharedContextFlow.folderPicker(props.environments, values.environment ?? "")
+    : null;
   return (
     <View className="gap-5">
       <AppText textRole="footnote" className="text-foreground-muted">
@@ -282,6 +292,18 @@ function FlowForm(props: {
               autoCapitalize={field.kind === "multiline" ? "sentences" : "none"}
               autoCorrect={field.kind === "multiline"}
             />
+            {field.name !== "path" || picker === null ? null : picker.kind === "typed" ? (
+              <AppText textRole="footnote" className="px-2 text-foreground-muted">
+                {picker.reason}
+              </AppText>
+            ) : (
+              <FolderSuggestions
+                environmentId={picker.environmentId}
+                path={values[field.name] ?? ""}
+                disabled={props.pending}
+                onChoose={(path) => change(field.name, path)}
+              />
+            )}
           </View>
         ),
       )}
@@ -307,6 +329,43 @@ function FlowForm(props: {
         onPress={() => props.onSubmit(values)}
       />
     </View>
+  );
+}
+
+function FolderSuggestions(props: {
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
+  readonly disabled: boolean;
+  readonly onChoose: (path: string) => void;
+}) {
+  const partialPath = props.path.trim() === "" ? "~/" : props.path.trim();
+  const browse = useEnvironmentQuery(
+    filesystemEnvironment.browse({ environmentId: props.environmentId, input: { partialPath } }),
+  );
+  const entries = (browse.data?.entries ?? []).slice(0, 8);
+  if (browse.error !== null)
+    return (
+      <AppText textRole="footnote" className="px-2 text-foreground-muted">
+        {browse.error}
+      </AppText>
+    );
+  if (entries.length === 0) return null;
+  return (
+    <SettingsSection>
+      {entries.map((entry, index) => (
+        <View
+          key={entry.fullPath}
+          className={index > 0 ? "border-t border-border-subtle" : undefined}
+        >
+          <ListActionRow
+            icon="folder"
+            label={entry.fullPath}
+            disabled={props.disabled}
+            onPress={() => props.onChoose(entry.fullPath)}
+          />
+        </View>
+      ))}
+    </SettingsSection>
   );
 }
 

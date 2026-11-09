@@ -81,6 +81,7 @@ function Destination({
         data={view.data}
         session={view.session}
         context={{ projects: environments.projects }}
+        environments={environments.access}
       />
     </>
   );
