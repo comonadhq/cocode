@@ -439,6 +439,55 @@ describe("shared context page model", () => {
     },
   );
 
+  it("offers only environments linked to the account in the link and folder forms and the destination chooser", () => {
+    const lan = EnvironmentId.make("env-lan");
+    const local = context({
+      environments: [place(macbook, "MacBook Pro"), place(lan, "LAN box")],
+      projects: [
+        { environmentId: macbook, localProjectId: checkout, name: "cocode" },
+        { environmentId: lan, localProjectId: ProjectId.make("checkout-lan"), name: "relay" },
+      ],
+    });
+    const page = Page.buildPage(account(), local, "memories", firstPages);
+    const linkForm = page.projects.link;
+    const folderForm = page.imports.addFolder[0];
+    if (linkForm?.kind !== "form" || folderForm?.kind !== "form")
+      throw new Error("Expected the link and folder forms");
+    expect(
+      [linkForm, folderForm].map((form) =>
+        form.form.fields[0]?.choices?.map((option) => option.label),
+      ),
+    ).toEqual([["cocode · MacBook Pro"], ["MacBook Pro"]]);
+    const none = Page.buildPage(account({ environments: [] }), local, "memories", firstPages);
+    expect([
+      none.projects.link,
+      none.projects.linkHint,
+      none.imports.addFolder,
+      none.imports.addFolderHint,
+    ]).toEqual([
+      null,
+      "Link an environment to your account first.",
+      [],
+      "Link an environment to your account first.",
+    ]);
+    const thread = (environmentId: EnvironmentId, threadId: string) => ({
+      target: { _tag: "thread", environmentId, threadId: ThreadId.make(threadId) } as const,
+      title: threadId,
+      localProjectId: checkout,
+    });
+    expect(
+      Page.chooseDestinations({
+        candidates: [thread(macbook, "on-macbook"), thread(lan, "on-lan")],
+        environments: local.environments,
+        accountEnvironments: account().overview.environments,
+        exposures: [],
+        links: [],
+        query: "",
+        cap: 50,
+      }).groups.map((group) => group.options.map((option) => option.label)),
+    ).toEqual([["on-macbook"]]);
+  });
+
   it("names the missing project link before Review files can open a dead end", () => {
     const data = account({ controls: { ...baseOverview.controls, providerRoots: [activeRoot] } });
     expect(
@@ -1633,6 +1682,12 @@ describe("shared context page model", () => {
         links: [link("checkout-a", "active"), link("checkout-unlinked", "unlinked")],
       }).overview.links,
       environments: [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
+      accountEnvironments: account({
+        environments: [
+          { environmentId: "env-a", state: "bound", lastSyncedRevision: 42 },
+          { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+        ],
+      }).overview.environments,
       exposures: [
         decodeExposure({
           target: { _tag: "thread", environmentId: "env-a", threadId: "thread-1" },
@@ -1756,12 +1811,25 @@ describe("shared context page model", () => {
 
   it("SCP-OFFLINE-1 names environments that are not connected when the destination chooser has nothing to list", () => {
     const input = { candidates: [], links: [], exposures: [], query: "", cap: 50 };
+    const both = account({
+      environments: [
+        { environmentId: "env-a", state: "bound", lastSyncedRevision: 42 },
+        { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+      ],
+    }).overview.environments;
     expect(
       [
         [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
         [place(macbook, "MacBook Pro", "offline"), place(meulyn, "meulyn", "offline")],
         [],
-      ].map((environments) => Page.chooseDestinations({ ...input, environments }).empty),
+      ].map(
+        (environments) =>
+          Page.chooseDestinations({
+            ...input,
+            environments,
+            accountEnvironments: environments.length === 0 ? [] : both,
+          }).empty,
+      ),
     ).toEqual([
       "No threads or scheduled tasks yet. Not connected from this device: meulyn.",
       "Connect to an environment from this device to list its threads and scheduled tasks. Not connected from this device: MacBook Pro, meulyn.",

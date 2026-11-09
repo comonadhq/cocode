@@ -59,12 +59,19 @@ function Destination({
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label, localProjectId: null }],
     environments,
+    accountEnvironments: view.data.overview.environments,
     exposures: view.data.overview.controls.exposures,
     links: view.data.overview.links,
     query: "",
     cap: 1,
   }).groups[0]?.options[0];
-  if (row === undefined) return null;
+  if (row === undefined)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{SharedContextPage.LABELS.notOnAccount}</p>
+        <PageLink onManage={onManage} />
+      </div>
+    );
   const step = shared.state.step;
   return (
     <div className="flex items-center justify-between gap-3">

@@ -354,6 +354,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           description={page.destinations.meaning}
           environments={environments}
           connected={connected.map((environment) => environment.environmentId)}
+          accountEnvironments={data.overview.environments}
           exposures={exposures}
           links={data.overview.links}
           origin={shared.origin}

@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ExposureGrant, ExposureTarget, ProjectLink } from "@cocode/contracts/sharedContext";
+import type {
+  EnvironmentBindingView,
+  ExposureGrant,
+  ExposureTarget,
+  ProjectLink,
+} from "@cocode/contracts/sharedContext";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import {
   choice,
@@ -25,7 +30,9 @@ import type {
 } from "./model.ts";
 import {
   CAPTURE_UPLOADS,
+  NO_ACCOUNT_ENVIRONMENT,
   SECTION_TITLES,
+  accountEnvironmentIds,
   destinationLabel,
   environmentLabel,
   formAction,
@@ -61,6 +68,8 @@ export function buildProjects(
 ): Projects {
   const overview = data.overview;
   const shared = overview.sharedProjects;
+  const accountIds = accountEnvironmentIds(overview.environments);
+  const linkable = projects.filter((project) => accountIds.has(project.environmentId));
   const linkForm: PanelForm = {
     title: "Link a project",
     description: "Choose each link yourself. Capture and sharing stay separate controls.",
@@ -69,7 +78,7 @@ export function buildProjects(
       choice(
         "local",
         "Project on an environment",
-        projects.map((project) => ({
+        linkable.map((project) => ({
           value: json([project.environmentId, project.localProjectId]),
           label: `${project.name} · ${names.environment(project.environmentId)}`,
         })),
@@ -81,7 +90,7 @@ export function buildProjects(
       ),
     ],
     command: (values) => {
-      const local = projects.find(
+      const local = linkable.find(
         (project) => json([project.environmentId, project.localProjectId]) === values.local,
       );
       const existing = overview.links.find(
@@ -217,13 +226,15 @@ export function buildProjects(
       command: (values) => ({ _tag: "create-shared-project", name: values.name }),
     }),
     link:
-      shared.length === 0 || projects.length === 0 ? null : formAction("Link project", linkForm),
+      shared.length === 0 || linkable.length === 0 ? null : formAction("Link project", linkForm),
     linkHint:
       shared.length === 0
         ? "Create a shared project first."
-        : projects.length === 0
-          ? "Open a project on one of your environments first."
-          : null,
+        : accountIds.size === 0
+          ? NO_ACCOUNT_ENVIRONMENT
+          : linkable.length === 0
+            ? "Open a project on an environment that is linked to your account."
+            : null,
     rows: shared.map((project) => {
       const links = overview.links.filter(
         (link) => link.sharedProjectId === project.sharedProjectId,
@@ -374,13 +385,16 @@ export function buildDestinations(
   };
 }
 
-function nothingToChoose(environments: ReadonlyArray<EnvironmentAccess>): string {
-  if (environments.length === 0) return "Link an environment to your account first.";
-  const away = environments
-    .filter((environment) => !environment.connected)
-    .map((environment) => environment.name);
+function nothingToChoose(
+  accountIds: ReadonlySet<EnvironmentId>,
+  environments: ReadonlyArray<EnvironmentAccess>,
+): string {
+  if (accountIds.size === 0) return NO_ACCOUNT_ENVIRONMENT;
+  const away = [...accountIds]
+    .filter((id) => environments.find((item) => item.environmentId === id)?.connected !== true)
+    .map((id) => environmentLabel(environments, id));
   const lead =
-    away.length === environments.length
+    away.length === accountIds.size
       ? "Connect to an environment from this device to list its threads and scheduled tasks."
       : "No threads or scheduled tasks yet.";
   return away.length === 0 ? lead : `${lead} Not connected from this device: ${away.join(", ")}.`;
@@ -389,6 +403,7 @@ function nothingToChoose(environments: ReadonlyArray<EnvironmentAccess>): string
 export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
   readonly environments: ReadonlyArray<EnvironmentAccess>;
+  readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly links: ReadonlyArray<ProjectLink>;
   readonly query: string;
@@ -396,7 +411,11 @@ export function chooseDestinations(input: {
 }): DestinationChoices {
   const query = input.query.trim();
   const needle = query.toLowerCase();
-  const matches = input.candidates.filter(
+  const accountIds = accountEnvironmentIds(input.accountEnvironments);
+  const candidates = input.candidates.filter((candidate) =>
+    accountIds.has(candidate.target.environmentId),
+  );
+  const matches = candidates.filter(
     (candidate) =>
       candidate.title.toLowerCase().includes(needle) ||
       environmentLabel(input.environments, candidate.target.environmentId)
@@ -408,8 +427,8 @@ export function chooseDestinations(input: {
       groups: [],
       more: null,
       empty:
-        input.candidates.length === 0
-          ? nothingToChoose(input.environments)
+        candidates.length === 0
+          ? nothingToChoose(accountIds, input.environments)
           : `No thread or scheduled task matches “${query}”.`,
     };
   const grants = new Map(

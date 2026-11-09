@@ -471,6 +471,7 @@ export function ImportsSection({
           }}
         />
       )}
+      {imports.addFolderHint === null ? null : <EmptyRow text={imports.addFolderHint} separated />}
       {imports.addFolder.map((action) => (
         <ActionRow
           key={action.label}

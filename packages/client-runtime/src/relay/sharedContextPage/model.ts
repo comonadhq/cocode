@@ -276,6 +276,7 @@ export interface Imports {
   readonly title: string;
   readonly meaning: string;
   readonly addFolder: ReadonlyArray<PanelAction>;
+  readonly addFolderHint: string | null;
   readonly folders: ReadonlyArray<FolderRow>;
   readonly grants: ReadonlyArray<GrantRow>;
   readonly paging: Paging<ImportGrantId> | null;

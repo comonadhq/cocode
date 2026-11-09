@@ -172,6 +172,9 @@ const macbookAccess = {
   canWriteSettings: true,
   canReadFiles: true,
 } satisfies SharedContextFlow.EnvironmentAccess;
+const macbookOnAccount = {
+  environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }],
+} satisfies Partial<OverviewInput>;
 const checkout = {
   id: ProjectId.make("checkout-a"),
   environmentId: macbook,
@@ -610,7 +613,7 @@ const taskSharing = () =>
   page.getByRole("switch", { name: "Sharing for “Nightly review” on MacBook Pro" });
 
 it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the flow confirm step", async () => {
-  setup({ environments: [macbookAccess] });
+  setup({ overview: macbookOnAccount, environments: [macbookAccess] });
   const sent: Array<Parameters<typeof relay.control>[0]> = [];
   relay.control = (input) => {
     sent.push(input);
@@ -629,7 +632,7 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
 });
 
 it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch while the account refreshes", async () => {
-  setup({ environments: [macbookAccess], view: { refreshing: true } });
+  setup({ overview: macbookOnAccount, environments: [macbookAccess], view: { refreshing: true } });
   await using _screen = await renderTaskSharing();
 
   await expect.element(taskSharing()).toBeDisabled();

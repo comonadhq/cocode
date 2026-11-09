@@ -41,8 +41,10 @@ import type {
   Tone,
 } from "./model.ts";
 import {
+  NO_ACCOUNT_ENVIRONMENT,
   SECTION_TITLES,
   accessBlocker,
+  accountEnvironmentIds,
   formAction,
   importBlocker,
   named,
@@ -111,15 +113,10 @@ export function buildImports(
   names: Names,
 ): Imports {
   const overview = data.overview;
-  const environmentIds = [
-    ...new Set([
-      ...overview.environments
-        .filter((binding) => binding.state !== "revoked")
-        .map((binding) => binding.environmentId),
-      ...context.environments.map((environment) => environment.environmentId),
-    ]),
-  ];
-  const environments = environmentIds.map((id) => ({ value: id, label: names.environment(id) }));
+  const environments = [...accountEnvironmentIds(overview.environments)].map((id) => ({
+    value: id,
+    label: names.environment(id),
+  }));
   const roots = overview.controls.providerRoots;
   const sourceLabel = (root: ProviderRootGrant) => {
     if (root.kind === "configured")
@@ -189,9 +186,13 @@ export function buildImports(
     title: SECTION_TITLES.imports,
     meaning:
       "CoCode scans only the folder you approve. You review every file before it is imported. Imported memories and plans stay suggestions until you review them.",
-    addFolder: (["claude", "codex", "configured"] as const).map((kind) =>
-      folderForm(kind, environments),
-    ),
+    addFolder:
+      environments.length === 0
+        ? []
+        : (["claude", "codex", "configured"] as const).map((kind) =>
+            folderForm(kind, environments),
+          ),
+    addFolderHint: environments.length === 0 ? NO_ACCOUNT_ENVIRONMENT : null,
     folders: roots.map(folderRow),
     grants: data.importGrants.map((grant) => ({
       key: grant.importGrantId,

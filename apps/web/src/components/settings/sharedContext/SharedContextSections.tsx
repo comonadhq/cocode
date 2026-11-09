@@ -692,6 +692,7 @@ export function ImportsSection({
       headerAction={<FolderMenu actions={imports.addFolder} {...controls} />}
     >
       {imports.empty === null ? null : <Note detail={imports.meaning}>{imports.empty}</Note>}
+      {imports.addFolderHint === null ? null : <Note>{imports.addFolderHint}</Note>}
       {imports.folders.map((folder) => (
         <SettingsRow
           key={folder.key}

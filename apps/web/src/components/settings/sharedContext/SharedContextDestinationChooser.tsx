@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ExposureGrant, ProjectLink } from "@cocode/contracts/sharedContext";
+import type {
+  EnvironmentBindingView,
+  ExposureGrant,
+  ProjectLink,
+} from "@cocode/contracts/sharedContext";
 import { CalendarClockIcon, MessageSquareIcon } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type RefObject, useState } from "react";
@@ -56,6 +60,7 @@ export function SharedContextDestinationChooser({
   description,
   environments,
   connected,
+  accountEnvironments,
   exposures,
   links,
   origin,
@@ -66,6 +71,7 @@ export function SharedContextDestinationChooser({
   readonly description: string;
   readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
   readonly connected: ReadonlyArray<EnvironmentId>;
+  readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly links: ReadonlyArray<ProjectLink>;
   readonly origin: RefObject<Origin | null>;
@@ -86,6 +92,7 @@ export function SharedContextDestinationChooser({
       })),
     ],
     environments,
+    accountEnvironments,
     exposures,
     links,
     query,

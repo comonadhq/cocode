@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type {
+  EnvironmentBindingView,
   ExposureTarget,
   ProjectLink,
   RecordScope,
@@ -55,6 +56,7 @@ const SKIPPED_OUTCOMES = {
 export const LABELS = {
   page: SHARED_CONTEXT,
   manage: "Manage shared context",
+  notOnAccount: "This environment is not linked to your account, so it cannot use shared context.",
   signIn: "Sign in",
   refresh: "Refresh shared context",
   checked: (time: string) => `Checked ${time}`,
@@ -111,6 +113,17 @@ export const LABELS = {
 
 export const CAPTURE_UPLOADS =
   "Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.";
+
+export const NO_ACCOUNT_ENVIRONMENT = "Link an environment to your account first.";
+
+export const accountEnvironmentIds = (
+  bindings: ReadonlyArray<EnvironmentBindingView>,
+): ReadonlySet<EnvironmentId> =>
+  new Set(
+    bindings
+      .filter((binding) => binding.state !== "revoked")
+      .map((binding) => binding.environmentId),
+  );
 
 export const LIMIT_PROMISE =
   "History stays until you delete it. Reaching the limit pauses uploads. It removes nothing.";

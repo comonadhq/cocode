@@ -284,6 +284,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         chooser={
           <SharedContextDestinationChooser
             environments={environments.access}
+            accountEnvironments={view.data.overview.environments}
             exposures={exposures}
             links={view.data.overview.links}
             pending={pending}
