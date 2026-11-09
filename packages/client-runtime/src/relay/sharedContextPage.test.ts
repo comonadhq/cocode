@@ -936,7 +936,7 @@ describe("shared context page model", () => {
     expect(ready.projects).toMatchObject({ link: { kind: "form" }, linkHint: null });
   });
 
-  it("[control:sc-env-relink-unlink] SCP-ENV-1 says relink is not available yet, offers Unlink and shows sync freshness", () => {
+  it("[control:sc-env-relink-unlink] SCP-ENV-1 says how to link again in CoCode Connect, offers Unlink and shows sync freshness", () => {
     const data = account({
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
@@ -945,7 +945,7 @@ describe("shared context page model", () => {
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
       detail:
-        "Relink is not available yet. Unlink its projects to stop new capture. 2 account changes behind.",
+        "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host. Unlink its projects to stop new capture. 2 account changes behind.",
     });
     expect(row?.unlink).toMatchObject([
       {
@@ -971,7 +971,18 @@ describe("shared context page model", () => {
       Page.buildPage(unreported, context(), "memories", firstPages).environments.rows.map(
         (environment) => environment.detail,
       ),
-    ).toEqual(["Relink is not available yet.", "Check it to see its sync state."]);
+    ).toEqual([
+      "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host.",
+      "Check it to see its sync state.",
+    ]);
+    const revoked = account({
+      environments: [{ environmentId: "env-a", state: "revoked", lastSyncedRevision: null }],
+    });
+    expect(
+      Page.buildPage(revoked, context(), "memories", firstPages).environments.rows[0]?.detail,
+    ).toBe(
+      "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
+    );
   });
 
   it("says an environment is offline when its check could not reach CoCode Connect, whatever its sync phase", () => {

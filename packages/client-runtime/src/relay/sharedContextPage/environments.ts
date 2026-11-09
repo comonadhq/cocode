@@ -456,6 +456,9 @@ function heldUploads(reason: PublicationHold, count: number): string {
   }
 }
 
+const RELINK_STEPS =
+  "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host.";
+
 function localCheck(
   status: SharedContextStatusResult | undefined,
   accountId: AccountId,
@@ -492,7 +495,7 @@ function localCheck(
       return checked(
         "Needs relink",
         "warning",
-        "This environment must be linked again before it shares new work. Relink is not available yet.",
+        `This environment must be linked again before it shares new work. ${RELINK_STEPS} Then press Check, and clear held data if it shows.`,
       );
     case "held":
       return availability.reason === "recovery-hold"
@@ -580,11 +583,12 @@ export function buildEnvironments(
     const detail = {
       bound: freshness ?? "Check it to see its sync state.",
       "relink-required": [
-        "Relink is not available yet.",
+        RELINK_STEPS,
         ...(active.length === 0 ? [] : ["Unlink its projects to stop new capture."]),
         ...(freshness === null ? [] : [freshness]),
       ].join(" "),
-      revoked: "This environment no longer shares with your account.",
+      revoked:
+        "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
     } satisfies Record<EnvironmentBindingView["state"], string>;
     return {
       key: id,
