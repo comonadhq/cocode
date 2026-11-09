@@ -36,6 +36,7 @@ import {
   destinationLabel,
   environmentLabel,
   formAction,
+  moveLinkText,
   named,
   plural,
   type Names,
@@ -70,6 +71,17 @@ export function buildProjects(
   const shared = overview.sharedProjects;
   const accountIds = accountEnvironmentIds(overview.environments);
   const linkable = projects.filter((project) => accountIds.has(project.environmentId));
+  const activeLink = (project: PanelContext["projects"][number] | undefined) =>
+    overview.links.find(
+      (link) =>
+        link.state === "active" &&
+        link.environmentId === project?.environmentId &&
+        link.localProjectId === project?.localProjectId,
+    );
+  const chosen = (values: Readonly<Record<string, string>>) =>
+    linkable.find(
+      (project) => json([project.environmentId, project.localProjectId]) === values.local,
+    );
   const linkForm: PanelForm = {
     title: "Link a project",
     description: "Choose each link yourself. Capture and sharing stay separate controls.",
@@ -78,10 +90,13 @@ export function buildProjects(
       choice(
         "local",
         "Project on an environment",
-        linkable.map((project) => ({
-          value: json([project.environmentId, project.localProjectId]),
-          label: `${project.name} · ${names.environment(project.environmentId)}`,
-        })),
+        linkable.map((project) => {
+          const current = activeLink(project);
+          return {
+            value: json([project.environmentId, project.localProjectId]),
+            label: `${project.name} · ${names.environment(project.environmentId)}${current === undefined ? "" : ` (linked to ${names.project(current.sharedProjectId)})`}`,
+          };
+        }),
       ),
       choice(
         "shared",
@@ -89,10 +104,22 @@ export function buildProjects(
         shared.map((project) => ({ value: project.sharedProjectId, label: project.name })),
       ),
     ],
+    confirm: (values) => {
+      const local = chosen(values);
+      const current = activeLink(local);
+      return local === undefined ||
+        current === undefined ||
+        current.sharedProjectId === values.shared
+        ? null
+        : moveLinkText(
+            `${local.name} on ${names.environment(local.environmentId)}`,
+            names.project(current.sharedProjectId),
+            shared.find((project) => project.sharedProjectId === values.shared)?.name ??
+              "another shared project",
+          );
+    },
     command: (values) => {
-      const local = linkable.find(
-        (project) => json([project.environmentId, project.localProjectId]) === values.local,
-      );
+      const local = chosen(values);
       const existing = overview.links.find(
         (link) =>
           link.environmentId === local?.environmentId &&

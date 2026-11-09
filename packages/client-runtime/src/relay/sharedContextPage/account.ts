@@ -30,6 +30,7 @@ import {
   SECTION_TITLES,
   formAction,
   importBlocker,
+  moveLinkText,
   named,
   plural,
   type Names,
@@ -373,8 +374,22 @@ function describeCommand(
       return `Set the archive limit to ${command.limitBytes / mib} MiB. Existing history stays.`;
     case "create-shared-project":
       return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
-    case "confirm-project-link":
-      return `Link ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)} to ${names.project(command.sharedProjectId)}.`;
+    case "confirm-project-link": {
+      const place = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
+      const current = data.overview.links.find(
+        (link) =>
+          link.state === "active" &&
+          link.environmentId === command.environmentId &&
+          link.localProjectId === command.localProjectId,
+      );
+      return current === undefined || current.sharedProjectId === command.sharedProjectId
+        ? `Link ${place} to ${names.project(command.sharedProjectId)}.`
+        : moveLinkText(
+            place,
+            names.project(current.sharedProjectId),
+            names.project(command.sharedProjectId),
+          );
+    }
     case "set-work-scope": {
       const checkout = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       if (command.workScopeId === null)

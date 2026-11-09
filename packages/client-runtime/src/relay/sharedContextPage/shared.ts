@@ -114,6 +114,9 @@ export const LABELS = {
 export const CAPTURE_UPLOADS =
   "Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.";
 
+export const moveLinkText = (place: string, from: string, to: string) =>
+  `Move ${place} from ${from} to ${to}? Capture turns off until you turn it on again.`;
+
 export const NO_ACCOUNT_ENVIRONMENT = "Link an environment to your account first.";
 
 export const accountEnvironmentIds = (

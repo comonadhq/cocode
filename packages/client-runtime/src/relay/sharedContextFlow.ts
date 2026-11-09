@@ -19,6 +19,7 @@ import { enqueueOutcome, type ImportApprovalPorts } from "./sharedContextLocal.t
 import {
   buildControl,
   confirmed,
+  control,
   previewResult,
   receiptMessage,
   workScopePage,
@@ -427,9 +428,20 @@ async function submitForm(
 ): Promise<Outcome> {
   if (from?.kind !== "form") return { step: from, notice: null };
   const command = buildControl(from.form, values);
-  return Result.isFailure(command)
-    ? { step: from, notice: failure(command.failure) }
-    : save(command.success, ports, from);
+  if (Result.isFailure(command)) return { step: from, notice: failure(command.failure) };
+  const warning = from.form.confirm?.(values) ?? null;
+  if (warning === null) return save(command.success, ports, from);
+  const label = from.form.submitLabel;
+  return {
+    step: {
+      kind: "confirm",
+      title: label,
+      text: warning,
+      confirm: control(label, command.success),
+      destructive: false,
+    },
+    notice: null,
+  };
 }
 
 async function save(

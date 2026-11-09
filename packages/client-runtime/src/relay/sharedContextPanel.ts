@@ -45,6 +45,7 @@ export interface PanelForm {
   readonly description: string;
   readonly submitLabel: string;
   readonly fields: ReadonlyArray<PanelField>;
+  readonly confirm?: (values: Readonly<Record<string, string>>) => string | null;
   readonly command: (values: Readonly<Record<string, string>>) => unknown;
 }
 export type ReviewedRequest = ControlRequest & { readonly change: string };

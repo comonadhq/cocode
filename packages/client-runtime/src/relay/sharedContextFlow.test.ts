@@ -408,6 +408,67 @@ describe("shared context flow", () => {
     expect(flow.getSnapshot()).toMatchObject({ step: null, notice: null });
   });
 
+  it("asks before Link project moves a linked checkout to another shared project", async () => {
+    const { flow, sent } = harness();
+    const linked: SharedContextAccountData = {
+      ...data,
+      overview: Schema.decodeSync(AccountOverview)({
+        ...Schema.encodeSync(AccountOverview)(data.overview),
+        sharedProjects: [
+          { sharedProjectId: "project-a", name: "CoCode", changedAt: 1 },
+          { sharedProjectId: "project-b", name: "Relay", changedAt: 1 },
+        ],
+        environments: [{ environmentId: "env-a", state: "bound", lastSyncedRevision: null }],
+        links: [
+          {
+            environmentId: "env-a",
+            localProjectId: "project-a",
+            sharedProjectId: "project-a",
+            generation: 3,
+            state: "active",
+            captureEnabled: true,
+            captureChangedAt: 1,
+          },
+        ],
+      }),
+    };
+    const linkProject = buildPage(
+      linked,
+      {
+        environments: [access(envA)],
+        projects: [projectOnA],
+        destination: () => null,
+        checks: new Map(),
+        formatTime: DateTime.formatIso,
+      },
+      "memories",
+      firstPages,
+    ).projects.link;
+    if (linkProject?.kind !== "form") throw new Error("Expected the Link project form");
+    expect(linkProject.form.fields[0]?.choices).toEqual([
+      { value: '["env-a","project-a"]', label: "Project A · ENV-A (linked to CoCode)" },
+    ]);
+    await flow.run(linkProject, linked);
+    await flow.submit({ local: '["env-a","project-a"]', shared: "project-b" });
+    expect(sent.controls).toEqual([]);
+    const step = flow.getSnapshot().step;
+    expect(step).toMatchObject({
+      kind: "confirm",
+      text: "Move Project A on ENV-A from CoCode to Relay? Capture turns off until you turn it on again.",
+    });
+    if (step?.kind !== "confirm") throw new Error("Expected a move confirmation");
+    await flow.run(step.confirm, linked);
+    expect(sent.controls).toEqual([
+      {
+        _tag: "confirm-project-link",
+        environmentId: envA,
+        localProjectId: projectA,
+        sharedProjectId: "project-b",
+        expectedGeneration: 3,
+      },
+    ]);
+  });
+
   it("[control:sc-flow-form-receipt] keeps a form open with its rejected receipt and closes it once saved", async () => {
     const answers = [success(receipt({ _tag: "rejected", reason: "capacity" })), success(applied)];
     const { flow, sent } = harness({
