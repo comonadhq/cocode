@@ -778,6 +778,7 @@ export const AccountOverview = Schema.Struct({
   environments: Schema.Array(EnvironmentBindingView),
   runs: Schema.Array(DayDreamRun),
   dueNow: Schema.optionalKey(Schema.Struct({ dueKey: TrimmedNonEmptyString, dueAt: IsoDateTime })),
+  readAt: Schema.optionalKey(IsoDateTime),
   deletions: Schema.Array(Deletion),
   suppressions: Schema.Array(Suppression),
   pendingRequests: Schema.Array(ControlRequest),

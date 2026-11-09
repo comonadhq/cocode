@@ -466,7 +466,8 @@
         "sc-routine-enabled-claim",
         "sc-runner-rejected-batch-terminal",
         "sc-routine-claim-gating",
-        "sc-claim-next-due"
+        "sc-claim-next-due",
+        "sc-overview-lease-clock"
       ]
     },
     {

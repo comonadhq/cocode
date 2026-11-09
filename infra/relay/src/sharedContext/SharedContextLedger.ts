@@ -4570,9 +4570,10 @@ const make = Effect.gen(function* () {
           Effect.map((run) => withCurrentPendingReason(run, controls)),
         ),
       );
+      const readAt = yield* readClock("read-overview-clock");
       const due = controls.routine.enabled
         ? Routine.nightlyDue(controls.routine.schedule, {
-            nowEpochMs: Date.parse(yield* readClock("read-overview-clock")),
+            nowEpochMs: Date.parse(readAt),
             lastDueKey: storedControls.lastNightlyDueKey,
           })
         : null;
@@ -4646,6 +4647,7 @@ const make = Effect.gen(function* () {
         environments,
         runs,
         ...dueNow,
+        readAt,
         deletions,
         suppressions,
         pendingRequests,

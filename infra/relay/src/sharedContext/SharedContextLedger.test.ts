@@ -1037,6 +1037,33 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect(
+  "[control:sc-overview-lease-clock] reads the overview at relay time so an expired claim shows as expired",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupClaimedRun("lease-clock");
+      const leaseState = Effect.gen(function* () {
+        const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+        if (result._tag !== "overview") throw new Error("Expected the account overview");
+        const [run] = result.overview.runs;
+        if (run?.state._tag !== "claimed") throw new Error("Expected the claimed run");
+        return Date.parse(run.state.leaseExpiresAt) <= Date.parse(result.overview.readAt ?? "")
+          ? "expired"
+          : "live";
+      });
+      const live = yield* leaseState;
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({
+          state: { ...f.claim.run.state, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
+          leaseExpiresAt: "1970-01-01T00:00:00.000Z",
+        })
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      expect([live, yield* leaseState]).toEqual(["live", "expired"]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
 const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
   const memory = (claim: string): Sc.ModelCandidate => ({
     _tag: "memory",
