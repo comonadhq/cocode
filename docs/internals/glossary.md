@@ -119,6 +119,8 @@ Clients create one with "Add memory" or "Correct" and label it "Your memory".
 
 **Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
 
+**CLI executable**: The single-file `cocode` program that a release builds with Node's single-executable support. Its bundle can import only built-in modules. It loads each package outside the bundle from disk with `require`.
+
 ## CoCode Connect
 
 **Relay**: The hosted CoCode Connect service that authenticates clients and environments and routes connections between them.

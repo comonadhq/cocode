@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0012-the-cli-executable-loads-undici-from-disk.md"],
+  "tests": ["scripts/lib/cli-external-packages.test.ts"],
+  "links": [{ "criterion": "CLI-UNDICI-FROM-DISK", "controls": ["cli-undici-from-disk"] }]
+}

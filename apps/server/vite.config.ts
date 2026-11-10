@@ -12,6 +12,7 @@ import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.t
 // NSIS install time tracks file count, not bytes.
 import {
   isExternalCliDependency,
+  isPlatformNodeUndiciImport,
   shouldBundleCliDependency,
 } from "../../scripts/lib/cli-external-packages.ts";
 
@@ -95,7 +96,20 @@ export default mergeConfig(
       sourcemap: !packExecutable,
       clean: true,
       // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
-      ...(packExecutable ? { outputOptions: { codeSplitting: false } } : {}),
+      ...(packExecutable
+        ? {
+            outputOptions: { codeSplitting: false },
+            plugins: [
+              {
+                name: "cocode-cli-undici-from-disk",
+                resolveId: (source: string, importer: string | undefined) =>
+                  isPlatformNodeUndiciImport(source, importer)
+                    ? NodePath.join(import.meta.dirname, "src/cliUndici.ts")
+                    : null,
+              },
+            ],
+          }
+        : {}),
       ...(packMode === "1"
         ? {
             exe: {

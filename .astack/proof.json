@@ -1,817 +1,253 @@
 {
   "version": 1,
-  "change": "Day dream runs with each environment's text generation model, and the shared context page shows only states that its data supports",
-  "base": "c7c7599b00a3dcc7a334c8f3c19c54ad8e085834",
+  "change": "The CLI executable loads undici from disk when the platform-node HTTP clients need it",
+  "base": "b56ea023cfa0366a13f7a412ae76c8f300723b6a",
   "scope": [
     {
       "path": ".astack/proof.json",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ClaimByReadyWorker", "RejectionTerminal", "RejectedPublishesNoEffects"]
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
-      "path": ".astack/models/SharedRoutine.tla",
-      "obligation": "SC-CLAIM",
-      "modelRefs": [
-        "ModelChange",
-        "Claim",
-        "PublishRejected",
-        "ClaimByReadyWorker",
-        "RejectionTerminal",
-        "RejectedPublishesNoEffects"
-      ]
+      "path": ".astack/models/CliExecutableImports.*",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
-      "path": ".astack/models/SharedContext.*",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["ClaimByReadyWorker", "RejectionTerminal", "RejectedPublishesNoEffects"]
+      "path": ".astack/cli-executable-controls.json",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
-      "path": ".astack/models/UpstreamIntegration.*",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["ClaimByReadyWorker", "RejectionTerminal", "RejectedPublishesNoEffects"]
+      "path": "apps/server/src/cliUndici.ts",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "UndiciLoadedFromDisk"]
     },
     {
-      "path": ".astack/shared-context-*",
-      "obligation": "SC-RUNNER",
-      "modelRefs": [
-        "ModelChange",
-        "Claim",
-        "PublishRejected",
-        "ClaimByReadyWorker",
-        "RejectionTerminal"
-      ]
+      "path": "apps/server/src/outboundHttp.ts",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "UndiciLoadedFromDisk"]
     },
     {
-      "path": ".astack/integration-controls.json",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish", "ClaimByReadyWorker", "RejectionTerminal"]
+      "path": "apps/server/vite.config.ts",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
-      "path": "apps/server/src/sharedContext/DistillRunner*.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ModelChange", "Finish", "FailInput", "CoverageRetained"]
+      "path": "scripts/lib/cli-external-packages*.ts",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
-      "path": "apps/server/src/sharedContext/PiDistillDriver.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish", "ClaimByReadyWorker"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers*.ts",
-      "obligation": "SC-CLAIM",
-      "modelRefs": [
-        "Claim",
-        "Finish",
-        "PublishRejected",
-        "Publish",
-        "ClaimByReadyWorker",
-        "RejectionTerminal",
-        "RejectedPublishesNoEffects"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContext.*",
-      "obligation": "SCP-DAYDREAM",
-      "modelRefs": ["ModelChange", "ClaimByReadyWorker"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextRelayClient*.ts",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["Claim", "RoutineClaimsFenced"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextRoutineStore.ts",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["Claim", "Finish", "Publish", "OneLogicalPublication"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextStore.ts",
-      "obligation": "SC-SWITCH",
-      "modelRefs": ["RevokeGrant", "RecoverControls", "RevocationHolds"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/sync.ts",
-      "obligation": "SC-SWITCH",
-      "modelRefs": ["RevokeGrant", "RecoverControls", "RevocationHolds"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/runtimeLayer.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "apps/server/src/server.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "apps/server/src/textGeneration/*.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ModelChange", "Claim", "ClaimByReadyWorker"]
-    },
-    {
-      "path": "apps/server/src/provider/Drivers/CodexManagedProvider.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish", "FailInput"]
-    },
-    {
-      "path": "apps/server/src/git/GitManager.test.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "apps/server/src/speech/http.test.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "packages/provider-*/src/server/*.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish", "FailInput"]
-    },
-    {
-      "path": "packages/provider-core/package.json",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Finish"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/routine*.ts",
-      "obligation": "SC-SCHEDULE",
-      "modelRefs": ["Request", "Claim", "ClaimByReadyWorker"]
-    },
-    {
-      "path": "packages/contracts/src/sharedContext*.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["Claim", "DisableRoutine", "PublishRejected", "TypeOK"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/*",
-      "obligation": "SC-FENCE",
-      "modelRefs": [
-        "Request",
-        "Claim",
-        "ExpireClaim",
-        "DisableRoutine",
-        "Publish",
-        "RoutineClaimsFenced",
-        "PublicationAuthority"
-      ]
-    },
-    {
-      "path": "infra/relay/src/worker.ts",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Claim"]
-    },
-    {
-      "path": "infra/relay/migrations/postgres/20261109200000_day_dream_without_profile/*",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["DisableRoutine", "Request", "TypeOK"]
-    },
-    {
-      "path": "infra/relay/migrations/postgres/20261109200100_day_dream_run_requested_at/*",
-      "obligation": "SC-SCHEDULE",
-      "modelRefs": ["Request"]
-    },
-    {
-      "path": "infra/relay/scripts/shared-context-postgres*.ts",
-      "obligation": "SC-FENCE",
-      "modelRefs": ["Claim", "Publish", "RoutineClaimsFenced", "PublicationAuthority"]
-    },
-    {
-      "path": "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["Claim"]
-    },
-    {
-      "path": "infra/relay/src/http/Api.test.ts",
-      "obligation": "SC-CLAIM",
-      "modelRefs": ["Claim"]
-    },
-    {
-      "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["DisableRoutine", "TypeOK"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
-      "obligation": "SCP-DAYDREAM",
-      "modelRefs": [
-        "ModelChange",
-        "Request",
-        "Claim",
-        "ExpireClaim",
-        "PublishRejected",
-        "RevokeGrant",
-        "RevocationHolds"
-      ]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
-      "obligation": "SC-RETENTION",
-      "modelRefs": ["Upload", "DeleteOld", "RetentionUntilDelete"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
-      "obligation": "SC-FORGET",
-      "modelRefs": ["Rebuild", "UndoSuppression", "SuppressionRebuild"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/projects.ts",
-      "obligation": "SC-RELINK",
-      "modelRefs": ["Unlink", "ReplaceLink", "NoRetarget"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["Evaluate", "Claim", "ExpireClaim"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["Evaluate", "ModelChange"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage*.ts",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["ModelChange", "ExpireClaim", "PublishRejected", "RevocationHolds"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow*.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["Evaluate", "RevokeGrant", "SelectReviewed", "UserPlanAuthority"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextLocal*.ts",
-      "obligation": "SC-SWITCH",
-      "modelRefs": ["RevokeGrant", "Disconnect", "Connect", "RevocationHolds"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel*.ts",
-      "obligation": "SC-USERONLY",
-      "modelRefs": ["Evaluate", "DisableRoutine", "UserPlanAuthority"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState*.ts",
-      "obligation": "SC-NOENV",
-      "modelRefs": ["Disconnect", "Connect", "AtomicFreshView"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/**",
-      "obligation": "SCP-DAYDREAM",
-      "modelRefs": ["ModelChange", "ExpireClaim", "PublishRejected", "Evaluate"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SharedContext*.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["Disconnect", "RevocationHolds"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/**",
-      "obligation": "SCP-DAYDREAM",
-      "modelRefs": ["ModelChange", "ExpireClaim", "PublishRejected", "Evaluate"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SharedContext*.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["Disconnect", "RevocationHolds"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["Disconnect", "RevocationHolds"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
-      "obligation": "SCP-PERM",
-      "modelRefs": ["Disconnect", "RevocationHolds"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "SCP-STATE",
-      "modelRefs": ["Disconnect", "Connect", "AtomicFreshView"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "SCP-DAYDREAM",
-      "modelRefs": ["ModelChange"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/ControlPill.tsx",
-      "obligation": "SCP-OFFLINE",
-      "modelRefs": ["Disconnect"]
-    },
-    {
-      "path": "docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": [
-        "ModelChange",
-        "Claim",
-        "PublishRejected",
-        "ClaimByReadyWorker",
-        "RejectionTerminal",
-        "RejectedPublishesNoEffects"
-      ]
-    },
-    {
-      "path": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["Claim", "ClaimByReadyWorker"]
+      "path": "docs/adr/0012-the-cli-executable-loads-undici-from-disk.md",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ClaimByReadyWorker"]
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle"]
     },
     {
-      "path": "docs/operations/shared-context-runner.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ModelChange"]
+      "path": "docs/internals/glossary.md",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle"]
     },
     {
-      "path": "docs/user/portable-handoffs.md",
-      "obligation": "SCP-ENV",
-      "modelRefs": [
-        "ModelChange",
-        "ExpireClaim",
-        "PublishRejected",
-        "RevokeGrant",
-        "Upload",
-        "RevocationHolds"
-      ]
-    },
-    {
-      "path": "docs/user/text-generation.md",
-      "obligation": "SC-RUNNER",
-      "modelRefs": ["ModelChange"]
+      "path": "knip.jsonc",
+      "obligation": "CLI-UNDICI-FROM-DISK",
+      "modelRefs": ["Bundle"]
     }
   ],
   "domain": {
-    "context": "Shared context",
+    "context": "Release delivery",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "apps/server/vite.config.ts",
+      "symbol": "pack"
     },
-    "terms": [
-      "Day dream",
-      "Publication claim",
-      "Publication receipt",
-      "Shared context binding",
-      "Shared project",
-      "Source unit",
-      "Memory record",
-      "Import preview"
-    ],
+    "terms": ["CLI executable"],
     "invariants": [
       {
-        "name": "An environment holds a day dream claim only when its text generation model was ready when it claimed",
-        "modelRef": "ClaimByReadyWorker"
+        "name": "The executable bundle imports no package outside the bundle as an ES module",
+        "modelRef": "NoFileBackedEsmImport"
       },
       {
-        "name": "A whole-batch rejection fails every selected input of its claim, and the claim calls the model only once",
-        "modelRef": "RejectionTerminal"
+        "name": "The executable bundle loads undici from disk with require",
+        "modelRef": "UndiciLoadedFromDisk"
       },
       {
-        "name": "A rejected attempt publishes no effects",
-        "modelRef": "RejectedPublishesNoEffects"
-      },
-      {
-        "name": "Publication needs the current claim owner and claim token",
-        "modelRef": "RoutineClaimsFenced"
-      },
-      {
-        "name": "Publication needs an enabled routine, an active link, the current memory version, and eligible inputs at commit",
-        "modelRef": "PublicationAuthority"
-      },
-      {
-        "name": "A receipt covers every attempted input exactly once as published, failed, or cancelled",
-        "modelRef": "ReceiptAtomic"
-      },
-      {
-        "name": "A revoked or relinked environment holds its local shared data until reconciliation",
-        "modelRef": "RevocationHolds"
-      },
-      {
-        "name": "Captured sources stay until the user deletes them",
-        "modelRef": "RetentionUntilDelete"
+        "name": "The Cursor Origin and GitHub HTTP clients stay in the executable bundle",
+        "modelRef": "HttpClientsBundled"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md",
+        "file": "docs/adr/0012-the-cli-executable-loads-undici-from-disk.md",
         "decision": "D1"
-      },
-      {
-        "file": "docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md",
-        "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md",
-        "decision": "D3"
-      },
-      {
-        "file": "docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md",
-        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
-      "criteria": [
-        "SC-CLAIM",
-        "SC-FENCE",
-        "SC-FORGET",
-        "SC-NOENV",
-        "SC-RELINK",
-        "SC-RETENTION",
-        "SC-ROLLOUT",
-        "SC-RUNNER",
-        "SC-SCHEDULE",
-        "SC-SWITCH",
-        "SC-USERONLY",
-        "SCP-DAYDREAM",
-        "SCP-ENV",
-        "SCP-OFFLINE",
-        "SCP-PERM",
-        "SCP-STATE"
-      ]
+      "matrix": ".astack/cli-executable-controls.json",
+      "criteria": ["CLI-UNDICI-FROM-DISK"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Day dream keeps the routine claim and publication fence of the relay. Each environment resolves its own text generation model with the same selection and fallback as thread titles, runs it in a fresh empty temporary directory, and checks the output before publication. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator."
+      "contract": "Server sources map to one executable bundle. Imports of the platform-node Undici module resolve to a disk loader that loads undici with require. No other import changes, and no runtime domain transition changes."
     },
     "objects": [
       {
-        "name": "TextGenerationSettings",
+        "name": "ServerSources",
         "link": {
-          "path": "packages/contracts/src/settings.ts",
-          "symbol": "textGenerationModelSelection"
+          "path": "apps/server/vite.config.ts",
+          "symbol": "entry"
         }
       },
       {
-        "name": "DayDreamReadiness",
+        "name": "ExecutableBundle",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "DayDreamReadiness"
-        }
-      },
-      {
-        "name": "ClaimRequest",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "ClaimRequest"
-        }
-      },
-      {
-        "name": "ClaimResult",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "ClaimResult"
-        }
-      },
-      {
-        "name": "DistillRequest",
-        "link": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "DistillInput"
-        }
-      },
-      {
-        "name": "DistillOutput",
-        "link": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "DistillOutput"
-        }
-      },
-      {
-        "name": "ActivePartition",
-        "link": {
-          "path": "apps/server/src/sharedContext/SharedContextStore.ts",
-          "symbol": "PartitionState"
-        }
-      },
-      {
-        "name": "RoutineStep",
-        "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "RoutineStep"
+          "path": "apps/server/scripts/cli.ts",
+          "symbol": "cliMainPath"
         }
       }
     ],
     "arrows": [
       {
-        "name": "status",
-        "from": "TextGenerationSettings",
-        "to": "DayDreamReadiness",
+        "name": "bundleExecutable",
+        "from": "ServerSources",
+        "to": "ExecutableBundle",
         "link": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "status"
+          "path": "apps/server/vite.config.ts",
+          "symbol": "isPlatformNodeUndiciImport"
         },
-        "effects": ["fs-read", "network", "clock"]
-      },
-      {
-        "name": "claim",
-        "from": "ClaimRequest",
-        "to": "ClaimResult",
-        "link": {
-          "path": "apps/server/src/sharedContext/SharedContextRelayClient.ts",
-          "symbol": "claim"
-        },
-        "effects": ["network"]
-      },
-      {
-        "name": "distill",
-        "from": "DistillRequest",
-        "to": "DistillOutput",
-        "link": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "distill"
-        },
-        "effects": ["fs-write", "spawn", "network", "clock"]
-      },
-      {
-        "name": "routineOnce",
-        "from": "ActivePartition",
-        "to": "RoutineStep",
-        "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "routineOnce"
-        },
-        "effects": ["fs-read", "fs-write", "spawn", "network", "clock"]
+        "effects": ["fs-read", "fs-write"]
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the readiness that status reports, the claim request that the server sends, the input outcomes and candidates that distill returns, the publication envelopes and idempotency keys that routineOnce sends, and the RoutineStep it returns.",
+    "equality": "Equality of the set of packages that the executable bundle imports as ES modules, which the CLI build scan reports.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no composite arrow and no identity operator. routineOnce sequences its steps with Effect, which keeps its own order."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no composite arrow and no identity operator. routineOnce sequences its steps with Effect, which keeps its own order."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no composite arrow and no identity operator. routineOnce sequences its steps with Effect, which keeps its own order."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The contract declares no generic mapping operation."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The contract declares no generic mapping operation."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact carrier makes no monad claim. Effect supplies its own monad."
+        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
       }
     ],
-    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts"
+    "typedWitness": "scripts/lib/cli-external-packages.test.ts"
   },
   "abstraction": {
-    "hides": "DistillRunner hides model selection, fallback, the temporary directory, input selection, masking, budgets, and output checks behind status and distill. routineOnce hides claim gating, renewal, the local journal, and terminal rejection behind one routine step.",
+    "hides": "The executable build hides the single-executable module rule behind one resolver plugin and one disk loader. The HTTP client packages keep importing platform-node as upstream wrote them.",
     "callersKnow": [
-      "status reports the provider and model that day dream will run on this environment, or the reason that none can run.",
-      "distill returns one outcome for each input and candidates only when every candidate cites selected evidence.",
-      "routineOnce asks the relay for a claim only when the routine is on, this environment has an active link in its synced cache, the model is ready, and a run can be due.",
-      "A whole-batch rejection other than a stale claim or a disabled routine ends the claim with every selected input failed, and routineOnce reports failed.",
-      "The relay grants a claim from the routine, the binding, the active link, and the request. It checks no model.",
-      "Old clients and old servers keep decoding the routine controls, the status result, and the stored pending reasons."
+      "Code that imports @effect/platform-node/NodeHttpClient or @effect/platform-node/Undici works in the CLI executable.",
+      "The disk loader exports Agent, FormData, getGlobalDispatcher and the default undici export.",
+      "Builds other than the executable load undici from node_modules as before."
     ],
-    "deletionTest": "Deleting DistillRunner moves model selection, the temporary directory, budgets, masking, and the evidence check into routineOnce and the status RPC. Deleting the claim gate in routineOnce makes every environment ask the relay every few seconds, and deleting the terminal branch makes a rejected batch retry the same publication forever.",
+    "deletionTest": "Deleting the resolver plugin brings back an ES module import of undici, and the CLI build scan fails the release. Deleting the disk loader moves createRequire calls into upstream packages that the fork does not own.",
     "alternatives": [
       {
-        "name": "Keep qualified model profiles and add catalog entries",
-        "rejectedBecause": "Each exact model needs a paid qualification run, and the production catalogs stayed empty, so day dream never ran."
+        "name": "Bundle undici into the executable",
+        "rejectedBecause": "The Cursor SDK loads undici from disk, so the executable would carry two copies, and the external package list would split its staging and bundling rules."
       },
       {
-        "name": "Refuse runners that do not enforce no tools",
-        "rejectedBecause": "It brings back a capability gate, and day dream then does not run on Codex, the most common default."
+        "name": "Replace NodeHttpClient in the Origin and GitHub clients",
+        "rejectedBecause": "It rewrites upstream code that the next upstream sync takes again."
       },
       {
-        "name": "Reuse the transcript cleanup operation",
-        "rejectedBecause": "Its fixed output schema forces JSON inside a string, so provider schema checks no longer apply."
-      },
-      {
-        "name": "Derive due state from synced run due keys",
-        "rejectedBecause": "A missed night has no run yet, so its due key is not in any synced run. The relay returns nextDueAt instead."
-      },
-      {
-        "name": "Remove the profile and distillOffers keys in this change",
-        "rejectedBecause": "Old servers then cannot decode the controls, and old clients cannot decode the status result."
+        "name": "Skip the import scan",
+        "rejectedBecause": "The executable then fails at start instead of at build."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "status"
+          "path": "apps/server/vite.config.ts",
+          "symbol": "isPlatformNodeUndiciImport"
         },
-        "modelAction": "ModelChange"
+        "modelAction": "Bundle"
       },
       {
         "concrete": {
-          "path": "apps/server/src/textGeneration/TextGeneration.ts",
-          "symbol": "makeTargetResolver"
+          "path": "scripts/lib/cli-external-packages.ts",
+          "symbol": "isPlatformNodeUndiciImport"
         },
-        "modelAction": "ModelChange"
+        "modelAction": "Bundle"
       },
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "claimMayBeDue"
+          "path": "apps/server/src/cliUndici.ts",
+          "symbol": "loadUndici"
         },
-        "modelAction": "Claim"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "routineOnce"
-        },
-        "modelAction": "Claim"
-      },
-      {
-        "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "SharedContextLedger"
-        },
-        "modelAction": "Claim"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "distill"
-        },
-        "modelAction": "Finish"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/DistillRunner.ts",
-          "symbol": "hasSelectedEvidence"
-        },
-        "modelAction": "FailInput"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "rejectedBatch"
-        },
-        "modelAction": "PublishRejected"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "failedRun"
-        },
-        "modelAction": "PublishRejected"
-      },
-      {
-        "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "fencePublication"
-        },
-        "modelAction": "Publish"
-      },
-      {
-        "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "withCurrentPendingReason"
-        },
-        "modelAction": "DisableRoutine"
-      },
-      {
-        "concrete": {
-          "path": "packages/shared/src/sharedContext/routine.ts",
-          "symbol": "nightlyDue"
-        },
-        "modelAction": "Request"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
-          "symbol": "runStatus"
-        },
-        "modelAction": "ExpireClaim"
-      },
-      {
-        "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-          "symbol": "HELD_DATA_MEANING"
-        },
-        "modelAction": "RevokeGrant"
+        "modelAction": "Bundle"
       }
     ],
     "omitted": [
-      "The model does not run a provider CLI or a text generator. ready abstracts the result of the selection and fallback in makeTargetResolver.",
-      "ModelChange acts only before a worker's first claim, which bounds the state space. A model change after a claim cannot change the recorded claimReady.",
-      "The model does not represent the temporary directory, masking, byte budgets, strict decode, or the evidence check. DistillRunner controls test them.",
-      "The model does not represent nextDueAt or the 5 second routine loop. claimMayBeDue controls test the claim gate.",
-      "The page model SharedContextPage.tla is outside this root. It passes unchanged, and client controls test the page states.",
-      "Client wording, toasts, VoiceOver announcements, and layout are not modeled. Browser, page model, and mobile walks cover them."
+      "The model does not run the bundler. The unit control checks the resolver predicate, and the CLI build scan checks the real bundle.",
+      "Node module resolution from the executable to the staged node_modules is outside the model. The serve run of the built executable shows it.",
+      "Code signing, notarization, archive assembly and publication are outside the model."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContext.tla",
-    "config": ".astack/models/SharedContext.cfg",
-    "dependencies": [
-      ".astack/models/SharedAuthority.tla",
-      ".astack/models/SharedSync.tla",
-      ".astack/models/SharedRetention.tla",
-      ".astack/models/SharedImport.tla",
-      ".astack/models/SharedRoutine.tla",
-      ".astack/models/SharedPlanBaseline.tla"
-    ],
+    "module": ".astack/models/CliExecutableImports.tla",
+    "config": ".astack/models/CliExecutableImports.cfg",
+    "dependencies": [],
     "bounds": [
-      "The root selects one of six independent branches. It does not compose cross-branch transitions.",
-      "The routine branch uses two workers, two inputs, two claim tokens, and one memory version change.",
-      "One worker starts ready. ModelChange toggles readiness for a worker before its first claim.",
-      "Each worker computes at most twice in the type bound. RejectionTerminal requires exactly one computation after a rejection.",
-      "The authority, sync, retention, import, and plan branches keep their earlier bounds unchanged."
+      "Five modules: the entry, two HTTP clients, platform-node's Undici module and the disk loader.",
+      "Two phases, source and bundled."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "BindingAuthority",
-      "IndependentEvidence",
-      "CorrectionPriority",
-      "CorrectionDispute",
-      "UserPlanAuthority",
-      "UserCorrectionAuthority",
-      "AuthorshipAuthority",
-      "PersonalClassification",
-      "ThreadAudience",
-      "ReferenceOnlyLog",
-      "AtomicFreshView",
-      "NoActiveResurrection",
-      "HorizonSnapshot",
-      "RevocationHolds",
-      "RetentionUntilDelete",
-      "NoResurrection",
-      "PastSelection",
-      "NoRetarget",
-      "SuppressionRebuild",
-      "SupportedCollateral",
-      "EchoDeletion",
-      "EchoSuppression",
-      "CopiedEvidenceExcluded",
-      "OnlyReviewedRevision",
-      "ExcludedArtifactsStayOut",
-      "ImportDoesNotApprove",
-      "ImportIdempotence",
-      "DeletedImportStaysDeleted",
-      "RoutineClaimsFenced",
-      "ClaimByReadyWorker",
-      "RejectionTerminal",
-      "RejectedPublishesNoEffects",
-      "PublicationAuthority",
-      "ReceiptAtomic",
-      "OneLogicalPublication",
-      "CoverageRetained",
-      "PlanBaselineCurrent"
-    ],
+    "invariants": ["TypeOK", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedRoutine.tla",
-    "action": "Claim",
-    "original": "/\\ worker \\in state.ready",
-    "replacement": "",
-    "defect": "An environment claims a day dream run although its text generation model is not ready, as when routineOnce asked the relay before it checked the model status.",
+    "file": ".astack/models/CliExecutableImports.tla",
+    "action": "Bundle",
+    "original": "Redirect(edge[2]) : edge",
+    "replacement": "edge[2] : edge",
+    "defect": "Without the redirect, the bundle reaches platform-node's Undici module, which imports undici as an ES module. That is the v0.1.14 release failure.",
     "expect": {
       "kind": "invariant",
-      "name": "ClaimByReadyWorker"
+      "name": "NoFileBackedEsmImport"
     }
   },
   "limits": [
-    "These finite safety models do not establish source-code conformance, provider behavior, or model output quality.",
-    "Independent branches add state spaces. Integration controls check the selected cross-branch interactions.",
-    "There is no fairness or temporal property. A pending run can stay pending, and a ready environment need not claim.",
-    "The model does not establish that a provider runner honors its restrictions. ADR 0011 records the accepted Codex read-only shell and best-effort MCP setting.",
-    "The relay cannot examine which model produced a batch. The model assumes that an environment asks only when its own status is ready.",
-    "Implementation correspondence comes from the linked server, relay, client-runtime, and browser controls, not from the model."
+    "This finite safety model describes the module graph of the executable bundle only. It does not establish bundler resolution order or the scan's parsing.",
+    "The unit control checks the resolver predicate. The executable build and serve run were done once by hand, because PR checks do not build the executable.",
+    "Other models and controls stay unchanged. Their archived proof records stay separate from this change."
   ]
 }

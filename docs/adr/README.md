@@ -13,3 +13,4 @@
 | [0009](./0009-nested-relay-queries-come-from-the-query-builder.md)                        | Nested relay queries come from the query builder                        | Accepted |
 | [0010](./0010-sheet-and-form-content-stays-reachable-on-ios.md)                           | Sheet and form content stays reachable on iOS                           | Accepted |
 | [0011](./0011-day-dream-uses-each-environments-text-generation-model.md)                  | Day dream uses each environment's text generation model                 | Accepted |
+| [0012](./0012-the-cli-executable-loads-undici-from-disk.md)                               | The CLI executable loads undici from disk                               | Accepted |

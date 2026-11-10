@@ -45,6 +45,16 @@ export function isExternalCliDependency(id: string): boolean {
   return isRuntimeExternalCliDependency(id);
 }
 
+const PLATFORM_NODE_DIST = /[\\/]@effect[\\/]platform-node[\\/]dist[\\/][^\\/]+$/;
+
+/** platform-node's Undici module imports undici as ESM, which a single-executable cannot load. */
+export function isPlatformNodeUndiciImport(source: string, importer: string | undefined): boolean {
+  return (
+    source === "@effect/platform-node/Undici" ||
+    (source === "./Undici.js" && importer !== undefined && PLATFORM_NODE_DIST.test(importer))
+  );
+}
+
 export function shouldBundleCliDependency(id: string): boolean {
   if (id.startsWith("node:")) return false;
   return !isExternalCliDependency(id);
