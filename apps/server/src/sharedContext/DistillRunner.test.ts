@@ -4,6 +4,7 @@ import {
   ServerProvider,
   type ServerSettings as ServerSettingsValue,
   TextGenerationError,
+  TextGeneratorError,
 } from "@cocode/contracts";
 import { RecordRef, SharedRecord, WorkScope } from "@cocode/contracts/sharedContext";
 import { SourceUnitManifest } from "@cocode/contracts/sharedContext";
@@ -45,6 +46,7 @@ const decodeProvider = Schema.decodeSync(ServerProvider);
 const decodeReply = Schema.decodeUnknownEffect(SharedContextProposalsOutput);
 const copiedRecord = Schema.decodeSync(RecordRef)({ recordId: "memory-old", revision: 1 });
 const apiGenerator = ProviderInstanceId.make("router");
+const unreachableGenerator = ProviderInstanceId.make("offline-router");
 const textGenerationModel = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5",
@@ -188,12 +190,18 @@ const runnerLayer = (
       Layer.mock(TextGenerators.TextGenerators)({
         runner: (id) =>
           Effect.succeed(
-            id === apiGenerator ? () => Effect.die("Status cannot generate") : undefined,
+            id === apiGenerator || id === unreachableGenerator
+              ? () => Effect.die("Status cannot generate")
+              : undefined,
           ),
         listModels: ({ id }) =>
-          Effect.succeed({
-            models: id === apiGenerator ? [{ id: "some/model", name: "Some Model" }] : [],
-          }),
+          id === unreachableGenerator
+            ? Effect.fail(
+                new TextGeneratorError({ detail: "Offline Router rejected the API key." }),
+              )
+            : Effect.succeed({
+                models: id === apiGenerator ? [{ id: "some/model", name: "Some Model" }] : [],
+              }),
       }),
     ),
     Layer.provide(ServerSettings.layerTest(settings)),
@@ -743,6 +751,21 @@ describe("DistillRunner", () => {
         textGenerationModelSelection: { instanceId: apiGenerator, model: "some/model" },
       },
       expected: { _tag: "ready", provider: "Router", model: "Some Model", replaces: null },
+    },
+    {
+      name: "says an API text generator that cannot list its models is not ready",
+      snapshots: [],
+      settings: {
+        textGenerators: {
+          "offline-router": {
+            kind: "openaiCompatible",
+            baseUrl: "https://offline.test/v1",
+            label: "Offline Router",
+          },
+        },
+        textGenerationModelSelection: { instanceId: unreachableGenerator, model: "some/model" },
+      },
+      expected: { _tag: "unavailable", reason: "not-ready", provider: "Offline Router" },
     },
   ] as const)("[control:sc-daydream-model-shown] status $name", (row) =>
     Effect.gen(function* () {

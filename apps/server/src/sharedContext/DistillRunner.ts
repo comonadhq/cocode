@@ -398,17 +398,24 @@ const make = Effect.gen(function* () {
         reason: "off",
         provider: config === undefined ? null : TextGenerators.generatorLabel(config),
       } satisfies DayDreamReadiness;
-    const listed = yield* textGenerators
-      .listModels({ id: selection.instanceId })
-      .pipe(Effect.orElseSucceed(() => ({ models: [] })));
-    return {
-      _tag: "ready",
-      provider: TextGenerators.generatorLabel(config),
-      model:
-        listed.models.find((candidate) => candidate.id === selection.model)?.name ??
-        selection.model,
-      replaces: null,
-    } satisfies DayDreamReadiness;
+    const provider = TextGenerators.generatorLabel(config);
+    return yield* textGenerators.listModels({ id: selection.instanceId }).pipe(
+      Effect.match({
+        onFailure: (): DayDreamReadiness => ({
+          _tag: "unavailable",
+          reason: "not-ready",
+          provider,
+        }),
+        onSuccess: (listed): DayDreamReadiness => ({
+          _tag: "ready",
+          provider,
+          model:
+            listed.models.find((candidate) => candidate.id === selection.model)?.name ??
+            selection.model,
+          replaces: null,
+        }),
+      }),
+    );
   });
   return DistillRunner.of({
     status: Effect.gen(function* () {
