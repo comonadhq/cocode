@@ -1124,6 +1124,19 @@ describe("shared context page model", () => {
       firstPages,
     ).dayDream;
     expect(dayDream.status).toEqual({ ...status, enabled: true });
+    expect([dayDream.enable, dayDream.disable, dayDream.runNow]).toMatchObject([
+      null,
+      {
+        kind: "control",
+        command: {
+          _tag: "set-routine",
+          enabled: false,
+          schedule: baseOverview.controls.routine.schedule,
+          profile: null,
+        },
+      },
+      { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
+    ]);
   });
 
   it.each([
