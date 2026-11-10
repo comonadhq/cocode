@@ -281,6 +281,16 @@
       "modelRefs": ["Disconnect", "RevocationHolds"]
     },
     {
+      "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
+      "obligation": "SCP-PERM",
+      "modelRefs": ["Disconnect", "RevocationHolds"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+      "obligation": "SCP-PERM",
+      "modelRefs": ["Disconnect", "RevocationHolds"]
+    },
+    {
       "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
       "obligation": "SCP-STATE",
       "modelRefs": ["Disconnect", "Connect", "AtomicFreshView"]
