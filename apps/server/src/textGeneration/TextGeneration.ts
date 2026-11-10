@@ -48,7 +48,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
   "cocode/textGeneration/TextGeneration",
 ) {}
 
-export type TextGenerationOp =
+type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"

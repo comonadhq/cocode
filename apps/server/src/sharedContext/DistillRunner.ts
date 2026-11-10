@@ -36,7 +36,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { resolveCodexTextGenerationModel } from "../textGeneration/CodexTextGeneration.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
-import { generatorLabel } from "../textGeneration/TextGenerators.ts";
 
 export interface DistillInput {
   readonly manifest: SourceUnitManifest;
@@ -397,14 +396,14 @@ const make = Effect.gen(function* () {
       return {
         _tag: "unavailable",
         reason: "off",
-        provider: config === undefined ? null : generatorLabel(config),
+        provider: config === undefined ? null : TextGenerators.generatorLabel(config),
       } satisfies DayDreamReadiness;
     const listed = yield* textGenerators
       .listModels({ id: selection.instanceId })
       .pipe(Effect.orElseSucceed(() => ({ models: [] })));
     return {
       _tag: "ready",
-      provider: generatorLabel(config),
+      provider: TextGenerators.generatorLabel(config),
       model:
         listed.models.find((candidate) => candidate.id === selection.model)?.name ??
         selection.model,

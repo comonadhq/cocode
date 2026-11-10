@@ -805,10 +805,8 @@ it.effect(
   "asks the relay for a claim again only when a run is waiting, the routine changed, or the next run is due [control:sc-routine-claim-gating]",
   () => {
     const claims: unknown[] = [];
-    const environments: EnvironmentId[] = [];
     const nextDue = { at: "1970-01-01T02:00:00.000Z" };
     const layer = workerLayer((request) => {
-      environments.push(request.environmentId);
       if (request.path.endsWith("/binding"))
         return Promise.resolve(
           Response.json({
@@ -891,8 +889,7 @@ it.effect(
       yield* runState(3, { _tag: "pending", reason: "no-eligible-environment" });
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(claims).toHaveLength(4);
-      const [self] = environments;
-      if (self === undefined) throw new Error("Expected this environment's id");
+      const self = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
       const claimed = (environmentId: string, leaseExpiresAt: string) => ({
         _tag: "claimed",
         environmentId,

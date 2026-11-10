@@ -782,6 +782,8 @@ const failedRun = (journal: RoutineStore.RoutineJournal, idempotencyKey: string)
       })),
     },
   }) satisfies PublicationEnvelope;
+const isHeld = (receipt: PublicationReceipt) =>
+  receipt.items.some((item) => item.result._tag === "held");
 const rejectedBatch = (receipt: PublicationReceipt) => {
   const reasons = receipt.items.flatMap((item) =>
     item.result._tag === "rejected" ? [item.result.reason] : [],
@@ -946,10 +948,8 @@ export const routineOnce: Effect.Effect<
     );
     if (storedResult !== intendedResult)
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
-    const held = (receipt: PublicationReceipt) =>
-      receipt.items.some((item) => item.result._tag === "held");
     const receipt = yield* relay.publish(result, stamp);
-    if (held(receipt))
+    if (isHeld(receipt))
       return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
     const rejection = rejectedBatch(receipt);
     if (rejection === "terminal") {
@@ -957,7 +957,7 @@ export const routineOnce: Effect.Effect<
         failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}:failed`),
         stamp,
       );
-      if (held(failed))
+      if (isHeld(failed))
         return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
       yield* journalStore.clear(journal);
       return rejectedBatch(failed) === "fenced"
