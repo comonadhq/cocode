@@ -2227,7 +2227,7 @@ it.effect.each([
     rejected: "capacity",
     summary: {
       pending: 0,
-      held: [{ reason: "capacity", count: 1 }],
+      held: [{ reason: "capacity", count: 2 }],
       rejected: 0,
       rejectedReasons: [],
     },
@@ -2235,14 +2235,14 @@ it.effect.each([
   {
     rejected: "integrity",
     summary: {
-      pending: 0,
+      pending: 1,
       held: [],
       rejected: 1,
       rejectedReasons: [{ reason: "integrity-mismatch", count: 1 }],
     },
   },
 ] as const)(
-  "settles a $rejected chunk rejection on the upload and keeps the account in sync",
+  "settles a $rejected chunk rejection on its uploads and keeps the account in sync",
   ({ rejected, summary }) => {
     const layer = workerLayer((request) => {
       if (request.path.endsWith("/chunks"))
@@ -2307,7 +2307,15 @@ it.effect.each([
         mode: "current",
         replaceSnapshot: false,
       });
-      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+      const second = {
+        ...unit,
+        manifest: manifest({
+          ...unit.manifest,
+          sourceUnitId: "source-two",
+          range: { first: 1, last: 1 },
+        }),
+      };
+      yield* store.commitCapture({ throughSequence: 2, units: [unit, second], gaps: [] });
       expect(yield* Workers.uploadOnce).toEqual({
         kind: "held",
         reason: rejected === "capacity" ? "capacity" : "integrity-mismatch",
