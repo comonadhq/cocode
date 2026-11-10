@@ -661,7 +661,10 @@ export function buildEnvironments(
     const status = context.checks.get(id);
     const access = reach(context.environments, id);
     const last =
-      status?.availability.kind === "active" && status.availability.accountId === overview.accountId
+      status?.availability.kind === "active" &&
+      status.availability.accountId === overview.accountId &&
+      status.relayUnreachable !== true &&
+      status.availability.mode !== "relay-unreachable"
         ? status.availability.lastSyncedRevision
         : null;
     const freshness =

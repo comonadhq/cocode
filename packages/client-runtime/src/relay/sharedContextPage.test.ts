@@ -1352,22 +1352,29 @@ describe("shared context page model", () => {
       mode: "snapshot-needed" | "reconciling" | "current",
       relayUnreachable: boolean,
       pending = 0,
+      lastSyncedRevision = 40,
     ) =>
       decodeStatus({
         ...checked(),
-        availability: { kind: "active", accountId: "account-a", mode, lastSyncedRevision: 40 },
+        availability: { kind: "active", accountId: "account-a", mode, lastSyncedRevision },
         uploads: { pending, rejected: 0, held: [] },
         relayUnreachable,
       });
-    const local = (result: SharedContextStatusResult) => {
-      const row = Page.buildPage(
+    const environment = (result: SharedContextStatusResult) =>
+      Page.buildPage(
         account(),
         context({ checks: new Map([[macbook, result]]) }),
         "memories",
         firstPages,
-      ).environments.rows[0]?.local;
+      ).environments.rows[0];
+    const local = (result: SharedContextStatusResult) => {
+      const row = environment(result)?.local;
       return row?.kind === "checked" ? { status: row.status, detail: row.detail } : null;
     };
+    expect([
+      environment(status("current", true, 0, 42))?.detail,
+      environment(status("current", false, 0, 42))?.detail,
+    ]).toEqual([null, "In sync with your account."]);
     expect(
       (["snapshot-needed", "reconciling", "current"] as const).map(
         (mode) => local(status(mode, true))?.status,
