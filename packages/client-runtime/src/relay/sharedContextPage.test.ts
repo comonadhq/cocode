@@ -1091,6 +1091,12 @@ describe("shared context page model", () => {
       },
     },
     {
+      name: "no environment is checked yet",
+      links: [link("checkout-a", "active")],
+      checks: [],
+      status: { label: "On", tone: "neutral", blocker: null },
+    },
+    {
       name: "no checked environment can run it",
       links: [link("checkout-a", "active")],
       checks: [

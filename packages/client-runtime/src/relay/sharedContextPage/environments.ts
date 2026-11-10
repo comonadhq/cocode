@@ -371,7 +371,12 @@ export function buildDayDream(
       ? "No checked environment can run day dream. Check models lists why."
       : null;
   const status: DayDream["status"] = routine.enabled
-    ? { label: "On", tone: blocker === null ? "success" : "warning", enabled: true, blocker }
+    ? {
+        label: "On",
+        tone: blocker !== null ? "warning" : rows.some((row) => row.ready) ? "success" : "neutral",
+        enabled: true,
+        blocker,
+      }
     : { label: "Off", tone: "neutral", enabled: false, blocker: null };
   const targets = environments.rows.flatMap((row) =>
     row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
