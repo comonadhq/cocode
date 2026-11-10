@@ -636,6 +636,7 @@ const renderTaskSharing = () =>
       <SharedContextDestinationControl
         target={nightly}
         label="Nightly review"
+        localProjectId={checkout.id}
         onManage={() => undefined}
       />
     </RegistryContext.Provider>,
@@ -652,8 +653,16 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
   };
   await using _screen = await renderTaskSharing();
 
+  await expect.element(page.getByText("Not shared · project not linked")).toBeVisible();
   await userEvent.click(taskSharing());
   const confirm = page.getByRole("dialog", { name: "Turn sharing on" });
+  await expect
+    .element(
+      confirm.getByText(
+        "Turn sharing on for “Nightly review” on MacBook Pro? It receives shared context only after you link its project.",
+      ),
+    )
+    .toBeVisible();
   await userEvent.click(confirm.getByRole("button", { name: "Turn sharing on" }));
 
   await expect.element(confirm).not.toBeInTheDocument();

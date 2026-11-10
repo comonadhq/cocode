@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
+import type { ProjectId } from "@cocode/contracts";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { Link } from "@tanstack/react-router";
 import { type MouseEvent, useRef } from "react";
@@ -28,6 +29,7 @@ function PageLink({ onManage }: { readonly onManage: OnManage }) {
 export function SharedContextDestinationControl(props: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly localProjectId: ProjectId | null;
   readonly onManage: OnManage;
 }) {
   const view = useAtomValue(sharedContextAccount.viewAtom);
@@ -45,11 +47,13 @@ export function SharedContextDestinationControl(props: {
 function Destination({
   target,
   label,
+  localProjectId,
   onManage,
   view,
 }: {
   readonly target: ExposureTarget;
   readonly label: string;
+  readonly localProjectId: ProjectId | null;
   readonly onManage: OnManage;
   readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 }) {
@@ -57,7 +61,7 @@ function Destination({
   const shared = useSharedContextFlow(view.session);
   const sharing = useRef<HTMLElement>(null);
   const row = SharedContextPage.chooseDestinations({
-    candidates: [{ target, title: label, localProjectId: null }],
+    candidates: [{ target, title: label, localProjectId }],
     environments,
     accountEnvironments: view.data.overview.environments,
     exposures: view.data.overview.controls.exposures,
