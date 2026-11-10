@@ -829,6 +829,8 @@ export const routineOnce: Effect.Effect<
       const controls = yield* journalStore.controls(accountId);
       if (controls === null || !controls.routine.enabled)
         return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
+      if (!(yield* journalStore.hasActiveLink(accountId, binding.environmentId)))
+        return { kind: "ineligible", reason: "no-active-link" } satisfies RoutineStep;
       const routineChangedAt = controls.routine.changedAt;
       const learned = (yield* Ref.get(dueClaims)).get(accountId);
       if (

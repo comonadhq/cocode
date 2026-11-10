@@ -514,6 +514,7 @@
         "sc-routine-ready-claim",
         "sc-runner-rejected-batch-terminal",
         "sc-routine-claim-gating",
+        "sc-routine-link-gating",
         "sc-claim-next-due",
         "sc-overview-lease-clock"
       ]

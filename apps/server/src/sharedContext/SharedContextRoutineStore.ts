@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ProjectId, type EnvironmentId } from "@cocode/contracts";
 import {
   AccountId,
   BindingId,
@@ -39,6 +40,10 @@ export class SharedContextRoutineStore extends Context.Service<
     readonly runs: (
       accountId: AccountId,
     ) => Effect.Effect<ReadonlyArray<DayDreamRun>, SharedContextStoreError>;
+    readonly hasActiveLink: (
+      accountId: AccountId,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly begin: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly complete: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly clear: (journal: RoutineJournal) => Effect.Effect<void, SharedContextStoreError>;
@@ -56,6 +61,11 @@ const runKeyPrefix = entityKey({ _tag: "run", runId: DayDreamRunId.make("_") }).
   /"_"\]$/,
   "%",
 );
+const linkKeyPrefix = (environmentId: EnvironmentId) =>
+  entityKey({ _tag: "link", environmentId, localProjectId: ProjectId.make("_") }).replace(
+    /"_"\]$/,
+    "%",
+  );
 const decodeWritten = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ account_id: AccountId })),
 );
@@ -99,6 +109,20 @@ const make = Effect.gen(function* () {
         );
       },
       Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineRuns", cause })),
+    ),
+    hasActiveLink: Effect.fn("SharedContextRoutineStore.hasActiveLink")(
+      function* (accountId, environmentId) {
+        const rows = yield* decodeEntities(
+          yield* sql`SELECT entity_json FROM shared_context_cache WHERE account_id = ${accountId} AND entity_key LIKE ${linkKeyPrefix(environmentId)}`,
+        );
+        return rows.some(
+          ({ entity_json }) =>
+            entity_json._tag === "link" &&
+            entity_json.link.environmentId === environmentId &&
+            entity_json.link.state === "active",
+        );
+      },
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineLinks", cause })),
     ),
     begin: Effect.fn("SharedContextRoutineStore.begin")(
       function* (journal) {

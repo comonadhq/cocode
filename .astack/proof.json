@@ -597,7 +597,7 @@
     "callersKnow": [
       "status reports the provider and model that day dream will run on this environment, or the reason that none can run.",
       "distill returns one outcome for each input and candidates only when every candidate cites selected evidence.",
-      "routineOnce asks the relay for a claim only when the routine is on, the model is ready, and a run can be due.",
+      "routineOnce asks the relay for a claim only when the routine is on, this environment has an active link in its synced cache, the model is ready, and a run can be due.",
       "A whole-batch rejection other than a stale claim or a disabled routine ends the claim with every selected input failed, and routineOnce reports failed.",
       "The relay grants a claim from the routine, the binding, the active link, and the request. It checks no model.",
       "Old clients and old servers keep decoding the routine controls, the status result, and the stored pending reasons."

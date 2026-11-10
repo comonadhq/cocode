@@ -339,9 +339,35 @@ const controls = {
     providerRoots: [],
   },
 };
+const routineLink = (
+  environmentId: EnvironmentId,
+  state: "active" | "unlinked",
+  changedAt: number,
+) => ({
+  key: entityKey({
+    _tag: "link",
+    environmentId,
+    localProjectId: localProjectId("local-project"),
+  }),
+  changedAt: revision(changedAt),
+  entity: hydrated({
+    _tag: "link",
+    link: {
+      environmentId,
+      localProjectId: "local-project",
+      sharedProjectId: "project-one",
+      generation: 1,
+      state,
+      captureEnabled: true,
+      captureChangedAt: 1,
+    },
+  }),
+});
 const initializeRoutine = Effect.gen(function* () {
   yield* link;
   const unit = yield* captured;
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+    .getEnvironmentId;
   const store = yield* Store.SharedContextStore;
   yield* store.writePartitions([
     {
@@ -377,6 +403,7 @@ const initializeRoutine = Effect.gen(function* () {
         changedAt: revision(1),
         entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
       },
+      routineLink(environmentId, "active", 1),
     ],
   });
   return unit;
@@ -586,6 +613,7 @@ it.effect(
               },
             }),
           },
+          routineLink(unit.manifest.origin.environmentId, "active", 1),
         ],
         mode: "current",
         replaceSnapshot: true,
@@ -909,6 +937,65 @@ it.effect(
       Effect.provideService(DistillRunner.DistillRunner, {
         status: modelReady,
         distill: () => Effect.die("Nothing is due, so nothing generates"),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+it.effect(
+  "does not ask the relay for a claim while this environment has no active project link [control:sc-routine-link-gating]",
+  () => {
+    const claims: unknown[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return Promise.resolve(Response.json({ _tag: "ineligible", reason: "no-active-link" }));
+      }
+      return Promise.reject(new Error(`Unexpected link gating endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      const unit = yield* initializeRoutine;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const linkState = (changedAt: number, state: "active" | "unlinked") =>
+        store.applySyncPage({
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          through: {
+            epoch: epoch(1),
+            revision: revision(changedAt),
+            changeId: changeId(`change-${changedAt}`),
+          },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [routineLink(environmentId, state, changedAt)],
+        });
+      const ineligible = { kind: "ineligible", reason: "no-active-link" };
+      yield* linkState(2, "unlinked");
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(claims).toHaveLength(0);
+      yield* linkState(3, "active");
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(claims).toHaveLength(1);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: () => Effect.die("An environment with no active link never generates"),
       }),
       Effect.provide(layer),
     );

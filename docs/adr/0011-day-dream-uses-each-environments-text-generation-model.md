@@ -42,7 +42,7 @@ Both sides measure the output as `stableStringify` of the candidates.
 
 The relay grants a claim when the routine is on and the account binds the environment credential.
 The environment must also have an active project link, and it must ask.
-`routineOnce` asks only when its model status is ready and a run can be due.
+`routineOnce` asks only when its synced cache has an active link for the environment, its model status is ready, and a run can be due.
 A run can be due when a local journal exists, or when a synced run is pending or claimed by this environment.
 A run can also be due when the time passed the `nextDueAt` of the last `nothing-due` answer.
 A pending run takes its reason from the current controls when the relay reads it.
