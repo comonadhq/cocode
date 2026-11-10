@@ -677,7 +677,9 @@ export function buildEnvironments(
       (link) => link.environmentId === id && link.state === "active",
     );
     const detail = {
-      bound: freshness ?? (status === undefined ? "Check it to see its sync state." : null),
+      bound:
+        freshness ??
+        (status === undefined && check.kind === "ready" ? "Check it to see its sync state." : null),
       "relink-required": [
         RELINK_STEPS,
         ...(active.length === 0 ? [] : ["Unlink its projects to stop new capture."]),

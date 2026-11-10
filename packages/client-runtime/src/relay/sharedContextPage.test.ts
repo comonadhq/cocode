@@ -1370,7 +1370,7 @@ describe("shared context page model", () => {
       ),
     ).toEqual([
       'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.',
-      "Check it to see its sync state.",
+      null,
     ]);
     const revoked = account({
       environments: [{ environmentId: "env-a", state: "revoked", lastSyncedRevision: null }],
