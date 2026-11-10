@@ -716,11 +716,9 @@ it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import re
     .toBeDisabled();
   await expect
     .element(
-      page
-        .elementLocator(attention)
-        .getByText("Connect to MacBook Pro from this device to use this.", {
-          exact: true,
-        }),
+      page.elementLocator(attention).getByText("Connect to MacBook Pro from this device first.", {
+        exact: true,
+      }),
     )
     .toBeVisible();
 });

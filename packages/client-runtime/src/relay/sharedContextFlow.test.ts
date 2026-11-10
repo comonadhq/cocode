@@ -683,9 +683,9 @@ describe("shared context flow", () => {
     expect(checkModels.skipped).toEqual([
       {
         environmentId: envB,
-        reason: "Connect to ENV-B with settings access to use this.",
+        reason: "Connect to ENV-B with settings access first.",
       },
-      { environmentId: envC, reason: "Connect to ENV-C from this device to use this." },
+      { environmentId: envC, reason: "Connect to ENV-C from this device first." },
       { environmentId: envD, reason: "No project on ENV-D." },
     ]);
     expect(flow.getSnapshot().checks).toEqual({

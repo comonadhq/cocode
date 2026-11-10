@@ -177,9 +177,9 @@ export function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id
   const access = reach(environments, id);
   switch (access) {
     case "not-connected":
-      return `Connect to ${name} from this device to use this.`;
+      return `Connect to ${name} from this device first.`;
     case "no-settings-access":
-      return `Connect to ${name} with settings access to use this.`;
+      return `Connect to ${name} with settings access first.`;
     case "settings-access":
       return null;
     default: {

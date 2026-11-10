@@ -414,13 +414,13 @@ describe("shared context page model", () => {
   it.each([
     {
       access: "offline",
-      blocked: "Connect to MacBook Pro from this device to use this.",
+      blocked: "Connect to MacBook Pro from this device first.",
       connection: { label: "Not connected from this device", tone: "neutral" },
       targets: [],
     },
     {
       access: "no-settings-access",
-      blocked: "Connect to MacBook Pro with settings access to use this.",
+      blocked: "Connect to MacBook Pro with settings access first.",
       connection: { label: "Connected without settings access", tone: "warning" },
       targets: [],
     },
@@ -756,7 +756,7 @@ describe("shared context page model", () => {
         "memories",
         firstPages,
       ).attention.requests[0]?.review?.blocked,
-    ).toBe("Connect to MacBook Pro from this device to use this.");
+    ).toBe("Connect to MacBook Pro from this device first.");
     const revoked = account({
       controls: {
         ...baseOverview.controls,
@@ -905,11 +905,11 @@ describe("shared context page model", () => {
         { environmentId: meulyn, reason: "No project on meulyn." },
         {
           environmentId: studio,
-          reason: "Connect to Studio from this device to use this.",
+          reason: "Connect to Studio from this device first.",
         },
         {
           environmentId: laptop,
-          reason: "Connect to Laptop with settings access to use this.",
+          reason: "Connect to Laptop with settings access first.",
         },
         { environmentId: oldMac, reason: "Old Mac needs a relink." },
       ],
@@ -1576,7 +1576,7 @@ describe("shared context page model", () => {
       },
     ]);
     expect(rows("offline")[0]?.retry?.blocked).toBe(
-      "Connect to MacBook Pro from this device to use this.",
+      "Connect to MacBook Pro from this device first.",
     );
   });
 
