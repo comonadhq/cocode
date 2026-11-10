@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { findEsmImportsOfExternalPackages } from "./cli-executable-imports.ts";
 
 import {
+  isPlatformNodeUndiciImport,
   isRuntimeExternalCliDependency,
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
@@ -48,6 +49,40 @@ describe("shouldBundleCliDependency", () => {
 
   it("treats prefix-matched siblings as external", () => {
     assert.strictEqual(shouldBundleCliDependency("node-gyp-build-optional-packages"), false);
+  });
+});
+
+describe("isPlatformNodeUndiciImport", () => {
+  const platformNode =
+    "/repo/node_modules/.pnpm/@effect+platform-node@4.1.2/node_modules/@effect/platform-node/dist";
+  it("[control:cli-undici-from-disk] sends both imports of platform-node's Undici module to the disk loader", () => {
+    assert.strictEqual(
+      isPlatformNodeUndiciImport("@effect/platform-node/Undici", "/repo/a.ts"),
+      true,
+    );
+    assert.strictEqual(
+      isPlatformNodeUndiciImport("./Undici.js", `${platformNode}/NodeHttpClient.js`),
+      true,
+    );
+    assert.strictEqual(
+      isPlatformNodeUndiciImport(
+        "./Undici.js",
+        "C:\\repo\\node_modules\\@effect\\platform-node\\dist\\NodeHttpClient.js",
+      ),
+      true,
+    );
+  });
+
+  it("leaves other Undici.js imports and other platform-node modules alone", () => {
+    assert.strictEqual(isPlatformNodeUndiciImport("./Undici.js", "/repo/src/client.ts"), false);
+    assert.strictEqual(isPlatformNodeUndiciImport("./Undici.js", undefined), false);
+    assert.strictEqual(
+      isPlatformNodeUndiciImport(
+        "./NodeHttpIncomingMessage.js",
+        `${platformNode}/NodeHttpClient.js`,
+      ),
+      false,
+    );
   });
 });
 
