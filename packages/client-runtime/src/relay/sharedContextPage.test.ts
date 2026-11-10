@@ -830,7 +830,8 @@ describe("shared context page model", () => {
       firstPages,
     ).records.rows[0];
     expect(dispute).toMatchObject({
-      text: "Use npm for installs.\nCurrent memory: Run vp run check:changed before every push.",
+      text: "Use npm for installs.",
+      currentMemory: "Run vp run check:changed before every push.",
       provenance: "From day dream · Disputes your memory",
     });
     expect(dispute?.decisions.map((action) => action.intent.label)).toEqual([

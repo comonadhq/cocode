@@ -191,6 +191,7 @@ export interface RecordRow {
   readonly kindLabel: string;
   readonly scopeLabel: string;
   readonly text: string;
+  readonly currentMemory: string | null;
   readonly provenance: string;
   readonly tone: Tone;
   readonly decisions: ReadonlyArray<RowAction>;

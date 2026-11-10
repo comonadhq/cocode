@@ -217,6 +217,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       kindLabel,
       scopeLabel,
       text,
+      currentMemory: null,
       provenance,
       tone,
       decisions: decisions.map(action),
@@ -357,10 +358,10 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
           : current?._tag === "correction"
             ? current.statement
             : null;
-      return row(
+      const suggestion = row(
         "Suggestion",
         names.scope(body.scope),
-        currentText === null ? body.candidate : `${body.candidate}\nCurrent memory: ${currentText}`,
+        body.candidate,
         "warning",
         [
           control(
@@ -373,6 +374,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         ],
         [],
       );
+      return { ...suggestion, currentMemory: currentText };
     }
     default: {
       const unhandled: never = body;

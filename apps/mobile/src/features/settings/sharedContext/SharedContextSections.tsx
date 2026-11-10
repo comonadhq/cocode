@@ -191,7 +191,11 @@ export function RecordsSection({
               separated
               title={row.text}
               status={{ label: row.kindLabel, tone: row.tone }}
-              notes={[row.scopeLabel, row.provenance]}
+              notes={[
+                row.scopeLabel,
+                ...(row.currentMemory === null ? [] : [`Current memory: ${row.currentMemory}`]),
+                row.provenance,
+              ]}
               accessory={
                 row.more.length === 0 ? null : (
                   <MoreMenu
