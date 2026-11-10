@@ -187,13 +187,12 @@ export function buildAttention(
   const requests = data.overview.pendingRequests
     .filter((request) => request.state === "pending")
     .map((request) => requestRow(request, data, context, names));
+  const proposals = data.overview.planProposals ?? 0;
   const waiting = [
     data.overview.reviewItems === 0
       ? null
       : plural(data.overview.reviewItems, "suggestion", "suggestions"),
-    (data.overview.planProposals ?? 0) === 0
-      ? null
-      : plural(data.overview.planProposals ?? 0, "plan proposal", "plan proposals"),
+    proposals === 0 ? null : plural(proposals, "plan proposal", "plan proposals"),
   ].filter((part) => part !== null);
   const review: Attention["review"] =
     waiting.length === 0

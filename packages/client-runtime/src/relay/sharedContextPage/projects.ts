@@ -101,12 +101,12 @@ export function buildProjects(
   const shared = overview.sharedProjects;
   const accountIds = accountEnvironmentIds(overview.environments);
   const linkable = projects.filter((project) => accountIds.has(project.environmentId));
-  const activeLink = (project: PanelContext["projects"][number] | undefined) =>
+  const activeLink = (project: PanelContext["projects"][number]) =>
     overview.links.find(
       (link) =>
         link.state === "active" &&
-        link.environmentId === project?.environmentId &&
-        link.localProjectId === project?.localProjectId,
+        link.environmentId === project.environmentId &&
+        link.localProjectId === project.localProjectId,
     );
   const chosen = (values: Readonly<Record<string, string>>) =>
     linkable.find(
@@ -136,10 +136,9 @@ export function buildProjects(
     ],
     confirm: (values) => {
       const local = chosen(values);
+      if (local === undefined) return null;
       const current = activeLink(local);
-      return local === undefined ||
-        current === undefined ||
-        current.sharedProjectId === values.shared
+      return current === undefined || current.sharedProjectId === values.shared
         ? null
         : moveLinkText(
             `${local.name} on ${names.environment(local.environmentId)}`,
