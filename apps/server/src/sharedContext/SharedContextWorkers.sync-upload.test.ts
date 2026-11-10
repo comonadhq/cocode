@@ -805,7 +805,10 @@ it.effect(
   "asks the relay for a claim again only when a run is waiting, the routine changed, or the next run is due [control:sc-routine-claim-gating]",
   () => {
     const claims: unknown[] = [];
+    const environments: EnvironmentId[] = [];
+    const nextDue = { at: "1970-01-01T02:00:00.000Z" };
     const layer = workerLayer((request) => {
+      environments.push(request.environmentId);
       if (request.path.endsWith("/binding"))
         return Promise.resolve(
           Response.json({
@@ -820,9 +823,7 @@ it.effect(
         );
       if (request.path.endsWith("/claims")) {
         claims.push(request.body);
-        return Promise.resolve(
-          Response.json({ _tag: "nothing-due", nextDueAt: "2099-01-01T02:00:00.000Z" }),
-        );
+        return Promise.resolve(Response.json({ _tag: "nothing-due", nextDueAt: nextDue.at }));
       }
       return Promise.reject(new Error(`Unexpected gating endpoint ${request.path}`));
     });
@@ -844,11 +845,35 @@ it.effect(
           ],
         });
       });
+    const runState = (changedAt: number, state: unknown) =>
+      sync(
+        changedAt,
+        {
+          _tag: "run",
+          run: {
+            runId: "run-waiting",
+            purpose: "day-dream",
+            dueKey: "manual:3",
+            state,
+            inputCount: 1,
+            joinedRequests: 1,
+          },
+        },
+        { _tag: "run", runId: DayDreamRunId.make("run-waiting") },
+      );
     return Effect.gen(function* () {
       yield* initializeRoutine;
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(claims).toHaveLength(1);
+      yield* TestClock.adjust(Date.parse(nextDue.at) - 1);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(1);
+      nextDue.at = "2099-01-01T02:00:00.000Z";
+      yield* TestClock.adjust(1);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(2);
       yield* sync(
         2,
         {
@@ -862,24 +887,27 @@ it.effect(
       );
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
-      expect(claims).toHaveLength(2);
-      yield* sync(
-        3,
-        {
-          _tag: "run",
-          run: {
-            runId: "run-waiting",
-            purpose: "day-dream",
-            dueKey: "manual:3",
-            state: { _tag: "pending", reason: "no-eligible-environment" },
-            inputCount: 1,
-            joinedRequests: 1,
-          },
-        },
-        { _tag: "run", runId: DayDreamRunId.make("run-waiting") },
-      );
-      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(claims).toHaveLength(3);
+      yield* runState(3, { _tag: "pending", reason: "no-eligible-environment" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(4);
+      const [self] = environments;
+      if (self === undefined) throw new Error("Expected this environment's id");
+      const claimed = (environmentId: string, leaseExpiresAt: string) => ({
+        _tag: "claimed",
+        environmentId,
+        claimEpoch: 1,
+        leaseExpiresAt,
+      });
+      yield* runState(4, claimed(self, "2099-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      yield* runState(5, claimed("environment-other", "2099-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      yield* runState(6, claimed("environment-other", "1970-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(6);
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
         status: modelReady,
