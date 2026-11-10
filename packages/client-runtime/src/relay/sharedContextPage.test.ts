@@ -29,7 +29,10 @@ const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
 const decodeExposure = Schema.decodeSync(ExposureGrant);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
-const checked = (dayDream?: typeof DayDreamReadiness.Encoded) =>
+const checked = (
+  dayDream?: typeof DayDreamReadiness.Encoded,
+  patch: Partial<typeof SharedContextStatusResult.Encoded> = {},
+) =>
   decodeStatus({
     projectId: "checkout-a",
     localProjects: [],
@@ -43,6 +46,7 @@ const checked = (dayDream?: typeof DayDreamReadiness.Encoded) =>
     },
     link: { kind: "unlinked" },
     uploads: { pending: 0, rejected: 0, held: [] },
+    ...patch,
   });
 
 const macbook = EnvironmentId.make("env-a");
@@ -902,13 +906,22 @@ describe("shared context page model", () => {
   it("[control:sc-daydream-client-models] lists the model day dream uses on each checked environment, or why it has none, and turns on with no model choice", () => {
     const studio = EnvironmentId.make("env-c");
     const laptop = EnvironmentId.make("env-d");
+    const oldMac = EnvironmentId.make("env-e");
+    const garage = EnvironmentId.make("env-f");
+    const office = EnvironmentId.make("env-g");
+    const attic = EnvironmentId.make("env-h");
+    const ready = { _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null } as const;
     const data = account({
-      environments: [macbook, meulyn, studio, laptop].map((environmentId) => ({
-        environmentId,
-        state: "bound",
-        lastSyncedRevision: 42,
-      })),
-      links: [link("checkout-a", "active"), link("checkout-c", "active", true, "env-c")],
+      environments: [macbook, meulyn, studio, laptop, oldMac, garage, office, attic].map(
+        (environmentId) => ({
+          environmentId,
+          state: environmentId === oldMac ? "relink-required" : "bound",
+          lastSyncedRevision: 42,
+        }),
+      ),
+      links: [macbook, studio, oldMac, garage, office, attic].map((environmentId) =>
+        link(`checkout-${environmentId}`, "active", true, environmentId),
+      ),
     });
     const page = Page.buildPage(
       data,
@@ -918,15 +931,33 @@ describe("shared context page model", () => {
           place(meulyn, "meulyn"),
           place(studio, "Studio"),
           place(laptop, "Laptop"),
+          place(oldMac, "Old Mac"),
+          place(garage, "Garage"),
+          place(office, "Office"),
+          place(attic, "Attic"),
         ],
+        projects: [oldMac, garage, office, attic].map((environmentId) => ({
+          environmentId,
+          localProjectId: checkout,
+          name: "cocode",
+        })),
         checks: new Map([
-          [
-            macbook,
-            checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null }),
-          ],
+          [macbook, checked(ready)],
           [meulyn, checked({ _tag: "ready", provider: "Claude", model: "Haiku", replaces: null })],
           [studio, checked({ _tag: "unavailable", reason: "not-ready", provider: "Claude" })],
           [laptop, checked()],
+          [oldMac, checked(ready)],
+          [
+            garage,
+            checked(ready, { availability: { kind: "signed-out" }, relayUnreachable: true }),
+          ],
+          [office, checked(ready, { relayUnreachable: true })],
+          [
+            attic,
+            checked(ready, {
+              availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+            }),
+          ],
         ]),
       }),
       "memories",
@@ -947,8 +978,16 @@ describe("shared context page model", () => {
         { key: meulyn, text: "No linked project on meulyn" },
         { key: studio, text: "Studio: Claude is not ready for text generation" },
         { key: laptop, text: "Update CoCode on Laptop to run day dream" },
+        { key: oldMac, text: "Old Mac needs a relink" },
+        { key: garage, text: "Garage cannot reach CoCode Connect" },
+        { key: office, text: "Office cannot reach CoCode Connect" },
+        {
+          key: attic,
+          text: "Attic: sharing is paused while CoCode Connect checks your account data",
+        },
       ],
     });
+    expect(dayDream.checkModels.skipped.map((item) => item.environmentId)).not.toContain(oldMac);
     expect(dayDream.enable).toMatchObject({
       kind: "control",
       command: {

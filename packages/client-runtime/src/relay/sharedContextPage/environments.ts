@@ -280,20 +280,52 @@ function unavailableModel(
   }
 }
 
+function sharingBlocker(
+  name: string,
+  status: SharedContextStatusResult,
+  accountId: AccountId,
+): string | null {
+  const availability = status.availability;
+  switch (availability.kind) {
+    case "signed-out":
+      return status.relayUnreachable === true
+        ? `${name} cannot reach CoCode Connect`
+        : `${name} is not linked to an account`;
+    case "relink-required":
+      return `${name} needs a relink`;
+    case "held":
+      return availability.accountId !== accountId
+        ? `${name} holds another account's data`
+        : availability.reason === "recovery-hold"
+          ? `${name}: sharing is paused while CoCode Connect checks your account data`
+          : `${name} holds local shared data`;
+    case "active":
+      return availability.accountId !== accountId
+        ? `${name} shares with a different account`
+        : status.relayUnreachable === true || availability.mode === "relay-unreachable"
+          ? `${name} cannot reach CoCode Connect`
+          : null;
+    default: {
+      const unhandled: never = availability;
+      return unhandled;
+    }
+  }
+}
+
 function modelRow(
   name: string,
   status: SharedContextStatusResult,
   accountId: AccountId,
+  binding: EnvironmentBindingView["state"] | undefined,
   linked: boolean,
 ): { readonly text: string; readonly ready: boolean } {
   const blocked = (text: string) => ({ text, ready: false });
   const dayDream = status.dayDream;
   if (dayDream === undefined) return blocked(`Update CoCode on ${name} to run day dream`);
-  const availability = status.availability;
-  if (availability.kind === "relink-required") return blocked(`${name} needs a relink`);
-  if (availability.kind === "held") return blocked(`${name} holds local shared data`);
-  if (availability.kind === "signed-out" || availability.accountId !== accountId)
-    return blocked(`${name} does not share with this account`);
+  if (binding === "relink-required") return blocked(`${name} needs a relink`);
+  if (binding === "revoked") return blocked(`${name} no longer shares with your account`);
+  const sharing = sharingBlocker(name, status, accountId);
+  if (sharing !== null) return blocked(sharing);
   if (!linked) return blocked(`No linked project on ${name}`);
   switch (dayDream._tag) {
     case "ready":
@@ -324,7 +356,13 @@ export function buildDayDream(
     .filter(([id]) => reach(context.environments, id) !== "not-connected")
     .map(([id, status]) => ({
       key: id,
-      ...modelRow(names.environment(id), status, overview.accountId, linked(id)),
+      ...modelRow(
+        names.environment(id),
+        status,
+        overview.accountId,
+        overview.environments.find((binding) => binding.environmentId === id)?.state,
+        linked(id),
+      ),
     }));
   const failures = [...context.failed].map(([key, text]) => ({ key, text }));
   const blocker = !overview.links.some((link) => link.state === "active")
@@ -369,7 +407,9 @@ export function buildDayDream(
       targets,
       skipped: environments.rows.flatMap((row) =>
         row.binding === "relink-required"
-          ? [{ environmentId: row.key, reason: `${row.name} needs a relink.` }]
+          ? rows.some((model) => model.key === row.key)
+            ? []
+            : [{ environmentId: row.key, reason: `${row.name} needs a relink.` }]
           : row.binding === "bound" && row.check.kind === "blocked"
             ? [{ environmentId: row.key, reason: row.check.reason }]
             : [],
