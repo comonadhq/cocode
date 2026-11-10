@@ -59,16 +59,14 @@ export interface CodexTextGenerationModel {
 }
 
 export const resolveCodexTextGenerationModel = (
-  models: ReadonlyArray<ServerProviderModel>,
+  runnableModels: ReadonlyArray<ServerProviderModel>,
   customModels: ReadonlyArray<string>,
   requested: string,
 ): CodexTextGenerationModel => {
-  if (models.some((candidate) => candidate.slug === requested))
+  if (runnableModels.some((candidate) => candidate.slug === requested))
     return { model: requested, match: "listed" };
-  // Managed snapshots omit configured custom models; send those as requested.
   if (customModels.includes(requested)) return { model: requested, match: "custom" };
-  // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
-  const listed = models.filter((candidate) => !candidate.isCustom);
+  const listed = runnableModels.filter((candidate) => !candidate.isCustom);
   const family = codexModelFamily(requested);
   const sameFamily = listed.find((candidate) => codexModelFamily(candidate.slug) === family);
   if (sameFamily !== undefined) return { model: sameFamily.slug, match: "family" };

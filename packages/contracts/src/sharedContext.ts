@@ -380,8 +380,7 @@ export const ProviderRootGrant = Schema.Struct({
 });
 export type ProviderRootGrant = typeof ProviderRootGrant.Type;
 
-/** Older clients and servers still send and require this key. Any value decodes to null. */
-const RetiredDistillProfile = Schema.optionalKey(Schema.Unknown).pipe(
+const ProfileKeyForOldPeers = Schema.optionalKey(Schema.Unknown).pipe(
   Schema.decodeTo(Schema.Null, {
     decode: SchemaGetter.transformOptional(() => Option.some(null)),
     encode: SchemaGetter.transformOptional(() => Option.some(null)),
@@ -406,7 +405,7 @@ export type RoutineSchedule = typeof RoutineSchedule.Type;
 export const RoutineSettings = Schema.Struct({
   enabled: Schema.Boolean,
   schedule: RoutineSchedule,
-  profile: RetiredDistillProfile,
+  profile: ProfileKeyForOldPeers,
   changedAt: AccountRevision,
 });
 export type RoutineSettings = typeof RoutineSettings.Type;
@@ -636,7 +635,7 @@ export const UserControlCommand = Schema.Union([
   Schema.TaggedStruct("set-routine", {
     enabled: Schema.Boolean,
     schedule: RoutineSchedule,
-    profile: RetiredDistillProfile,
+    profile: ProfileKeyForOldPeers,
   }),
   Schema.TaggedStruct("request-run-now", { purpose: RunPurpose }),
   Schema.TaggedStruct("set-exposure", { target: ExposureTarget, enabled: Schema.Boolean }),
