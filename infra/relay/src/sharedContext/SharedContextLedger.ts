@@ -1868,7 +1868,9 @@ const make = Effect.gen(function* () {
     write: AccountWrite,
     purpose: Sc.RunPurpose,
     dueKey: string,
+    requester: "run-now" | "schedule",
   ) {
+    const joined = requester === "run-now" ? 1 : 0;
     const inputs = yield* pendingInputs(write.accountId);
     const active: Routine.ActiveRunView[] = [];
     for (const row of yield* runsFor(write.accountId)) {
@@ -1895,7 +1897,7 @@ const make = Effect.gen(function* () {
       });
     yield* db
       .update(Tables.relayScRuns)
-      .set({ joinedRequests: row.joinedRequests + 1, changedAt: write.revision })
+      .set({ joinedRequests: row.joinedRequests + joined, changedAt: write.revision })
       .where(
         and(
           eq(Tables.relayScRuns.accountId, write.accountId),
@@ -1928,7 +1930,7 @@ const make = Effect.gen(function* () {
           ),
         );
     } else if (followUp.length > 0) yield* createPendingRun(write, purpose, dueKey, followUp);
-    return yield* runView(write.accountId, { ...row, joinedRequests: row.joinedRequests + 1 });
+    return yield* runView(write.accountId, { ...row, joinedRequests: row.joinedRequests + joined });
   });
   const hydrateOne = Effect.fn("relay.shared_context.hydrate_one")(function* (
     accountId: AccountId,
@@ -3456,7 +3458,7 @@ const make = Effect.gen(function* () {
       }
       case "request-run-now": {
         const run = withCurrentPendingReason(
-          yield* requestRun(write, command.purpose, `manual:${write.revision}`),
+          yield* requestRun(write, command.purpose, `manual:${write.revision}`, "run-now"),
           existing,
         );
         return { _tag: "run-joined", runId: run.runId, state: run.state };
@@ -5465,7 +5467,7 @@ const make = Effect.gen(function* () {
               : { _tag: "nothing-due" };
           let scheduled = false;
           if (due.kind === "due" && !runs.some((run) => run.dueKey === due.dueKey)) {
-            yield* requestRun(write, request.purpose, due.dueKey);
+            yield* requestRun(write, request.purpose, due.dueKey, "schedule");
             yield* db
               .update(Tables.relayScAccountControls)
               .set({ lastNightlyDueKey: due.dueKey, changedAt: write.revision })

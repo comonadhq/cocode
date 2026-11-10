@@ -1078,6 +1078,36 @@ it.effect(
 );
 
 it.effect(
+  "counts a Run now press that joins an open run, and not a nightly run that joins it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("joined-requests");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "00:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      for (const idempotencyKey of ["run-now-a", "run-now-b"])
+        yield* f.ledger.control(
+          f.actor,
+          control({ idempotencyKey, command: { _tag: "request-run-now", purpose: "day-dream" } }),
+        );
+      yield* f.ledger.claim(f.env, claimRequest);
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      expect(
+        result.overview.runs.map((run) => [run.dueKey.split(":")[0], run.joinedRequests]),
+      ).toEqual([["manual", 1]]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
   "[control:sc-overview-lease-clock] reads the overview at relay time so an expired claim shows as expired",
   () =>
     Effect.gen(function* () {
