@@ -193,7 +193,7 @@ export function RecordsSection({
               status={{ label: row.kindLabel, tone: row.tone }}
               notes={[
                 row.scopeLabel,
-                ...(row.currentMemory === null ? [] : [`Current memory: ${row.currentMemory}`]),
+                row.currentMemory === null ? null : `Current memory: ${row.currentMemory}`,
                 row.provenance,
               ]}
               accessory={

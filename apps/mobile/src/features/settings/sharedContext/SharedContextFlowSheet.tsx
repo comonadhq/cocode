@@ -372,7 +372,7 @@ function FolderSuggestions(props: {
 function wallClock(value: string): Date {
   const [hours = 0, minutes = 0] = value.split(":").map(Number);
   const time = new Date();
-  time.setHours(Number.isInteger(hours) ? hours : 0, Number.isInteger(minutes) ? minutes : 0, 0, 0);
+  time.setHours(hours, minutes, 0, 0);
   return time;
 }
 
