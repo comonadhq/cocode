@@ -309,6 +309,27 @@ describe("shared context page model", () => {
       status: { label: "Stopped · environment needs relink", tone: "warning" },
       detail: "MacBook Pro must be linked again before this checkout shares new work.",
     });
+    const stoppedLink = (environments: OverviewInput["environments"]) =>
+      Page.buildPage(
+        account({ environments, links: [link("checkout-a", "active", true)] }),
+        context(),
+        "memories",
+        firstPages,
+      ).projects.rows[0]?.links[0];
+    expect([
+      stoppedLink([{ environmentId: "env-a", state: "revoked", lastSyncedRevision: 42 }]),
+      stoppedLink([]),
+    ]).toMatchObject([
+      {
+        status: { label: "Stopped · environment no longer linked", tone: "warning" },
+        detail:
+          "MacBook Pro no longer shares with your account. Link it again in CoCode Connect to share from this checkout.",
+      },
+      {
+        status: { label: "Stopped · environment not linked", tone: "neutral" },
+        detail: "MacBook Pro is not linked to your account.",
+      },
+    ]);
     const coverage = (overview: Partial<OverviewInput>) =>
       Page.buildPage(account(overview), context(), "memories", firstPages).summary.coverage;
     const relinkEnvironment = { environmentId: "env-a", state: "relink-required" } as const;

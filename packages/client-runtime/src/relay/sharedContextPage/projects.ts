@@ -63,6 +63,35 @@ export function unlinkAction(link: ProjectLink, place: string): RowAction {
   );
 }
 
+function bindingStop(
+  binding: EnvironmentBindingView["state"] | undefined,
+  environment: string,
+): { readonly status: Status; readonly detail: string } | null {
+  switch (binding) {
+    case "bound":
+      return null;
+    case "relink-required":
+      return {
+        status: { label: "Stopped · environment needs relink", tone: "warning" },
+        detail: `${environment} must be linked again before this checkout shares new work.`,
+      };
+    case "revoked":
+      return {
+        status: { label: "Stopped · environment no longer linked", tone: "warning" },
+        detail: `${environment} no longer shares with your account. Link it again in CoCode Connect to share from this checkout.`,
+      };
+    case undefined:
+      return {
+        status: { label: "Stopped · environment not linked", tone: "neutral" },
+        detail: `${environment} is not linked to your account.`,
+      };
+    default: {
+      const unhandled: never = binding;
+      return unhandled;
+    }
+  }
+}
+
 export function buildProjects(
   data: SharedContextAccountData,
   projects: PanelContext["projects"],
@@ -162,9 +191,10 @@ export function buildProjects(
           "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
       };
     const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
-    const relink =
-      overview.environments.find((binding) => binding.environmentId === link.environmentId)
-        ?.state === "relink-required";
+    const stopped = bindingStop(
+      overview.environments.find((binding) => binding.environmentId === link.environmentId)?.state,
+      environment,
+    );
     const paused = overview.controls.capturePaused;
     return {
       ...common,
@@ -173,12 +203,8 @@ export function buildProjects(
         ? { label: "Capture off", tone: "neutral" }
         : paused
           ? { label: "Paused for the whole account", tone: "warning" }
-          : relink
-            ? { label: "Stopped · environment needs relink", tone: "warning" }
-            : { label: "Capture on", tone: "success" },
-      detail: relink
-        ? `${environment} must be linked again before this checkout shares new work.`
-        : null,
+          : (stopped?.status ?? { label: "Capture on", tone: "success" }),
+      detail: stopped?.detail ?? null,
       capture: {
         checked: link.captureEnabled,
         name: `Capture for ${place}`,
