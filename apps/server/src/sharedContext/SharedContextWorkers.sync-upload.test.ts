@@ -741,6 +741,28 @@ it.effect(
 );
 
 it.effect(
+  "does not claim day dream while this environment's text generation model is not ready [control:sc-routine-ready-claim]",
+  () => {
+    const relay = claimingRelay([accepted]);
+    return Effect.gen(function* () {
+      relay.state.unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "ineligible", reason: "no-model" });
+      expect(relay.state.claims).toEqual([]);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: Effect.succeed<DayDreamReadiness>({
+          _tag: "unavailable",
+          reason: "not-ready",
+          provider: "Codex",
+        }),
+        distill: () => Effect.die("A model that is not ready must not generate"),
+      }),
+      Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
   "fails a claim once when the relay rejects its whole batch, with no second model call [control:sc-runner-rejected-batch-terminal]",
   () => {
     const relay = claimingRelay([

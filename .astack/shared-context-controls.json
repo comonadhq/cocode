@@ -465,6 +465,7 @@
         "sc-routine-heartbeat-cancellation",
         "sc-claim-expiry-after-lock",
         "sc-routine-enabled-claim",
+        "sc-routine-ready-claim",
         "sc-runner-rejected-batch-terminal",
         "sc-routine-claim-gating",
         "sc-claim-next-due",
