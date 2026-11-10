@@ -57,8 +57,8 @@ Old servers decode routine controls with a required `profile` key. Old clients d
 This change keeps `RoutineSettings.profile` and `set-routine.profile` on the wire. It decodes any old value and always encodes null.
 
 It keeps `distillOffers` as an empty list, and it adds `dayDream` as an optional key.
-The old pending reasons `no-profile` and `unqualified-profile` decode as `routine-disabled` when the routine is off, and as `no-eligible-environment` when it is on.
-The [relay migration](../../infra/relay/migrations/postgres/20261109200000_day_dream_without_profile/migration.sql) rewrites the stored controls and pending runs in the same way.
+The old pending reasons `no-profile` and `unqualified-profile` decode as `no-eligible-environment`.
+The [relay migration](../../infra/relay/migrations/postgres/20261109200000_day_dream_without_profile/migration.sql) rewrites the stored controls, and it rewrites stored pending runs to `routine-disabled` when the routine is off.
 A later plan removes the `profile` and `distillOffers` keys after the minimum supported server and client versions include this change.
 
 #### Formal claim
