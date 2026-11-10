@@ -1,7 +1,9 @@
 import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
 import {
+  AccountId,
   AccountOverview,
   ControlRequest,
+  DayDreamReadiness,
   ExposureGrant,
   ImportGrant,
   ImportGrantId,
@@ -10,20 +12,42 @@ import {
   SharedRecordKind,
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
+import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { createManagedRelaySession } from "./managedRelayState.ts";
 import type { EnvironmentAccess } from "./sharedContextFlow.ts";
-import { buildControl } from "./sharedContextPanel.ts";
+import { buildControl, previewResult } from "./sharedContextPanel.ts";
 import * as Page from "./sharedContextPage.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
+const encodeRecord = Schema.encodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
 const decodeExposure = Schema.decodeSync(ExposureGrant);
+const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
+const checked = (
+  dayDream?: typeof DayDreamReadiness.Encoded,
+  patch: Partial<typeof SharedContextStatusResult.Encoded> = {},
+) =>
+  decodeStatus({
+    projectId: "checkout-a",
+    localProjects: [],
+    distillOffers: [],
+    ...(dayDream === undefined ? {} : { dayDream }),
+    availability: {
+      kind: "active",
+      accountId: "account-a",
+      mode: "current",
+      lastSyncedRevision: 42,
+    },
+    link: { kind: "unlinked" },
+    uploads: { pending: 0, rejected: 0, held: [] },
+    ...patch,
+  });
 
 const macbook = EnvironmentId.make("env-a");
 const meulyn = EnvironmentId.make("env-b");
@@ -66,6 +90,20 @@ const account = (
   nextImportGrants: null,
 });
 
+const dayDreamRun = (
+  runId: string,
+  state: OverviewInput["runs"][number]["state"],
+  patch: Partial<OverviewInput["runs"][number]> = {},
+): OverviewInput["runs"][number] => ({
+  runId,
+  purpose: "day-dream",
+  dueKey: "Europe/London:2026-11-09",
+  state,
+  inputCount: 12,
+  joinedRequests: 0,
+  ...patch,
+});
+
 const place = (
   environmentId: EnvironmentId,
   name: string,
@@ -81,9 +119,13 @@ const place = (
 const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
   environments: [place(macbook, "MacBook Pro")],
   projects: [{ environmentId: macbook, localProjectId: checkout, name: "cocode" }],
-  destinationTitle: (target) =>
-    target._tag === "thread" && target.threadId === "thread-a" ? "Fix relay 1102" : null,
+  destination: (target) =>
+    target._tag === "thread" && target.threadId === "thread-a"
+      ? { target, title: "Fix relay 1102", localProjectId: checkout }
+      : null,
   checks: new Map(),
+  failed: new Map(),
+  formatTime: DateTime.formatIso,
   ...patch,
 });
 
@@ -138,6 +180,12 @@ const request = (command: typeof ControlRequest.Encoded.command, requestId = "re
     changedAt: 1,
   });
 
+const runOutcomesHeading = (data: SharedContextAccountData) => {
+  const [run] = data.overview.runs;
+  if (run === undefined) throw new Error("No day dream run");
+  return previewResult({ _tag: "run", run }, data).text.split("\n")[0];
+};
+
 const firstPages: Page.PageCursors = { recordsAfter: null, importsAfter: null };
 const laterPages: Page.PageCursors = {
   recordsAfter: RecordId.make("record-0"),
@@ -157,7 +205,7 @@ describe("shared context page model", () => {
       "Needs your review",
       "Memories and plans",
       "Shared projects",
-      "Sharing",
+      "Where context goes",
       "Imports",
       "Day dream",
       "Environments",
@@ -175,12 +223,13 @@ describe("shared context page model", () => {
       ...firstPages,
       checkedAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z"),
       refreshing: false,
+      refreshError: null,
     };
     const refreshing = { ...ready, refreshing: true };
     const views: ReadonlyArray<SharedContextAccountView> = [
       { kind: "signed-out" },
       { ...base, kind: "loading" },
-      { ...base, kind: "failed", message: "The relay is unreachable." },
+      { ...base, kind: "failed", message: "The relay is unreachable.", retrying: false },
       { ...base, kind: "disabled" },
       ready,
       refreshing,
@@ -233,20 +282,92 @@ describe("shared context page model", () => {
         "memories",
         firstPages,
       ).summary.capture.status.label,
-    ).toBe("On");
+    ).toBe("Allowed");
     expect(page.projects.rows[0]?.links.map((row) => row.status.label)).toEqual([
-      "Capture on",
+      "Paused for the whole account",
       "Capture off",
       "Replaced by a newer link",
       "Unlinked",
     ]);
+    const resume = page.projects.rows[0]?.links[1];
+    expect(resume?.state === "active" ? resume.capture.intent : null).toMatchObject({
+      confirmation:
+        "Turn on capture for Unknown project on MacBook Pro? Capture is paused for the whole account, so it starts only after you resume it. Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.",
+    });
+    const relink = Page.buildPage(
+      account({
+        environments: [
+          { environmentId: "env-a", state: "relink-required", lastSyncedRevision: 42 },
+        ],
+        links: [link("checkout-a", "active", true)],
+      }),
+      context(),
+      "memories",
+      firstPages,
+    ).projects.rows[0]?.links[0];
+    expect(relink).toMatchObject({
+      status: { label: "Stopped · environment needs relink", tone: "warning" },
+      detail: "MacBook Pro must be linked again before this checkout shares new work.",
+    });
+    const stoppedLink = (environments: OverviewInput["environments"]) =>
+      Page.buildPage(
+        account({ environments, links: [link("checkout-a", "active", true)] }),
+        context(),
+        "memories",
+        firstPages,
+      ).projects.rows[0]?.links[0];
+    expect([
+      stoppedLink([{ environmentId: "env-a", state: "revoked", lastSyncedRevision: 42 }]),
+      stoppedLink([]),
+    ]).toMatchObject([
+      {
+        status: { label: "Stopped · environment no longer linked", tone: "warning" },
+        detail:
+          "MacBook Pro no longer shares with your account. Link it again in CoCode Connect to share from this checkout.",
+      },
+      {
+        status: { label: "Stopped · environment not linked", tone: "neutral" },
+        detail: "MacBook Pro is not linked to your account.",
+      },
+    ]);
+    const coverage = (overview: Partial<OverviewInput>) =>
+      Page.buildPage(account(overview), context(), "memories", firstPages).summary.coverage;
+    const relinkEnvironment = { environmentId: "env-a", state: "relink-required" } as const;
+    expect(
+      coverage({
+        environments: [
+          { ...relinkEnvironment, lastSyncedRevision: 42 },
+          { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+        ],
+        links: [link("checkout-a", "active"), link("checkout-b", "active", true, "env-b")],
+        usage: { ...baseOverview.usage, state: "uploads-paused" },
+      }),
+    ).toMatchObject({
+      kind: "capturing",
+      label: "Capturing 1 linked checkout",
+      tone: "warning",
+      detail:
+        "The archive is at its limit. New work waits on your environments until you raise the limit or delete history.",
+      next: { kind: "form", label: "Change limit" },
+    });
+    expect(
+      coverage({
+        environments: [{ ...relinkEnvironment, lastSyncedRevision: 42 }],
+        links: [link("checkout-a", "active")],
+      }),
+    ).toMatchObject({
+      kind: "needs-relink",
+      label: "Linked environments need a relink",
+      tone: "warning",
+      next: null,
+    });
     expect(page.history.deletions.map((row) => row.status.label)).toEqual([
       "Deletion accepted",
-      "Removed from active storage",
+      "Deleted",
       "Removed, cleanup pending",
       "Cleanup complete",
     ]);
-    expect(page.history.summary).toBe("3 deletions in progress");
+    expect(page.history.summary).toBe("2 deletions in progress");
   });
 
   it("asks before capture starts on a checkout and says what it uploads and that masking can miss secrets", () => {
@@ -293,22 +414,32 @@ describe("shared context page model", () => {
   it.each([
     {
       access: "offline",
-      blocked: "MacBook Pro is offline.",
+      blocked: "Connect to MacBook Pro from this device first.",
+      connection: { label: "Not connected from this device", tone: "neutral" },
       targets: [],
     },
     {
       access: "no-settings-access",
-      blocked: "Connect to MacBook Pro with settings access to use this.",
+      blocked: "Connect to MacBook Pro with settings access first.",
+      connection: { label: "Connected without settings access", tone: "warning" },
       targets: [],
     },
     {
       access: "settings-access",
       blocked: null,
-      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
+      connection: { label: "Connected", tone: "success" },
+      targets: [
+        {
+          environmentId: macbook,
+          name: "MacBook Pro",
+          projectId: checkout,
+          accountId: AccountId.make("account-a"),
+        },
+      ],
     },
   ] as const)(
     "[control:sc-offline-environment-gates] SCP-OFFLINE-1 keeps account controls and gates environment actions when access is $access",
-    ({ access, blocked, targets }) => {
+    ({ access, blocked, connection, targets }) => {
       const data = account({
         controls: { ...baseOverview.controls, providerRoots: [activeRoot] },
         links: [link("checkout-a", "active")],
@@ -330,12 +461,66 @@ describe("shared context page model", () => {
           ? { kind: "ready", label: "Check", name: "Check MacBook Pro", target: targets[0] }
           : { kind: "blocked", label: "Check", name: "Check MacBook Pro", reason: blocked },
       );
-      expect(page.dayDream.findModels.targets).toEqual(targets);
-      expect(page.dayDream.findModels.skipped).toEqual(
+      expect(page.dayDream.checkModels.targets).toEqual(targets);
+      expect(page.dayDream.checkModels.skipped).toEqual(
         blocked === null ? [] : [{ environmentId: macbook, reason: blocked }],
       );
+      expect(page.environments.rows[0]?.connection).toEqual(connection);
+      expect(page.projects.rows[0]?.links[0]).toMatchObject({
+        status: { label: "Capture on" },
+        detail: null,
+      });
     },
   );
+
+  it("offers only environments linked to the account in the link and folder forms and the destination chooser", () => {
+    const lan = EnvironmentId.make("env-lan");
+    const local = context({
+      environments: [place(macbook, "MacBook Pro"), place(lan, "LAN box")],
+      projects: [
+        { environmentId: macbook, localProjectId: checkout, name: "cocode" },
+        { environmentId: lan, localProjectId: ProjectId.make("checkout-lan"), name: "relay" },
+      ],
+    });
+    const page = Page.buildPage(account(), local, "memories", firstPages);
+    const linkForm = page.projects.link;
+    const folderForm = page.imports.addFolder[0];
+    if (linkForm?.kind !== "form" || folderForm?.kind !== "form")
+      throw new Error("Expected the link and folder forms");
+    expect(
+      [linkForm, folderForm].map((form) =>
+        form.form.fields[0]?.choices?.map((option) => option.label),
+      ),
+    ).toEqual([["cocode · MacBook Pro"], ["MacBook Pro"]]);
+    const none = Page.buildPage(account({ environments: [] }), local, "memories", firstPages);
+    expect([
+      none.projects.link,
+      none.projects.linkHint,
+      none.imports.addFolder,
+      none.imports.addFolderHint,
+    ]).toEqual([
+      null,
+      "Link an environment to your account first.",
+      [],
+      "Link an environment to your account first.",
+    ]);
+    const thread = (environmentId: EnvironmentId, threadId: string) => ({
+      target: { _tag: "thread", environmentId, threadId: ThreadId.make(threadId) } as const,
+      title: threadId,
+      localProjectId: checkout,
+    });
+    expect(
+      Page.chooseDestinations({
+        candidates: [thread(macbook, "on-macbook"), thread(lan, "on-lan")],
+        environments: local.environments,
+        accountEnvironments: account().overview.environments,
+        exposures: [],
+        links: [],
+        query: "",
+        cap: 50,
+      }).groups.map((group) => group.options.map((option) => option.label)),
+    ).toEqual([["on-macbook"]]);
+  });
 
   it("names the missing project link before Review files can open a dead end", () => {
     const data = account({ controls: { ...baseOverview.controls, providerRoots: [activeRoot] } });
@@ -376,8 +561,10 @@ describe("shared context page model", () => {
       context({
         environments: [place(meulyn, "meulyn", "offline")],
         projects: [],
-        destinationTitle: (target) =>
-          target._tag === "thread" && target.threadId === "thread-blank" ? " " : null,
+        destination: (target) =>
+          target._tag === "thread" && target.threadId === "thread-blank"
+            ? { target, title: " ", localProjectId: null }
+            : null,
       }),
       "memories",
       firstPages,
@@ -387,16 +574,24 @@ describe("shared context page model", () => {
       "Unknown environment · 706cc00b",
     ]);
     expect(page.projects.rows[0]?.links[0]).toMatchObject({
-      checkout: "Linked checkout",
+      checkout: "Project (not connected)",
       environment: "Unknown environment · 706cc00b",
     });
     expect(page.attention.requests[0]?.proposer).toBe(
       "Requested by day dream on Unknown environment · 706cc00b",
     );
     expect(page.destinations.rows.map((row) => row.sharing.name)).toEqual([
-      "Sharing for “Unknown thread” on meulyn",
+      "Sharing for “Thread (not connected)” on meulyn",
       "Sharing for “Untitled thread” on meulyn",
     ]);
+    expect(
+      Page.buildPage(
+        data,
+        context({ environments: [place(meulyn, "meulyn")], projects: [] }),
+        "memories",
+        firstPages,
+      ).destinations.rows[0]?.label,
+    ).toBe("Unknown thread");
   });
 
   it.each([
@@ -469,6 +664,31 @@ describe("shared context page model", () => {
     },
   );
 
+  it("shows archive limits in MiB with at most one decimal and rounds a typed limit, with a decimal point or comma, to whole bytes", () => {
+    const page = Page.buildPage(
+      account({
+        usage: { storedBytes: 1_048_576, limitBytes: 10_000_000, state: "ok" },
+        pendingRequests: [request({ _tag: "set-storage-limit", limitBytes: 10_000_000 })],
+      }),
+      context(),
+      "memories",
+      firstPages,
+    );
+    expect(page.attention.requests[0]?.description).toBe(
+      "Set the archive limit to 9.5 MiB. Existing history stays.",
+    );
+    expect(page.summary.usage.detail.startsWith("9.5 MiB archive limit.")).toBe(true);
+    const limit = page.summary.changeLimit;
+    if (limit.kind !== "form") throw new Error("Expected the archive limit form");
+    expect(limit.form.fields[0]?.value).toBe("9.5");
+    expect(["1.1", "1,1"].map((typed) => buildControl(limit.form, { limit: typed }))).toMatchObject(
+      [
+        { _tag: "Success", success: { _tag: "set-storage-limit", limitBytes: 1_153_434 } },
+        { _tag: "Success", success: { _tag: "set-storage-limit", limitBytes: 1_153_434 } },
+      ],
+    );
+  });
+
   it("[control:sc-req-full-text] SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
     const target = {
       _tag: "thread",
@@ -484,7 +704,7 @@ describe("shared context page model", () => {
       firstPages,
     );
     const text =
-      "Turn sharing on for “Fix relay 1102” on MacBook Pro. It can then receive eligible shared context from your account archive.";
+      "Turn sharing on for “Fix relay 1102” on MacBook Pro. It receives eligible shared context while its project is linked.";
     expect(page.attention.requests[0]).toMatchObject({
       title: "Change context sharing",
       description: text,
@@ -536,7 +756,7 @@ describe("shared context page model", () => {
         "memories",
         firstPages,
       ).attention.requests[0]?.review?.blocked,
-    ).toBe("MacBook Pro is offline.");
+    ).toBe("Connect to MacBook Pro from this device first.");
     const revoked = account({
       controls: {
         ...baseOverview.controls,
@@ -553,7 +773,7 @@ describe("shared context page model", () => {
     });
   });
 
-  it("[control:sc-review-to-review] SCP-REVIEW-1 lists review items under To review with their three decisions and counts them in Needs your review", () => {
+  it("[control:sc-review-to-review] SCP-REVIEW-1 lists review items under To review with their decisions and reason and counts them in Needs your review", () => {
     const memory = decodeRecord({
       recordId: "memory-a",
       revision: 1,
@@ -580,18 +800,65 @@ describe("shared context page model", () => {
       filter: "review",
     });
     expect(page.records.rows.map((row) => row.key)).toEqual(["review-a", "review-b", "review-c"]);
+    expect(page.records.rows[0]).toMatchObject({
+      text: "Use pnpm for installs.",
+      provenance: "From day dream · Uncertain or in conflict with a memory",
+    });
     expect(page.records.rows[0]?.decisions.map((action) => action.intent)).toMatchObject([
       {
         label: "Accept",
         command: { _tag: "resolve-review", resolution: "accept-candidate" },
         confirmation: "Use this suggestion for the displayed scope?",
       },
-      { label: "Keep current", command: { _tag: "resolve-review", resolution: "keep-current" } },
       { label: "Dismiss", command: { _tag: "resolve-review", resolution: "dismiss" } },
+    ]);
+    const contested = decodeRecord({
+      ...encodeRecord(reviewItem("review-d", "Use npm for installs.")),
+      body: {
+        _tag: "review-item",
+        reason: "correction-dispute",
+        scope: { _tag: "personal" },
+        candidate: "Use npm for installs.",
+        sources: [],
+        contests: { recordId: "memory-a", revision: 1 },
+      },
+    });
+    const dispute = Page.buildPage(
+      account({ reviewItems: 1 }, [contested, memory]),
+      context(),
+      "review",
+      firstPages,
+    ).records.rows[0];
+    expect(dispute).toMatchObject({
+      text: "Use npm for installs.",
+      currentMemory: "Run vp run check:changed before every push.",
+      provenance: "From day dream · Disputes your memory",
+    });
+    expect(dispute?.decisions.map((action) => action.intent.label)).toEqual([
+      "Accept",
+      "Keep current",
+      "Dismiss",
     ]);
     expect(
       Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),
     ).toEqual(["memory-a"]);
+    const waiting = (reviewItems: number, planProposals: number) => {
+      const built = Page.buildPage(
+        account({ reviewItems, planProposals }),
+        context(),
+        "memories",
+        firstPages,
+      );
+      return [
+        built.attention.review?.label ?? built.attention.empty,
+        built.records.filters.find((filter) => filter.value === "review")?.count,
+      ];
+    };
+    expect([waiting(1, 2), waiting(0, 1), waiting(0, 0)]).toEqual([
+      ["1 suggestion and 2 plan proposals to review", 3],
+      ["1 plan proposal to review", 1],
+      ["No requests from agents or day dream. You decide each request.", null],
+    ]);
   });
 
   it("[control:sc-daydream-any-project] SCP-DAYDREAM-1 checks any project on each environment and names every skipped environment", () => {
@@ -624,21 +891,31 @@ describe("shared context page model", () => {
       "memories",
       firstPages,
     );
-    expect(page.dayDream.findModels).toEqual({
-      label: "Find qualified models",
-      targets: [{ environmentId: macbook, name: "MacBook Pro", projectId: checkout }],
+    expect(page.dayDream.checkModels).toEqual({
+      label: "Check models",
+      targets: [
+        {
+          environmentId: macbook,
+          name: "MacBook Pro",
+          projectId: checkout,
+          accountId: AccountId.make("account-a"),
+        },
+      ],
       skipped: [
         { environmentId: meulyn, reason: "No project on meulyn." },
-        { environmentId: studio, reason: "Studio is offline." },
+        {
+          environmentId: studio,
+          reason: "Connect to Studio from this device first.",
+        },
         {
           environmentId: laptop,
-          reason: "Connect to Laptop with settings access to use this.",
+          reason: "Connect to Laptop with settings access first.",
         },
         { environmentId: oldMac, reason: "Old Mac needs a relink." },
       ],
       blocked: null,
     });
-    expect(page.dayDream.offers.kind).toBe("unchecked");
+    expect(page.dayDream.models.kind).toBe("unchecked");
     expect(page.environments.rows.map((row) => row.check.kind)).toEqual([
       "ready",
       "blocked",
@@ -646,6 +923,361 @@ describe("shared context page model", () => {
       "blocked",
       "ready",
     ]);
+  });
+
+  it("[control:sc-daydream-client-models] lists the model day dream uses on each checked environment, or why it has none, and turns on with no model choice", () => {
+    const studio = EnvironmentId.make("env-c");
+    const laptop = EnvironmentId.make("env-d");
+    const oldMac = EnvironmentId.make("env-e");
+    const garage = EnvironmentId.make("env-f");
+    const office = EnvironmentId.make("env-g");
+    const attic = EnvironmentId.make("env-h");
+    const ready = { _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null } as const;
+    const data = account({
+      environments: [macbook, meulyn, studio, laptop, oldMac, garage, office, attic].map(
+        (environmentId) => ({
+          environmentId,
+          state: environmentId === oldMac ? "relink-required" : "bound",
+          lastSyncedRevision: 42,
+        }),
+      ),
+      links: [macbook, studio, oldMac, garage, office, attic].map((environmentId) =>
+        link(`checkout-${environmentId}`, "active", true, environmentId),
+      ),
+    });
+    const page = Page.buildPage(
+      data,
+      context({
+        environments: [
+          place(macbook, "MacBook Pro"),
+          place(meulyn, "meulyn"),
+          place(studio, "Studio"),
+          place(laptop, "Laptop"),
+          place(oldMac, "Old Mac"),
+          place(garage, "Garage"),
+          place(office, "Office"),
+          place(attic, "Attic"),
+        ],
+        projects: [oldMac, garage, office, attic].map((environmentId) => ({
+          environmentId,
+          localProjectId: checkout,
+          name: "cocode",
+        })),
+        checks: new Map([
+          [macbook, checked(ready)],
+          [meulyn, checked({ _tag: "ready", provider: "Claude", model: "Haiku", replaces: null })],
+          [studio, checked({ _tag: "unavailable", reason: "not-ready", provider: "Claude" })],
+          [laptop, checked()],
+          [oldMac, checked(ready)],
+          [
+            garage,
+            checked(ready, { availability: { kind: "signed-out" }, relayUnreachable: true }),
+          ],
+          [office, checked(ready, { relayUnreachable: true })],
+          [
+            attic,
+            checked(ready, {
+              availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+            }),
+          ],
+        ]),
+      }),
+      "memories",
+      firstPages,
+    );
+    const dayDream = page.dayDream;
+    expect(dayDream.status).toEqual({
+      label: "Off",
+      tone: "neutral",
+      enabled: false,
+      blocker: null,
+    });
+    expect(dayDream.checkModels.label).toBe("Check models");
+    expect(dayDream.models).toEqual({
+      kind: "checked",
+      rows: [
+        { key: macbook, text: "MacBook Pro: Codex · GPT-5.4" },
+        { key: meulyn, text: "No linked project on meulyn" },
+        { key: studio, text: "Studio: Claude is not ready for text generation" },
+        { key: laptop, text: "Update CoCode on Laptop to run day dream" },
+        { key: oldMac, text: "Old Mac needs a relink" },
+        { key: garage, text: "Garage cannot reach CoCode Connect" },
+        { key: office, text: "Office cannot reach CoCode Connect" },
+        {
+          key: attic,
+          text: "Attic: sharing is paused while CoCode Connect checks your account data",
+        },
+      ],
+    });
+    expect(dayDream.checkModels.skipped.map((item) => item.environmentId)).not.toContain(oldMac);
+    expect(dayDream.enable).toMatchObject({
+      kind: "control",
+      command: {
+        _tag: "set-routine",
+        enabled: true,
+        schedule: { localTime: "03:00", timeZone: "Europe/London" },
+        profile: null,
+      },
+    });
+    if (dayDream.edit.kind !== "form") throw new Error("Schedule is not a form");
+    expect(dayDream.edit.form.fields.map((item) => item.name)).toEqual(["time", "zone"]);
+    expect(
+      buildControl(dayDream.edit.form, { time: "04:30", zone: "Europe/London" }),
+    ).toMatchObject({
+      _tag: "Success",
+      success: {
+        _tag: "set-routine",
+        enabled: false,
+        schedule: { localTime: "04:30", timeZone: "Europe/London" },
+        profile: null,
+      },
+    });
+  });
+
+  it("marks the check of an environment that is no longer connected and leaves it out of day dream readiness", () => {
+    const page = Page.buildPage(
+      account({
+        controls: {
+          ...baseOverview.controls,
+          routine: { ...baseOverview.controls.routine, enabled: true },
+        },
+        links: [link("checkout-a", "active")],
+      }),
+      context({
+        environments: [place(macbook, "MacBook Pro", "offline")],
+        checks: new Map([
+          [
+            macbook,
+            checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null }),
+          ],
+        ]),
+      }),
+      "memories",
+      firstPages,
+    );
+    expect(page.environments.rows[0]?.local).toMatchObject({
+      kind: "checked",
+      status: { label: "In sync" },
+      detail:
+        "0 uploads waiting, 0 held, 0 not shared. This result is from before this device lost its connection.",
+    });
+    expect(page.dayDream.models.kind).toBe("unchecked");
+  });
+
+  it("shows a failed check on its environment row and with the day dream models", () => {
+    const failure = "Could not check MacBook Pro. Try again.";
+    const page = Page.buildPage(
+      account(),
+      context({ failed: new Map([[macbook, failure]]) }),
+      "memories",
+      firstPages,
+    );
+    expect(page.environments.rows[0]?.local).toEqual({ kind: "failed", text: failure });
+    expect(page.dayDream.models).toEqual({
+      kind: "checked",
+      rows: [{ key: macbook, text: failure }],
+    });
+  });
+
+  it.each([
+    {
+      name: "no linked project",
+      links: [],
+      checks: [],
+      status: {
+        label: "On",
+        tone: "warning",
+        blocker: "No environment has a linked project, so day dream has nothing to run on.",
+      },
+    },
+    {
+      name: "no environment is checked yet",
+      links: [link("checkout-a", "active")],
+      checks: [],
+      status: { label: "On", tone: "neutral", blocker: null },
+    },
+    {
+      name: "no checked environment can run it",
+      links: [link("checkout-a", "active")],
+      checks: [
+        [macbook, checked({ _tag: "unavailable", reason: "not-ready", provider: null })],
+      ] as const,
+      status: {
+        label: "On",
+        tone: "warning",
+        blocker: "No checked environment can run day dream. Check models lists why.",
+      },
+    },
+    {
+      name: "a checked environment can run it",
+      links: [link("checkout-a", "active")],
+      checks: [
+        [macbook, checked({ _tag: "ready", provider: "Codex", model: "GPT-5.4", replaces: null })],
+      ] as const,
+      status: { label: "On", tone: "success", blocker: null },
+    },
+  ])("says whether day dream that is on can run when $name", ({ links, checks, status }) => {
+    const data = account({
+      controls: {
+        ...baseOverview.controls,
+        routine: { ...baseOverview.controls.routine, enabled: true },
+      },
+      links,
+    });
+    const dayDream = Page.buildPage(
+      data,
+      context({ checks: new Map(checks) }),
+      "memories",
+      firstPages,
+    ).dayDream;
+    expect(dayDream.status).toEqual({ ...status, enabled: true });
+    expect([dayDream.enable, dayDream.disable, dayDream.runNow]).toMatchObject([
+      null,
+      {
+        kind: "control",
+        command: {
+          _tag: "set-routine",
+          enabled: false,
+          schedule: baseOverview.controls.routine.schedule,
+          profile: null,
+        },
+      },
+      { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
+    ]);
+  });
+
+  it.each([
+    {
+      name: "the lease runs past the relay read",
+      readAt: { readAt: "2026-11-09T02:05:00.000Z" },
+      status: { label: "Running on MacBook Pro", tone: "info" },
+      outcomes: "Running",
+    },
+    {
+      name: "the lease ended at the relay read",
+      readAt: { readAt: "2026-11-09T02:10:00.000Z" },
+      status: { label: "Waiting to be picked up again", tone: "warning" },
+      outcomes: "Waiting to be picked up again",
+    },
+    {
+      name: "the relay sends no read time",
+      readAt: {},
+      status: { label: "Running on MacBook Pro", tone: "info" },
+      outcomes: "Running",
+    },
+  ])(
+    "names the environment of a claimed run, or shows that its claim lapsed, when $name",
+    ({ readAt, status, outcomes }) => {
+      const data = account({
+        ...readAt,
+        runs: [
+          dayDreamRun("run-a", {
+            _tag: "claimed",
+            environmentId: "env-a",
+            claimEpoch: 1,
+            leaseExpiresAt: "2026-11-09T02:10:00.000Z",
+          }),
+        ],
+      });
+      const runs = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
+      expect(runs.map((row) => row.status)).toEqual([status]);
+      expect(runOutcomesHeading(data)).toBe(outcomes);
+    },
+  );
+
+  it.each([
+    {
+      name: "every input was processed",
+      outcomes: { processed: 3, failed: 0, ineligible: 0 },
+      status: { label: "Completed", tone: "success" },
+      counts: "3 processed",
+    },
+    {
+      name: "some inputs failed",
+      outcomes: { processed: 3, failed: 9, ineligible: 1 },
+      status: { label: "Completed with failures", tone: "warning" },
+      counts: "3 processed, 9 failed, 1 skipped",
+    },
+    {
+      name: "every selected input failed",
+      outcomes: { processed: 0, failed: 12, ineligible: 0 },
+      status: { label: "Failed", tone: "error" },
+      counts: "12 failed",
+    },
+  ])("shows a published run with its input results when $name", ({ outcomes, status, counts }) => {
+    const inputOutcomes = (["processed", "failed", "ineligible"] as const).flatMap((outcome) =>
+      Array.from({ length: outcomes[outcome] }, (_, index) => ({
+        input: { sourceUnitId: `${outcome}-${index}` },
+        outcome,
+        ...(outcome === "failed" ? { reason: "generation-failed" as const } : {}),
+      })),
+    );
+    const data = account({
+      runs: [dayDreamRun("run-a", { _tag: "published", publishedAt: 5 }, { inputOutcomes })],
+    });
+    const [row] = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
+    expect([row?.status, row?.detail.split(" · ")[0]]).toEqual([status, counts]);
+    expect(runOutcomesHeading(data)).toBe(status.label);
+  });
+
+  it("titles day dream runs by what started them and says how many older runs are hidden", () => {
+    const data = account({
+      runs: [
+        dayDreamRun(
+          "run-c",
+          { _tag: "pending", reason: "no-eligible-environment" },
+          { dueKey: "manual:57", requestedAt: "2026-11-09T14:02:00.000Z" },
+        ),
+        dayDreamRun("run-b", { _tag: "published", publishedAt: 50 }),
+        dayDreamRun(
+          "run-a",
+          { _tag: "published", publishedAt: 40 },
+          { dueKey: "followup:run-z:41" },
+        ),
+      ],
+      olderRunCount: 3,
+    });
+    const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+    expect(dayDream.runs.map((row) => [row.title, row.outcomes.name])).toEqual([
+      ["Run now · 2026-11-09T14:02:00.000Z", "Input outcomes: Run now · 2026-11-09T14:02:00.000Z"],
+      ["Scheduled run · 9 Nov 2026", "Input outcomes: Scheduled run · 9 Nov 2026"],
+      ["Follow-up run", "Input outcomes: Follow-up run"],
+    ]);
+    expect(dayDream.olderRuns).toBe("3 older runs are not shown.");
+  });
+
+  it.each([
+    {
+      name: "a project is linked",
+      links: [link("checkout-a", "active")],
+      waiting: "an online environment with a ready model",
+    },
+    { name: "no project is linked", links: [], waiting: "a linked project" },
+  ])(
+    "says what a due night and a waiting Run now run wait for when $name",
+    ({ links, waiting }) => {
+      const data = account({
+        links,
+        dueNow: { dueKey: "Europe/London:2026-11-09", dueAt: "2026-11-09T03:00:00.000Z" },
+        runs: [
+          dayDreamRun(
+            "run-a",
+            { _tag: "pending", reason: "no-eligible-environment" },
+            { dueKey: "manual:57" },
+          ),
+        ],
+      });
+      const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+      expect([dayDream.due, dayDream.runs[0]?.status.label, runOutcomesHeading(data)]).toEqual([
+        `Due at 2026-11-09T03:00:00.000Z · waiting for ${waiting}`,
+        `Waiting for ${waiting}`,
+        `Waiting for ${waiting}`,
+      ]);
+    },
+  );
+
+  it("shows no due line when no nightly run is due", () => {
+    expect(Page.buildPage(account(), context(), "memories", firstPages).dayDream.due).toBeNull();
   });
 
   it("[control:sc-project-stays] SCP-PROJECT-1 says a shared project stays and hints at linking until one exists", () => {
@@ -674,7 +1306,40 @@ describe("shared context page model", () => {
     expect(ready.projects).toMatchObject({ link: { kind: "form" }, linkHint: null });
   });
 
-  it("[control:sc-env-relink-unlink] SCP-ENV-1 says relink is not available yet, offers Unlink and shows sync freshness", () => {
+  it("[control:sc-env-relink-unlink] SCP-ENV-1 says how to link again in CoCode Connect, offers Unlink and shows sync freshness", () => {
+    const synced = (lastSyncedRevision: number) =>
+      decodeStatus({
+        ...checked(),
+        availability: {
+          kind: "active",
+          accountId: "account-a",
+          mode: "current",
+          lastSyncedRevision,
+        },
+      });
+    const held = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "account-switched" },
+    });
+    const bound = account({
+      environments: [{ environmentId: "env-a", state: "bound", lastSyncedRevision: 1 }],
+    });
+    expect(
+      [synced(40), synced(42), held, undefined].map(
+        (status) =>
+          Page.buildPage(
+            bound,
+            context({ checks: status === undefined ? new Map() : new Map([[macbook, status]]) }),
+            "memories",
+            firstPages,
+          ).environments.rows[0]?.detail,
+      ),
+    ).toEqual([
+      "2 account changes behind.",
+      "In sync with your account.",
+      null,
+      "Check it to see its sync state.",
+    ]);
     const data = account({
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
@@ -683,7 +1348,7 @@ describe("shared context page model", () => {
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
       detail:
-        "Relink is not available yet. Unlink its projects to stop new capture. 2 account changes behind.",
+        'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host. Unlink its projects to stop new capture.',
     });
     expect(row?.unlink).toMatchObject([
       {
@@ -709,7 +1374,484 @@ describe("shared context page model", () => {
       Page.buildPage(unreported, context(), "memories", firstPages).environments.rows.map(
         (environment) => environment.detail,
       ),
-    ).toEqual(["Relink is not available yet.", "Check it to see its sync state."]);
+    ).toEqual([
+      'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.',
+      null,
+    ]);
+    const revoked = account({
+      environments: [{ environmentId: "env-a", state: "revoked", lastSyncedRevision: null }],
+    });
+    expect(
+      Page.buildPage(revoked, context(), "memories", firstPages).environments.rows[0]?.detail,
+    ).toBe(
+      "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
+    );
+  });
+
+  it("says an environment cannot reach the account when its check could not reach CoCode Connect, whatever its sync phase", () => {
+    const status = (
+      mode: "snapshot-needed" | "reconciling" | "current",
+      relayUnreachable: boolean,
+      pending = 0,
+      lastSyncedRevision = 40,
+    ) =>
+      decodeStatus({
+        ...checked(),
+        availability: { kind: "active", accountId: "account-a", mode, lastSyncedRevision },
+        uploads: { pending, rejected: 0, held: [] },
+        relayUnreachable,
+      });
+    const environment = (result: SharedContextStatusResult) =>
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0];
+    const local = (result: SharedContextStatusResult) => {
+      const row = environment(result)?.local;
+      return row?.kind === "checked" ? { status: row.status, detail: row.detail } : null;
+    };
+    expect([
+      environment(status("current", true, 0, 42))?.detail,
+      environment(status("current", false, 0, 42))?.detail,
+    ]).toEqual([null, "In sync with your account."]);
+    expect(
+      (["snapshot-needed", "reconciling", "current"] as const).map(
+        (mode) => local(status(mode, true))?.status,
+      ),
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        label: "Cannot reach your CoCode account",
+        tone: "warning",
+      })),
+    );
+    expect([
+      local(status("current", true))?.detail,
+      local(status("current", true, 2))?.detail,
+    ]).toEqual([
+      "0 uploads waiting, 0 held, 0 not shared.",
+      "2 uploads waiting, 0 held, 0 not shared. Changes wait on this environment until it reaches your account.",
+    ]);
+    expect(local(status("reconciling", false))?.status).toEqual({
+      label: "Checking account settings",
+      tone: "info",
+    });
+  });
+
+  it("says a linked environment that could not reach CoCode Connect has not synced yet", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "signed-out" },
+      relayUnreachable: true,
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      kind: "checked",
+      status: { label: "Not synced yet", tone: "warning" },
+      detail:
+        "This environment could not reach CoCode Connect, so it has not synced with your account yet.",
+      clearHeld: null,
+    });
+  });
+
+  it("explains held local data and held uploads in words with a next step", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "revoked" },
+      uploads: {
+        pending: 0,
+        rejected: 0,
+        held: [
+          { reason: "capacity", count: 3 },
+          { reason: "incomplete-upload", count: 1 },
+        ],
+      },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      status: { label: "Local data held" },
+      detail:
+        "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again. Clearing discards uploads that were not sent. Cloud history stays.",
+      notes: [
+        {
+          key: "capacity",
+          text: "3 uploads held until the archive has space. Raise the archive limit or delete history.",
+        },
+        { key: "incomplete-upload", text: "1 upload interrupted. CoCode tries again." },
+      ],
+    });
+    const paused = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, paused]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({ status: { label: "Sharing paused" }, clearHeld: null });
+  });
+
+  it("labels held data of another account and offers no Clear for it", () => {
+    const result = decodeStatus({
+      ...checked(),
+      availability: { kind: "held", accountId: "account-b", reason: "account-switched" },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      status: { label: "Holds another account's data" },
+      detail:
+        "This environment holds local shared data for another account. Open that account's shared context to clear it.",
+      clearHeld: null,
+    });
+  });
+
+  it("says captured uploads wait while capture is paused", () => {
+    const result = decodeStatus({
+      ...checked(),
+      uploads: { pending: 2, rejected: 0, held: [] },
+    });
+    expect(
+      Page.buildPage(
+        account({ controls: { ...baseOverview.controls, capturePaused: true } }),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      detail:
+        "2 uploads waiting, 0 held, 0 not shared. Capture is paused, so captured uploads wait until it resumes.",
+    });
+  });
+
+  it("labels an approved import grant Approved and offers to queue its upload again", () => {
+    const grant = decodeGrant({
+      importGrantId: "grant-a",
+      environmentId: "env-a",
+      bindingId: "binding-a",
+      previewId: "preview-a",
+      rootId: "root-a",
+      sharedProjectId: "project-a",
+      selections: [],
+      generation: 1,
+      state: "authorized",
+      grantedBy: "account-a",
+    });
+    const rows = (access: "offline" | "settings-access") =>
+      Page.buildPage(
+        { ...account(), importGrants: [grant] },
+        context({ environments: [place(macbook, "MacBook Pro", access)] }),
+        "memories",
+        firstPages,
+      ).imports.grants;
+    expect(rows("settings-access")).toMatchObject([
+      {
+        status: { label: "Approved", tone: "info" },
+        retry: {
+          name: "Queue upload again: CoCode from MacBook Pro",
+          blocked: null,
+          intent: {
+            kind: "retry-import",
+            label: "Queue upload",
+            environmentId: "env-a",
+            previewId: "preview-a",
+            importGrantId: "grant-a",
+          },
+        },
+      },
+    ]);
+    expect(rows("offline")[0]?.retry?.blocked).toBe(
+      "Connect to MacBook Pro from this device first.",
+    );
+  });
+
+  it("explains uploads that CoCode Connect did not share and leaves out the user's own changes", () => {
+    const result = decodeStatus({
+      ...checked(),
+      uploads: {
+        pending: 1,
+        rejected: 2,
+        held: [],
+        rejectedReasons: [{ reason: "grant-mismatch", count: 2 }],
+      },
+    });
+    expect(
+      Page.buildPage(
+        account(),
+        context({ checks: new Map([[macbook, result]]) }),
+        "memories",
+        firstPages,
+      ).environments.rows[0]?.local,
+    ).toMatchObject({
+      detail: "1 upload waiting, 0 held, 2 not shared.",
+      notes: [
+        {
+          key: "grant-mismatch",
+          text: "2 uploads not shared: the import approval no longer matches.",
+        },
+      ],
+    });
+  });
+
+  it("marks a forgotten memory and offers Undo forgetting instead of Forget", () => {
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 3,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const row = Page.buildPage(
+      account(
+        {
+          suppressions: [
+            {
+              suppressionId: "suppression-a",
+              record: { recordId: "memory-a", revision: 3 },
+              units: [],
+              claimFingerprint: "a".repeat(64),
+              state: "active",
+              changedAt: 7,
+            },
+          ],
+        },
+        [memory],
+      ),
+      context(),
+      "memories",
+      firstPages,
+    ).records.rows[0];
+    expect(row).toMatchObject({
+      kindLabel: "Forgotten memory",
+      tone: "warning",
+      provenance: "From day dream · Not used automatically",
+    });
+    expect(row?.more.map((action) => action.intent)).toContainEqual({
+      kind: "control",
+      label: "Undo forgetting",
+      command: {
+        _tag: "reverse-suppression",
+        suppressionId: "suppression-a",
+        expectedChangedAt: 7,
+      },
+      destructive: false,
+    });
+    expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
+  });
+
+  it("labels a selected task from the account controls, whatever the records filter", () => {
+    const row = Page.buildPage(
+      account({
+        links: [link("checkout-a", "active")],
+        controls: {
+          ...baseOverview.controls,
+          workScopeSelections: [
+            {
+              environmentId: "env-a",
+              localProjectId: "checkout-a",
+              sharedProjectId: "project-a",
+              linkGeneration: 2,
+              workScopeId: "work-a",
+              label: "Fix relay pool",
+              changedAt: 3,
+            },
+          ],
+        },
+      }),
+      context(),
+      "review",
+      firstPages,
+    ).projects.rows[0]?.links[0];
+    expect(row?.state === "active" ? row.workScope.label : null).toBe("Task: Fix relay pool");
+  });
+
+  it("names a progress row by the text of its plan item", () => {
+    const routine = { _tag: "routine", runId: "run-a", claimEpoch: 1 } as const;
+    const plan = decodeRecord({
+      recordId: "plan-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "accepted-plan",
+        sharedProjectId: "project-a",
+        items: [{ key: "auth-1", text: "Move sign-in to the new session store" }],
+        fromProposal: null,
+      },
+    });
+    const progress = (planItemKey: string) =>
+      decodeRecord({
+        recordId: `progress-${planItemKey}`,
+        revision: 1,
+        changedAt: 1,
+        author: routine,
+        body: {
+          _tag: "progress",
+          sharedProjectId: "project-a",
+          planItemKey,
+          state: "done",
+          evidenceClass: "observed-check",
+          evidence: [],
+        },
+      });
+    const data = account({}, [plan, progress("auth-1"), progress("auth-9")]);
+    expect(
+      Page.buildPage(data, context(), "plans", firstPages).records.rows.map((row) => row.text),
+    ).toEqual([
+      "Move sign-in to the new session store",
+      "Move sign-in to the new session store: Done",
+      "Plan item auth-9: Done",
+    ]);
+    expect(previewResult({ _tag: "record", record: progress("auth-1") }, data).text).toBe(
+      "Move sign-in to the new session store: Done",
+    );
+  });
+
+  it("names each History row by its memory, says what an undone row means and lists deletions newest first", () => {
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 3,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const suppression = (
+      suppressionId: string,
+      recordId: string,
+      state: "active" | "reversed",
+    ) => ({
+      suppressionId,
+      record: { recordId, revision: 3 },
+      units: [{ sourceUnitId: "unit-a" }, { sourceUnitId: "unit-b" }],
+      claimFingerprint: "a".repeat(64),
+      state,
+      changedAt: 7,
+    });
+    const history = Page.buildPage(
+      account(
+        {
+          suppressions: [
+            suppression("suppression-a", "memory-a", "reversed"),
+            suppression("suppression-b", "memory-gone", "active"),
+          ],
+          deletions: [3, 9].map((changedAt) => ({
+            deletionId: `deletion-${changedAt}`,
+            scope: { _tag: "account-archive" },
+            state: "active-store-removed",
+            changedAt,
+          })),
+        },
+        [memory],
+      ),
+      context(),
+      "memories",
+      firstPages,
+    ).history;
+    expect(
+      history.suppressions.map(({ title, detail, status, view, undo }) => ({
+        title,
+        detail,
+        status: status.label,
+        view: view?.name ?? null,
+        undo: undo?.name ?? null,
+      })),
+    ).toEqual([
+      {
+        title: "Use pnpm.",
+        detail: "Back in automatic use.",
+        status: "Forgetting undone",
+        view: "View: Use pnpm.",
+        undo: null,
+      },
+      {
+        title: "Forgotten memory",
+        detail: "It and 2 evidence items are not used in briefs or day dream.",
+        status: "Excluded from automatic use",
+        view: "View: Forgotten memory",
+        undo: "Undo: Forgotten memory",
+      },
+    ]);
+    expect(history.deletions.map((row) => row.key)).toEqual(["deletion-9", "deletion-3"]);
+  });
+
+  it("shows an agent request that replaces a memory as a replacement with a review of that memory", () => {
+    const row = Page.buildPage(
+      account({
+        pendingRequests: [
+          request({
+            _tag: "correct-memory",
+            scope: { _tag: "personal" },
+            statement: "Use vp, not pnpm.",
+            supersedes: { recordId: "memory-a", revision: 2 },
+          }),
+        ],
+      }),
+      context(),
+      "memories",
+      firstPages,
+    ).attention.requests[0];
+    expect(row).toMatchObject({
+      title: "Replace memory",
+      description:
+        "Replace a memory for Personal with “Use vp, not pnpm.”. Review the memory it replaces before you approve.",
+      approve: null,
+      review: { intent: { kind: "query", query: { _tag: "record", recordId: "memory-a" } } },
+    });
+    const intent = row?.review?.intent;
+    if (intent?.kind !== "query" || intent.request === undefined)
+      throw new Error("Expected a reviewed request");
+    const replaced = decodeRecord({
+      recordId: "memory-a",
+      revision: 2,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    expect(
+      previewResult({ _tag: "record", record: replaced }, account(), intent.request).confirm,
+    ).toMatchObject({
+      kind: "control",
+      command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
+    });
   });
 
   it("[control:sc-copy-your-memory] SCP-COPY-1 adds a memory as a correction and labels that row Your memory", () => {
@@ -900,7 +2042,7 @@ describe("shared context page model", () => {
     ]);
   });
 
-  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices, groups them by environment, marks threads in a linked project on by default and keeps other threads and scheduled tasks off until the owner turns sharing on", () => {
+  it("[control:sc-perf-capped-chooser] SCP-PERF-2 caps destination choices with scheduled tasks first, groups them by environment, marks threads in a linked project on by default and keeps other threads and scheduled tasks off until the owner turns sharing on", () => {
     const threads = Array.from({ length: 611 }, (_, index) => ({
       target: {
         _tag: "thread",
@@ -925,6 +2067,12 @@ describe("shared context page model", () => {
         links: [link("checkout-a", "active"), link("checkout-unlinked", "unlinked")],
       }).overview.links,
       environments: [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
+      accountEnvironments: account({
+        environments: [
+          { environmentId: "env-a", state: "bound", lastSyncedRevision: 42 },
+          { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+        ],
+      }).overview.environments,
       exposures: [
         decodeExposure({
           target: { _tag: "thread", environmentId: "env-a", threadId: "thread-1" },
@@ -937,17 +2085,18 @@ describe("shared context page model", () => {
           changedAt: 1,
         }),
       ],
-      cap: 50,
+      cap: Page.DESTINATION_CHOICE_CAP,
     };
     const all = Page.chooseDestinations({ ...input, query: "" });
     expect(all.groups.map((group) => [group.label, group.options.length])).toEqual([
-      ["MacBook Pro", 50],
+      ["meulyn", 2],
+      ["MacBook Pro", Page.DESTINATION_CHOICE_CAP - 2],
     ]);
-    expect(all.more).toBe("563 more. Search to narrow the list.");
-    expect(all.groups[0]?.options.slice(0, 4)).toMatchObject([
+    expect(all.more).toBe(`${613 - Page.DESTINATION_CHOICE_CAP} more. Search to narrow the list.`);
+    expect(all.groups[1]?.options.slice(0, 4)).toMatchObject([
       {
         label: "Thread 0",
-        status: { label: "Sharing on by default" },
+        status: { label: "On by default for your own turns" },
         sharing: {
           checked: true,
           intent: { label: "Turn sharing off", command: { _tag: "set-exposure", enabled: false } },
@@ -968,7 +2117,7 @@ describe("shared context page model", () => {
             label: "Turn sharing on",
             command: { _tag: "set-exposure", enabled: true },
             confirmation:
-              "Turn sharing on for “Thread 2” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+              "Turn sharing on for “Thread 2” on MacBook Pro? It receives eligible shared context while its project is linked.",
           },
         },
       },
@@ -982,13 +2131,13 @@ describe("shared context page model", () => {
             label: "Turn sharing on",
             command: { _tag: "set-exposure", enabled: true },
             confirmation:
-              "Turn sharing on for “Thread 3” on MacBook Pro? It can then receive eligible shared context from your account archive.",
+              "Turn sharing on for “Thread 3” on MacBook Pro? It receives shared context only after you link its project.",
           },
         },
       },
     ]);
-    expect(all.groups[0]?.options[0]?.sharing.intent).not.toHaveProperty("confirmation");
-    expect(all.groups[0]?.options[1]?.sharing.intent).not.toHaveProperty("confirmation");
+    expect(all.groups[1]?.options[0]?.sharing.intent).not.toHaveProperty("confirmation");
+    expect(all.groups[1]?.options[1]?.sharing.intent).not.toHaveProperty("confirmation");
     const audit = Page.chooseDestinations({ ...input, query: " AUDIT " });
     expect(audit).toMatchObject({
       groups: [
@@ -1004,7 +2153,7 @@ describe("shared context page model", () => {
                 intent: {
                   command: { _tag: "set-exposure", enabled: true },
                   confirmation:
-                    "Turn sharing on for “Nightly dependency audit” on meulyn? It can then receive eligible shared context from your account archive.",
+                    "Turn sharing on for “Nightly dependency audit” on meulyn? It receives eligible shared context while its project is linked.",
                 },
               },
             },
@@ -1019,19 +2168,57 @@ describe("shared context page model", () => {
       more: null,
       empty: "No thread or scheduled task matches “zzz”.",
     });
+    const granted = Page.buildPage(
+      account({
+        links: [link("checkout-a", "active"), link("checkout-unlinked", "unlinked")],
+        controls: {
+          ...baseOverview.controls,
+          exposures: ["thread-1", "thread-3"].map((threadId) => ({
+            target: { _tag: "thread", environmentId: "env-a", threadId },
+            enabled: true,
+            changedAt: 1,
+          })),
+        },
+      }),
+      context({
+        destination: (target) =>
+          threads.find(
+            (thread) => target._tag === "thread" && thread.target.threadId === target.threadId,
+          ) ?? null,
+      }),
+      "memories",
+      firstPages,
+    ).destinations.rows;
+    expect(granted.map((row) => row.status)).toEqual([
+      { label: "Sharing on", tone: "success" },
+      { label: "Sharing on · project not linked", tone: "warning" },
+    ]);
   });
 
-  it("SCP-OFFLINE-1 names offline environments when the destination chooser has nothing to list", () => {
+  it("SCP-OFFLINE-1 names environments that are not connected when the destination chooser has nothing to list", () => {
     const input = { candidates: [], links: [], exposures: [], query: "", cap: 50 };
+    const both = account({
+      environments: [
+        { environmentId: "env-a", state: "bound", lastSyncedRevision: 42 },
+        { environmentId: "env-b", state: "bound", lastSyncedRevision: 42 },
+      ],
+    }).overview.environments;
     expect(
       [
         [place(macbook, "MacBook Pro"), place(meulyn, "meulyn", "offline")],
         [place(macbook, "MacBook Pro", "offline"), place(meulyn, "meulyn", "offline")],
         [],
-      ].map((environments) => Page.chooseDestinations({ ...input, environments }).empty),
+      ].map(
+        (environments) =>
+          Page.chooseDestinations({
+            ...input,
+            environments,
+            accountEnvironments: environments.length === 0 ? [] : both,
+          }).empty,
+      ),
     ).toEqual([
-      "No threads or scheduled tasks yet. meulyn is offline.",
-      "No environment is connected. MacBook Pro is offline. meulyn is offline.",
+      "No threads or scheduled tasks yet. Not connected from this device: meulyn.",
+      "Connect to an environment from this device to list its threads and scheduled tasks. Not connected from this device: MacBook Pro, meulyn.",
       "Link an environment to your account first.",
     ]);
   });

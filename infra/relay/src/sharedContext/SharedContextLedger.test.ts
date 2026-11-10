@@ -18,15 +18,15 @@ import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
-import * as DistillQualifications from "./DistillQualifications.ts";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
+import { stableStringify } from "@cocode/shared/relaySigning";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
 import { eq, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provide(NodeCrypto.layer),
-  Layer.provide(DistillQualifications.layer),
 );
 
 const control = Schema.decodeSync(ControlEnvelope);
@@ -840,53 +840,50 @@ it.effect(
         paused: accepted.overview.controls.capturePaused,
         requests: accepted.overview.pendingRequests,
       }).toEqual({ paused: true, requests: [] });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "propose-stale",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "thread", driver: "codex" },
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "personal" },
+              statement: "Replace a memory that is gone.",
+              supersedes: { recordId: "missing-memory", revision: 1 },
+            },
+          },
+        }),
+      );
+      const stalePending = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (stalePending._tag !== "overview") throw new Error("Expected the stale request");
+      const [stale] = stalePending.overview.pendingRequests;
+      if (stale === undefined) throw new Error("Expected a stale user review request");
+      const staleDecision = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-stale",
+          command: {
+            _tag: "decide-control-request",
+            requestId: stale.requestId,
+            decision: "accept",
+          },
+        }),
+      );
+      const afterStale = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (afterStale._tag !== "overview") throw new Error("Expected the request after a rejection");
+      expect({
+        outcome: staleDecision.outcome,
+        pending: afterStale.overview.pendingRequests.map((item) => item.requestId),
+      }).toEqual({
+        outcome: { _tag: "rejected", reason: "stale-revision" },
+        pending: [stale.requestId],
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 
-const fixtureQualification = Schema.decodeSync(Sc.DistillQualification)({
-  catalogEntry: "pglite-fixture",
-  evidenceDigest: Hex.encode(sha256(new TextEncoder().encode("pglite-fixture"))),
-});
-const fixtureProfile = Schema.decodeSync(Sc.DistillProfile)({
-  driver: "codex",
-  model: "fixture-model",
-  bounds: {
-    maxInputBytes: 65536,
-    maxOutputBytes: 16384,
-    timeoutMs: 120000,
-    maxParallel: 1,
-    maxInputsPerRun: 32,
-  },
-  qualification: fixtureQualification,
-});
-const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({
-  purpose: "day-dream",
-  offer: {
-    driver: fixtureProfile.driver,
-    model: fixtureProfile.model,
-    bounds: fixtureProfile.bounds,
-    qualification: fixtureQualification,
-    enforced: ["exact-model", "no-tools", "no-mcp", "no-shell", "no-hooks", "temporary-workspace"],
-  },
-});
-const qualifiedLayer = SharedContextLedger.layer.pipe(
-  Layer.provideMerge(PgliteRelayDb.layerMigrated),
-  Layer.provide(NodeCrypto.layer),
-  Layer.provide(
-    Layer.succeed(DistillQualifications.DistillQualifications, {
-      entries: [
-        {
-          ...fixtureQualification,
-          driver: fixtureProfile.driver,
-          model: fixtureProfile.model,
-          bounds: fixtureProfile.bounds,
-          evidenceKind: "synthetic-test",
-        },
-      ],
-      executionContext: "test",
-    }),
-  ),
-);
+const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({ purpose: "day-dream" });
 
 const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
   name: string,
@@ -908,7 +905,6 @@ const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(fun
         _tag: "set-routine",
         enabled: true,
         schedule: { localTime: "02:00", timeZone: "UTC" },
-        profile: fixtureProfile,
       },
     }),
   );
@@ -955,7 +951,6 @@ it.effect.each([
                   _tag: "set-routine",
                   enabled: false,
                   schedule: { localTime: "02:00", timeZone: "UTC" },
-                  profile: fixtureProfile,
                 },
               }),
             )
@@ -998,7 +993,247 @@ it.effect.each([
         });
       }
     }
-  }).pipe(Effect.provide(qualifiedLayer)),
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pending-reason-current] a waiting run follows the current routine after day dream turns on",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pending-reason");
+      const requested = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected a waiting run");
+      const ref = { _tag: "run", runId: requested.outcome.runId } as const;
+      const before = yield* f.ledger.binding(f.env);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      const pulled = yield* f.ledger.pull(f.env, {
+        cursor: { epoch: before.epoch, revision: before.head, changeId: before.headChangeId },
+        limit: 100,
+      });
+      const hydrated = yield* f.ledger.hydrate(f.env, { refs: [ref], sourceBodies: "bounded" });
+      const queried = yield* f.ledger.query(f.actor, ref);
+      expect({
+        requested: requested.outcome.state,
+        pulled: pulled._tag === "changes" ? pulled.entries.map((entry) => entry.ref) : [],
+        hydrated: hydrated.entities.map(({ entity }) =>
+          entity._tag === "run" ? entity.run.state : entity._tag,
+        ),
+        queried: queried._tag === "run" ? queried.run.state : queried._tag,
+      }).toEqual({
+        requested: { _tag: "pending", reason: "routine-disabled" },
+        pulled: [{ _tag: "controls" }, ref],
+        hydrated: [{ _tag: "pending", reason: "no-eligible-environment" }],
+        queried: { _tag: "pending", reason: "no-eligible-environment" },
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-overview-due-now] shows a due night with no claim, and drops it once an environment claims",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("due-now");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "00:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (waiting._tag !== "overview") throw new Error("Expected the account overview");
+      const day = waiting.overview.dueNow?.dueKey.slice("UTC:".length) ?? "missing";
+      expect(waiting.overview.dueNow).toEqual({
+        dueKey: `UTC:${day}`,
+        dueAt: `${day}T00:00:00.000Z`,
+      });
+      yield* f.ledger.claim(f.env, claimRequest);
+      const started = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (started._tag !== "overview") throw new Error("Expected the account overview");
+      expect({
+        dueNow: started.overview.dueNow,
+        runs: started.overview.runs.map((run) => run.dueKey),
+      }).toEqual({ dueNow: undefined, runs: [`UTC:${day}`] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "counts a Run now press that joins an open run, and not a nightly run that joins it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("joined-requests");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "00:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      for (const idempotencyKey of ["run-now-a", "run-now-b"])
+        yield* f.ledger.control(
+          f.actor,
+          control({ idempotencyKey, command: { _tag: "request-run-now", purpose: "day-dream" } }),
+        );
+      yield* f.ledger.claim(f.env, claimRequest);
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      expect(
+        result.overview.runs.map((run) => [run.dueKey.split(":")[0], run.joinedRequests]),
+      ).toEqual([["manual", 1]]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-overview-lease-clock] reads the overview at relay time so an expired claim shows as expired",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupClaimedRun("lease-clock");
+      const leaseState = Effect.gen(function* () {
+        const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+        if (result._tag !== "overview") throw new Error("Expected the account overview");
+        const [run] = result.overview.runs;
+        if (run?.state._tag !== "claimed") throw new Error("Expected the claimed run");
+        return Date.parse(run.state.leaseExpiresAt) <= Date.parse(result.overview.readAt ?? "")
+          ? "expired"
+          : "live";
+      });
+      const live = yield* leaseState;
+      const claimed = f.claim.run.state;
+      if (claimed._tag !== "claimed") throw new Error("Expected the claimed run");
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({
+          state: { ...claimed, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
+          leaseExpiresAt: "1970-01-01T00:00:00.000Z",
+        })
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      expect([live, yield* leaseState]).toEqual(["live", "expired"]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-overview-runs-newest] lists the newest day dream runs first, capped, with a count of older runs",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("runs-newest");
+      const db = yield* RelayDb.RelayDb;
+      const older = Array.from({ length: 20 }, (_, index) => ({
+        accountId: f.actor.accountId,
+        runId: `older-${String(index).padStart(2, "0")}`,
+        purpose: "day-dream" as const,
+        dueKey: `manual:older-${index}`,
+        state: { _tag: "cancelled", remainingInputs: 0 } as const,
+        changedAt: 1,
+        requestedAt: index === 0 ? null : `2026-01-01T00:00:${String(index).padStart(2, "0")}.000Z`,
+      }));
+      yield* db.insert(Tables.relayScRuns).values(older);
+      const started: string[] = [];
+      for (const attempt of [1, 2]) {
+        const requested = yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `run-${attempt}`,
+            command: { _tag: "request-run-now", purpose: "day-dream" },
+          }),
+        );
+        if (requested.outcome._tag !== "run-joined") throw new Error("Expected a new run");
+        started.push(requested.outcome.runId);
+        yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `off-${attempt}`,
+            command: {
+              _tag: "set-routine",
+              enabled: false,
+              schedule: { localTime: "02:00", timeZone: "UTC" },
+            },
+          }),
+        );
+      }
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      expect({
+        runs: result.overview.runs.map((run) => run.runId),
+        olderRunCount: result.overview.olderRunCount,
+      }).toEqual({
+        runs: [
+          ...started.toReversed(),
+          ...older
+            .slice(2)
+            .map((run) => run.runId)
+            .toReversed(),
+        ],
+        olderRunCount: 2,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const paddedMemory = (projectId: Sc.SharedProjectId, evidence: Sc.EvidenceRef, extra: number) => {
+  const memory = (claim: string): Sc.ModelCandidate => ({
+    _tag: "memory",
+    scope: { _tag: "project", sharedProjectId: projectId },
+    claim,
+    certainty: "clear",
+    evidence: [evidence],
+    supersedes: null,
+  });
+  const overhead = new TextEncoder().encode(stableStringify([memory("")])).byteLength;
+  return memory("k".repeat(DAY_DREAM_BOUNDS.maxOutputBytes - overhead + extra));
+};
+
+it.effect.each([
+  { name: "at the limit", extra: 0, result: "published" },
+  { name: "one byte over", extra: 1, result: "integrity-mismatch" },
+] as const)(
+  "[control:sc-publication-candidate-bytes] limits the candidates of a run result, not its outcomes, $name",
+  ({ extra, result }) =>
+    Effect.gen(function* () {
+      const f = yield* setupClaimedRun(`candidate-bytes-${extra}`);
+      const input = { sourceUnitId: f.manifest.sourceUnitId };
+      const receipt = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: f.claim.run.runId,
+            claimEpoch: f.claim.claimEpoch,
+            candidates: [paddedMemory(f.projectId, input, extra)],
+            outcomes: [{ input, outcome: "processed" }],
+          },
+        }),
+      );
+      expect(
+        receipt.items.map((item) =>
+          item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+        ),
+      ).toEqual([result]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1019,7 +1254,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1034,6 +1268,11 @@ it.effect(
       const claimed = yield* f.ledger.claim(f.env, claimRequest);
       if (claimed._tag !== "claimed") throw new Error("Expected qualified claimed work");
       expect(claimed.inputs).toEqual([{ sourceUnitId: f.manifest.sourceUnitId }]);
+      const renewed = yield* f.ledger.renewClaim(f.env, {
+        runId: claimed.run.runId,
+        claimEpoch: claimed.claimEpoch,
+      });
+      expect(renewed._tag).toBe("renewed");
       const resultEnvelope = publication({
         idempotencyKey: "result",
         batch: {
@@ -1240,6 +1479,24 @@ it.effect(
           },
         }),
       );
+      const forgetPreviewAgain = yield* f.ledger.query(f.actor, {
+        _tag: "forget-preview",
+        record: { recordId: memory.recordId, revision: memory.revision },
+      });
+      if (forgetPreviewAgain._tag !== "forget-preview")
+        throw new Error("Expected a second forget preview");
+      const forgetAgain = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "forget-again",
+          command: {
+            _tag: "forget-memory",
+            record: { recordId: memory.recordId, revision: memory.revision },
+            previewDigest: forgetPreviewAgain.preview.digest,
+          },
+        }),
+      );
+      expect(forgetAgain.outcome).toEqual({ _tag: "rejected", reason: "stale-revision" });
       const forgotten = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (forgotten._tag !== "overview") throw new Error("Expected suppression controls");
       const [suppression] = forgotten.overview.suppressions;
@@ -1354,6 +1611,28 @@ it.effect(
         sources: [{ sourceUnitId: next.sourceUnitId }],
         contests: { recordId: correction.recordId, revision: correction.revision },
       });
+      const changed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "change-contested-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "The owner changed the disputed claim.",
+            supersedes: { recordId: correction.recordId, revision: correction.revision },
+          },
+        }),
+      );
+      expect(changed.outcome._tag).toBe("applied");
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["review-item"],
+          after: null,
+          limit: 100,
+        }),
+      ).toEqual({ _tag: "records", records: [], next: null });
       const finished = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (finished._tag !== "overview") throw new Error("Expected persisted per-input outcomes");
       expect(
@@ -1371,67 +1650,71 @@ it.effect(
           reason: "echo-origin",
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("waits for complete immutable fragment groups [control:sc-coverage-late-input]", () =>
-  Effect.gen(function* () {
-    const f = yield* setupCapture("fragments");
-    const group = Hex.encode(sha256(new TextEncoder().encode("one immutable observation")));
-    const first = sourceManifest({
-      ...f.manifest,
-      sourceUnitId: "fragment-0",
-      fragment: { group, index: 0, count: 2 },
-    });
-    const second = sourceManifest({
-      ...f.manifest,
-      sourceUnitId: "fragment-1",
-      fragment: { group, index: 1, count: 2 },
-    });
-    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: first });
-    const archived = yield* f.ledger.publish(
-      f.env,
-      publication({ idempotencyKey: "fragment-0", batch: { _tag: "captured", items: [first] } }),
-    );
-    expect(archived.items).toEqual([
-      {
-        index: 0,
-        result: { _tag: "published", ref: { _tag: "source", sourceUnitId: first.sourceUnitId } },
-      },
-    ]);
-    yield* f.ledger.control(
-      f.actor,
-      control({
-        idempotencyKey: "routine",
-        command: {
-          _tag: "set-routine",
-          enabled: true,
-          schedule: { localTime: "02:00", timeZone: "UTC" },
-          profile: fixtureProfile,
+it.effect(
+  "waits for complete immutable fragment groups and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("fragments");
+      const group = Hex.encode(sha256(new TextEncoder().encode("one immutable observation")));
+      const first = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "fragment-0",
+        fragment: { group, index: 0, count: 2 },
+      });
+      const second = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "fragment-1",
+        fragment: { group, index: 1, count: 2 },
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: first });
+      const archived = yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "fragment-0", batch: { _tag: "captured", items: [first] } }),
+      );
+      expect(archived.items).toEqual([
+        {
+          index: 0,
+          result: { _tag: "published", ref: { _tag: "source", sourceUnitId: first.sourceUnitId } },
         },
-      }),
-    );
-    yield* f.ledger.control(
-      f.actor,
-      control({
-        idempotencyKey: "run",
-        command: { _tag: "request-run-now", purpose: "day-dream" },
-      }),
-    );
-    expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({ _tag: "nothing-due" });
-    yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: second });
-    yield* f.ledger.publish(
-      f.env,
-      publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
-    );
-    const ready = yield* f.ledger.claim(f.env, claimRequest);
-    if (ready._tag !== "claimed")
-      throw new Error("Expected complete source group after late arrival");
-    expect(ready.inputs).toEqual([
-      { sourceUnitId: first.sourceUnitId },
-      { sourceUnitId: second.sourceUnitId },
-    ]);
-  }).pipe(Effect.provide(qualifiedLayer)),
+      ]);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "routine",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({
+        _tag: "nothing-due",
+        nextDueAt: expect.stringMatching(/T02:00:00\.000Z$/),
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: second });
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
+      );
+      const ready = yield* f.ledger.claim(f.env, claimRequest);
+      if (ready._tag !== "claimed")
+        throw new Error("Expected complete source group after late arrival");
+      expect(ready.inputs).toEqual([
+        { sourceUnitId: first.sourceUnitId },
+        { sourceUnitId: second.sourceUnitId },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1461,7 +1744,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1540,7 +1822,73 @@ it.effect(
           evidence: [{ sourceUnitId: survivor.sourceUnitId }],
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+      const [memory] = retained.records;
+      if (memory === undefined) throw new Error("Expected the retained memory");
+      const ref = { recordId: memory.recordId, revision: memory.revision };
+      const forget = yield* f.ledger.query(f.actor, { _tag: "forget-preview", record: ref });
+      if (forget._tag !== "forget-preview") throw new Error("Expected a forget preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "forget",
+          command: { _tag: "forget-memory", record: ref, previewDigest: forget.preview.digest },
+        }),
+      );
+      const evidence = { _tag: "source-units", sourceUnitIds: [survivor.sourceUnitId] } as const;
+      const evidencePreview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: evidence,
+      });
+      if (evidencePreview._tag !== "deletion-preview")
+        throw new Error("Expected the evidence deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-evidence",
+          command: {
+            _tag: "delete-scope",
+            scope: evidence,
+            previewDigest: evidencePreview.preview.digest,
+          },
+        }),
+      );
+      const forgotten = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (forgotten._tag !== "overview") throw new Error("Expected the suppression");
+      const [suppression] = forgotten.overview.suppressions;
+      if (suppression === undefined) throw new Error("Expected the active suppression");
+      const undo = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "undo-after-delete",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: suppression.suppressionId,
+            expectedChangedAt: suppression.changedAt,
+          },
+        }),
+      );
+      expect(undo.outcome._tag).toBe("applied");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("names a deleted shared project in its History deletion row", () =>
+  Effect.gen(function* () {
+    const f = yield* setupCapture("deleted-name");
+    const scope = { _tag: "shared-project", sharedProjectId: f.projectId } as const;
+    const preview = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+    if (preview._tag !== "deletion-preview") throw new Error("Expected a project deletion preview");
+    yield* f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "delete-project",
+        command: { _tag: "delete-scope", scope, previewDigest: preview.preview.digest },
+      }),
+    );
+    const overview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+    if (overview._tag !== "overview") throw new Error("Expected the account overview");
+    expect(overview.overview.sharedProjects).toEqual([]);
+    expect(overview.overview.deletions.map((deletion) => deletion.label)).toEqual(["deleted-name"]);
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1687,7 +2035,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1797,7 +2144,7 @@ it.effect(
           reason: "policy",
         }),
       );
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1813,7 +2160,6 @@ it.effect(
             _tag: "set-routine",
             enabled: true,
             schedule: { localTime: "02:00", timeZone: "UTC" },
-            profile: fixtureProfile,
           },
         }),
       );
@@ -1888,6 +2234,10 @@ it.effect(
         return { recordId: record.recordId, revision: record.revision };
       });
       const first = yield* propose(0, null, "Original accepted work");
+      yield* propose(3, null, "Sibling work on the same baseline");
+      const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (waiting._tag !== "overview") throw new Error("Expected the account overview");
+      expect([waiting.overview.reviewItems, waiting.overview.planProposals]).toEqual([0, 2]);
       yield* f.ledger.control(
         f.actor,
         control({
@@ -1908,6 +2258,15 @@ it.effect(
         limit: 100,
       });
       if (records._tag !== "records") throw new Error("Expected accepted work");
+      const proposals = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["plan-proposal"],
+        after: null,
+        limit: 100,
+      });
+      if (proposals._tag !== "records") throw new Error("Expected open proposals");
+      expect(proposals.records.map((record) => record.recordId)).toEqual([]);
       const accepted = records.records[0];
       if (accepted === undefined) throw new Error("Expected the exact accepted baseline");
       const replacement = yield* propose(
@@ -1971,7 +2330,7 @@ it.effect(
           fromProposal: replacement,
         },
       ]);
-    }).pipe(Effect.provide(qualifiedLayer)),
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -2058,6 +2417,7 @@ it.effect(
           sharedProjectId: f.projectId,
           linkGeneration: 1,
           workScopeId: "selected-work",
+          label: "selected-work",
           changedAt: selected.accountRevision,
         },
       ]);

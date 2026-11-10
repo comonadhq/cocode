@@ -5,14 +5,17 @@ import {
   ControlReceipt,
   ControlRequest,
   DeletionScope,
+  ImportGrantId,
+  ImportPreviewId,
   RecordRef,
   SharedProject,
   SharedRecord,
   UserControlCommand,
-  type AccountId,
+  AccountId,
   type AccountQuery,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -23,6 +26,7 @@ import {
   createFlow,
   environmentAccess,
   folderPicker,
+  isChecking,
   type CheckTarget,
   type EnvironmentAccess,
   type FlowPorts,
@@ -92,11 +96,17 @@ const heldStatus = (projectId: string) =>
     projectId,
     localProjects: [],
     distillOffers: [],
-    availability: { kind: "held", accountId: "account-a", reason: "relink" },
+    availability: { kind: "held", accountId: "account-a", reason: "relink-required" },
     link: { kind: "unlinked" },
-    uploads: { pending: 0, rejected: 0, held: [{ reason: "relink", count: 2 }] },
+    uploads: { pending: 0, rejected: 0, held: [{ reason: "capacity", count: 2 }] },
   });
-const idleChecks = { running: false, statuses: new Map(), failed: new Map() };
+const idleChecks = {
+  checking: new Set(),
+  statuses: new Map(),
+  failed: new Map(),
+  checkedAt: new Map(),
+};
+const checkedAt = DateTime.makeUnsafe("2026-11-09T09:30:00.000Z");
 
 const success = <A>(value: A): AtomCommandResult<A, unknown> => AsyncResult.success(value);
 
@@ -107,6 +117,7 @@ function harness(answers: Partial<FlowPorts> = {}) {
   const removed: Array<readonly [EnvironmentId, AccountId]> = [];
   const flow = createFlow({
     isCurrent: answers.isCurrent ?? (() => true),
+    now: () => checkedAt,
     control: (command) => {
       controls.push(command);
       return answers.control?.(command) ?? Promise.resolve(success(applied));
@@ -117,17 +128,20 @@ function harness(answers: Partial<FlowPorts> = {}) {
         answers.query?.(query) ?? Promise.resolve(success(decodeResult({ _tag: "not-found" })))
       );
     },
-    status: (environmentId, projectId) => {
-      statuses.push([environmentId, projectId]);
+    status: (environmentId, input) => {
+      statuses.push([environmentId, input.projectId]);
       return (
-        answers.status?.(environmentId, projectId) ??
-        Promise.resolve(success(heldStatus(projectId)))
+        answers.status?.(environmentId, input) ??
+        Promise.resolve(success(heldStatus(input.projectId)))
       );
     },
     removeHeld: (environmentId, accountId) => {
       removed.push([environmentId, accountId]);
       return answers.removeHeld?.(environmentId, accountId) ?? Promise.resolve(success(undefined));
     },
+    enqueue: (environmentId, input) =>
+      answers.enqueue?.(environmentId, input) ??
+      Promise.resolve(success({ kind: "queued", units: 1 })),
   });
   return { flow, sent: { controls, queries, statuses, removed } };
 }
@@ -144,7 +158,12 @@ const access = (
   ...overrides,
 });
 const projectOnA = { environmentId: envA, localProjectId: projectA, name: "Project A" };
-const targetA: CheckTarget = { environmentId: envA, name: "ENV-A", projectId: projectA };
+const targetA: CheckTarget = {
+  environmentId: envA,
+  name: "ENV-A",
+  projectId: projectA,
+  accountId: AccountId.make("account-a"),
+};
 
 describe("shared context flow", () => {
   it.each([
@@ -168,7 +187,7 @@ describe("shared context flow", () => {
         _tag: "deletion-preview",
         preview: { scope: recordScope, unitCount: 2, derived: [], digest: "b".repeat(64) },
       },
-      title: "Delete this shared history?",
+      title: "Delete this record?",
       confirm: { _tag: "delete-scope", scope: recordScope, previewDigest: "b".repeat(64) },
     },
   ] as const)(
@@ -262,7 +281,7 @@ describe("shared context flow", () => {
     expect(flow.getSnapshot().step).toEqual({
       kind: "review",
       title: "Forget this memory?",
-      text: "Requested: Forget a memory.\n\nBuild the relay HTTP app once per isolate.\nApplies to: CoCode\n\n2 supporting source units will be excluded from automatic use.",
+      text: "Requested: Forget a memory.\n\nBuild the relay HTTP app once per isolate.\nApplies to: CoCode\n\nThis memory and 2 evidence items stop being used in briefs and day dream.",
       confirm: {
         kind: "control",
         label: "Approve: Forget a memory",
@@ -274,6 +293,55 @@ describe("shared context flow", () => {
     expect(sent.queries).toEqual([
       { _tag: "forget-preview", record },
       { _tag: "record", recordId: "record-a" },
+    ]);
+  });
+
+  it("names the records that a deletion affects when they are not on the loaded page", async () => {
+    const memory = decodeRecord({
+      recordId: "record-x",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const scope = Schema.decodeSync(DeletionScope)({
+      _tag: "source-units",
+      sourceUnitIds: ["unit-a"],
+    });
+    const { flow, sent } = harness({
+      query: async (query) =>
+        success(
+          decodeResult(
+            query._tag === "record"
+              ? { _tag: "record", record: memory }
+              : {
+                  _tag: "deletion-preview",
+                  preview: {
+                    scope,
+                    unitCount: 1,
+                    derived: [
+                      { record: { recordId: "record-x", revision: 1 }, outcome: "invalidated" },
+                    ],
+                    digest: "a".repeat(64),
+                  },
+                },
+          ),
+        ),
+    });
+    await flow.run({ kind: "delete", label: "Delete", scope }, data);
+    expect(flow.getSnapshot().step).toMatchObject({
+      kind: "review",
+      text: "1 captured item will be removed.\nUse pnpm.: Deleted, no evidence left\n\nThis does not delete local provider history.",
+    });
+    expect(sent.queries).toEqual([
+      { _tag: "deletion-preview", scope },
+      { _tag: "record", recordId: "record-x" },
     ]);
   });
 
@@ -303,6 +371,31 @@ describe("shared context flow", () => {
     });
   });
 
+  it("queues an approved import again and says why when the environment cannot queue it", async () => {
+    const calls: unknown[] = [];
+    const { flow } = harness({
+      enqueue: async (environmentId, input) => {
+        calls.push([environmentId, input]);
+        return success({ kind: "unavailable", reason: "relay-unreachable" });
+      },
+    });
+    await flow.run(
+      {
+        kind: "retry-import",
+        label: "Queue upload",
+        environmentId: envA,
+        previewId: ImportPreviewId.make("preview-a"),
+        importGrantId: ImportGrantId.make("grant-a"),
+      },
+      data,
+    );
+    expect(calls).toEqual([[envA, { previewId: "preview-a", importGrantId: "grant-a" }]]);
+    expect(flow.getSnapshot().notice).toEqual({
+      tone: "error",
+      text: "The import was not queued. CoCode Connect cannot be reached from this environment. Try again when it is online.",
+    });
+  });
+
   it("[control:sc-destroy-clear-held] clears held data after a destructive confirm and forgets the stale check", async () => {
     const { flow, sent } = harness();
     await flow.checkEnvironments([targetA]);
@@ -317,7 +410,7 @@ describe("shared context flow", () => {
     expect(step).toMatchObject({
       kind: "confirm",
       title: "Clear held data",
-      text: "Clear held local shared data on ENV-A? Pending uploads will be discarded. Cloud history stays.",
+      text: "Clear held local shared data on ENV-A? This environment needed a new link. After you link it again in CoCode Connect, clear the held data to share from it again. Uploads that were not sent are discarded. Cloud history stays.",
       destructive: true,
     });
     expect(sent.removed).toEqual([]);
@@ -363,6 +456,68 @@ describe("shared context flow", () => {
     });
     flow.close();
     expect(flow.getSnapshot()).toMatchObject({ step: null, notice: null });
+  });
+
+  it("asks before Link project moves a linked checkout to another shared project", async () => {
+    const { flow, sent } = harness();
+    const linked: SharedContextAccountData = {
+      ...data,
+      overview: Schema.decodeSync(AccountOverview)({
+        ...Schema.encodeSync(AccountOverview)(data.overview),
+        sharedProjects: [
+          { sharedProjectId: "project-a", name: "CoCode", changedAt: 1 },
+          { sharedProjectId: "project-b", name: "Relay", changedAt: 1 },
+        ],
+        environments: [{ environmentId: "env-a", state: "bound", lastSyncedRevision: null }],
+        links: [
+          {
+            environmentId: "env-a",
+            localProjectId: "project-a",
+            sharedProjectId: "project-a",
+            generation: 3,
+            state: "active",
+            captureEnabled: true,
+            captureChangedAt: 1,
+          },
+        ],
+      }),
+    };
+    const linkProject = buildPage(
+      linked,
+      {
+        environments: [access(envA)],
+        projects: [projectOnA],
+        destination: () => null,
+        checks: new Map(),
+        failed: new Map(),
+        formatTime: DateTime.formatIso,
+      },
+      "memories",
+      firstPages,
+    ).projects.link;
+    if (linkProject?.kind !== "form") throw new Error("Expected the Link project form");
+    expect(linkProject.form.fields[0]?.choices).toEqual([
+      { value: '["env-a","project-a"]', label: "Project A · ENV-A (linked to CoCode)" },
+    ]);
+    await flow.run(linkProject, linked);
+    await flow.submit({ local: '["env-a","project-a"]', shared: "project-b" });
+    expect(sent.controls).toEqual([]);
+    const step = flow.getSnapshot().step;
+    expect(step).toMatchObject({
+      kind: "confirm",
+      text: "Move Project A on ENV-A from CoCode to Relay? Capture turns off until you turn it on again.",
+    });
+    if (step?.kind !== "confirm") throw new Error("Expected a move confirmation");
+    await flow.run(step.confirm, linked);
+    expect(sent.controls).toEqual([
+      {
+        _tag: "confirm-project-link",
+        environmentId: envA,
+        localProjectId: projectA,
+        sharedProjectId: "project-b",
+        expectedGeneration: 3,
+      },
+    ]);
   });
 
   it("[control:sc-flow-form-receipt] keeps a form open with its rejected receipt and closes it once saved", async () => {
@@ -436,7 +591,7 @@ describe("shared context flow", () => {
       await refreshed;
       expect(flow.getSnapshot().step).toMatchObject({
         kind: "review",
-        title: "Delete this shared history?",
+        title: "Delete this record?",
       });
 
       const switched = flow.run(remove, data);
@@ -467,7 +622,7 @@ describe("shared context flow", () => {
     }
   });
 
-  it("[control:sc-perm-model-lookup] checks each eligible environment once per press and names every skipped one", async () => {
+  it("[control:sc-perm-model-lookup] checks each eligible environment once, also while another check runs, and names every skipped one", async () => {
     const answer = Promise.withResolvers<AtomCommandResult<SharedContextStatusResult, unknown>>();
     const { flow, sent } = harness({
       status: (environmentId) =>
@@ -497,35 +652,47 @@ describe("shared context flow", () => {
         })),
       },
     };
-    const findModels = buildPage(
+    const checkModels = buildPage(
       bound,
-      { environments, projects, destinationTitle: () => null, checks: new Map() },
+      {
+        environments,
+        projects,
+        destination: () => null,
+        checks: new Map(),
+        failed: new Map(),
+        formatTime: DateTime.formatIso,
+      },
       "memories",
       firstPages,
-    ).dayDream.findModels;
+    ).dayDream.checkModels;
 
-    const first = flow.checkEnvironments(findModels.targets);
-    const second = flow.checkEnvironments(findModels.targets);
-    expect(flow.getSnapshot().checks.running).toBe(true);
+    const onlyA = checkModels.targets.filter((target) => target.environmentId === envA);
+    const single = flow.checkEnvironments(onlyA);
+    const first = flow.checkEnvironments(checkModels.targets);
+    const second = flow.checkEnvironments(checkModels.targets);
+    expect(flow.getSnapshot().checks.checking).toEqual(new Set([envA, envE]));
+    expect(isChecking(flow.getSnapshot().checks, onlyA)).toBe(true);
     answer.resolve(success(heldStatus(projectA)));
-    await Promise.all([first, second]);
+    await Promise.all([single, first, second]);
+    expect(isChecking(flow.getSnapshot().checks, onlyA)).toBe(false);
 
     expect(sent.statuses).toEqual([
       [envA, projectA],
       [envE, projectE],
     ]);
-    expect(findModels.skipped).toEqual([
+    expect(checkModels.skipped).toEqual([
       {
         environmentId: envB,
-        reason: "Connect to ENV-B with settings access to use this.",
+        reason: "Connect to ENV-B with settings access first.",
       },
-      { environmentId: envC, reason: "ENV-C is offline." },
+      { environmentId: envC, reason: "Connect to ENV-C from this device first." },
       { environmentId: envD, reason: "No project on ENV-D." },
     ]);
     expect(flow.getSnapshot().checks).toEqual({
-      running: false,
+      checking: new Set(),
       statuses: new Map([[envA, heldStatus(projectA)]]),
       failed: new Map([[envE, "Could not check ENV-E. Try again."]]),
+      checkedAt: new Map([[envA, checkedAt]]),
     });
   });
 
@@ -600,7 +767,10 @@ describe("shared context flow", () => {
     {
       name: "an offline environment",
       chosen: "env-c",
-      picker: { kind: "typed", reason: "ENV-C is offline. Type the folder path." },
+      picker: {
+        kind: "typed",
+        reason: "ENV-C is not connected from this device. Type the folder path.",
+      },
     },
     {
       name: "an environment without file access",

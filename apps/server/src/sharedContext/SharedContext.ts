@@ -172,6 +172,7 @@ export class SharedContext extends Context.Service<
   {
     readonly status: (input: {
       readonly projectId: ProjectId;
+      readonly accountId?: AccountId;
     }) => Effect.Effect<ProjectSharedContextStatus, SharedContextStoreError>;
     readonly prepareTurnContext: (
       request: TurnContextRequest,
@@ -422,21 +423,26 @@ const make = Effect.gen(function* () {
   });
   return SharedContext.of({
     status: Effect.fn("SharedContext.status")(function* (input) {
-      yield* synchronize;
+      const step = yield* synchronize;
       const states = yield* store.readPartitions;
       const active = states.filter((state) => state.kind === "active");
-      const partition = active.length === 1 ? active[0] : states[0];
+      const partition =
+        active.length === 1
+          ? active[0]
+          : (states.find((state) => state.accountId === input.accountId) ?? states[0]);
       const availability: SharedContextAvailability =
-        partition === undefined
-          ? { kind: "signed-out" }
-          : partition.kind === "held"
-            ? { kind: "held", accountId: partition.accountId, reason: partition.reason }
-            : {
-                kind: "active",
-                accountId: partition.accountId,
-                mode: partition.mode,
-                lastSyncedRevision: partition.cursor,
-              };
+        step.kind === "relay-failed" && step.failure === "relink-required"
+          ? { kind: "relink-required" }
+          : partition === undefined
+            ? { kind: "signed-out" }
+            : partition.kind === "held"
+              ? { kind: "held", accountId: partition.accountId, reason: partition.reason }
+              : {
+                  kind: "active",
+                  accountId: partition.accountId,
+                  mode: partition.mode,
+                  lastSyncedRevision: partition.cursor,
+                };
       const cache =
         partition === undefined
           ? null
@@ -457,12 +463,13 @@ const make = Effect.gen(function* () {
                 (cause) => new SharedContextStoreError({ operation: "localProjects", cause }),
               ),
             )).map((project) => ({ localProjectId: project.id, name: project.title }));
-      const offers = Option.isNone(runner) ? [] : yield* runner.value.availableOffers;
       return {
         projectId: input.projectId,
         availability,
         localProjects,
-        distillOffers: offers,
+        distillOffers: [],
+        ...(Option.isNone(runner) ? {} : { dayDream: yield* runner.value.status }),
+        relayUnreachable: step.kind === "relay-unreachable",
         link:
           link === undefined
             ? { kind: "unlinked" }
@@ -473,11 +480,8 @@ const make = Effect.gen(function* () {
               },
         uploads:
           partition === undefined
-            ? { pending: 0, held: [], rejected: 0 }
-            : yield* store.uploadSummary({
-                accountId: partition.accountId,
-                sharedProjectId: link?.sharedProjectId ?? null,
-              }),
+            ? { pending: 0, held: [], rejected: 0, rejectedReasons: [] }
+            : yield* store.uploadSummary({ accountId: partition.accountId }),
       };
     }),
     prepareTurnContext: Effect.fn("SharedContext.prepareTurnContext")(function* (request) {
@@ -1071,4 +1075,5 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SharedContext, make).pipe(
   Layer.provideMerge(SharedContextWorkers.layerReconciliation),
+  Layer.provideMerge(SharedContextWorkers.layerDueClaims),
 );

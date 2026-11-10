@@ -210,6 +210,7 @@ function readyView(
     sessionKey: "session-a",
     pending: false,
     refreshing: false,
+    refreshError: null,
     recordKinds: SharedRecordKind.literals,
     recordsAfter: null,
     importsAfter: null,
@@ -380,13 +381,13 @@ it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that save
       finishSave = resolve;
     });
   await using _screen = await renderPage();
-  const keep = page.getByRole("button", { name: `Keep current: ${candidate}` });
-  await userEvent.click(keep);
+  const dismiss = page.getByRole("button", { name: `Dismiss: ${candidate}` });
+  await userEvent.click(dismiss);
   await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
 
   finishSave(AsyncResult.success(applied));
 
-  await expect.element(keep).toHaveFocus();
+  await expect.element(dismiss).toHaveFocus();
 });
 
 const checkable = {
@@ -397,7 +398,7 @@ const checkable = {
 
 it.each([
   {
-    control: "Find qualified models",
+    control: "Check models",
     work: async (button: Locator) => {
       let finishCheck = (_result: Awaited<ReturnType<StatusRun>>) => {};
       relay.status = () =>
@@ -437,6 +438,36 @@ it.each([
     await expect.element(button).toHaveFocus();
   },
 );
+
+it("marks only the pressed Check busy and checks another environment at the same time", async () => {
+  const macMini = EnvironmentId.make("env-b");
+  setup({
+    overview: {
+      environments: [
+        { environmentId: macbook, state: "bound", lastSyncedRevision: 4 },
+        { environmentId: macMini, state: "bound", lastSyncedRevision: 4 },
+      ],
+    },
+    environments: [macbookAccess, { ...macbookAccess, environmentId: macMini, name: "Mac mini" }],
+    projects: [checkout, { ...checkout, id: ProjectId.make("checkout-b"), environmentId: macMini }],
+  });
+  const asked: Array<EnvironmentId> = [];
+  relay.status = (input) => {
+    asked.push(input.environmentId);
+    return new Promise(() => undefined);
+  };
+  await using _screen = await renderPage();
+  const macbookCheck = page.getByRole("button", { name: "Check MacBook Pro" });
+
+  await userEvent.click(macbookCheck);
+
+  await expect.element(macbookCheck).toHaveAttribute("aria-busy", "true");
+  await expect
+    .element(page.getByRole("button", { name: "Check models" }))
+    .toHaveAttribute("aria-busy", "false");
+  await userEvent.click(page.getByRole("button", { name: "Check Mac mini" }));
+  expect(asked).toEqual([macbook, macMini]);
+});
 
 const claudeHome = {
   rootId: "root-a",
@@ -602,6 +633,7 @@ const renderTaskSharing = () =>
       <SharedContextDestinationControl
         target={nightly}
         label="Nightly review"
+        localProjectId={checkout.id}
         onManage={() => undefined}
       />
     </RegistryContext.Provider>,
@@ -610,7 +642,7 @@ const taskSharing = () =>
   page.getByRole("switch", { name: "Sharing for “Nightly review” on MacBook Pro" });
 
 it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the flow confirm step", async () => {
-  setup({ environments: [macbookAccess] });
+  setup({ overview: checkable.overview, environments: [macbookAccess] });
   const sent: Array<Parameters<typeof relay.control>[0]> = [];
   relay.control = (input) => {
     sent.push(input);
@@ -618,8 +650,16 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
   };
   await using _screen = await renderTaskSharing();
 
+  await expect.element(page.getByText("Not shared · project not linked")).toBeVisible();
   await userEvent.click(taskSharing());
   const confirm = page.getByRole("dialog", { name: "Turn sharing on" });
+  await expect
+    .element(
+      confirm.getByText(
+        "Turn sharing on for “Nightly review” on MacBook Pro? It receives shared context only after you link its project.",
+      ),
+    )
+    .toBeVisible();
   await userEvent.click(confirm.getByRole("button", { name: "Turn sharing on" }));
 
   await expect.element(confirm).not.toBeInTheDocument();
@@ -629,13 +669,17 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
 });
 
 it("[control:sc-flow-task-refreshing] SCP-FLOW holds the task sharing switch while the account refreshes", async () => {
-  setup({ environments: [macbookAccess], view: { refreshing: true } });
+  setup({
+    overview: checkable.overview,
+    environments: [macbookAccess],
+    view: { refreshing: true },
+  });
   await using _screen = await renderTaskSharing();
 
   await expect.element(taskSharing()).toBeDisabled();
 });
 
-it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is offline", async () => {
+it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import request while its environment is not connected", async () => {
   setup({
     overview: {
       controls: { ...controls, providerRoots: [claudeHome] },
@@ -672,6 +716,10 @@ it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import re
     )
     .toBeDisabled();
   await expect
-    .element(page.elementLocator(attention).getByText("MacBook Pro is offline.", { exact: true }))
+    .element(
+      page.elementLocator(attention).getByText("Connect to MacBook Pro from this device first.", {
+        exact: true,
+      }),
+    )
     .toBeVisible();
 });

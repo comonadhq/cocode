@@ -289,6 +289,11 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         "generateTranscriptionPostProcessing",
         nativeGeneration.generateTranscriptionPostProcessing(value),
       ),
+    generateSharedContextProposals: (value) =>
+      protect(
+        "generateSharedContextProposals",
+        nativeGeneration.generateSharedContextProposals(value),
+      ),
   };
   return {
     instanceId,

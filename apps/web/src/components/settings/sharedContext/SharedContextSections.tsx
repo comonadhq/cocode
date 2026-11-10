@@ -265,16 +265,40 @@ function Meter({
   );
 }
 
+export function RetryButton({
+  failure,
+  onRetry,
+}: {
+  readonly failure: SharedContextPage.LoadFailure;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-disabled={failure.retrying}
+      aria-busy={failure.retrying}
+      onClick={() => {
+        if (!failure.retrying) onRetry();
+      }}
+    >
+      {failure.retry}
+    </Button>
+  );
+}
+
 export function SummarySection({
   summary,
   checked,
   refreshing,
+  failure,
   onRefresh,
   ...controls
 }: Controls & {
   readonly summary: SharedContextPage.Summary;
   readonly checked: string;
   readonly refreshing: boolean;
+  readonly failure: SharedContextPage.LoadFailure | null;
   readonly onRefresh: () => void;
 }) {
   const next = summary.coverage.next;
@@ -302,10 +326,17 @@ export function SummarySection({
         </div>
       }
     >
+      {failure === null ? null : (
+        <SettingsRow
+          title={failure.title}
+          description={failure.detail}
+          role="alert"
+          control={<RetryButton failure={failure} onRetry={onRefresh} />}
+        />
+      )}
       <SettingsRow
-        title={summary.coverage.label}
+        title={<StatusBadge status={summary.coverage} />}
         description={summary.coverage.detail}
-        status={summary.meaning}
         control={
           next === null ? null : <IntentButton intent={next} variant="default" {...controls} />
         }
@@ -337,6 +368,7 @@ export function SummarySection({
         }
         control={<IntentButton intent={summary.changeLimit} {...controls} />}
       />
+      <Note>{summary.meaning}</Note>
     </SettingsSection>
   );
 }
@@ -430,6 +462,14 @@ function RecordRowView({
         <p className="whitespace-pre-line text-pretty break-words text-sm text-foreground">
           {row.text}
         </p>
+        {row.currentMemory === null ? null : (
+          <p className="whitespace-pre-line text-pretty break-words border-l-2 border-border pl-2 text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">
+              {SharedContextPage.LABELS.currentMemory}:{" "}
+            </span>
+            {row.currentMemory}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">{row.provenance}</p>
         {row.decisions.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -451,16 +491,18 @@ function RecordRowView({
 export function RecordsSection({
   records,
   selected,
-  reviewCount,
   loading,
+  failure,
+  onRetry,
   onFilter,
   cursor,
   ...controls
 }: Controls & {
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
-  readonly reviewCount: number;
   readonly loading: string;
+  readonly failure: SharedContextPage.LoadFailure | null;
+  readonly onRetry: () => void;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly cursor: PageCursor<RecordId>;
 }) {
@@ -490,17 +532,24 @@ export function RecordsSection({
           {records.filters.map((filter) => (
             <Toggle key={filter.value} value={filter.value}>
               {filter.label}
-              {filter.value === "review" && reviewCount > 0 ? (
+              {filter.count === null ? null : (
                 <Badge size="sm" variant="info">
-                  {reviewCount}
+                  {filter.count}
                 </Badge>
-              ) : null}
+              )}
             </Toggle>
           ))}
         </ToggleGroup>
       </div>
       {!settled ? (
-        <Note>{loading}</Note>
+        failure === null || failure.retrying ? (
+          <Note>{loading}</Note>
+        ) : (
+          <SettingsRow
+            title={SharedContextPage.LABELS.filterFailed}
+            control={<RetryButton failure={failure} onRetry={onRetry} />}
+          />
+        )
       ) : records.empty !== null ? (
         <Note>{records.empty}</Note>
       ) : (
@@ -694,6 +743,7 @@ export function ImportsSection({
       headerAction={<FolderMenu actions={imports.addFolder} {...controls} />}
     >
       {imports.empty === null ? null : <Note detail={imports.meaning}>{imports.empty}</Note>}
+      {imports.addFolderHint === null ? null : <Note>{imports.addFolderHint}</Note>}
       {imports.folders.map((folder) => (
         <SettingsRow
           key={folder.key}
@@ -727,7 +777,21 @@ export function ImportsSection({
           key={grant.key}
           title={grant.project}
           description={grant.detail}
-          status={<StatusBadge status={grant.status} />}
+          status={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={grant.status} />
+              {grant.retry?.blocked ?? null}
+            </span>
+          }
+          control={
+            grant.retry === null ? null : (
+              <RowButton
+                action={grant.retry}
+                disabled={grant.retry.blocked !== null}
+                {...controls}
+              />
+            )
+          }
         />
       ))}
       <Paging paging={imports.paging} busy={controls.busy} cursor={cursor} />
@@ -736,37 +800,24 @@ export function ImportsSection({
   );
 }
 
-function offerText(offers: SharedContextPage.OfferState) {
-  switch (offers.kind) {
-    case "unchecked":
-      return offers.hint;
-    case "none":
-      return offers.reason;
-    case "available":
-      return offers.summary;
-    default: {
-      const unhandled: never = offers;
-      return unhandled;
-    }
-  }
-}
-
 export function DayDreamSection({
   dayDream,
   checking,
-  failures,
-  onFindModels,
+  onCheckModels,
   ...controls
 }: Controls & {
   readonly dayDream: SharedContextPage.DayDream;
   readonly checking: boolean;
-  readonly failures: ReadonlyArray<string>;
-  readonly onFindModels: (opener: HTMLElement) => void;
+  readonly onCheckModels: (opener: HTMLElement) => void;
 }) {
   const status = dayDream.status;
   const toggle = status.enabled ? dayDream.disable : dayDream.enable;
-  const find = dayDream.findModels;
-  const reasons = [...find.skipped.map((item) => item.reason), ...failures];
+  const check = dayDream.checkModels;
+  const models = dayDream.models;
+  const lines = [
+    ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
+    ...check.skipped.map((item) => item.reason),
+  ];
   return (
     <SettingsSection id={SECTION_IDS.dayDream} title={dayDream.title}>
       <SettingsRow
@@ -796,18 +847,22 @@ export function DayDreamSection({
       />
       <SettingsRow
         title={dayDream.schedule}
-        description={dayDream.model ?? undefined}
-        status={dayDream.limits}
         control={<IntentButton intent={dayDream.edit} {...controls} />}
       />
       <SettingsRow
-        title={offerText(dayDream.offers)}
-        description={find.blocked ?? undefined}
+        title={
+          checking
+            ? SharedContextPage.LABELS.checkingModels
+            : models.kind === "unchecked"
+              ? models.hint
+              : SharedContextPage.LABELS.checkedModels
+        }
+        description={check.blocked ?? SharedContextPage.LABELS.dayDreamModel.web}
         status={
-          reasons.length === 0 ? null : (
+          lines.length === 0 ? null : (
             <ul className="space-y-0.5">
-              {reasons.map((reason) => (
-                <li key={reason}>{reason}</li>
+              {lines.map((line) => (
+                <li key={line}>{line}</li>
               ))}
             </ul>
           )
@@ -816,14 +871,15 @@ export function DayDreamSection({
           <Button
             size="xs"
             variant="outline"
-            disabled={controls.busy || checking || find.blocked !== null}
+            disabled={controls.busy || checking || check.blocked !== null}
             aria-busy={checking}
-            onClick={(event) => onFindModels(event.currentTarget)}
+            onClick={(event) => onCheckModels(event.currentTarget)}
           >
-            {find.label}
+            {check.label}
           </Button>
         }
       />
+      {dayDream.due === null ? null : <Note>{dayDream.due}</Note>}
       {dayDream.runs.map((run) => (
         <SettingsRow
           key={run.key}
@@ -833,22 +889,27 @@ export function DayDreamSection({
           control={<RowButton action={run.outcomes} variant="ghost-muted" {...controls} />}
         />
       ))}
+      {dayDream.olderRuns === null ? null : <Note>{dayDream.olderRuns}</Note>}
     </SettingsSection>
   );
 }
 
-function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }) {
-  if (local.kind === "unchecked") return null;
+function LocalStatus({
+  local,
+  checked,
+}: {
+  readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
+  readonly checked: string | null;
+}) {
   return (
     <span className="flex flex-col gap-1">
       <span className="flex flex-wrap items-center gap-1.5">
         <StatusBadge status={local.status} />
         {local.detail}
       </span>
-      {local.held.map((item) => (
-        <span key={item.reason}>
-          {item.reason}: {item.count}
-        </span>
+      {checked}
+      {local.notes.map((item) => (
+        <span key={item.key}>{item.text}</span>
       ))}
     </span>
   );
@@ -857,12 +918,14 @@ function LocalStatus({ local }: { readonly local: SharedContextPage.LocalCheck }
 export function EnvironmentsSection({
   environments,
   checking,
+  checked,
   onCheck,
   onClearHeld,
   ...controls
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
-  readonly checking: boolean;
+  readonly checking: ReadonlySet<EnvironmentId>;
+  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => void;
   readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
 }) {
@@ -874,6 +937,13 @@ export function EnvironmentsSection({
       {environments.rows.map((row) => {
         const check = row.check;
         const clear = row.local.kind === "checked" ? row.local.clearHeld : null;
+        const local =
+          row.local.kind === "checked" ? (
+            <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
+          ) : row.local.kind === "failed" ? (
+            <span role="alert">{row.local.text}</span>
+          ) : null;
+        const blocked = check.kind === "blocked" ? <span>{check.reason}</span> : null;
         return (
           <SettingsRow
             key={row.key}
@@ -886,11 +956,14 @@ export function EnvironmentsSection({
             }
             description={row.detail}
             status={
-              row.local.kind === "checked" ? (
-                <LocalStatus local={row.local} />
-              ) : check.kind === "blocked" ? (
-                check.reason
-              ) : null
+              checking.has(row.key) ? (
+                SharedContextPage.LABELS.checking
+              ) : local === null && blocked === null ? null : (
+                <span className="flex flex-col gap-1">
+                  {local}
+                  {blocked}
+                </span>
+              )
             }
             control={
               <div className="flex flex-wrap items-center gap-1.5">
@@ -912,8 +985,8 @@ export function EnvironmentsSection({
                   size="xs"
                   variant="ghost-muted"
                   aria-label={check.name}
-                  aria-busy={checking}
-                  disabled={controls.busy || checking || check.kind === "blocked"}
+                  aria-busy={checking.has(row.key)}
+                  disabled={controls.busy || checking.has(row.key) || check.kind === "blocked"}
                   onClick={(event) => {
                     if (check.kind === "ready") onCheck(check.target, event.currentTarget);
                   }}
@@ -943,9 +1016,7 @@ export function HistorySection({
           status={<StatusBadge status={row.status} />}
           control={
             <>
-              {row.view === null ? null : (
-                <RowButton action={row.view} variant="ghost-muted" {...controls} />
-              )}
+              <RowButton action={row.view} variant="ghost-muted" {...controls} />
               {row.undo === null ? null : <RowButton action={row.undo} {...controls} />}
             </>
           }

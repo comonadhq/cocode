@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ProjectId, type EnvironmentId } from "@cocode/contracts";
 import {
   AccountId,
   BindingId,
@@ -11,6 +12,7 @@ import {
   EvidenceRef,
   PublicationEnvelope,
   AccountControlState,
+  type DayDreamRun,
   HydratedEntity,
 } from "@cocode/contracts/sharedContext";
 import { entityKey } from "./sync.ts";
@@ -35,6 +37,13 @@ export class SharedContextRoutineStore extends Context.Service<
     readonly controls: (
       accountId: AccountId,
     ) => Effect.Effect<AccountControlState | null, SharedContextStoreError>;
+    readonly runs: (
+      accountId: AccountId,
+    ) => Effect.Effect<ReadonlyArray<DayDreamRun>, SharedContextStoreError>;
+    readonly hasActiveLink: (
+      accountId: AccountId,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly begin: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly complete: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly clear: (journal: RoutineJournal) => Effect.Effect<void, SharedContextStoreError>;
@@ -45,9 +54,18 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(RoutineJournal));
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ journal_json: Schema.fromJsonString(RoutineJournal) })),
 );
-const decodeControls = Schema.decodeUnknownEffect(
+const decodeEntities = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ entity_json: Schema.fromJsonString(HydratedEntity) })),
 );
+const runKeyPrefix = entityKey({ _tag: "run", runId: DayDreamRunId.make("_") }).replace(
+  /"_"\]$/,
+  "%",
+);
+const linkKeyPrefix = (environmentId: EnvironmentId) =>
+  entityKey({ _tag: "link", environmentId, localProjectId: ProjectId.make("_") }).replace(
+    /"_"\]$/,
+    "%",
+  );
 const decodeWritten = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ account_id: AccountId })),
 );
@@ -71,7 +89,7 @@ const make = Effect.gen(function* () {
     ),
     controls: Effect.fn("SharedContextRoutineStore.controls")(
       function* (accountId) {
-        const rows = yield* decodeControls(
+        const rows = yield* decodeEntities(
           yield* sql`SELECT entity_json FROM shared_context_cache WHERE account_id = ${accountId} AND entity_key = ${entityKey({ _tag: "controls" })}`,
         );
         const entity = rows[0]?.entity_json;
@@ -80,6 +98,31 @@ const make = Effect.gen(function* () {
       Effect.mapError(
         (cause) => new SharedContextStoreError({ operation: "routineControls", cause }),
       ),
+    ),
+    runs: Effect.fn("SharedContextRoutineStore.runs")(
+      function* (accountId) {
+        const rows = yield* decodeEntities(
+          yield* sql`SELECT entity_json FROM shared_context_cache WHERE account_id = ${accountId} AND entity_key LIKE ${runKeyPrefix}`,
+        );
+        return rows.flatMap(({ entity_json }) =>
+          entity_json._tag === "run" ? [entity_json.run] : [],
+        );
+      },
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineRuns", cause })),
+    ),
+    hasActiveLink: Effect.fn("SharedContextRoutineStore.hasActiveLink")(
+      function* (accountId, environmentId) {
+        const rows = yield* decodeEntities(
+          yield* sql`SELECT entity_json FROM shared_context_cache WHERE account_id = ${accountId} AND entity_key LIKE ${linkKeyPrefix(environmentId)}`,
+        );
+        return rows.some(
+          ({ entity_json }) =>
+            entity_json._tag === "link" &&
+            entity_json.link.environmentId === environmentId &&
+            entity_json.link.state === "active",
+        );
+      },
+      Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineLinks", cause })),
     ),
     begin: Effect.fn("SharedContextRoutineStore.begin")(
       function* (journal) {

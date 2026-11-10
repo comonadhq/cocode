@@ -16,6 +16,7 @@ import type {
   SharedContextPreviewEntry,
   SharedContextPreviewResult,
   SharedContextPreviewTextResult,
+  SharedContextUnavailableReason,
 } from "@cocode/contracts/sharedContextRpc";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -58,6 +59,42 @@ export function createCommands<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegist
 }
 
 export type ImportPreview = Extract<SharedContextPreviewResult, { readonly kind: "preview" }>;
+
+export const UNAVAILABLE_REASONS = {
+  "relay-unreachable":
+    "CoCode Connect cannot be reached from this environment. Try again when it is online.",
+  "connection-changed":
+    "The CoCode Connect link of this environment changed. Open the review again.",
+  "binding-mismatch": "The CoCode Connect link of this environment changed. Open the review again.",
+  "authority-revoked":
+    "This environment no longer shares with your account. Link it again in CoCode Connect.",
+  "relink-required": "This environment needs a new link. Link it again in CoCode Connect.",
+  "not-enabled": "Shared context is not turned on for this account.",
+  "recovery-hold":
+    "Sharing is paused while CoCode Connect checks your account data. Try again later.",
+  "protocol-error": "CoCode Connect sent an answer this environment cannot read. Try again.",
+  "snapshot-changed": "Account data changed during the request. Try again.",
+  policy: "Account settings changed. Try again after this environment syncs.",
+  capacity:
+    "The review is too large to send, or the account archive is full. Choose a smaller folder or raise the archive limit.",
+  integrity: "The reviewed data did not match. Try again.",
+  "root-revoked": "This folder is no longer approved. Approve the folder again.",
+  "root-not-granted": "This folder is no longer approved. Approve the folder again.",
+  "root-unavailable": "This folder cannot be read on this environment. Check that it exists.",
+  "root-changed": "The folder changed during the review. Build the preview again.",
+  "invalid-continuation": "This review page expired. Build the preview again.",
+  "capability-unavailable": "This environment cannot scan folders safely. Update CoCode on it.",
+  "scan-capacity": "The folder is too large to review. Choose a smaller folder.",
+  "invalid-limits": "The review limits are not valid. Update CoCode on this environment.",
+  "randomness-unavailable": "This environment could not start the review. Try again.",
+  "not-linked": "Link a project in this environment before importing.",
+  "partition-held": "This environment holds local shared data. Check the environment first.",
+  "no-cache":
+    "This environment has not synced with your account yet. Try again after its first sync.",
+  "grant-not-authorized": "This import approval is no longer current. Open the review again.",
+  "new-preview-required": "This preview is no longer available. Build a new preview.",
+  "invalid-text-range": "This part of the reviewed text is not available. Open the file again.",
+} satisfies Record<SharedContextUnavailableReason, string>;
 export interface ImportRangeSelection {
   readonly artifactKey: string;
   readonly ranges: ReadonlyArray<UnitRange>;
@@ -300,9 +337,19 @@ export async function approveImport(
   });
   if (!current()) return stale;
   if (result._tag === "Failure") return { queued: false, message: requestFailure(result) };
-  switch (result.value.kind) {
+  return enqueueOutcome(result.value);
+}
+
+export function enqueueOutcome(result: SharedContextEnqueueImportResult): {
+  readonly queued: boolean;
+  readonly message: string;
+} {
+  switch (result.kind) {
     case "queued":
-      return { queued: true, message: `${result.value.units} source units queued for upload.` };
+      return {
+        queued: true,
+        message: `${result.units} ${result.units === 1 ? "item" : "items"} queued for upload.`,
+      };
     case "new-preview-required":
       return {
         queued: false,
@@ -311,10 +358,10 @@ export async function approveImport(
     case "unavailable":
       return {
         queued: false,
-        message: "The import was not queued. Try again when the environment and account are ready.",
+        message: `The import was not queued. ${UNAVAILABLE_REASONS[result.reason]}`,
       };
     default: {
-      const unhandled: never = result.value;
+      const unhandled: never = result;
       return unhandled;
     }
   }

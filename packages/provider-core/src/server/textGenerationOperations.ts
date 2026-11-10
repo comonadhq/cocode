@@ -1,11 +1,17 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@cocode/contracts";
+import {
+  type ChatAttachment,
+  type ModelSelection,
+  NonNegativeInt,
+  TextGenerationError,
+} from "@cocode/contracts";
+import { CoverageGap, ModelCandidate } from "@cocode/contracts/sharedContext";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { extractJsonObject } from "@cocode/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, SharedContextProposalsResult } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -20,6 +26,39 @@ import {
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
+const [memoryCandidate, progressCandidate, planChangeCandidate, snapshotCandidate] =
+  ModelCandidate.members;
+const ProposalGap = Schema.Struct({
+  ...CoverageGap.fields,
+  droppedBytes: Schema.NullOr(NonNegativeInt).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+});
+export const SharedContextProposalsOutput = Schema.Struct({
+  candidates: Schema.Array(
+    Schema.Union([
+      memoryCandidate,
+      progressCandidate,
+      planChangeCandidate,
+      Schema.Struct({ ...snapshotCandidate.fields, gaps: Schema.Array(ProposalGap) }),
+    ]),
+  ),
+});
+
+export const toSharedContextProposals = ({
+  candidates,
+}: typeof SharedContextProposalsOutput.Type): SharedContextProposalsResult => ({
+  candidates: candidates.map((candidate) =>
+    candidate._tag === "working-snapshot"
+      ? {
+          ...candidate,
+          gaps: candidate.gaps.map(({ droppedBytes, ...gap }) =>
+            droppedBytes === null ? gap : { ...gap, droppedBytes },
+          ),
+        }
+      : candidate,
+  ),
+});
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -30,6 +69,7 @@ export interface Request<S extends Schema.Top> {
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly onExcessProperty?: "error" | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?: { readonly timeoutMs: number } | undefined;
 }
@@ -54,11 +94,13 @@ export const withoutInvestigation =
       : run(request);
 
 export const decodeJsonReply = <S extends Schema.Top>(
-  request: Pick<Request<S>, "operation" | "outputSchema">,
+  request: Pick<Request<S>, "operation" | "outputSchema" | "onExcessProperty">,
   provider: string,
   text: string,
 ) => {
-  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
+  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema), {
+    onExcessProperty: request.onExcessProperty,
+  });
   return decodeOutput(extractJsonObject(text)).pipe(
     Effect.mapError(
       (cause) =>
@@ -168,6 +210,19 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       });
     });
 
+  const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
+    Effect.fn(`${name}.generateSharedContextProposals`)(function* (input) {
+      const reply = yield* run({
+        operation: "generateSharedContextProposals",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchema: SharedContextProposalsOutput,
+        modelSelection: input.modelSelection,
+        onExcessProperty: "error",
+      });
+      return toSharedContextProposals(reply);
+    });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -187,5 +242,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateSharedContextProposals,
   } satisfies ProviderTextGeneration;
 }

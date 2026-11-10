@@ -2,17 +2,26 @@ import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type {
   AccountId,
   AccountQuery,
+  AccountQueryResult,
   ProviderRootGrant,
+  RecordRef,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import type {
+  PartitionHoldReason,
+  SharedContextEnqueueImportResult,
+  SharedContextEnqueueImportInput,
+  SharedContextStatusResult,
+} from "@cocode/contracts/sharedContextRpc";
+import type * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
-import type { ImportApprovalPorts } from "./sharedContextLocal.ts";
+import { enqueueOutcome, type ImportApprovalPorts } from "./sharedContextLocal.ts";
 import {
   buildControl,
   confirmed,
+  control,
   previewResult,
   receiptMessage,
   workScopePage,
@@ -41,6 +50,7 @@ export interface CheckTarget {
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly projectId: ProjectId;
+  readonly accountId: AccountId;
 }
 
 export type Intent =
@@ -51,11 +61,16 @@ export type Intent =
       readonly environmentId: EnvironmentId;
       readonly name: string;
       readonly accountId: AccountId;
+      readonly reason: PartitionHoldReason;
       readonly confirmed: boolean;
     };
 
 export type Step =
-  | { readonly kind: "form"; readonly form: PanelForm; readonly more: PanelAction | null }
+  | {
+      readonly kind: "form";
+      readonly form: PanelForm;
+      readonly pages: ReadonlyArray<PanelAction>;
+    }
   | {
       readonly kind: "confirm";
       readonly title: string;
@@ -78,9 +93,10 @@ export interface Notice {
 }
 
 export interface EnvironmentChecks {
-  readonly running: boolean;
+  readonly checking: ReadonlySet<EnvironmentId>;
   readonly statuses: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
   readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly checkedAt: ReadonlyMap<EnvironmentId, DateTime.Utc>;
 }
 
 export interface FlowState {
@@ -91,14 +107,19 @@ export interface FlowState {
 }
 
 export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "control" | "query"> {
+  readonly now: () => DateTime.Utc;
   readonly status: (
     environmentId: EnvironmentId,
-    projectId: ProjectId,
+    input: { readonly projectId: ProjectId; readonly accountId: AccountId },
   ) => Promise<AtomCommandResult<SharedContextStatusResult, unknown>>;
   readonly removeHeld: (
     environmentId: EnvironmentId,
     accountId: AccountId,
   ) => Promise<AtomCommandResult<void, unknown>>;
+  readonly enqueue: (
+    environmentId: EnvironmentId,
+    input: typeof SharedContextEnqueueImportInput.Type,
+  ) => Promise<AtomCommandResult<SharedContextEnqueueImportResult, unknown>>;
 }
 
 export type FlowData = SharedContextAccountData | null;
@@ -121,11 +142,24 @@ type Checked =
     }
   | { readonly environmentId: EnvironmentId; readonly kind: "failed"; readonly text: string };
 
+export const HELD_DATA_MEANING = {
+  unlinked:
+    "This environment is not linked to CoCode Connect. Its local shared data is held until you link it again.",
+  "account-switched":
+    "This environment now shares with a different account. Its local shared data for this account is held.",
+  revoked:
+    "This environment's link to your account was revoked. Link it again in CoCode Connect, then clear the held data to share from it again.",
+  "relink-required":
+    "This environment needed a new link. After you link it again in CoCode Connect, clear the held data to share from it again.",
+  "recovery-hold":
+    "Sharing is paused while CoCode Connect checks your account data. It resumes on its own after the check.",
+} satisfies Record<PartitionHoldReason, string>;
+
 const idle: FlowState = {
   step: null,
   notice: null,
   pending: false,
-  checks: { running: false, statuses: new Map(), failed: new Map() },
+  checks: { checking: new Set(), statuses: new Map(), failed: new Map(), checkedAt: new Map() },
 };
 
 const failure = (error: unknown): Notice => ({
@@ -175,30 +209,43 @@ export function createFlow(ports: FlowPorts) {
       if (!state.pending) set({ ...state, step: null, notice: null });
     },
     async checkEnvironments(targets: ReadonlyArray<CheckTarget>) {
-      if (state.checks.running || !ports.isCurrent()) return;
-      set({ ...state, checks: { ...state.checks, running: true } });
-      const checked = await Promise.all(targets.map((target) => checkEnvironment(target, ports)));
+      const fresh = targets.filter((item) => !state.checks.checking.has(item.environmentId));
+      if (fresh.length === 0 || !ports.isCurrent()) return;
+      const ids = new Set(fresh.map((item) => item.environmentId));
+      set({
+        ...state,
+        checks: { ...state.checks, checking: new Set([...state.checks.checking, ...ids]) },
+      });
+      const checked = await Promise.all(fresh.map((target) => checkEnvironment(target, ports)));
       if (!ports.isCurrent()) {
         set(idle);
         return;
       }
       const statuses = new Map(state.checks.statuses);
       const failed = new Map(state.checks.failed);
+      const checkedAt = new Map(state.checks.checkedAt);
+      const now = ports.now();
       for (const item of checked) {
         if (item.kind === "status") {
           statuses.set(item.environmentId, item.status);
           failed.delete(item.environmentId);
+          checkedAt.set(item.environmentId, now);
         } else {
           statuses.delete(item.environmentId);
           failed.set(item.environmentId, item.text);
+          checkedAt.delete(item.environmentId);
         }
       }
-      set({ ...state, checks: { running: false, statuses, failed } });
+      const checking = new Set([...state.checks.checking].filter((id) => !ids.has(id)));
+      set({ ...state, checks: { checking, statuses, failed, checkedAt } });
     },
   };
 }
 
 export type Flow = ReturnType<typeof createFlow>;
+
+export const isChecking = (checks: EnvironmentChecks, targets: ReadonlyArray<CheckTarget>) =>
+  targets.length > 0 && targets.every((target) => checks.checking.has(target.environmentId));
 
 export function environmentAccess(input: {
   readonly paired: ReadonlyArray<PairedEnvironment>;
@@ -234,6 +281,7 @@ export function clearHeldData(
 ): Intent | null {
   if (
     status.availability.kind !== "held" ||
+    status.availability.reason === "recovery-hold" ||
     !environment.connected ||
     !environment.canWriteSettings
   )
@@ -244,6 +292,7 @@ export function clearHeldData(
     environmentId: environment.environmentId,
     name: environment.name,
     accountId: status.availability.accountId,
+    reason: status.availability.reason,
     confirmed: false,
   };
 }
@@ -256,7 +305,10 @@ export function folderPicker(
   if (environment === undefined)
     return { kind: "typed", reason: "Choose an environment to browse its folders." };
   if (!environment.connected)
-    return { kind: "typed", reason: `${environment.name} is offline. Type the folder path.` };
+    return {
+      kind: "typed",
+      reason: `${environment.name} is not connected from this device. Type the folder path.`,
+    };
   if (!environment.canReadFiles)
     return {
       kind: "typed",
@@ -273,7 +325,7 @@ async function runIntent(
 ): Promise<Outcome> {
   switch (intent.kind) {
     case "form":
-      return { step: { kind: "form", form: intent.form, more: null }, notice: null };
+      return { step: { kind: "form", form: intent.form, pages: [] }, notice: null };
     case "scan":
       return { step: { kind: "scan", root: intent.root }, notice: null };
     case "control":
@@ -296,12 +348,25 @@ async function runIntent(
             step: {
               kind: "confirm",
               title: intent.label,
-              text: `Clear held local shared data on ${intent.name}? Pending uploads will be discarded. Cloud history stays.`,
+              text: `Clear held local shared data on ${intent.name}? ${HELD_DATA_MEANING[intent.reason]} Uploads that were not sent are discarded. Cloud history stays.`,
               confirm: { ...intent, confirmed: true },
               destructive: true,
             },
             notice: null,
           };
+    case "retry-import": {
+      const result = await ports.enqueue(intent.environmentId, {
+        previewId: intent.previewId,
+        importGrantId: intent.importGrantId,
+      });
+      if (result._tag === "Failure")
+        return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      const outcome = enqueueOutcome(result.value);
+      return {
+        step: from,
+        notice: { tone: outcome.queued ? "success" : "error", text: outcome.message },
+      };
+    }
     case "work-scope": {
       if (data === null) return { step: from, notice: null };
       const result = await ports.query(workScopeQuery(intent));
@@ -310,7 +375,7 @@ async function runIntent(
       const page = workScopePage(data, intent, result.value);
       if (Result.isFailure(page)) return { step: from, notice: failure(page.failure) };
       return {
-        step: { kind: "form", form: page.success.form, more: page.success.more ?? null },
+        step: { kind: "form", form: page.success.form, pages: page.success.pages },
         notice: null,
       };
     }
@@ -329,11 +394,26 @@ async function runIntent(
         return { step: from, notice: failure(squashAtomCommandFailure(result)) };
       if (subject?._tag === "Failure")
         return { step: from, notice: failure(squashAtomCommandFailure(subject)) };
+      const known = [
+        ...(subject?.value._tag === "record" ? [subject.value.record] : []),
+        ...data.records,
+      ];
+      const missing = affectedRecords(result.value)
+        .filter((ref) => !known.some((record) => record.recordId === ref.recordId))
+        .slice(0, PREVIEW_LOOKUPS);
+      const looked = await Promise.all(
+        missing.map((ref) => ports.query({ _tag: "record", recordId: ref.recordId })),
+      );
       const preview = previewResult(
         result.value,
         data,
         intent.kind === "query" ? intent.request : undefined,
-        subject?.value._tag === "record" ? subject.value.record : undefined,
+        [
+          ...known,
+          ...looked.flatMap((item) =>
+            item._tag === "Success" && item.value._tag === "record" ? [item.value.record] : [],
+          ),
+        ],
       );
       return {
         step: {
@@ -349,6 +429,14 @@ async function runIntent(
       return unhandled;
     }
   }
+}
+
+const PREVIEW_LOOKUPS = 20;
+
+function affectedRecords(result: AccountQueryResult): ReadonlyArray<RecordRef> {
+  if (result._tag === "forget-preview") return result.preview.collateral.map((item) => item.record);
+  if (result._tag === "deletion-preview") return result.preview.derived.map((item) => item.record);
+  return [];
 }
 
 function previewQuery(
@@ -375,9 +463,20 @@ async function submitForm(
 ): Promise<Outcome> {
   if (from?.kind !== "form") return { step: from, notice: null };
   const command = buildControl(from.form, values);
-  return Result.isFailure(command)
-    ? { step: from, notice: failure(command.failure) }
-    : save(command.success, ports, from);
+  if (Result.isFailure(command)) return { step: from, notice: failure(command.failure) };
+  const warning = from.form.confirm?.(values) ?? null;
+  if (warning === null) return save(command.success, ports, from);
+  const label = from.form.submitLabel;
+  return {
+    step: {
+      kind: "confirm",
+      title: label,
+      text: warning,
+      confirm: control(label, command.success),
+      destructive: false,
+    },
+    notice: null,
+  };
 }
 
 async function save(
@@ -422,7 +521,9 @@ async function clearHeld(
 }
 
 async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<Checked> {
-  const result = await ports.status(target.environmentId, target.projectId).catch(() => null);
+  const result = await ports
+    .status(target.environmentId, { projectId: target.projectId, accountId: target.accountId })
+    .catch(() => null);
   return result?._tag === "Success" && result.value.projectId === target.projectId
     ? { environmentId: target.environmentId, kind: "status", status: result.value }
     : {
@@ -434,6 +535,8 @@ async function checkEnvironment(target: CheckTarget, ports: FlowPorts): Promise<
 
 function uncheck(checks: EnvironmentChecks, environmentId: EnvironmentId): EnvironmentChecks {
   const statuses = new Map(checks.statuses);
+  const checkedAt = new Map(checks.checkedAt);
   statuses.delete(environmentId);
-  return { ...checks, statuses };
+  checkedAt.delete(environmentId);
+  return { ...checks, statuses, checkedAt };
 }

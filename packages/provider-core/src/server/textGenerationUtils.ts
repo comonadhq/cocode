@@ -1,5 +1,6 @@
 import { TextGenerationError } from "@cocode/contracts";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 const isTextGenerationError = Schema.is(TextGenerationError);
@@ -7,14 +8,35 @@ const decodeJsonThreadTitle = Schema.decodeOption(
   Schema.fromJsonString(Schema.Struct({ title: Schema.String })),
 );
 
+// OpenAI strict structured output rejects these keywords. Codex sends every schema in strict mode.
+const STRICT_MODE_UNSUPPORTED_KEYWORDS = new Set(["minLength", "maxLength"]);
+const SCHEMA_MAP_KEYWORDS = new Set(["properties", "$defs"]);
+
+const toStrictModeSchema = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(toStrictModeSchema);
+  if (!Predicate.isObject(node)) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([keyword]) => !STRICT_MODE_UNSUPPORTED_KEYWORDS.has(keyword))
+      .map(([keyword, value]) => [
+        keyword,
+        SCHEMA_MAP_KEYWORDS.has(keyword) && Predicate.isObject(value)
+          ? Object.fromEntries(
+              Object.entries(value).map(([name, schema]) => [name, toStrictModeSchema(schema)]),
+            )
+          : toStrictModeSchema(value),
+      ]),
+  );
+};
+
 export function toJsonSchemaObject(schema: Schema.Top): unknown {
   const document = Schema.toJsonSchemaDocument(Schema.toType(schema), {
     onExcessProperty: "error",
   });
   if (document.definitions && Object.keys(document.definitions).length > 0) {
-    return { ...document.schema, $defs: document.definitions };
+    return toStrictModeSchema({ ...document.schema, $defs: document.definitions });
   }
-  return document.schema;
+  return toStrictModeSchema(document.schema);
 }
 
 export function limitSection(value: string, maxChars: number): string {

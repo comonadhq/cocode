@@ -26,11 +26,7 @@ import {
   SourceUnitManifest,
   RecordId,
   RecordRevision,
-  DistillProfile,
-  DistillOffer,
 } from "@cocode/contracts/sharedContext";
-import * as Distill from "@cocode/provider-core/server/distill";
-import { REQUIRED_DISTILL_RESTRICTIONS } from "@cocode/shared/sharedContext/routine";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -55,7 +51,6 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { RetrievalOutcome } from "../mcp/toolkits/sharedContext/tools.ts";
-import * as DistillRunner from "./DistillRunner.ts";
 
 const accountId = AccountId.make("service-account");
 const bindingId = BindingId.make("service-binding");
@@ -64,8 +59,6 @@ const projectId = ProjectId.make("service-project");
 const threadId = ThreadId.make("service-thread");
 const revision = Schema.decodeSync(AccountRevision);
 const recordRevision = Schema.decodeSync(RecordRevision);
-const decodeDistillProfile = Schema.decodeSync(DistillProfile);
-const decodeDistillOffer = Schema.decodeSync(DistillOffer);
 const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
@@ -419,10 +412,36 @@ it.effect(
       const body = maskCredentials("Visible local work.", { detectors: [], marks: [] });
       const bytes = new TextEncoder().encode(body.text);
       const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
+      const unit = (sourceUnitId: string, sharedProjectId: string) => ({
+        accountId,
+        body,
+        manifest: manifest({
+          sourceUnitId,
+          sharedProjectId,
+          streamKey: `${sourceUnitId}-stream`,
+          range: { first: 0, last: 0 },
+          origin: {
+            _tag: "capture",
+            environmentId,
+            bindingId,
+            localProjectId: `${sourceUnitId}-checkout`,
+            threadId: `${sourceUnitId}-thread`,
+            linkGeneration: 1,
+            policyRevision: 2,
+          },
+          sourceClass: "owner-input",
+          gaps: [],
+          masking: body.ranges,
+          byteLength: bytes.length,
+          contentDigest: digest,
+          chunks: [{ index: 0, digest, byteLength: bytes.length }],
+        }),
+      });
       yield* store.commitCapture({
         throughSequence: null,
         gaps: [],
         units: [
+          unit("service-other-project-unit", "service-other-shared-project"),
           {
             accountId,
             body,
@@ -454,9 +473,10 @@ it.effect(
         projectId,
         localProjects: [],
         distillOffers: [],
+        relayUnreachable: false,
         availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 2 },
         link: { kind: "linked", sharedProjectId: "service-shared-project", captureEnabled: true },
-        uploads: { pending: 1, held: [], rejected: 0 },
+        uploads: { pending: 2, held: [], rejected: 0, rejectedReasons: [] },
       });
       yield* store.settleUploads({
         accountId,
@@ -465,9 +485,10 @@ it.effect(
         ],
       });
       expect((yield* service.status({ projectId })).uploads).toEqual({
-        pending: 0,
+        pending: 1,
         held: [{ reason: "capacity", count: 1 }],
         rejected: 0,
+        rejectedReasons: [],
       });
       expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
         kind: "shared-history-retained",
@@ -488,6 +509,75 @@ it.effect(
         kind: "no-shared-history",
       });
     }).pipe(Effect.provide(serviceLayer(Effect.succeed(binding)))),
+);
+
+it.effect("reports a relay it could not reach in every sync phase", () => {
+  const lookup = Effect.fail(
+    new Relay.SharedContextRelayCallError({ operation: "binding", failure: "relay-unreachable" }),
+  );
+  return Effect.gen(function* () {
+    const store = yield* Store.SharedContextStore;
+    yield* store.writePartitions([
+      {
+        kind: "active",
+        accountId,
+        bindingId,
+        epoch,
+        cursor: null,
+        lastChangeId: null,
+        mode: "snapshot-needed",
+      },
+    ]);
+    const service = yield* Service.SharedContext;
+    expect(yield* service.status({ projectId })).toMatchObject({
+      availability: { kind: "active", mode: "snapshot-needed" },
+      relayUnreachable: true,
+    });
+  }).pipe(Effect.provide(serviceLayer(lookup)));
+});
+
+it.effect("reports a relink the relay asks for, with or without a local partition", () => {
+  const lookup = Effect.fail(
+    new Relay.SharedContextRelayCallError({ operation: "binding", failure: "relink-required" }),
+  );
+  return Effect.gen(function* () {
+    const service = yield* Service.SharedContext;
+    expect((yield* service.status({ projectId })).availability).toEqual({
+      kind: "relink-required",
+    });
+    yield* initialize;
+    expect((yield* service.status({ projectId })).availability).toEqual({
+      kind: "relink-required",
+    });
+  }).pipe(Effect.provide(serviceLayer(lookup)));
+});
+
+it.effect("reports the held data of the account that asks before another account's", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.SharedContextStore;
+    const viewer = AccountId.make("viewer-account");
+    yield* store.writePartitions([
+      { kind: "held", accountId: AccountId.make("another-account"), reason: "account-switched" },
+      { kind: "held", accountId: viewer, reason: "revoked" },
+    ]);
+    const service = yield* Service.SharedContext;
+    expect((yield* service.status({ projectId, accountId: viewer })).availability).toEqual({
+      kind: "held",
+      accountId: viewer,
+      reason: "revoked",
+    });
+  }).pipe(
+    Effect.provide(
+      serviceLayer(
+        Effect.fail(
+          new Relay.SharedContextRelayCallError({
+            operation: "binding",
+            failure: "relay-unreachable",
+          }),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect(
@@ -960,73 +1050,5 @@ it.effect(
       if (stale.kind !== "deliver") throw new Error("Expected project-only context after relink");
       expect(stale.delivered).toEqual(ambiguous.delivered);
     }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
-  },
-);
-
-it.effect(
-  "[control:sc-schedule-status-discovery] offers a qualified runner while the account has no selected profile",
-  () => {
-    const profile = decodeDistillProfile({
-      driver: "pi",
-      model: "cocode-local/discovery-fixture",
-      qualification: { catalogEntry: "synthetic:discovery", evidenceDigest: "a".repeat(64) },
-      bounds: {
-        maxInputBytes: 65_536,
-        maxOutputBytes: 16_384,
-        timeoutMs: 120_000,
-        maxParallel: 1,
-        maxInputsPerRun: 32,
-      },
-    });
-    if (profile.qualification === null) throw new Error("Fixture qualification is required");
-    const offer = decodeDistillOffer({
-      ...profile,
-      qualification: profile.qualification,
-      enforced: REQUIRED_DISTILL_RESTRICTIONS,
-    });
-    const runnerLayer = DistillRunner.layerWithDrivers.pipe(
-      Layer.provide(
-        Layer.succeed(Distill.DistillDrivers, {
-          resolve: (key) =>
-            key === "pi"
-              ? {
-                  kind: "available",
-                  driver: {
-                    enforced: new Set(REQUIRED_DISTILL_RESTRICTIONS),
-                    bounds: profile.bounds,
-                    availableModels: Effect.succeed(new Set([profile.model])),
-                    run: () => Effect.die("Status cannot generate"),
-                  },
-                }
-              : { kind: "unsupported", reason: "restriction-unverifiable" },
-          qualifications: [
-            {
-              ...profile.qualification,
-              driver: profile.driver,
-              model: profile.model,
-              bounds: profile.bounds,
-              evidenceKind: "synthetic-test",
-            },
-          ],
-          executionContext: "test",
-        }),
-      ),
-    );
-    return Effect.gen(function* () {
-      const store = yield* initialize;
-      const service = yield* Service.SharedContext;
-      expect((yield* service.status({ projectId })).distillOffers).toEqual([offer]);
-      expect(
-        (yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))?.controls.routine
-          .profile,
-      ).toBeNull();
-    }).pipe(
-      Effect.provide(
-        serviceLayer(Effect.succeed(binding)).pipe(
-          Layer.provide(runnerLayer),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    );
   },
 );

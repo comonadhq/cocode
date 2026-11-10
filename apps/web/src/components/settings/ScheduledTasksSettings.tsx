@@ -1673,6 +1673,7 @@ function ScheduledTaskEditorForm({
                   scheduledTaskId: task.id,
                 }}
                 label={task.title}
+                localProjectId={task.projectId}
                 onManage={manageSharedContext}
               />
             </Field>

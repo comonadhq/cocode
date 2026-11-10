@@ -14,16 +14,16 @@ import {
   StagedChunk,
   PublicationEnvelope,
   RecordId,
-  DistillProfile,
-  DistillOffer,
   ClaimEpoch,
   DayDreamRunId,
   ContentDigest,
   BindingView,
   ImportGrant,
+  type DayDreamReadiness,
   type InputOutcome,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
 import { entityKey, type CachedEntity } from "./sync.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -63,19 +63,12 @@ const hydrated = Schema.decodeUnknownSync(HydratedEntity);
 const staged = Schema.decodeUnknownSync(StagedChunk);
 const publication = Schema.decodeUnknownSync(PublicationEnvelope);
 const recordId = Schema.decodeSync(RecordId);
-const routineProfile = Schema.decodeSync(DistillProfile)({
-  driver: "pi",
-  model: "fixture/model",
-  qualification: { catalogEntry: "synthetic:worker", evidenceDigest: "a".repeat(64) },
-  bounds: {
-    maxInputBytes: 65536,
-    maxOutputBytes: 16384,
-    timeoutMs: 120000,
-    maxParallel: 1,
-    maxInputsPerRun: 32,
-  },
+const modelReady = Effect.succeed<DayDreamReadiness>({
+  _tag: "ready",
+  provider: "Codex",
+  model: "GPT-5",
+  replaces: null,
 });
-const routineOffer = Schema.decodeUnknownSync(DistillOffer)({ ...routineProfile, enforced: [] });
 const decodeJournalRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ account_id: AccountId, journal_json: Schema.String })),
 );
@@ -121,6 +114,7 @@ const workerLayer = (
     Client.layer,
     RoutineStore.layer,
     Workers.layerReconciliation,
+    Workers.layerDueClaims,
   ).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
@@ -345,9 +339,35 @@ const controls = {
     providerRoots: [],
   },
 };
+const routineLink = (
+  environmentId: EnvironmentId,
+  state: "active" | "unlinked",
+  changedAt: number,
+) => ({
+  key: entityKey({
+    _tag: "link",
+    environmentId,
+    localProjectId: localProjectId("local-project"),
+  }),
+  changedAt: revision(changedAt),
+  entity: hydrated({
+    _tag: "link",
+    link: {
+      environmentId,
+      localProjectId: "local-project",
+      sharedProjectId: "project-one",
+      generation: 1,
+      state,
+      captureEnabled: true,
+      captureChangedAt: 1,
+    },
+  }),
+});
 const initializeRoutine = Effect.gen(function* () {
   yield* link;
   const unit = yield* captured;
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+    .getEnvironmentId;
   const store = yield* Store.SharedContextStore;
   yield* store.writePartitions([
     {
@@ -374,7 +394,7 @@ const initializeRoutine = Effect.gen(function* () {
           _tag: "controls",
           controls: {
             ...controls.controls,
-            routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+            routine: { ...controls.controls.routine, enabled: true },
           },
         }),
       },
@@ -383,6 +403,7 @@ const initializeRoutine = Effect.gen(function* () {
         changedAt: revision(1),
         entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
       },
+      routineLink(environmentId, "active", 1),
     ],
   });
   return unit;
@@ -466,8 +487,7 @@ it.effect(
       ]);
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
-        availableOffers: Effect.succeed([]),
-        offerFor: () => Effect.die("Restart cannot inspect a new model offer"),
+        status: Effect.die("Restart cannot check the model again"),
         distill: () =>
           Effect.sync(() => {
             modelCalls += 1;
@@ -589,10 +609,11 @@ it.effect(
               _tag: "controls",
               controls: {
                 ...controls.controls,
-                routine: { ...controls.controls.routine, enabled: true, profile: routineProfile },
+                routine: { ...controls.controls.routine, enabled: true },
               },
             }),
           },
+          routineLink(unit.manifest.origin.environmentId, "active", 1),
         ],
         mode: "current",
         replaceSnapshot: true,
@@ -611,13 +632,7 @@ it.effect(
       expect(yield* journal.read(unit.accountId)).toBeNull();
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
-        availableOffers: Effect.succeed([]),
-        offerFor: () =>
-          Effect.succeed({
-            check: { kind: "eligible", bounds: routineProfile.bounds },
-            offer: routineOffer,
-            unavailable: null,
-          }),
+        status: modelReady,
         distill: ({ inputs }) =>
           Effect.sync(() => {
             calls++;
@@ -630,6 +645,357 @@ it.effect(
               failure: null,
             };
           }),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+const claimingRelay = (receipts: ReadonlyArray<unknown>) => {
+  const state: {
+    unit: Store.CapturedUnit | undefined;
+    readonly claims: unknown[];
+    readonly published: PublicationEnvelope[];
+  } = { unit: undefined, claims: [], published: [] };
+  const layer = workerLayer((request) => {
+    if (request.path.endsWith("/binding"))
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 1,
+          headChangeId: "change-one",
+        }),
+      );
+    if (request.path.endsWith("/claims")) {
+      state.claims.push(request.body);
+      return Promise.resolve(
+        Response.json({
+          _tag: "claimed",
+          run: {
+            runId: "run-one",
+            purpose: "day-dream",
+            dueKey: "manual:1",
+            state: {
+              _tag: "claimed",
+              environmentId: request.environmentId,
+              claimEpoch: 1,
+              leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+            },
+            inputCount: 1,
+            joinedRequests: 1,
+          },
+          claimEpoch: 1,
+          leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+          inputs: [{ sourceUnitId: "source-one" }],
+          contextRecords: [],
+        }),
+      );
+    }
+    if (request.path.endsWith("/renew"))
+      return Promise.resolve(
+        Response.json({ _tag: "renewed", leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+      );
+    if (request.path.endsWith("/hydrate") && state.unit !== undefined)
+      return Promise.resolve(
+        Response.json({
+          epoch: 1,
+          revision: 1,
+          changeId: "change-one",
+          entities: [
+            {
+              changedAt: 1,
+              entity: {
+                _tag: "source",
+                manifest: state.unit.manifest,
+                maskedText: state.unit.body.text,
+              },
+            },
+          ],
+        }),
+      );
+    if (request.path.endsWith("/publications")) {
+      const receipt = receipts[state.published.length] ?? receipts.at(-1);
+      state.published.push(publication(request.body));
+      return Promise.resolve(Response.json(receipt));
+    }
+    return Promise.reject(new Error(`Unexpected routine endpoint ${request.path}`));
+  });
+  return { state, layer };
+};
+const accepted = { accountRevision: 2, replayed: false, items: [] };
+const processingRunner = (calls: { count: number }) =>
+  DistillRunner.DistillRunner.of({
+    status: modelReady,
+    distill: ({ inputs }) =>
+      Effect.sync(() => {
+        calls.count += 1;
+        return {
+          candidates: [],
+          outcomes: inputs.map((input) => ({
+            input: { sourceUnitId: input.manifest.sourceUnitId },
+            outcome: "processed" as const,
+          })),
+          failure: null,
+        };
+      }),
+  });
+
+it.effect(
+  "runs day dream with this environment's text generation model once the routine is on [control:sc-routine-enabled-claim]",
+  () => {
+    const relay = claimingRelay([accepted]);
+    return Effect.gen(function* () {
+      relay.state.unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
+      expect(relay.state.claims).toEqual([{ purpose: "day-dream" }]);
+      expect(relay.state.published.map((envelope) => envelope.batch)).toEqual([
+        {
+          _tag: "run-result",
+          runId: "run-one",
+          claimEpoch: 1,
+          candidates: [],
+          outcomes: [{ input: { sourceUnitId: "source-one" }, outcome: "processed" }],
+        },
+      ]);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, processingRunner({ count: 0 })),
+      Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
+  "does not claim day dream while this environment's text generation model is not ready [control:sc-routine-ready-claim]",
+  () => {
+    const relay = claimingRelay([accepted]);
+    return Effect.gen(function* () {
+      relay.state.unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "ineligible", reason: "no-model" });
+      expect(relay.state.claims).toEqual([]);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: Effect.succeed<DayDreamReadiness>({
+          _tag: "unavailable",
+          reason: "not-ready",
+          provider: "Codex",
+        }),
+        distill: () => Effect.die("A model that is not ready must not generate"),
+      }),
+      Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
+  "fails a claim once when the relay rejects its whole batch, with no second model call [control:sc-runner-rejected-batch-terminal]",
+  () => {
+    const relay = claimingRelay([
+      {
+        accountRevision: 2,
+        replayed: false,
+        items: [{ index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } }],
+      },
+      accepted,
+    ]);
+    const calls = { count: 0 };
+    return Effect.gen(function* () {
+      relay.state.unit = yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "failed", runId: "run-one" });
+      expect(calls.count).toBe(1);
+      expect(relay.state.published.map((envelope) => envelope.idempotencyKey)).toEqual([
+        "shared-run:run-one:1",
+        "shared-run:run-one:1:failed",
+      ]);
+      expect(relay.state.published[1]?.batch).toEqual({
+        _tag: "run-result",
+        runId: "run-one",
+        claimEpoch: 1,
+        candidates: [],
+        outcomes: [
+          { input: { sourceUnitId: "source-one" }, outcome: "failed", reason: "generation-failed" },
+        ],
+      });
+      expect(
+        yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")),
+      ).toBeNull();
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, processingRunner(calls)),
+      Effect.provide(relay.layer),
+    );
+  },
+);
+
+it.effect(
+  "asks the relay for a claim again only when a run is waiting, the routine changed, or the next run is due [control:sc-routine-claim-gating]",
+  () => {
+    const claims: unknown[] = [];
+    const nextDue = { at: "1970-01-01T02:00:00.000Z" };
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return Promise.resolve(Response.json({ _tag: "nothing-due", nextDueAt: nextDue.at }));
+      }
+      return Promise.reject(new Error(`Unexpected gating endpoint ${request.path}`));
+    });
+    const sync = (changedAt: number, entity: unknown, key: Parameters<typeof entityKey>[0]) =>
+      Effect.gen(function* () {
+        const store = yield* Store.SharedContextStore;
+        yield* store.applySyncPage({
+          accountId: accountId("account-one"),
+          bindingId: bindingId("binding-one"),
+          through: {
+            epoch: epoch(1),
+            revision: revision(changedAt),
+            changeId: changeId(`change-${changedAt}`),
+          },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            { key: entityKey(key), changedAt: revision(changedAt), entity: hydrated(entity) },
+          ],
+        });
+      });
+    const runState = (changedAt: number, state: unknown) =>
+      sync(
+        changedAt,
+        {
+          _tag: "run",
+          run: {
+            runId: "run-waiting",
+            purpose: "day-dream",
+            dueKey: "manual:3",
+            state,
+            inputCount: 1,
+            joinedRequests: 1,
+          },
+        },
+        { _tag: "run", runId: DayDreamRunId.make("run-waiting") },
+      );
+    return Effect.gen(function* () {
+      yield* initializeRoutine;
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(1);
+      yield* TestClock.adjust(Date.parse(nextDue.at) - 1);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(1);
+      nextDue.at = "2099-01-01T02:00:00.000Z";
+      yield* TestClock.adjust(1);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(2);
+      yield* sync(
+        2,
+        {
+          _tag: "controls",
+          controls: {
+            ...controls.controls,
+            routine: { ...controls.controls.routine, enabled: true, changedAt: 2 },
+          },
+        },
+        { _tag: "controls" },
+      );
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(3);
+      yield* runState(3, { _tag: "pending", reason: "no-eligible-environment" });
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(4);
+      const self = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
+      const claimed = (environmentId: string, leaseExpiresAt: string) => ({
+        _tag: "claimed",
+        environmentId,
+        claimEpoch: 1,
+        leaseExpiresAt,
+      });
+      yield* runState(4, claimed(self, "2099-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      yield* runState(5, claimed("environment-other", "2099-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      yield* runState(6, claimed("environment-other", "1970-01-01T00:00:00.000Z"));
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(6);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: () => Effect.die("Nothing is due, so nothing generates"),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+it.effect(
+  "does not ask the relay for a claim while this environment has no active project link [control:sc-routine-link-gating]",
+  () => {
+    const claims: unknown[] = [];
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return Promise.resolve(Response.json({ _tag: "ineligible", reason: "no-active-link" }));
+      }
+      return Promise.reject(new Error(`Unexpected link gating endpoint ${request.path}`));
+    });
+    return Effect.gen(function* () {
+      const unit = yield* initializeRoutine;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const linkState = (changedAt: number, state: "active" | "unlinked") =>
+        store.applySyncPage({
+          accountId: unit.accountId,
+          bindingId: bindingId("binding-one"),
+          through: {
+            epoch: epoch(1),
+            revision: revision(changedAt),
+            changeId: changeId(`change-${changedAt}`),
+          },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [routineLink(environmentId, state, changedAt)],
+        });
+      const ineligible = { kind: "ineligible", reason: "no-active-link" };
+      yield* linkState(2, "unlinked");
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(claims).toHaveLength(0);
+      yield* linkState(3, "active");
+      expect(yield* Workers.routineOnce).toEqual(ineligible);
+      expect(claims).toHaveLength(1);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: () => Effect.die("An environment with no active link never generates"),
       }),
       Effect.provide(layer),
     );
@@ -731,13 +1097,7 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
           }),
         ),
         Effect.provideService(DistillRunner.DistillRunner, {
-          availableOffers: Effect.succeed([]),
-          offerFor: () =>
-            Effect.succeed({
-              check: { kind: "eligible", bounds: routineProfile.bounds },
-              offer: routineOffer,
-              unavailable: null,
-            }),
+          status: modelReady,
           distill: () =>
             Effect.sync(() => {
               modelCalls += 1;
@@ -750,14 +1110,14 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* TestClock.adjust(DAY_DREAM_BOUNDS.timeoutMs / 3);
       yield* Deferred.await(renewed);
       expect(renewals).toBe(1);
       expect(
         (yield* (yield* RoutineStore.SharedContextRoutineStore).read(accountId("account-one")))
           ?.result,
       ).toBeNull();
-      yield* TestClock.adjust(routineProfile.bounds.timeoutMs / 3);
+      yield* TestClock.adjust(DAY_DREAM_BOUNDS.timeoutMs / 3);
       yield* Deferred.await(cancelled);
       expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-one" });
       expect(modelCalls).toBe(1);
@@ -966,13 +1326,7 @@ it.effect.each(["before-save", "after-save"] as const)(
       };
       const pending = yield* Workers.routineOnce.pipe(
         Effect.provideService(DistillRunner.DistillRunner, {
-          availableOffers: Effect.succeed([]),
-          offerFor: () =>
-            Effect.succeed({
-              check: { kind: "eligible", bounds: routineProfile.bounds },
-              offer: routineOffer,
-              unavailable: null,
-            }),
+          status: modelReady,
           distill: () =>
             Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
         }),
@@ -1166,7 +1520,7 @@ it.effect.each(["sync", "upload"] as const)(
     }).pipe(Effect.provide(workerLayer(() => Promise.reject(new Error("Unexpected HTTP call"))))),
 );
 
-it.effect.each(["initial", "revision-too-large"] as const)(
+it.effect.each(["initial", "revision-too-large", "recovery-hold"] as const)(
   "collects a pinned full snapshot after %s before replacing the account cache [control:sc-horizon-snapshot]",
   (reason) => {
     const requests: Request[] = [];
@@ -1219,9 +1573,13 @@ it.effect.each(["initial", "revision-too-large"] as const)(
 
     return Effect.gen(function* () {
       yield* link;
-      if (reason === "revision-too-large") yield* seedCache;
-      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const store = yield* Store.SharedContextStore;
+      if (reason !== "initial") yield* seedCache;
+      if (reason === "recovery-hold")
+        yield* store.writePartitions([
+          { kind: "held", accountId: accountId("account-one"), reason: "recovery-hold" },
+        ]);
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const snapshot = yield* store.cacheSnapshot({
         accountId: accountId("account-one"),
         sharedProjectId: projectId("project-one"),
@@ -1318,7 +1676,10 @@ it.effect(
           mode: "snapshot-needed",
         },
       ]);
-      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "snapshot-changed" });
+      expect(yield* Workers.syncOnce).toEqual({
+        kind: "relay-failed",
+        failure: "snapshot-changed",
+      });
       const cached = yield* store.cacheSnapshot({
         accountId: accountId("account-one"),
         sharedProjectId: projectId("project-one"),
@@ -1349,7 +1710,7 @@ it.effect(
   },
 );
 
-it.effect.each(["provider-root", "project-link", "active"] as const)(
+it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as const)(
   "reconciles %s imports without blocking other sources [control:sc-import-upload-quarantine]",
   (revoked) => {
     const stagedUnits: string[] = [];
@@ -1512,10 +1873,18 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
         units:
           revoked === "active"
             ? [allowed.unit]
-            : [
-                denied.unit,
-                { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
-              ],
+            : revoked === "capture-paused"
+              ? [
+                  {
+                    ...unit,
+                    manifest: manifest({ ...unit.manifest, sourceUnitId: "0-paused-capture" }),
+                  },
+                  allowed.unit,
+                ]
+              : [
+                  denied.unit,
+                  { ...unit, manifest: manifest({ ...unit.manifest, sourceUnitId: "z-active" }) },
+                ],
         gaps: [],
       });
       const entities: CachedEntity[] = [
@@ -1526,6 +1895,7 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
             ...controls,
             controls: {
               ...controls.controls,
+              capturePaused: revoked === "capture-paused",
               providerRoots: imports.map(({ grant }) => ({
                 rootId: grant.rootId,
                 environmentId,
@@ -1590,7 +1960,8 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
         mode: "current",
         replaceSnapshot: false,
       });
-      if (revoked === "active") {
+      const importsOnly = revoked === "active" || revoked === "capture-paused";
+      if (importsOnly) {
         expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
       } else {
         const rejected = yield* Workers.uploadOnce;
@@ -1606,15 +1977,16 @@ it.effect.each(["provider-root", "project-link", "active"] as const)(
           )?.origin,
         ).toEqual(denied.unit.manifest.origin);
       }
-      expect(stagedUnits).toEqual([
-        revoked === "active" ? allowed.unit.manifest.sourceUnitId : "z-active",
-      ]);
+      expect(stagedUnits).toEqual([importsOnly ? allowed.unit.manifest.sourceUnitId : "z-active"]);
       expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
-        revoked === "active" ? "imported" : "captured",
+        importsOnly ? "imported" : "captured",
       ]);
-      expect(
-        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
-      ).toEqual({ pending: 0, held: [], rejected: revoked === "active" ? 0 : 1 });
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
+        pending: revoked === "capture-paused" ? 1 : 0,
+        held: [],
+        rejected: importsOnly ? 0 : 1,
+        rejectedReasons: importsOnly ? [] : [{ reason: "grant-mismatch", count: 1 }],
+      });
     }).pipe(Effect.provide(layer));
   },
 );
@@ -1683,7 +2055,10 @@ it.effect.each([
           record.body._tag === "memory" ? [record.body.claim] : [],
         ),
       }).toEqual({ mode, claims: ["Preserved old memory."] });
-      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "authority-revoked" });
+      expect(yield* Workers.syncOnce).toEqual({
+        kind: "relay-failed",
+        failure: "authority-revoked",
+      });
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "revoked" },
       ]);
@@ -1740,7 +2115,10 @@ it.effect(
             headChangeId: "change-one",
           }),
         );
-        expect(yield* Fiber.join(running)).toEqual({ kind: "held", reason: "connection-changed" });
+        expect(yield* Fiber.join(running)).toEqual({
+          kind: "relay-failed",
+          failure: "connection-changed",
+        });
         expect(yield* store.readPartitions).toEqual([
           { kind: "held", accountId: "account-one", reason: "account-switched" },
         ]);
@@ -1917,14 +2295,121 @@ it.effect.each([
             origin: source.origin._tag === "capture" ? source.origin.linkGeneration : null,
           })),
       ).toEqual(Array.from({ length: 33 }, () => ({ project: "project-one", origin: 1 })));
-      expect(
-        yield* store.uploadSummary({ accountId: unit.accountId, sharedProjectId: null }),
-      ).toEqual({
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
         pending: 0,
         held: [],
-        rejected: 33,
+        rejected: 0,
+        rejectedReasons: [],
       });
       expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 32 })).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([
+  {
+    rejected: "capacity",
+    summary: {
+      pending: 0,
+      held: [{ reason: "capacity", count: 2 }],
+      rejected: 0,
+      rejectedReasons: [],
+    },
+  },
+  {
+    rejected: "integrity",
+    summary: {
+      pending: 1,
+      held: [],
+      rejected: 1,
+      rejectedReasons: [{ reason: "integrity-mismatch", count: 1 }],
+    },
+  },
+] as const)(
+  "settles a $rejected chunk rejection on its uploads and keeps the account in sync",
+  ({ rejected, summary }) => {
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/chunks"))
+        return Promise.resolve(
+          Response.json(
+            {
+              _tag: "SharedContextUploadRejectedError",
+              code: "upload_rejected",
+              reason: rejected,
+              traceId: "trace",
+            },
+            { status: 409 },
+          ),
+        );
+      if (!request.path.endsWith("/binding"))
+        return Promise.reject(new Error(`Unexpected fixture endpoint ${request.path}`));
+      return Promise.resolve(
+        Response.json({
+          accountId: "account-one",
+          environmentId: request.environmentId,
+          bindingId: "binding-one",
+          enabled: true,
+          epoch: 1,
+          head: 2,
+          headChangeId: "change-two",
+        }),
+      );
+    });
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const unit = yield* captured;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+        entities: [
+          {
+            key: entityKey({
+              _tag: "link",
+              environmentId,
+              localProjectId: localProjectId("local-project"),
+            }),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: "local-project",
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 2,
+              },
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      const second = {
+        ...unit,
+        manifest: manifest({
+          ...unit.manifest,
+          sourceUnitId: "source-two",
+          range: { first: 1, last: 1 },
+        }),
+      };
+      yield* store.commitCapture({ throughSequence: 2, units: [unit, second], gaps: [] });
+      expect(yield* Workers.uploadOnce).toEqual({
+        kind: "held",
+        reason: rejected === "capacity" ? "capacity" : "integrity-mismatch",
+      });
+      expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual(summary);
+      expect(
+        (yield* store.readPartitions).map(
+          (partition) => partition.kind === "active" && partition.mode,
+        ),
+      ).toEqual(["current"]);
     }).pipe(Effect.provide(layer));
   },
 );

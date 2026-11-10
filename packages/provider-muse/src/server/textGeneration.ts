@@ -24,6 +24,8 @@ import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalo
 import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGeneration";
 import {
   investigationUnsupported,
+  SharedContextProposalsOutput,
+  toSharedContextProposals,
   TranscriptionPostProcessingOutput,
 } from "@cocode/provider-core/server/textGenerationOperations";
 import {
@@ -217,6 +219,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     prompt: string;
     outputSchema: S;
     modelSelection: ModelSelection;
+    onExcessProperty?: "error";
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
     const { operation } = input;
     if (!settings.enabled) {
@@ -290,7 +293,9 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         }),
       ),
     );
-    const decodeOutput = Schema.decodeEffect(input.outputSchema);
+    const decodeOutput = Schema.decodeEffect(input.outputSchema, {
+      onExcessProperty: input.onExcessProperty,
+    });
     return yield* decodeJson(extractJsonObject(response)).pipe(
       Effect.flatMap(decodeOutput),
       Effect.mapError(
@@ -359,6 +364,17 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
+    Effect.fn("MuseTextGeneration.generateSharedContextProposals")(function* (input) {
+      const reply = yield* runMuseJson({
+        operation: "generateSharedContextProposals",
+        prompt: input.prompt,
+        outputSchema: SharedContextProposalsOutput,
+        modelSelection: input.modelSelection,
+        onExcessProperty: "error",
+      });
+      return toSharedContextProposals(reply);
+    });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
@@ -368,5 +384,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateSharedContextProposals,
   } satisfies ProviderTextGeneration;
 });

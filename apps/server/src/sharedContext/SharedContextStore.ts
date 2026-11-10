@@ -30,8 +30,11 @@ import {
   SharedProjectId,
   SourceUnitManifest,
   ProjectLink,
+  PublicationHold,
+  PublicationRejection,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
+import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
 import type { CachedSource, CacheSnapshot } from "./brief.ts";
 import { maskCredentials, planChunks, type MaskedText } from "@cocode/shared/sharedContext/capture";
 import {
@@ -83,8 +86,11 @@ export const DeliveryRecord = Schema.Struct({
 export type DeliveryRecord = typeof DeliveryRecord.Type;
 export const UploadSummary = Schema.Struct({
   pending: NonNegativeInt,
-  held: Schema.Array(Schema.Struct({ reason: Schema.String, count: NonNegativeInt })),
+  held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
   rejected: NonNegativeInt,
+  rejectedReasons: Schema.Array(
+    Schema.Struct({ reason: PublicationRejection, count: NonNegativeInt }),
+  ),
 });
 export type UploadSummary = typeof UploadSummary.Type;
 export const RetainedHistory = Schema.Struct({
@@ -108,6 +114,10 @@ export class SharedContextStore extends Context.Service<
     readonly writePartitions: (
       states: ReadonlyArray<PartitionState>,
     ) => Effect.Effect<void, SharedContextStoreError>;
+    readonly releaseRecoveryHold: (input: {
+      readonly accountId: AccountId;
+      readonly bindingId: BindingId;
+    }) => Effect.Effect<void, SharedContextStoreError>;
     readonly captureCursor: Effect.Effect<number, SharedContextStoreError>;
     readonly commitCapture: (input: {
       readonly throughSequence: number | null;
@@ -122,6 +132,7 @@ export class SharedContextStore extends Context.Service<
     readonly pendingUploads: (input: {
       readonly accountId: AccountId;
       readonly limit: number;
+      readonly origins?: "all" | "imports";
     }) => Effect.Effect<ReadonlyArray<PendingUpload>, SharedContextStoreError>;
     readonly settleUploads: (input: {
       readonly accountId: AccountId;
@@ -129,7 +140,6 @@ export class SharedContextStore extends Context.Service<
     }) => Effect.Effect<void, SharedContextStoreError>;
     readonly uploadSummary: (input: {
       readonly accountId: AccountId;
-      readonly sharedProjectId: SharedProjectId | null;
     }) => Effect.Effect<UploadSummary, SharedContextStoreError>;
     readonly retainedHistory: (input: {
       readonly accountId: AccountId;
@@ -180,13 +190,7 @@ export const Partition = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("held"),
     accountId: AccountId,
-    reason: Schema.Literals([
-      "unlinked",
-      "account-switched",
-      "revoked",
-      "relink-required",
-      "recovery-hold",
-    ]),
+    reason: PartitionHoldReason,
   }),
 ]);
 const decodePartitions = Schema.decodeUnknownEffect(Schema.Array(Partition));
@@ -232,7 +236,11 @@ const decodeStoredUpload = Schema.decodeUnknownEffect(
   ),
 );
 const decodeUploadRequest = Schema.decodeUnknownEffect(
-  Schema.Struct({ accountId: AccountId, limit: PositiveInt }),
+  Schema.Struct({
+    accountId: AccountId,
+    limit: PositiveInt,
+    origins: Schema.optionalKey(Schema.Literals(["all", "imports"])),
+  }),
 );
 const CachedValue = Schema.Struct({
   key: Schema.String,
@@ -373,6 +381,14 @@ const decodeAccount = Schema.decodeUnknownEffect(AccountId);
 const encodeParsedImport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeDeliveryIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(DeliveryId)));
 
+const USER_ACTION_REJECTIONS: ReadonlySet<PublicationRejection> = new Set([
+  "link-inactive",
+  "link-generation-stale",
+  "capture-disabled-after-capture",
+  "deleted-source",
+  "suppressed-evidence",
+]);
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const digests = yield* Digest.Digest;
@@ -426,6 +442,33 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(
       (cause) => new SharedContextStoreError({ operation: "writePartitions", cause }),
+    ),
+  );
+  const releaseRecoveryHold: SharedContextStore["Service"]["releaseRecoveryHold"] = Effect.fn(
+    "SharedContextStore.releaseRecoveryHold",
+  )(
+    function* (input) {
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const partition = (yield* readPartitions).find(
+            (state) => state.accountId === input.accountId,
+          );
+          if (partition?.kind !== "held" || partition.reason !== "recovery-hold") return;
+          const stateJson = yield* encodePartition({
+            kind: "active",
+            accountId: input.accountId,
+            bindingId: input.bindingId,
+            epoch: null,
+            cursor: null,
+            lastChangeId: null,
+            mode: "snapshot-needed",
+          });
+          yield* sql`UPDATE shared_context_partitions SET state_json = ${stateJson} WHERE account_id = ${input.accountId}`;
+        }),
+      );
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "releaseRecoveryHold", cause }),
     ),
   );
   const captureCursor = Effect.gen(function* () {
@@ -541,6 +584,7 @@ const make = Effect.gen(function* () {
           const rows = yield* decodeUploadRows(
             yield* sql`SELECT item_id, manifest_json, masked_text FROM shared_context_outbox
           WHERE account_id = ${parsed.accountId} AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')
+          AND (${parsed.origins ?? "all"} = 'all' OR json_extract(manifest_json, '$.origin._tag') = 'import')
           ORDER BY item_id LIMIT ${parsed.limit}`,
           );
           return rows.map((row) => ({
@@ -926,31 +970,30 @@ const make = Effect.gen(function* () {
     "SharedContextStore.uploadSummary",
   )(
     function* (input) {
-      const parsed = yield* decodeSnapshotRequest(input);
+      const parsed = yield* decodeHistoryRequest(input);
       const rows = yield* decodeSummaryRows(
         yield* sql`SELECT manifest_json, outcome_json FROM shared_context_outbox WHERE account_id = ${parsed.accountId}`,
       );
       let pending = 0;
-      let rejected = 0;
-      const held = new Map<string, number>();
+      const rejected = new Map<PublicationRejection, number>();
+      const held = new Map<PublicationHold, number>();
       for (const row of rows) {
-        if (
-          parsed.sharedProjectId !== null &&
-          row.manifest_json.sharedProjectId !== parsed.sharedProjectId
-        )
-          continue;
         const outcome = row.outcome_json;
         if (outcome === null) pending += 1;
-        else if (outcome._tag === "rejected") rejected += 1;
+        else if (outcome._tag === "rejected" && !USER_ACTION_REJECTIONS.has(outcome.reason))
+          rejected.set(outcome.reason, (rejected.get(outcome.reason) ?? 0) + 1);
         else if (outcome._tag === "held")
           held.set(outcome.reason, (held.get(outcome.reason) ?? 0) + 1);
       }
+      const counts = <Reason extends string>(map: ReadonlyMap<Reason, number>) =>
+        [...map]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([reason, count]) => ({ reason, count }));
       return {
         pending,
-        rejected,
-        held: [...held]
-          .sort(([left], [right]) => left.localeCompare(right))
-          .map(([reason, count]) => ({ reason, count })),
+        rejected: [...rejected.values()].reduce((sum, count) => sum + count, 0),
+        rejectedReasons: counts(rejected),
+        held: counts(held),
       };
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "uploadSummary", cause })),
@@ -1245,6 +1288,7 @@ const make = Effect.gen(function* () {
   return SharedContextStore.of({
     readPartitions,
     writePartitions,
+    releaseRecoveryHold,
     captureCursor,
     commitCapture,
     pendingUploads,

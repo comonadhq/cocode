@@ -42,7 +42,7 @@ import {
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import * as Legacy from "../persistence/schema.ts";
 import * as Capture from "@cocode/shared/sharedContext/capture";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
@@ -53,7 +53,6 @@ import * as Result from "effect/Result";
 import * as Hex from "effect/encoding/Hex";
 import * as RelayDb from "../db.ts";
 import * as Tables from "./schema.ts";
-import * as DistillQualifications from "./DistillQualifications.ts";
 
 const decodeAuthorityEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
@@ -112,6 +111,7 @@ const PersistedRun = Schema.Struct({
   claimPlanRefs: Schema.Array(Tables.ClaimPlanRef),
   leaseExpiresAt: Schema.NullOr(IsoDateTime),
   changedAt: Sc.AccountRevision,
+  requestedAt: Schema.NullOr(IsoDateTime),
 });
 const decodePersistedRun = Schema.decodeUnknownEffect(PersistedRun);
 const decodeUnknownScEnvironmentBindingViewArray = Schema.decodeUnknownEffect(
@@ -123,6 +123,7 @@ const encodeScControlEnvelope = Schema.encodeEffect(Sc.ControlEnvelope);
 const encodeScControlReceipt = Schema.encodeEffect(Sc.ControlReceipt);
 const encodeScDeletionScope = Schema.encodeEffect(Sc.DeletionScope);
 const encodeScImportGrant = Schema.encodeEffect(Sc.ImportGrant);
+const encodeScModelCandidates = Schema.encodeEffect(Schema.Array(Sc.ModelCandidate));
 const encodeScPublicationEnvelope = Schema.encodeEffect(Sc.PublicationEnvelope);
 const encodeScPublicationReceipt = Schema.encodeEffect(Sc.PublicationReceipt);
 const encodeScRecordAuthor = Schema.encodeEffect(Sc.RecordAuthor);
@@ -258,6 +259,30 @@ type WithAccountWrite = <A, E, R>(
   body: (write: AccountWrite) => Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | AccountLedgerError, R>;
 
+const OVERVIEW_RUN_LIMIT = 20;
+
+const newestRunFirst = (left: typeof PersistedRun.Type, right: typeof PersistedRun.Type) => {
+  if (left.requestedAt === right.requestedAt) return right.changedAt - left.changedAt;
+  if (left.requestedAt === null) return 1;
+  if (right.requestedAt === null) return -1;
+  return left.requestedAt > right.requestedAt ? -1 : 1;
+};
+
+const withCurrentPendingReason = (
+  run: Sc.DayDreamRun,
+  controls: Sc.AccountControlState | null,
+): Sc.DayDreamRun =>
+  run.state._tag === "pending"
+    ? {
+        ...run,
+        state: {
+          _tag: "pending",
+          reason:
+            controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled",
+        },
+      }
+    : run;
+
 const sourceCopyClosure = (
   manifests: ReadonlyArray<Sc.SourceUnitManifest>,
   seeds: ReadonlySet<Sc.SourceUnitId>,
@@ -283,7 +308,6 @@ const make = Effect.gen(function* () {
   const transactions = yield* RelayDb.RelayTransactions;
   const digests = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const qualifications = yield* DistillQualifications.DistillQualifications;
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -303,6 +327,16 @@ const make = Effect.gen(function* () {
   const clockRows = Schema.decodeUnknownEffect(
     Schema.Tuple([Schema.Struct({ now: Schema.String })]),
   );
+  const readClock = (operation: string) =>
+    db.$client
+      .unsafe(
+        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
+      )
+      .pipe(
+        Effect.flatMap(clockRows),
+        Effect.map(([row]) => row.now),
+        Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
+      );
 
   const withAccountWrite: WithAccountWrite = (input, body) =>
     transactions
@@ -364,27 +398,14 @@ const make = Effect.gen(function* () {
                 new SharedContextLedgerPersistenceError({ operation: "next-revision", cause }),
             ),
           );
-          const lockedClock = yield* db.$client
-            .unsafe(
-              `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
-            )
-            .pipe(
-              Effect.flatMap(clockRows),
-              Effect.mapError(
-                (cause) =>
-                  new SharedContextLedgerPersistenceError({
-                    operation: "read-locked-clock",
-                    cause,
-                  }),
-              ),
-            );
+          const lockedNow = yield* readClock("read-locked-clock");
           const changed = new Map<string, EntityRef>();
           let skipCommit = false;
           const result = yield* body({
             accountId: input.accountId,
             epoch: head.epoch,
             revision,
-            relayNowIso: lockedClock[0].now,
+            relayNowIso: lockedNow,
             changed: (ref) =>
               Effect.sync(() => {
                 changed.set(stableStringify(ref), ref);
@@ -423,7 +444,7 @@ const make = Effect.gen(function* () {
             );
           yield* db
             .update(Tables.relayScAccountHeads)
-            .set({ revision, headChangeId: changeId, updatedAt: lockedClock[0].now })
+            .set({ revision, headChangeId: changeId, updatedAt: lockedNow })
             .where(eq(Tables.relayScAccountHeads.accountId, input.accountId))
             .pipe(
               Effect.mapError(
@@ -1227,6 +1248,38 @@ const make = Effect.gen(function* () {
     const digest = yield* digestValue({ accountId, revision: head?.revision, ...view });
     return { ...view, digest };
   });
+  const supersedeContesting = Effect.fn("relay.shared_context.supersede_contesting")(function* (
+    write: AccountWrite,
+    recordId: Sc.RecordId,
+  ) {
+    const contesting = yield* db
+      .update(Tables.relayScRecords)
+      .set({ state: "superseded", changedAt: write.revision })
+      .where(
+        and(
+          eq(Tables.relayScRecords.accountId, write.accountId),
+          eq(Tables.relayScRecords.kind, "review-item"),
+          eq(Tables.relayScRecords.state, "active"),
+          sql`${Tables.relayScRecords.body}->'contests'->>'recordId' = ${recordId}`,
+        ),
+      )
+      .returning({ recordId: Tables.relayScRecords.recordId })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "supersede-contesting", cause }),
+        ),
+      );
+    for (const item of contesting) {
+      const contestingId = yield* decodeScRecordId(item.recordId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "parse-contesting", cause }),
+        ),
+      );
+      yield* write.changed({ _tag: "record", recordId: contestingId });
+    }
+  });
   const applyDeletion = Effect.fn("relay.shared_context.apply_deletion")(function* (
     write: AccountWrite,
     scope: Sc.DeletionScope,
@@ -1394,6 +1447,7 @@ const make = Effect.gen(function* () {
               new SharedContextLedgerPersistenceError({ operation: "purge-record-body", cause }),
           ),
         );
+      yield* supersedeContesting(write, record.recordId);
       yield* db
         .delete(Tables.relayScRecordEvidence)
         .where(
@@ -1592,8 +1646,10 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "read-run-inputs", cause }),
         ),
       );
+    const { requestedAt, ...stored } = row;
     return yield* decodeScDayDreamRun({
-      ...row,
+      ...stored,
+      ...(requestedAt === null ? {} : { requestedAt }),
       inputCount: inputs.length,
       inputOutcomes: inputs.flatMap((input) =>
         input.outcome === null
@@ -1675,15 +1731,6 @@ const make = Effect.gen(function* () {
         ),
       );
   });
-  const profileCheck = (profile: Sc.DistillProfile, offer?: Sc.DistillOffer) =>
-    Routine.checkProfile(profile, {
-      driver: offer?.driver ?? profile.driver,
-      availableModels: new Set(offer === undefined ? [profile.model] : [offer.model]),
-      enforced: new Set(offer?.enforced ?? Routine.REQUIRED_DISTILL_RESTRICTIONS),
-      ...(offer?.bounds ?? profile.bounds),
-      trustedQualifications: qualifications.entries,
-      executionContext: qualifications.executionContext,
-    });
   const sourceFacts = Effect.fn("relay.shared_context.source_facts")(function* (
     accountId: AccountId,
   ) {
@@ -1768,13 +1815,7 @@ const make = Effect.gen(function* () {
   ) {
     const controls = yield* currentControls(write.accountId);
     const reason: Sc.RunPendingReason =
-      controls?.routine.enabled !== true
-        ? "routine-disabled"
-        : controls.routine.profile === null
-          ? "no-profile"
-          : profileCheck(controls.routine.profile).kind === "ineligible"
-            ? "unqualified-profile"
-            : "no-eligible-environment";
+      controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled";
     const runId = yield* random.uuidV4().pipe(
       Effect.flatMap(decodeScDayDreamRunId),
       Effect.mapError(
@@ -1790,6 +1831,7 @@ const make = Effect.gen(function* () {
         dueKey,
         state: { _tag: "pending", reason },
         changedAt: write.revision,
+        requestedAt: write.relayNowIso,
       })
       .returning()
       .pipe(
@@ -1821,7 +1863,9 @@ const make = Effect.gen(function* () {
     write: AccountWrite,
     purpose: Sc.RunPurpose,
     dueKey: string,
+    requester: "run-now" | "schedule",
   ) {
+    const joined = requester === "run-now" ? 1 : 0;
     const inputs = yield* pendingInputs(write.accountId);
     const active: Routine.ActiveRunView[] = [];
     for (const row of yield* runsFor(write.accountId)) {
@@ -1848,7 +1892,7 @@ const make = Effect.gen(function* () {
       });
     yield* db
       .update(Tables.relayScRuns)
-      .set({ joinedRequests: row.joinedRequests + 1, changedAt: write.revision })
+      .set({ joinedRequests: row.joinedRequests + joined, changedAt: write.revision })
       .where(
         and(
           eq(Tables.relayScRuns.accountId, write.accountId),
@@ -1881,7 +1925,7 @@ const make = Effect.gen(function* () {
           ),
         );
     } else if (followUp.length > 0) yield* createPendingRun(write, purpose, dueKey, followUp);
-    return yield* runView(write.accountId, { ...row, joinedRequests: row.joinedRequests + 1 });
+    return yield* runView(write.accountId, { ...row, joinedRequests: row.joinedRequests + joined });
   });
   const hydrateOne = Effect.fn("relay.shared_context.hydrate_one")(function* (
     accountId: AccountId,
@@ -2159,7 +2203,13 @@ const make = Effect.gen(function* () {
           );
         return rows[0] === undefined
           ? missing()
-          : { _tag: "run", run: yield* runView(accountId, rows[0]) };
+          : {
+              _tag: "run",
+              run: withCurrentPendingReason(
+                yield* runView(accountId, rows[0]),
+                yield* currentControls(accountId),
+              ),
+            };
       }
       default: {
         const unhandled: never = ref;
@@ -2566,6 +2616,7 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* write.changed({ _tag: "record", recordId });
+    yield* supersedeContesting(write, recordId);
   });
   const forgetPreview = Effect.fn("relay.shared_context.forget_preview")(function* (
     accountId: AccountId,
@@ -2704,14 +2755,15 @@ const make = Effect.gen(function* () {
     );
     if (fence.kind === "fenced")
       return rejected(fence.reason === "routine-disabled" ? "routine-disabled" : "stale-claim");
+    const candidates = yield* encodeScModelCandidates(batch.candidates).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "encode-run-candidates", cause }),
+      ),
+    );
     if (
-      controls.routine.profile === null ||
-      profileCheck(controls.routine.profile).kind !== "eligible"
-    )
-      return rejected("routine-disabled");
-    if (
-      new TextEncoder().encode(stableStringify(batch)).byteLength >
-      controls.routine.profile.bounds.maxOutputBytes
+      new TextEncoder().encode(stableStringify(candidates)).byteLength >
+      Routine.DAY_DREAM_BOUNDS.maxOutputBytes
     )
       return rejected("integrity-mismatch");
     const inputs = yield* runInputsFor(write.accountId, run.runId);
@@ -3314,25 +3366,37 @@ const make = Effect.gen(function* () {
       }
       case "set-routine": {
         if (existing === null) return { _tag: "rejected", reason: "not-enabled" };
-        if (
-          command.enabled &&
-          command.profile !== null &&
-          profileCheck(command.profile).kind === "ineligible"
-        )
-          return { _tag: "rejected", reason: "unqualified-profile" };
         yield* saveControls(write, {
           ...existing,
           routine: {
             enabled: command.enabled,
             schedule: command.schedule,
-            profile: command.profile,
+            profile: null,
             changedAt: write.revision,
           },
         });
-        if (
-          !command.enabled ||
-          stableStringify(command.profile) !== stableStringify(existing.routine.profile)
-        ) {
+        if (command.enabled && !existing.routine.enabled) {
+          for (const row of yield* runsFor(write.accountId)) {
+            if (row.state._tag !== "pending") continue;
+            yield* db
+              .update(Tables.relayScRuns)
+              .set({ changedAt: write.revision })
+              .where(
+                and(
+                  eq(Tables.relayScRuns.accountId, write.accountId),
+                  eq(Tables.relayScRuns.runId, row.runId),
+                ),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "enable-run", cause }),
+                ),
+              );
+            yield* write.changed({ _tag: "run", runId: row.runId });
+          }
+        }
+        if (!command.enabled) {
           for (const row of yield* runsFor(write.accountId)) {
             if (row.state._tag !== "pending" && row.state._tag !== "claimed") continue;
             const run = yield* runView(write.accountId, row);
@@ -3343,7 +3407,7 @@ const make = Effect.gen(function* () {
               .update(Tables.relayScRunInputs)
               .set({
                 outcome: "cancelled",
-                outcomeReason: command.enabled ? "stale-revision" : "disabled",
+                outcomeReason: "disabled",
               })
               .where(
                 and(
@@ -3388,12 +3452,24 @@ const make = Effect.gen(function* () {
         return { _tag: "applied", refs: [{ _tag: "controls" }] };
       }
       case "request-run-now": {
-        const run = yield* requestRun(write, command.purpose, `manual:${write.revision}`);
+        const run = withCurrentPendingReason(
+          yield* requestRun(write, command.purpose, `manual:${write.revision}`, "run-now"),
+          existing,
+        );
         return { _tag: "run-joined", runId: run.runId, state: run.state };
       }
       case "forget-memory": {
         const preview = yield* forgetPreview(write.accountId, command.record);
-        if (preview === null) return { _tag: "rejected", reason: "stale-revision" };
+        if (
+          preview === null ||
+          (yield* suppressionsFor(write.accountId)).some(
+            (item) =>
+              item.state === "active" &&
+              item.record.recordId === command.record.recordId &&
+              item.record.revision === command.record.revision,
+          )
+        )
+          return { _tag: "rejected", reason: "stale-revision" };
         if (preview.digest !== command.previewDigest)
           return { _tag: "rejected", reason: "stale-preview" };
         const target = (yield* allRecords(write.accountId)).find(
@@ -3443,16 +3519,6 @@ const make = Effect.gen(function* () {
           suppression.changedAt !== command.expectedChangedAt
         )
           return { _tag: "rejected", reason: "stale-revision" };
-        const sources = yield* allSources(write.accountId);
-        if (
-          suppression.units.length > 0 &&
-          !suppression.units.some((ref) =>
-            sources.some(
-              (source) => source.sourceUnitId === ref.sourceUnitId && source.state === "published",
-            ),
-          )
-        )
-          return { _tag: "rejected", reason: "not-found" };
         yield* db
           .update(Tables.relayScSuppressions)
           .set({ state: "reversed", changedAt: write.revision })
@@ -3518,7 +3584,13 @@ const make = Effect.gen(function* () {
         });
         if (ref === null) return { _tag: "rejected", reason: "capacity" };
         if (accepted !== undefined) yield* supersede(write, accepted.record.recordId);
-        yield* supersede(write, target.record.recordId);
+        for (const item of records)
+          if (
+            item.state === "active" &&
+            item.record.body._tag === "plan-proposal" &&
+            item.record.body.sharedProjectId === command.sharedProjectId
+          )
+            yield* supersede(write, item.record.recordId);
         return { _tag: "applied", refs: [{ _tag: "record", recordId: ref.recordId }] };
       }
       case "resolve-review": {
@@ -3541,7 +3613,11 @@ const make = Effect.gen(function* () {
                   item.record.recordId === body.contests?.recordId &&
                   item.record.revision === body.contests.revision,
               );
-        if (body.contests !== null && contested === undefined)
+        if (
+          command.resolution === "accept-candidate" &&
+          body.contests !== null &&
+          contested === undefined
+        )
           return { _tag: "rejected", reason: "stale-revision" };
         const refs: Sc.EntityRef[] = [{ _tag: "record", recordId: target.record.recordId }];
         if (command.resolution === "accept-candidate") {
@@ -3583,19 +3659,20 @@ const make = Effect.gen(function* () {
             item.generation === command.expectedGeneration,
         );
         if (link === undefined) return { _tag: "rejected", reason: "link-conflict" };
-        if (
-          command.workScopeId !== null &&
-          !(yield* workScopesFor(actor.accountId, link.sharedProjectId)).some(
-            (scope) => scope.workScopeId === command.workScopeId,
-          )
-        )
-          return { _tag: "rejected", reason: "not-found" };
+        const chosen =
+          command.workScopeId === null
+            ? null
+            : (yield* workScopesFor(actor.accountId, link.sharedProjectId)).find(
+                (scope) => scope.workScopeId === command.workScopeId,
+              );
+        if (chosen === undefined) return { _tag: "rejected", reason: "not-found" };
         const selection = yield* decodeScWorkScopeSelection({
           environmentId: command.environmentId,
           localProjectId: command.localProjectId,
           sharedProjectId: link.sharedProjectId,
           linkGeneration: link.generation,
           workScopeId: command.workScopeId,
+          ...(chosen === null ? {} : { label: chosen.label }),
           changedAt: write.revision,
         }).pipe(
           Effect.mapError(
@@ -3872,34 +3949,35 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-        yield* db
-          .update(Tables.relayScControlRequests)
-          .set({
-            state: command.decision === "accept" ? "accepted" : "rejected",
-            changedAt: write.revision,
-          })
-          .where(
-            and(
-              eq(Tables.relayScControlRequests.accountId, actor.accountId),
-              eq(Tables.relayScControlRequests.requestId, command.requestId),
-            ),
-          )
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SharedContextLedgerPersistenceError({
-                  operation: "resolve-control-request",
-                  cause,
-                }),
-            ),
-          );
+        const resolveRequest = (state: "pending" | "accepted" | "rejected") =>
+          db
+            .update(Tables.relayScControlRequests)
+            .set({ state, changedAt: write.revision })
+            .where(
+              and(
+                eq(Tables.relayScControlRequests.accountId, actor.accountId),
+                eq(Tables.relayScControlRequests.requestId, command.requestId),
+              ),
+            )
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "resolve-control-request",
+                    cause,
+                  }),
+              ),
+            );
+        yield* resolveRequest(command.decision === "accept" ? "accepted" : "rejected");
         yield* write.changed({ _tag: "control-request", requestId: command.requestId });
-        if (command.decision === "accept")
-          return yield* applyControl(actor, request.command, write);
-        return {
-          _tag: "applied",
-          refs: [{ _tag: "control-request", requestId: command.requestId }],
-        };
+        if (command.decision === "reject")
+          return {
+            _tag: "applied",
+            refs: [{ _tag: "control-request", requestId: command.requestId }],
+          };
+        const outcome = yield* applyControl(actor, request.command, write);
+        if (outcome._tag === "rejected") yield* resolveRequest("pending");
+        return outcome;
       }
       case "delete-scope":
         return yield* applyDeletion(write, command.scope, command.previewDigest);
@@ -4284,7 +4362,8 @@ const make = Effect.gen(function* () {
         };
       }
       if (query._tag === "run") {
-        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
+        const controls = yield* currentControls(actor.accountId);
+        if (controls === null) return { _tag: "not-enabled" };
         const rows = yield* db
           .select()
           .from(Tables.relayScRuns)
@@ -4303,7 +4382,10 @@ const make = Effect.gen(function* () {
           );
         return rows[0] === undefined
           ? { _tag: "not-found" }
-          : { _tag: "run", run: yield* runView(actor.accountId, rows[0]) };
+          : {
+              _tag: "run",
+              run: withCurrentPendingReason(yield* runView(actor.accountId, rows[0]), controls),
+            };
       }
       if (query._tag === "import-grants") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
@@ -4478,21 +4560,17 @@ const make = Effect.gen(function* () {
           operation: "read-usage",
           cause: "usage missing",
         });
-      const storedProjects = yield* db
+      const projectRows = yield* db
         .select()
         .from(Tables.relayScSharedProjects)
-        .where(
-          and(
-            eq(Tables.relayScSharedProjects.accountId, actor.accountId),
-            isNull(Tables.relayScSharedProjects.deletedAt),
-          ),
-        )
+        .where(eq(Tables.relayScSharedProjects.accountId, actor.accountId))
         .pipe(
           Effect.mapError(
             (cause) =>
               new SharedContextLedgerPersistenceError({ operation: "read-projects", cause }),
           ),
         );
+      const storedProjects = projectRows.filter((row) => row.deletedAt === null);
       const sharedProjects = yield* decodeScSharedProjectArray(storedProjects).pipe(
         Effect.mapError(
           (cause) =>
@@ -4542,9 +4620,30 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "parse-deletions", cause }),
         ),
       );
-      const runs = yield* Effect.forEach(yield* runsFor(actor.accountId), (row) =>
-        runView(actor.accountId, row),
+      const runRows = yield* runsFor(actor.accountId);
+      const runs = yield* Effect.forEach(
+        runRows.toSorted(newestRunFirst).slice(0, OVERVIEW_RUN_LIMIT),
+        (row) =>
+          runView(actor.accountId, row).pipe(
+            Effect.map((run) => withCurrentPendingReason(run, controls)),
+          ),
       );
+      const readAt = yield* readClock("read-overview-clock");
+      const due = controls.routine.enabled
+        ? Routine.nightlyDue(controls.routine.schedule, {
+            nowEpochMs: Date.parse(readAt),
+            lastDueKey: storedControls.lastNightlyDueKey,
+          })
+        : null;
+      const dueNow =
+        due?.kind === "due" && !runRows.some((row) => row.dueKey === due.dueKey)
+          ? {
+              dueNow: {
+                dueKey: due.dueKey,
+                dueAt: DateTime.formatIso(DateTime.makeUnsafe(due.dueAtEpochMs)),
+              },
+            }
+          : {};
       const environmentRows = yield* db
         .select()
         .from(Legacy.relayEnvironmentLinks)
@@ -4597,6 +4696,9 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const activeRecords = (yield* allRecords(actor.accountId)).filter(
+        (item) => item.state === "active",
+      );
       const overview = yield* decodeScAccountOverview({
         accountId: actor.accountId,
         revision: head.revision,
@@ -4605,12 +4707,22 @@ const make = Effect.gen(function* () {
         links,
         environments,
         runs,
-        deletions,
+        olderRunCount: Math.max(0, runRows.length - OVERVIEW_RUN_LIMIT),
+        ...dueNow,
+        readAt,
+        deletions: deletions.map((deletion) => {
+          const scope = deletion.scope;
+          const name =
+            scope._tag === "shared-project"
+              ? projectRows.find((row) => row.sharedProjectId === scope.sharedProjectId)?.name
+              : undefined;
+          return name === undefined ? deletion : { ...deletion, label: name };
+        }),
         suppressions,
         pendingRequests,
-        reviewItems: (yield* allRecords(actor.accountId)).filter(
-          (item) => item.state === "active" && item.record.body._tag === "review-item",
-        ).length,
+        reviewItems: activeRecords.filter((item) => item.record.body._tag === "review-item").length,
+        planProposals: activeRecords.filter((item) => item.record.body._tag === "plan-proposal")
+          .length,
         usage: {
           storedBytes: measured.storedBytes + measured.stagedBytes,
           limitBytes: measured.limitBytes,
@@ -5265,21 +5377,9 @@ const make = Effect.gen(function* () {
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* (): Effect.fn.Return<Sc.ClaimResult, LedgerError> {
           const live = yield* liveEnvironment(env);
-          const profile = live.controls.routine.profile;
           if (!live.controls.routine.enabled) {
             write.skipCommit();
             return { _tag: "ineligible", reason: "routine-disabled" };
-          }
-          if (
-            profile === null ||
-            profileCheck(profile, request.offer).kind !== "eligible" ||
-            request.offer.driver !== profile.driver ||
-            request.offer.model !== profile.model ||
-            stableStringify(request.offer.bounds) !== stableStringify(profile.bounds) ||
-            stableStringify(request.offer.qualification) !== stableStringify(profile.qualification)
-          ) {
-            write.skipCommit();
-            return { _tag: "ineligible", reason: "profile-mismatch" };
           }
           const projects = new Set(
             (yield* projectLinks(env.accountId))
@@ -5344,13 +5444,25 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
+          const lastDueKey = scheduleRows[0]?.lastDueKey ?? null;
           const due = Routine.nightlyDue(live.controls.routine.schedule, {
             nowEpochMs: now,
-            lastDueKey: scheduleRows[0]?.lastDueKey ?? null,
+            lastDueKey,
           });
+          const next = Routine.nightlyDue(live.controls.routine.schedule, {
+            nowEpochMs: now,
+            lastDueKey: due.kind === "due" ? due.dueKey : lastDueKey,
+          });
+          const nothingDue: Sc.ClaimResult =
+            next.kind === "not-due"
+              ? {
+                  _tag: "nothing-due",
+                  nextDueAt: DateTime.formatIso(DateTime.makeUnsafe(next.nextDueAtEpochMs)),
+                }
+              : { _tag: "nothing-due" };
           let scheduled = false;
           if (due.kind === "due" && !runs.some((run) => run.dueKey === due.dueKey)) {
-            yield* requestRun(write, request.purpose, due.dueKey);
+            yield* requestRun(write, request.purpose, due.dueKey, "schedule");
             yield* db
               .update(Tables.relayScAccountControls)
               .set({ lastNightlyDueKey: due.dueKey, changedAt: write.revision })
@@ -5375,7 +5487,7 @@ const make = Effect.gen(function* () {
           );
           if (row === undefined) {
             if (!scheduled) write.skipCommit();
-            return { _tag: "nothing-due" };
+            return nothingDue;
           }
           const run = yield* runView(env.accountId, row);
           const facts = yield* sourceFacts(env.accountId);
@@ -5552,8 +5664,8 @@ const make = Effect.gen(function* () {
                 ? 0
                 : new TextEncoder().encode(stableStringify(plan)).byteLength;
             if (
-              size + contextBytes > profile.bounds.maxInputBytes ||
-              group.length > profile.bounds.maxInputsPerRun
+              size + contextBytes > Routine.DAY_DREAM_BOUNDS.maxInputBytes ||
+              group.length > Routine.DAY_DREAM_BOUNDS.maxInputsPerRun
             ) {
               for (const member of group)
                 yield* db
@@ -5579,8 +5691,8 @@ const make = Effect.gen(function* () {
               continue;
             }
             if (
-              bytes + size + contextBytes > profile.bounds.maxInputBytes ||
-              selected.length + group.length > profile.bounds.maxInputsPerRun
+              bytes + size + contextBytes > Routine.DAY_DREAM_BOUNDS.maxInputBytes ||
+              selected.length + group.length > Routine.DAY_DREAM_BOUNDS.maxInputsPerRun
             ) {
               deferred.push(...group.map((member) => member.manifest.sourceUnitId));
               continue;
@@ -5622,7 +5734,7 @@ const make = Effect.gen(function* () {
                 );
               yield* write.changed({ _tag: "run", runId: run.runId });
             } else if (!scheduled) write.skipCommit();
-            return { _tag: "nothing-due" };
+            return nothingDue;
           }
           if (deferred.length > 0) {
             yield* createPendingRun(
@@ -5659,7 +5771,7 @@ const make = Effect.gen(function* () {
             ),
           );
           const leaseExpiresAt = DateTime.formatIso(
-            DateTime.makeUnsafe(now + profile.bounds.timeoutMs),
+            DateTime.makeUnsafe(now + Routine.DAY_DREAM_BOUNDS.timeoutMs),
           );
           const updated = yield* db
             .update(Tables.relayScRuns)
@@ -5740,13 +5852,8 @@ const make = Effect.gen(function* () {
                   : fence.reason,
             };
           }
-          const profile = live.controls.routine.profile;
-          if (profile === null || profileCheck(profile).kind !== "eligible") {
-            write.skipCommit();
-            return { _tag: "fenced", reason: "routine-disabled" };
-          }
           const leaseExpiresAt = DateTime.formatIso(
-            DateTime.makeUnsafe(Date.parse(write.relayNowIso) + profile.bounds.timeoutMs),
+            DateTime.makeUnsafe(Date.parse(write.relayNowIso) + Routine.DAY_DREAM_BOUNDS.timeoutMs),
           );
           yield* db
             .update(Tables.relayScRuns)

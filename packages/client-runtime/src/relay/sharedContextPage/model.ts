@@ -1,4 +1,5 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type * as DateTime from "effect/DateTime";
 import {
   SharedRecordKind,
   type ControlRequestId,
@@ -11,6 +12,8 @@ import {
   type ImportGrantId,
   type ProviderRootGrant,
   type ProviderRootId,
+  type PublicationHold,
+  type PublicationRejection,
   type RecordId,
   type SharedProjectId,
   type Suppression,
@@ -56,11 +59,20 @@ export interface Toggle {
 
 export type LiveAction = RowAction & { readonly blocked: string | null };
 
+export interface LoadFailure {
+  readonly title: string;
+  readonly detail: string;
+  readonly retry: string;
+  readonly retrying: boolean;
+}
+
 export interface PageContext {
   readonly environments: ReadonlyArray<EnvironmentAccess>;
   readonly projects: PanelContext["projects"];
-  readonly destinationTitle: (target: ExposureTarget) => string | null;
+  readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly formatTime: (at: DateTime.Utc) => string;
 }
 
 export type ViewState =
@@ -71,12 +83,7 @@ export type ViewState =
       readonly signInBlocked: string | null;
     }
   | { readonly kind: "loading"; readonly title: string }
-  | {
-      readonly kind: "failed";
-      readonly title: string;
-      readonly detail: string;
-      readonly retry: string;
-    }
+  | ({ readonly kind: "failed" } & LoadFailure)
   | {
       readonly kind: "disabled";
       readonly title: string;
@@ -113,7 +120,13 @@ export interface Summary {
 }
 
 export type Coverage = Status & {
-  readonly kind: "no-projects" | "no-links" | "paused" | "capture-off" | "capturing";
+  readonly kind:
+    | "no-projects"
+    | "no-links"
+    | "paused"
+    | "capture-off"
+    | "needs-relink"
+    | "capturing";
   readonly detail: string;
   readonly next: PanelAction | null;
 };
@@ -161,7 +174,11 @@ export interface Records {
   readonly title: string;
   readonly filterName: string;
   readonly filter: RecordFilter;
-  readonly filters: ReadonlyArray<{ readonly value: RecordFilter; readonly label: string }>;
+  readonly filters: ReadonlyArray<{
+    readonly value: RecordFilter;
+    readonly label: string;
+    readonly count: number | null;
+  }>;
   readonly rows: ReadonlyArray<RecordRow>;
   readonly empty: string | null;
   readonly addMemory: PanelAction;
@@ -174,6 +191,7 @@ export interface RecordRow {
   readonly kindLabel: string;
   readonly scopeLabel: string;
   readonly text: string;
+  readonly currentMemory: string | null;
   readonly provenance: string;
   readonly tone: Tone;
   readonly decisions: ReadonlyArray<RowAction>;
@@ -262,6 +280,7 @@ export interface Imports {
   readonly title: string;
   readonly meaning: string;
   readonly addFolder: ReadonlyArray<PanelAction>;
+  readonly addFolderHint: string | null;
   readonly folders: ReadonlyArray<FolderRow>;
   readonly grants: ReadonlyArray<GrantRow>;
   readonly paging: Paging<ImportGrantId> | null;
@@ -289,6 +308,7 @@ export interface GrantRow {
   readonly detail: string;
   readonly state: ImportGrant["state"];
   readonly status: Status;
+  readonly retry: LiveAction | null;
 }
 
 export interface DayDream {
@@ -296,23 +316,25 @@ export interface DayDream {
   readonly meaning: string;
   readonly status: Status & { readonly enabled: boolean; readonly blocker: string | null };
   readonly schedule: string;
-  readonly model: string | null;
-  readonly limits: string | null;
-  readonly offers: OfferState;
-  readonly findModels: FindModels;
+  readonly due: string | null;
+  readonly models: ModelList;
+  readonly checkModels: CheckModels;
   readonly edit: PanelAction;
   readonly enable: PanelAction | null;
   readonly disable: PanelAction | null;
   readonly runNow: PanelAction | null;
   readonly runs: ReadonlyArray<RunRow>;
+  readonly olderRuns: string | null;
 }
 
-export type OfferState =
+export type ModelList =
   | { readonly kind: "unchecked"; readonly hint: string }
-  | { readonly kind: "none"; readonly reason: string }
-  | { readonly kind: "available"; readonly count: number; readonly summary: string };
+  | {
+      readonly kind: "checked";
+      readonly rows: ReadonlyArray<{ readonly key: EnvironmentId; readonly text: string }>;
+    };
 
-export interface FindModels {
+export interface CheckModels {
   readonly label: string;
   readonly targets: ReadonlyArray<CheckTarget>;
   readonly skipped: ReadonlyArray<{
@@ -357,7 +379,7 @@ export interface EnvironmentRow {
   readonly binding: EnvironmentBindingView["state"];
   readonly status: Status;
   readonly connection: Status;
-  readonly detail: string;
+  readonly detail: string | null;
   readonly check: EnvironmentCheck;
   readonly local: LocalCheck;
   readonly unlink: ReadonlyArray<RowAction>;
@@ -365,11 +387,15 @@ export interface EnvironmentRow {
 
 export type LocalCheck =
   | { readonly kind: "unchecked" }
+  | { readonly kind: "failed"; readonly text: string }
   | {
       readonly kind: "checked";
       readonly status: Status;
       readonly detail: string;
-      readonly held: ReadonlyArray<{ readonly reason: string; readonly count: number }>;
+      readonly notes: ReadonlyArray<{
+        readonly key: PublicationHold | PublicationRejection;
+        readonly text: string;
+      }>;
       readonly clearHeld: ClearHeld | null;
     };
 
@@ -394,7 +420,7 @@ export interface SuppressionRow {
   readonly detail: string;
   readonly state: Suppression["state"];
   readonly status: Status;
-  readonly view: RowAction | null;
+  readonly view: RowAction;
   readonly undo: RowAction | null;
 }
 

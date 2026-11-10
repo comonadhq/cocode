@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ExposureGrant, ExposureTarget, ProjectLink } from "@cocode/contracts/sharedContext";
+import type {
+  EnvironmentBindingView,
+  ExposureGrant,
+  ExposureTarget,
+  ProjectLink,
+} from "@cocode/contracts/sharedContext";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import {
   choice,
@@ -8,6 +13,7 @@ import {
   exposureKey,
   field,
   json,
+  taskLabel,
   type PanelContext,
   type PanelForm,
 } from "../sharedContextPanel.ts";
@@ -25,16 +31,21 @@ import type {
 } from "./model.ts";
 import {
   CAPTURE_UPLOADS,
+  NO_ACCOUNT_ENVIRONMENT,
   SECTION_TITLES,
+  accountEnvironmentIds,
   destinationLabel,
   environmentLabel,
   formAction,
+  moveLinkText,
   named,
   plural,
-  reach,
   type Names,
 } from "./shared.ts";
 import { memoryForm } from "./records.ts";
+
+const WHILE_LINKED = "It receives eligible shared context while its project is linked.";
+const NOT_LINKED_YET = "It receives shared context only after you link its project.";
 
 export function unlinkAction(link: ProjectLink, place: string): RowAction {
   return named(
@@ -52,14 +63,55 @@ export function unlinkAction(link: ProjectLink, place: string): RowAction {
   );
 }
 
+function bindingStop(
+  binding: EnvironmentBindingView["state"] | undefined,
+  environment: string,
+): { readonly status: Status; readonly detail: string } | null {
+  switch (binding) {
+    case "bound":
+      return null;
+    case "relink-required":
+      return {
+        status: { label: "Stopped · environment needs relink", tone: "warning" },
+        detail: `${environment} must be linked again before this checkout shares new work.`,
+      };
+    case "revoked":
+      return {
+        status: { label: "Stopped · environment no longer linked", tone: "warning" },
+        detail: `${environment} no longer shares with your account. Link it again in CoCode Connect to share from this checkout.`,
+      };
+    case undefined:
+      return {
+        status: { label: "Stopped · environment not linked", tone: "neutral" },
+        detail: `${environment} is not linked to your account.`,
+      };
+    default: {
+      const unhandled: never = binding;
+      return unhandled;
+    }
+  }
+}
+
 export function buildProjects(
   data: SharedContextAccountData,
-  context: PageContext,
   projects: PanelContext["projects"],
   names: Names,
 ): Projects {
   const overview = data.overview;
   const shared = overview.sharedProjects;
+  const accountIds = accountEnvironmentIds(overview.environments);
+  const linkable = projects.filter((project) => accountIds.has(project.environmentId));
+  const activeLink = (project: PanelContext["projects"][number]) =>
+    overview.links.find(
+      (link) =>
+        link.state === "active" &&
+        link.environmentId === project.environmentId &&
+        link.localProjectId === project.localProjectId,
+    );
+  const chosen = (values: Readonly<Record<string, string>>) =>
+    linkable.find(
+      (project) => json([project.environmentId, project.localProjectId]) === values.local,
+    );
   const linkForm: PanelForm = {
     title: "Link a project",
     description: "Choose each link yourself. Capture and sharing stay separate controls.",
@@ -68,10 +120,13 @@ export function buildProjects(
       choice(
         "local",
         "Project on an environment",
-        projects.map((project) => ({
-          value: json([project.environmentId, project.localProjectId]),
-          label: `${project.name} · ${names.environment(project.environmentId)}`,
-        })),
+        linkable.map((project) => {
+          const current = activeLink(project);
+          return {
+            value: json([project.environmentId, project.localProjectId]),
+            label: `${project.name} · ${names.environment(project.environmentId)}${current === undefined ? "" : ` (linked to ${names.project(current.sharedProjectId)})`}`,
+          };
+        }),
       ),
       choice(
         "shared",
@@ -79,10 +134,21 @@ export function buildProjects(
         shared.map((project) => ({ value: project.sharedProjectId, label: project.name })),
       ),
     ],
+    confirm: (values) => {
+      const local = chosen(values);
+      if (local === undefined) return null;
+      const current = activeLink(local);
+      return current === undefined || current.sharedProjectId === values.shared
+        ? null
+        : moveLinkText(
+            `${local.name} on ${names.environment(local.environmentId)}`,
+            names.project(current.sharedProjectId),
+            shared.find((project) => project.sharedProjectId === values.shared)?.name ??
+              "another shared project",
+          );
+    },
     command: (values) => {
-      const local = projects.find(
-        (project) => json([project.environmentId, project.localProjectId]) === values.local,
-      );
+      const local = chosen(values);
       const existing = overview.links.find(
         (link) =>
           link.environmentId === local?.environmentId &&
@@ -124,24 +190,20 @@ export function buildProjects(
           "History from this checkout stays until you delete it. Use Link project to link this checkout again.",
       };
     const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
-    const snapshot =
-      selected === null
-        ? undefined
-        : data.records.find(
-            (item) =>
-              item.body._tag === "working-snapshot" &&
-              item.body.workScope.sharedProjectId === link.sharedProjectId &&
-              item.body.workScope.workScopeId === selected,
-          );
-    const offline = reach(context.environments, link.environmentId) === "offline";
+    const stopped = bindingStop(
+      overview.environments.find((binding) => binding.environmentId === link.environmentId)?.state,
+      environment,
+    );
+    const paused = overview.controls.capturePaused;
     return {
       ...common,
       state: "active",
-      status: link.captureEnabled
-        ? { label: "Capture on", tone: "success" }
-        : { label: "Capture off", tone: "neutral" },
-      detail:
-        offline && link.captureEnabled ? `Capture waits for ${environment} to reconnect.` : null,
+      status: !link.captureEnabled
+        ? { label: "Capture off", tone: "neutral" }
+        : paused
+          ? { label: "Paused for the whole account", tone: "warning" }
+          : (stopped?.status ?? { label: "Capture on", tone: "success" }),
+      detail: stopped?.detail ?? null,
       capture: {
         checked: link.captureEnabled,
         name: `Capture for ${place}`,
@@ -156,19 +218,19 @@ export function buildProjects(
             },
             enabled: !link.captureEnabled,
           },
-          link.captureEnabled ? undefined : `Turn on capture for ${place}? ${CAPTURE_UPLOADS}`,
+          link.captureEnabled
+            ? undefined
+            : `Turn on capture for ${place}? ${paused ? "Capture is paused for the whole account, so it starts only after you resume it. " : ""}${CAPTURE_UPLOADS}`,
         ),
       },
       workScope: {
         label:
           selected === null
-            ? "Work scope: automatic exact-branch matching"
-            : snapshot?.body._tag === "working-snapshot"
-              ? `Work scope: ${snapshot.body.workScope.label}`
-              : "Work scope: selected task",
-        choose: named(`Choose work scope for ${place}`, {
+            ? "Task: automatic (matches branch)"
+            : `Task: ${taskLabel(data, selected) ?? "a chosen task"}`,
+        choose: named(`Choose task for ${place}`, {
           kind: "work-scope",
-          label: "Choose work scope",
+          label: "Choose task",
           link,
           after: null,
         }),
@@ -176,9 +238,9 @@ export function buildProjects(
           selected === null
             ? null
             : named(
-                `Clear work selection for ${place}`,
+                `Clear task for ${place}`,
                 control(
-                  "Clear work selection",
+                  "Clear task",
                   {
                     _tag: "set-work-scope",
                     environmentId: link.environmentId,
@@ -186,7 +248,7 @@ export function buildProjects(
                     expectedGeneration: link.generation,
                     workScopeId: null,
                   },
-                  "Clear this task choice? Automatic matching attaches only one exact branch match. Missing or ambiguous branches keep project context.",
+                  "Clear the task? Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
                 ),
               ),
       },
@@ -206,13 +268,15 @@ export function buildProjects(
       command: (values) => ({ _tag: "create-shared-project", name: values.name }),
     }),
     link:
-      shared.length === 0 || projects.length === 0 ? null : formAction("Link project", linkForm),
+      shared.length === 0 || linkable.length === 0 ? null : formAction("Link project", linkForm),
     linkHint:
       shared.length === 0
         ? "Create a shared project first."
-        : projects.length === 0
-          ? "Open a project on one of your environments first."
-          : null,
+        : accountIds.size === 0
+          ? NO_ACCOUNT_ENVIRONMENT
+          : linkable.length === 0
+            ? "Open a project on an environment that is linked to your account."
+            : null,
     rows: shared.map((project) => {
       const links = overview.links.filter(
         (link) => link.sharedProjectId === project.sharedProjectId,
@@ -245,38 +309,71 @@ export function buildProjects(
   };
 }
 
+type ProjectLinkState = "linked" | "not-linked" | "unknown";
+
 interface Sharing {
   readonly enabled: boolean;
   readonly status: Status;
+  readonly project: ProjectLinkState;
 }
 
-const granted = (grant: ExposureGrant): Sharing =>
-  grant.enabled
-    ? { enabled: true, status: { label: "Sharing on", tone: "success" } }
-    : { enabled: false, status: { label: "Sharing off", tone: "neutral" } };
-
-function defaultSharing(
-  candidate: DestinationCandidate,
+function projectLinkState(
+  candidate: DestinationCandidate | null,
   links: ReadonlyArray<ProjectLink>,
-): Sharing {
-  if (candidate.target._tag === "scheduled-task")
-    return { enabled: false, status: { label: "Not shared", tone: "neutral" } };
-  const linked = links.some(
+): ProjectLinkState {
+  if (candidate === null || candidate.localProjectId === null) return "unknown";
+  return links.some(
     (link) =>
       link.state === "active" &&
       link.environmentId === candidate.target.environmentId &&
       link.localProjectId === candidate.localProjectId,
-  );
-  return linked
-    ? { enabled: true, status: { label: "Sharing on by default", tone: "success" } }
-    : { enabled: false, status: { label: "Not shared · project not linked", tone: "neutral" } };
+  )
+    ? "linked"
+    : "not-linked";
+}
+
+function granted(grant: ExposureGrant, project: ProjectLinkState): Sharing {
+  if (!grant.enabled)
+    return { enabled: false, status: { label: "Sharing off", tone: "neutral" }, project };
+  switch (project) {
+    case "linked":
+      return { enabled: true, status: { label: "Sharing on", tone: "success" }, project };
+    case "not-linked":
+      return {
+        enabled: true,
+        status: { label: "Sharing on · project not linked", tone: "warning" },
+        project,
+      };
+    case "unknown":
+      return { enabled: true, status: { label: "Sharing on", tone: "neutral" }, project };
+    default: {
+      const unhandled: never = project;
+      return unhandled;
+    }
+  }
+}
+
+function defaultSharing(target: ExposureTarget, project: ProjectLinkState): Sharing {
+  if (project === "not-linked")
+    return {
+      enabled: false,
+      status: { label: "Not shared · project not linked", tone: "neutral" },
+      project,
+    };
+  return target._tag === "thread" && project === "linked"
+    ? {
+        enabled: true,
+        status: { label: "On by default for your own turns", tone: "success" },
+        project,
+      }
+    : { enabled: false, status: { label: "Not shared", tone: "neutral" }, project };
 }
 
 function destinationRow(
   target: ExposureTarget,
   title: string,
   environments: ReadonlyArray<EnvironmentAccess>,
-  { enabled, status }: Sharing,
+  { enabled, status, project }: Sharing,
 ): DestinationRow {
   const environment = environmentLabel(environments, target.environmentId);
   const place = `“${title}” on ${environment}`;
@@ -295,7 +392,7 @@ function destinationRow(
         { _tag: "set-exposure", target, enabled: !enabled },
         enabled
           ? undefined
-          : `Turn sharing on for ${place}? It can then receive eligible shared context from your account archive.`,
+          : `Turn sharing on for ${place}? ${project === "not-linked" ? NOT_LINKED_YET : WHILE_LINKED}`,
       ),
     },
   };
@@ -311,13 +408,16 @@ export function buildDestinations(
       exposure.target,
       names.title(exposure.target),
       context.environments,
-      granted(exposure),
+      granted(
+        exposure,
+        projectLinkState(context.destination(exposure.target), data.overview.links),
+      ),
     ),
   );
   return {
     title: SECTION_TITLES.destinations,
     meaning:
-      "Threads in a linked project receive shared context unless you turn sharing off. Scheduled tasks and guest-shared threads receive it only after you turn sharing on.",
+      "A thread or scheduled task receives shared context only while its project is linked. Your own turns in a linked project's threads receive it unless you turn sharing off. Scheduled tasks and guest-shared threads receive it only after you turn sharing on.",
     add: "Add destination",
     rows,
     empty:
@@ -327,21 +427,27 @@ export function buildDestinations(
   };
 }
 
-function nothingToChoose(environments: ReadonlyArray<EnvironmentAccess>): string {
-  if (environments.length === 0) return "Link an environment to your account first.";
-  const offline = environments
-    .filter((environment) => !environment.connected)
-    .map((environment) => `${environment.name} is offline.`);
+function nothingToChoose(
+  accountIds: ReadonlySet<EnvironmentId>,
+  environments: ReadonlyArray<EnvironmentAccess>,
+): string {
+  if (accountIds.size === 0) return NO_ACCOUNT_ENVIRONMENT;
+  const away = [...accountIds]
+    .filter((id) => environments.find((item) => item.environmentId === id)?.connected !== true)
+    .map((id) => environmentLabel(environments, id));
   const lead =
-    offline.length === environments.length
-      ? "No environment is connected."
+    away.length === accountIds.size
+      ? "Connect to an environment from this device to list its threads and scheduled tasks."
       : "No threads or scheduled tasks yet.";
-  return [lead, ...offline].join(" ");
+  return away.length === 0 ? lead : `${lead} Not connected from this device: ${away.join(", ")}.`;
 }
+
+export const DESTINATION_CHOICE_CAP = 40;
 
 export function chooseDestinations(input: {
   readonly candidates: ReadonlyArray<DestinationCandidate>;
   readonly environments: ReadonlyArray<EnvironmentAccess>;
+  readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
   readonly exposures: ReadonlyArray<ExposureGrant>;
   readonly links: ReadonlyArray<ProjectLink>;
   readonly query: string;
@@ -349,7 +455,15 @@ export function chooseDestinations(input: {
 }): DestinationChoices {
   const query = input.query.trim();
   const needle = query.toLowerCase();
-  const matches = input.candidates.filter(
+  const accountIds = accountEnvironmentIds(input.accountEnvironments);
+  const onAccount = input.candidates.filter((candidate) =>
+    accountIds.has(candidate.target.environmentId),
+  );
+  const candidates = [
+    ...onAccount.filter((candidate) => candidate.target._tag === "scheduled-task"),
+    ...onAccount.filter((candidate) => candidate.target._tag !== "scheduled-task"),
+  ];
+  const matches = candidates.filter(
     (candidate) =>
       candidate.title.toLowerCase().includes(needle) ||
       environmentLabel(input.environments, candidate.target.environmentId)
@@ -361,8 +475,8 @@ export function chooseDestinations(input: {
       groups: [],
       more: null,
       empty:
-        input.candidates.length === 0
-          ? nothingToChoose(input.environments)
+        candidates.length === 0
+          ? nothingToChoose(accountIds, input.environments)
           : `No thread or scheduled task matches “${query}”.`,
     };
   const grants = new Map(
@@ -372,12 +486,13 @@ export function chooseDestinations(input: {
   for (const candidate of matches.slice(0, input.cap)) {
     const options = groups.get(candidate.target.environmentId) ?? [];
     const grant = grants.get(exposureKey(candidate.target));
+    const project = projectLinkState(candidate, input.links);
     options.push(
       destinationRow(
         candidate.target,
         destinationLabel(candidate.target, candidate.title),
         input.environments,
-        grant === undefined ? defaultSharing(candidate, input.links) : granted(grant),
+        grant === undefined ? defaultSharing(candidate.target, project) : granted(grant, project),
       ),
     );
     groups.set(candidate.target.environmentId, options);

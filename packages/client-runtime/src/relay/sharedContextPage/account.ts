@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm, control, mib } from "../sharedContextPanel.ts";
+import { capacityForm, control, formatMib, mib, taskLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -30,10 +30,10 @@ import {
   SECTION_TITLES,
   formAction,
   importBlocker,
-  limitsText,
-  modelName,
+  moveLinkText,
   named,
   plural,
+  shorten,
   type Names,
 } from "./shared.ts";
 
@@ -45,7 +45,7 @@ const CONTROL_TITLES = {
   "set-storage-limit": "Change archive limit",
   "create-shared-project": "Create shared project",
   "confirm-project-link": "Link project",
-  "set-work-scope": "Choose work scope",
+  "set-work-scope": "Choose task",
   "unlink-project": "Unlink project",
   "set-capture": "Change capture",
   "correct-memory": "Add memory",
@@ -79,7 +79,18 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
   const overview = data.overview;
   const paused = overview.controls.capturePaused;
   const active = overview.links.filter((link) => link.state === "active");
-  const capturing = active.filter((link) => link.captureEnabled).length;
+  const enabled = active.filter((link) => link.captureEnabled);
+  const capturing = enabled.filter(
+    (link) =>
+      overview.environments.find((binding) => binding.environmentId === link.environmentId)
+        ?.state === "bound",
+  ).length;
+  const limit = overview.usage.limitBytes;
+  const changeLimit = formAction(
+    "Change limit",
+    capacityForm(limit ?? DEFAULT_SHARED_CONTEXT_LIMIT_BYTES, true),
+  );
+  const full = overview.usage.state === "uploads-paused";
   const coverage: Coverage =
     overview.sharedProjects.length === 0
       ? {
@@ -107,7 +118,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
               detail: "Capture is paused for the whole account. Existing history stays.",
               next: null,
             }
-          : capturing === 0
+          : enabled.length === 0
             ? {
                 kind: "capture-off",
                 label: "Capture is off for every linked checkout",
@@ -115,14 +126,24 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
                 detail: "Turn on capture for a checkout under Shared projects.",
                 next: null,
               }
-            : {
-                kind: "capturing",
-                label: `Capturing ${plural(capturing, "linked checkout", "linked checkouts")}`,
-                tone: "success",
-                detail: "New work from these checkouts goes to your private archive.",
-                next: null,
-              };
-  const limit = overview.usage.limitBytes;
+            : capturing === 0
+              ? {
+                  kind: "needs-relink",
+                  label: "Linked environments need a relink",
+                  tone: "warning",
+                  detail:
+                    "Capture is on, but no environment with a capturing checkout can share new work. See Environments.",
+                  next: null,
+                }
+              : {
+                  kind: "capturing",
+                  label: `Capturing ${plural(capturing, "linked checkout", "linked checkouts")}`,
+                  tone: full ? "warning" : "success",
+                  detail: full
+                    ? "The archive is at its limit. New work waits on your environments until you raise the limit or delete history."
+                    : "New work from these checkouts goes to your private archive.",
+                  next: full ? changeLimit : null,
+                };
   const usageStatus = {
     ok: { label: "Below the limit", tone: "success" },
     "near-limit": { label: "Near the limit", tone: "warning" },
@@ -133,7 +154,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
     meaning: SHARED_CONTEXT_MEANING,
     coverage,
     capture: {
-      title: "Capture",
+      title: "Capture for the whole account",
       checked: !paused,
       name: "Capture for the whole account",
       intent: control(paused ? "Resume capture" : "Pause capture", {
@@ -142,7 +163,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
         enabled: paused,
       }),
       meaning: CAPTURE_MEANING,
-      status: paused ? { label: "Paused", tone: "warning" } : { label: "On", tone: "success" },
+      status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
     },
     usage: {
       title: `${(overview.usage.storedBytes / mib).toFixed(1)} MiB stored`,
@@ -150,14 +171,11 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       detail:
         limit === null
           ? "No archive limit is set. History stays until you delete it."
-          : `${limit / mib} MiB archive limit. ${LIMIT_PROMISE}`,
+          : `${formatMib(limit)} MiB archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
       fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
     },
-    changeLimit: formAction(
-      "Change limit",
-      capacityForm(limit ?? DEFAULT_SHARED_CONTEXT_LIMIT_BYTES, true),
-    ),
+    changeLimit,
   };
 }
 
@@ -169,15 +187,17 @@ export function buildAttention(
   const requests = data.overview.pendingRequests
     .filter((request) => request.state === "pending")
     .map((request) => requestRow(request, data, context, names));
-  const count = data.overview.reviewItems;
-  const review: Attention["review"] =
-    count === 0
+  const proposals = data.overview.planProposals ?? 0;
+  const waiting = [
+    data.overview.reviewItems === 0
       ? null
-      : {
-          label: `${plural(count, "suggestion", "suggestions")} to review`,
-          action: "Review",
-          filter: "review",
-        };
+      : plural(data.overview.reviewItems, "suggestion", "suggestions"),
+    proposals === 0 ? null : plural(proposals, "plan proposal", "plan proposals"),
+  ].filter((part) => part !== null);
+  const review: Attention["review"] =
+    waiting.length === 0
+      ? null
+      : { label: `${waiting.join(" and ")} to review`, action: "Review", filter: "review" };
   return {
     title: SECTION_TITLES.attention,
     requests,
@@ -196,7 +216,10 @@ function requestRow(
   names: Names,
 ): RequestRow {
   const command = request.command;
-  const title = CONTROL_TITLES[command._tag];
+  const title =
+    command._tag === "correct-memory" && command.supersedes !== null
+      ? "Replace memory"
+      : CONTROL_TITLES[command._tag];
   const environment = names.environment(request.environmentId);
   const proposer = request.proposer;
   const row = (
@@ -238,6 +261,22 @@ function requestRow(
       },
       null,
     );
+  const direct = (change: DirectCommand): RequestRow => {
+    const description = describeCommand(change, data, names);
+    return row(
+      description,
+      description,
+      null,
+      named(
+        `Approve: ${title} · ${description}`,
+        control(
+          "Approve",
+          { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
+          description,
+        ),
+      ),
+    );
+  };
   switch (command._tag) {
     case "delete-scope":
       return review(
@@ -288,6 +327,14 @@ function requestRow(
             null,
           );
     }
+    case "correct-memory":
+      if (command.supersedes !== null)
+        return review(
+          `Replace a memory for ${names.scope(command.scope)} with “${command.statement}”`,
+          "Review the memory it replaces before you approve.",
+          { _tag: "record", recordId: command.supersedes.recordId },
+        );
+      return direct(command);
     case "decide-control-request":
       return row(
         "Decide another request",
@@ -302,27 +349,12 @@ function requestRow(
     case "set-work-scope":
     case "unlink-project":
     case "set-capture":
-    case "correct-memory":
     case "reverse-suppression":
     case "set-routine":
     case "request-run-now":
     case "set-exposure":
-    case "set-provider-root": {
-      const description = describeCommand(command, data, names);
-      return row(
-        description,
-        description,
-        null,
-        named(
-          `Approve: ${title} · ${description}`,
-          control(
-            "Approve",
-            { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
-            description,
-          ),
-        ),
-      );
-    }
+    case "set-provider-root":
+      return direct(command);
     default: {
       const unhandled: never = command;
       return unhandled;
@@ -337,23 +369,32 @@ function describeCommand(
 ): string {
   switch (command._tag) {
     case "enable-shared-context":
-      return `Turn on a private account archive with a ${command.limitBytes / mib} MiB limit.`;
+      return `Turn on a private account archive with a ${formatMib(command.limitBytes)} MiB limit.`;
     case "set-storage-limit":
-      return `Set the archive limit to ${command.limitBytes / mib} MiB. Existing history stays.`;
+      return `Set the archive limit to ${formatMib(command.limitBytes)} MiB. Existing history stays.`;
     case "create-shared-project":
       return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
-    case "confirm-project-link":
-      return `Link ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)} to ${names.project(command.sharedProjectId)}.`;
+    case "confirm-project-link": {
+      const place = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
+      const current = data.overview.links.find(
+        (link) =>
+          link.state === "active" &&
+          link.environmentId === command.environmentId &&
+          link.localProjectId === command.localProjectId,
+      );
+      return current === undefined || current.sharedProjectId === command.sharedProjectId
+        ? `Link ${place} to ${names.project(command.sharedProjectId)}.`
+        : moveLinkText(
+            place,
+            names.project(current.sharedProjectId),
+            names.project(command.sharedProjectId),
+          );
+    }
     case "set-work-scope": {
       const checkout = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       if (command.workScopeId === null)
-        return `Clear the selected task for ${checkout}. Automatic exact-branch matching returns.`;
-      const snapshot = data.records.find(
-        (item) =>
-          item.body._tag === "working-snapshot" &&
-          item.body.workScope.workScopeId === command.workScopeId,
-      );
-      return `Select ${snapshot?.body._tag === "working-snapshot" ? snapshot.body.workScope.label : "a task"} for ${checkout}.`;
+        return `Clear the task for ${checkout}. Automatic matching by branch returns.`;
+      return `Choose the task ${taskLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
     }
     case "unlink-project":
       return `Unlink ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}. New capture and brief delivery stop. Retained history stays until you delete it.`;
@@ -364,12 +405,14 @@ function describeCommand(
     case "reverse-suppression":
       return "Stop excluding this memory and its known evidence. Deleted history stays deleted.";
     case "set-routine":
-      return `${command.enabled ? "Enable" : "Disable"} day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. ${command.profile === null ? "No model selected." : `Model: ${modelName(command.profile)}. ${limitsText(command.profile)}`}`;
+      return command.enabled
+        ? `Turn on day dream at ${command.schedule.localTime} · ${command.schedule.timeZone}. Each environment runs it with its default text generation model.`
+        : `Turn off day dream. Its schedule stays ${command.schedule.localTime} · ${command.schedule.timeZone}.`;
     case "request-run-now":
-      return "Run day dream now. It joins or waits for an eligible shared run.";
+      return "Run day dream now. If a run is already open, this request joins it.";
     case "set-exposure":
       return command.enabled
-        ? `Turn sharing on for ${names.destination(command.target)}. It can then receive eligible shared context from your account archive.`
+        ? `Turn sharing on for ${names.destination(command.target)}. It receives eligible shared context while its project is linked.`
         : `Turn sharing off for ${names.destination(command.target)}.`;
     case "set-provider-root":
       return command.enabled
@@ -393,7 +436,7 @@ function deletionScope(scope: DeletionScope, names: Names): string {
     case "thread-history":
       return `Thread history of ${names.destination({ _tag: "thread", environmentId: scope.environmentId, threadId: scope.threadId })}`;
     case "source-units":
-      return plural(scope.sourceUnitIds.length, "source unit", "source units");
+      return plural(scope.sourceUnitIds.length, "captured item", "captured items");
     default: {
       const unhandled: never = scope;
       return unhandled;
@@ -405,12 +448,14 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   const overview = data.overview;
   const deletionStatus = {
     accepted: { label: "Deletion accepted", tone: "info" },
-    "active-store-removed": { label: "Removed from active storage", tone: "info" },
+    "active-store-removed": { label: "Deleted", tone: "success" },
     "cleanup-pending": { label: "Removed, cleanup pending", tone: "warning" },
     purged: { label: "Cleanup complete", tone: "success" },
   } satisfies Record<DeletionState, Status>;
   const forgotten = overview.suppressions.filter((item) => item.state === "active").length;
-  const inProgress = overview.deletions.filter((item) => item.state !== "purged").length;
+  const inProgress = overview.deletions.filter(
+    (item) => item.state === "accepted" || item.state === "cleanup-pending",
+  ).length;
   const parts = [
     forgotten === 0 ? null : plural(forgotten, "forgotten memory", "forgotten memories"),
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
@@ -418,24 +463,27 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   return {
     title: SECTION_TITLES.history,
     summary: parts.length === 0 ? "Nothing forgotten or being deleted" : parts.join(" · "),
-    suppressions: overview.suppressions.map((suppression, index) => {
-      const title = `Forgotten memory ${index + 1}`;
+    suppressions: overview.suppressions.map((suppression) => {
+      const memory = data.records.find(
+        (record) => record.recordId === suppression.record.recordId,
+      )?.body;
+      const title = memory?._tag === "memory" ? shorten(memory.claim) : "Forgotten memory";
       const active = suppression.state === "active";
       return {
         key: suppression.suppressionId,
         title,
-        detail: `${plural(suppression.units.length, "supporting source unit", "supporting source units")} excluded from automatic use.`,
+        detail: active
+          ? `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
+          : "Back in automatic use.",
         state: suppression.state,
         status: active
           ? { label: "Excluded from automatic use", tone: "warning" }
           : { label: "Forgetting undone", tone: "neutral" },
-        view: active
-          ? named(`View: ${title}`, {
-              kind: "query",
-              label: "View",
-              query: { _tag: "record", recordId: suppression.record.recordId },
-            })
-          : null,
+        view: named(`View: ${title}`, {
+          kind: "query",
+          label: "View",
+          query: { _tag: "record", recordId: suppression.record.recordId },
+        }),
         undo: active
           ? named(
               `Undo: ${title}`,
@@ -452,18 +500,20 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
           : null,
       };
     }),
-    deletions: overview.deletions.map((deletion) => ({
-      key: deletion.deletionId,
-      scope: deletionScope(deletion.scope, names),
-      state: deletion.state,
-      status: deletionStatus[deletion.state],
-    })),
+    deletions: [...overview.deletions]
+      .sort((left, right) => right.changedAt - left.changedAt)
+      .map((deletion) => ({
+        key: deletion.deletionId,
+        scope: deletion.label ?? deletionScope(deletion.scope, names),
+        state: deletion.state,
+        status: deletionStatus[deletion.state],
+      })),
     deleteArchive: {
       kind: "delete",
       label: "Delete account archive",
       scope: { _tag: "account-archive" },
     },
     deleteArchiveDetail:
-      "Removes all shared history from your account after a preview. Local provider history on your environments stays.",
+      "Removes all shared history from your account after a preview. Capture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it. Local provider history on your environments stays.",
   };
 }

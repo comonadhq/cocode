@@ -7,7 +7,8 @@ import {
 import type { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
@@ -25,8 +26,8 @@ import {
   scheduledTaskCandidates,
 } from "./sharedContext/SharedContextDestinationChooser";
 import {
-  SharedContextFlowNotice,
   SharedContextFlowSheet,
+  SharedContextFlowToast,
 } from "./sharedContext/SharedContextFlowSheet";
 import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
 import {
@@ -51,9 +52,23 @@ type ViewState<Kind extends SharedContextPage.ViewState["kind"]> = Extract<
   { readonly kind: Kind }
 >;
 
+const shortDateTime = (at: DateTime.Utc) =>
+  DateTime.toDate(at).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+const checkedTime = (at: DateTime.Utc) => {
+  const date = DateTime.toDate(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : shortDateTime(at);
+};
+
 export function SettingsSharedContextRouteScreen() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
-  const insets = useSafeAreaInsets();
   return (
     <SettingsScreen
       title={SharedContextPage.LABELS.page}
@@ -67,18 +82,29 @@ export function SettingsSharedContextRouteScreen() {
           : undefined
       }
     >
-      <ScreenScrollView
-        className="flex-1"
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        showsVerticalScrollIndicator={false}
-        contentContainerClassName="gap-6 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        <AccountState view={view} />
-      </ScreenScrollView>
+      <AccountState view={view} />
     </SettingsScreen>
+  );
+}
+
+function PageScroll(props: {
+  readonly children: ReactNode;
+  readonly refreshControl?: ReactElement;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <ScreenScrollView
+      refreshControl={props.refreshControl}
+      className="flex-1"
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+      contentContainerClassName="gap-6 px-5 pt-4"
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+    >
+      {props.children}
+    </ScreenScrollView>
   );
 }
 
@@ -86,23 +112,32 @@ function AccountState({ view }: { readonly view: AccountView }) {
   const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
   switch (state.kind) {
     case "signed-out":
-      return <SignedOutState state={state} />;
+      return (
+        <PageScroll>
+          <SignedOutState state={state} />
+        </PageScroll>
+      );
     case "loading":
       return (
-        <SettingsSection>
-          <DetailRow live title={state.title} />
-        </SettingsSection>
+        <PageScroll>
+          <SettingsSection>
+            <DetailRow live title={state.title} />
+          </SettingsSection>
+        </PageScroll>
       );
     case "failed":
       return (
-        <SettingsSection>
-          <DetailRow live title={state.title} description={state.detail}>
-            <Button
-              label={state.retry}
-              onPress={() => sharedContextAccount.refresh(appAtomRegistry)}
-            />
-          </DetailRow>
-        </SettingsSection>
+        <PageScroll>
+          <SettingsSection>
+            <DetailRow live title={state.title} description={state.detail}>
+              <Button
+                label={state.retry}
+                loading={state.retrying}
+                onPress={() => sharedContextAccount.refresh(appAtomRegistry)}
+              />
+            </DetailRow>
+          </SettingsSection>
+        </PageScroll>
       );
     case "disabled":
       return view.kind === "disabled" ? (
@@ -147,25 +182,28 @@ function EnableState({
   const environments = useSharedContextEnvironments([]);
   return (
     <>
-      <EmptyState
-        title={state.title}
-        detail={state.detail}
-        action={
-          <Button
-            label={state.enable.label}
-            tone="primary"
-            disabled={view.pending || flowState.pending}
-            onPress={() => void flow.run(state.enable, null)}
-          />
-        }
-      />
-      <SharedContextFlowNotice state={flowState} flow={flow} />
+      <PageScroll>
+        <EmptyState
+          title={state.title}
+          detail={state.detail}
+          action={
+            <Button
+              label={state.enable.label}
+              tone="primary"
+              disabled={view.pending || flowState.pending}
+              onPress={() => void flow.run(state.enable, null)}
+            />
+          }
+        />
+      </PageScroll>
+      <SharedContextFlowToast state={flowState} flow={flow} busy={null} />
       <SharedContextFlowSheet
         state={flowState}
         flow={flow}
         data={null}
         session={view.session}
         context={{ projects: environments.projects }}
+        environments={environments.access}
       />
     </>
   );
@@ -191,25 +229,35 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     ),
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
+  const [active, setActive] = useState<SharedContextFlow.Intent | null>(null);
+  const [pulled, setPulled] = useState(false);
+  if (pulled && !view.refreshing) setPulled(false);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
     {
       environments: environments.access,
       projects: environments.projects,
-      destinationTitle: (target) =>
-        target._tag === "thread"
-          ? (threads.find(
-              (thread) =>
-                thread.environmentId === target.environmentId && thread.id === target.threadId,
-            )?.title ?? null)
-          : (tasks.find(
+      destination: (target) => {
+        if (target._tag === "scheduled-task")
+          return (
+            tasks.find(
               (task) =>
                 task.target._tag === "scheduled-task" &&
                 task.target.environmentId === target.environmentId &&
                 task.target.scheduledTaskId === target.scheduledTaskId,
-            )?.title ?? null),
+            ) ?? null
+          );
+        const thread = threads.find(
+          (item) => item.environmentId === target.environmentId && item.id === target.threadId,
+        );
+        return thread === undefined
+          ? null
+          : { target, title: thread.title, localProjectId: thread.projectId };
+      },
       checks: state.checks.statuses,
+      failed: state.checks.failed,
+      formatTime: shortDateTime,
     },
     loaded,
     view,
@@ -219,7 +267,12 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     { ...view, refreshing: true },
     hasCloudPublicConfig(),
   );
-  const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, view.data);
+  const run = (intent: SharedContextFlow.Intent) => {
+    setActive(intent);
+    void flow.run(intent, view.data);
+  };
+  const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
+  const failure = SharedContextPage.refreshFailure(view, checkedTime);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {
     setRequested(next);
     sharedContextAccount.filterRecords(
@@ -252,9 +305,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         records={page.records}
         selected={requested ?? loaded}
         loading={refreshing.title}
+        failure={failure}
         pending={pending}
         onIntent={run}
         onFilter={changeFilter}
+        onRetry={refresh}
         onPage={(after) => sharedContextAccount.recordsPage(appAtomRegistry, view.session, after)}
       />
     ),
@@ -267,6 +322,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         chooser={
           <SharedContextDestinationChooser
             environments={environments.access}
+            accountEnvironments={view.data.overview.environments}
             exposures={exposures}
             links={view.data.overview.links}
             pending={pending}
@@ -287,21 +343,25 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <DayDreamSection
         dayDream={page.dayDream}
         pending={pending}
-        running={state.checks.running}
-        skipped={[
-          ...page.dayDream.findModels.skipped.map((skip) => skip.reason),
-          ...state.checks.failed.values(),
-        ]}
+        running={SharedContextFlow.isChecking(state.checks, page.dayDream.checkModels.targets)}
+        skipped={page.dayDream.checkModels.skipped.map((skip) => skip.reason)}
         onIntent={run}
-        onFindModels={() => void flow.checkEnvironments(page.dayDream.findModels.targets)}
+        onCheckModels={() => void flow.checkEnvironments(page.dayDream.checkModels.targets)}
       />
     ),
     environments: (
       <EnvironmentsSection
         environments={page.environments}
         pending={pending}
-        running={state.checks.running}
-        failed={state.checks.failed}
+        checking={state.checks.checking}
+        checked={
+          new Map(
+            [...state.checks.checkedAt].map(([id, at]) => [
+              id,
+              SharedContextPage.LABELS.checked(checkedTime(at)),
+            ]),
+          )
+        }
         onIntent={run}
         onCheck={(target) => void flow.checkEnvironments([target])}
         clearHeld={clearHeld}
@@ -311,21 +371,41 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
-      <StatusFootnote
-        text={SharedContextPage.checkedStatus(view, (at) =>
-          DateTime.toDate(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      <PageScroll
+        refreshControl={
+          <RefreshControl
+            refreshing={pulled && view.refreshing}
+            onRefresh={() => {
+              setPulled(true);
+              refresh();
+            }}
+          />
+        }
+      >
+        <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
+        {failure === null ? null : (
+          <SettingsSection>
+            <DetailRow live title={failure.title} description={failure.detail}>
+              <Button label={failure.retry} loading={failure.retrying} onPress={refresh} />
+            </DetailRow>
+          </SettingsSection>
         )}
+        {SharedContextPage.SECTION_ORDER.map((key) => (
+          <Fragment key={key}>{sections[key]}</Fragment>
+        ))}
+      </PageScroll>
+      <SharedContextFlowToast
+        state={state}
+        flow={flow}
+        busy={active === null ? null : SharedContextPage.busyLabel(active)}
       />
-      <SharedContextFlowNotice state={state} flow={flow} />
-      {SharedContextPage.SECTION_ORDER.map((key) => (
-        <Fragment key={key}>{sections[key]}</Fragment>
-      ))}
       <SharedContextFlowSheet
         state={state}
         flow={flow}
         data={view.data}
         session={view.session}
         context={{ projects: environments.projects }}
+        environments={environments.access}
       />
     </>
   );

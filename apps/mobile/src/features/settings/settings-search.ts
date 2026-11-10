@@ -18,7 +18,7 @@ const SETTINGS_SEARCH_TERMS = {
     "sharing",
     "imports",
     "day dream",
-    "find qualified models",
+    "check models",
     "forget",
     "history and deletion",
     "delete",

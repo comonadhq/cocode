@@ -65,8 +65,9 @@ The change log has no automatic trimming. Initial sync and epoch changes use a p
 ### D4. Explicit capabilities and bounds govern activation
 
 Capture, historical import, and day dream have separate opt-ins.
-Uploads require capacity controls. A routine requires a selected eligible profile with enforced restrictions, numerical bounds, and fidelity evidence.
-Missing restrictions, access, or capacity produce visible held outcomes without a model fallback or extra spending.
+Uploads require capacity controls. A routine runs within shared numerical bounds.
+[ADR 0011](./0011-day-dream-uses-each-environments-text-generation-model.md) replaces the earlier model profile, its restrictions, and its fidelity evidence with each environment's text generation model.
+Missing access or capacity produce visible held outcomes without extra spending.
 Provider adapters declare delivery, scoped retrieval, and compaction limits.
 
 #### Formal claim

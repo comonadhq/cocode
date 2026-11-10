@@ -34,13 +34,8 @@ function useVoiceOverAnnouncement(text: string, live: boolean) {
 }
 
 export function StatusFootnote({ text }: { readonly text: string }) {
-  useVoiceOverAnnouncement(text, true);
   return (
-    <AppText
-      textRole="footnote"
-      accessibilityLiveRegion="polite"
-      className="px-2 text-foreground-muted"
-    >
+    <AppText textRole="footnote" className="px-2 text-foreground-muted">
       {text}
     </AppText>
   );

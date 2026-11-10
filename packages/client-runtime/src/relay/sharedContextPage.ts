@@ -1,20 +1,16 @@
 import type * as DateTime from "effect/DateTime";
+import type { Intent } from "./sharedContextFlow.ts";
 import { capacityForm, type PanelAction } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
 import type {
+  LoadFailure,
   Page,
   PageContext,
   PageCursors,
   RecordFilter,
   ViewState,
 } from "./sharedContextPage/model.ts";
-import {
-  LABELS,
-  LIMIT_PROMISE,
-  formAction,
-  knownProjects,
-  namesFor,
-} from "./sharedContextPage/shared.ts";
+import { LABELS, formAction, knownProjects, namesFor } from "./sharedContextPage/shared.ts";
 import { buildAttention, buildHistory, buildSummary } from "./sharedContextPage/account.ts";
 import { buildRecords } from "./sharedContextPage/records.ts";
 import { buildDestinations, buildProjects } from "./sharedContextPage/projects.ts";
@@ -26,11 +22,12 @@ import {
 
 export * from "./sharedContextPage/model.ts";
 export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
-export { chooseDestinations } from "./sharedContextPage/projects.ts";
+export { DESTINATION_CHOICE_CAP, chooseDestinations } from "./sharedContextPage/projects.ts";
 export { loadedFilter } from "./sharedContextPage/records.ts";
 
 const UNAVAILABLE = "Shared context is unavailable because account services are not configured.";
 const REFRESHING = "Refreshing shared context…";
+const retryLabel = (retrying: boolean) => (retrying ? "Trying again…" : "Try again");
 
 export function isDangerous(action: PanelAction): boolean {
   return (
@@ -38,6 +35,30 @@ export function isDangerous(action: PanelAction): boolean {
     action.kind === "forget" ||
     (action.kind === "control" && action.destructive === true)
   );
+}
+
+export function busyLabel(intent: Intent): string | null {
+  switch (intent.kind) {
+    case "control":
+      return intent.confirmation === undefined ? "Saving…" : null;
+    case "clear-held":
+      return intent.confirmed ? "Clearing held data…" : null;
+    case "retry-import":
+      return "Queuing import…";
+    case "forget":
+    case "delete":
+    case "query":
+      return "Loading preview…";
+    case "work-scope":
+      return "Loading tasks…";
+    case "form":
+    case "scan":
+      return null;
+    default: {
+      const unhandled: never = intent;
+      return unhandled;
+    }
+  }
 }
 
 export function describeView(view: SharedContextAccountView, cloudConfigured: boolean): ViewState {
@@ -60,13 +81,15 @@ export function describeView(view: SharedContextAccountView, cloudConfigured: bo
         kind: "failed",
         title: "Could not load shared context",
         detail: view.message,
-        retry: "Try again",
+        retry: retryLabel(view.retrying),
+        retrying: view.retrying,
       };
     case "disabled":
       return {
         kind: "disabled",
         title: "Turn on shared context",
-        detail: LIMIT_PROMISE,
+        detail:
+          "Turning on creates a private archive. Nothing uploads until you link a project and turn on capture.",
         enable: formAction("Turn on", capacityForm()),
       };
     case "ready":
@@ -87,6 +110,19 @@ export function checkedStatus(
   return view.refreshing ? REFRESHING : LABELS.checked(formatTime(view.checkedAt));
 }
 
+export function refreshFailure(
+  view: Extract<SharedContextAccountView, { readonly kind: "ready" }>,
+  formatTime: (at: DateTime.Utc) => string,
+): LoadFailure | null {
+  if (view.refreshError === null) return null;
+  return {
+    title: "Could not refresh shared context",
+    detail: `${view.refreshError} Showing data from ${formatTime(view.checkedAt)}.`,
+    retry: retryLabel(view.refreshing),
+    retrying: view.refreshing,
+  };
+}
+
 export function buildPage(
   data: SharedContextAccountData,
   context: PageContext,
@@ -95,7 +131,7 @@ export function buildPage(
 ): Page {
   const projects = knownProjects(context);
   const names = namesFor(data, context, projects);
-  const projectSection = buildProjects(data, context, projects, names);
+  const projectSection = buildProjects(data, projects, names);
   const environments = buildEnvironments(data, context, projects, names);
   return {
     summary: buildSummary(data, projectSection),
@@ -104,7 +140,7 @@ export function buildPage(
     projects: projectSection,
     destinations: buildDestinations(data, context, names),
     imports: buildImports(data, context, cursors.importsAfter, names),
-    dayDream: buildDayDream(data, context, environments),
+    dayDream: buildDayDream(data, context, environments, names),
     environments,
     history: buildHistory(data, names),
   };

@@ -82,7 +82,6 @@ import * as CliLogin from "./auth/CliLogin.ts";
 import * as SharedContextHttp from "./sharedContext/http.ts";
 import * as SharedContextEnvironmentBinding from "./sharedContext/EnvironmentBinding.ts";
 import * as SharedContextLedger from "./sharedContext/SharedContextLedger.ts";
-import * as DistillQualifications from "./sharedContext/DistillQualifications.ts";
 
 const layerWebcrypto = Layer.mergeAll(
   Digest.layerWebCrypto,
@@ -280,12 +279,7 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(
-        Layer.merge(
-          EnvironmentLinker.layer,
-          SharedContextLedger.layer.pipe(Layer.provide(DistillQualifications.layer)),
-        ),
-      ),
+      Layer.provideMerge(Layer.merge(EnvironmentLinker.layer, SharedContextLedger.layer)),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,

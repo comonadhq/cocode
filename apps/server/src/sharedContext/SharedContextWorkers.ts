@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import { flow } from "effect/Function";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
@@ -9,14 +11,20 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
+import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { OrchestrationV2DomainEventJson, ProviderDriverKind } from "@cocode/contracts";
+import {
+  type EnvironmentId,
+  OrchestrationV2DomainEventJson,
+  ProviderDriverKind,
+} from "@cocode/contracts";
 import {
   BindingId,
   SourceUnitManifest,
   IdempotencyKey,
   type InputOutcome,
   PublicationEnvelope,
+  type PublicationReceipt,
   type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
@@ -31,12 +39,14 @@ import type {
   SnapshotRequest,
   SnapshotPage,
   BindingView,
+  DayDreamRun,
 } from "@cocode/contracts/sharedContext";
 import {
   entityKey,
   observeBinding,
   planSync,
   type CachedEntity,
+  type PartitionHoldReason,
   type PartitionState,
 } from "./sync.ts";
 
@@ -58,7 +68,14 @@ export type CaptureStep =
 export type SyncStep =
   | { readonly kind: "applied"; readonly through: AccountRevision; readonly caughtUp: boolean }
   | { readonly kind: "snapshot-page"; readonly refs: number; readonly done: boolean }
-  | { readonly kind: "held"; readonly reason: string }
+  | {
+      readonly kind: "held";
+      readonly reason: PartitionHoldReason | "no-partition" | "snapshot-page-limit";
+    }
+  | {
+      readonly kind: "relay-failed";
+      readonly failure: Exclude<SharedContextRelayClient.RelayCallFailure, "relay-unreachable">;
+    }
   | { readonly kind: "relay-unreachable" }
   | { readonly kind: "idle" };
 
@@ -69,6 +86,7 @@ export type UploadStep =
 
 export type RoutineStep =
   | { readonly kind: "published"; readonly runId: DayDreamRunId }
+  | { readonly kind: "failed"; readonly runId: DayDreamRunId }
   | { readonly kind: "fenced"; readonly runId: DayDreamRunId }
   | { readonly kind: "ineligible"; readonly reason: string }
   | { readonly kind: "idle" };
@@ -78,6 +96,47 @@ class ReconciliationGate extends Context.Service<ReconciliationGate, Semaphore.S
 ) {}
 
 export const layerReconciliation = Layer.effect(ReconciliationGate, Semaphore.make(1));
+
+interface LearnedDue {
+  readonly nextDueAtMs: number;
+  readonly routineChangedAt: AccountRevision;
+}
+
+class DueClaims extends Context.Service<DueClaims, Ref.Ref<ReadonlyMap<AccountId, LearnedDue>>>()(
+  "cocode/sharedContext/SharedContextWorkers/DueClaims",
+) {}
+
+export const layerDueClaims = Layer.effect(
+  DueClaims,
+  Ref.make<ReadonlyMap<AccountId, LearnedDue>>(new Map()),
+);
+
+const claimMayBeDue = (input: {
+  readonly runs: ReadonlyArray<DayDreamRun>;
+  readonly environmentId: EnvironmentId;
+  readonly nowMs: number;
+  readonly nextDueAtMs: number | null;
+}): boolean =>
+  input.nextDueAtMs === null ||
+  input.nowMs >= input.nextDueAtMs ||
+  input.runs.some((run) => {
+    switch (run.state._tag) {
+      case "pending":
+        return true;
+      case "claimed":
+        return (
+          run.state.environmentId === input.environmentId ||
+          Date.parse(run.state.leaseExpiresAt) <= input.nowMs
+        );
+      case "published":
+      case "cancelled":
+        return false;
+      default: {
+        const unhandled: never = run.state;
+        return unhandled;
+      }
+    }
+  });
 
 export const captureOnce: Effect.Effect<
   CaptureStep,
@@ -231,6 +290,14 @@ export const syncOnce: Effect.Effect<
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
+    const observed = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
+    if (binding.enabled && observed?.kind === "held" && observed.reason === "recovery-hold")
+      yield* store.releaseRecoveryHold({
+        accountId: binding.accountId,
+        bindingId: binding.bindingId,
+      });
     const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );
@@ -406,7 +473,7 @@ export const syncOnce: Effect.Effect<
         yield* applyRelayFailure(error.failure, accountId);
         return error.failure === "relay-unreachable"
           ? ({ kind: "relay-unreachable" } satisfies SyncStep)
-          : ({ kind: "held", reason: error.failure } satisfies SyncStep);
+          : ({ kind: "relay-failed", failure: error.failure } satisfies SyncStep);
       }),
     }),
   );
@@ -505,7 +572,16 @@ export const uploadOnce: Effect.Effect<
       return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies UploadStep;
     if (partition.mode !== "current")
       return { kind: "held", reason: partition.mode } satisfies UploadStep;
-    const pending = yield* store.pendingUploads({ accountId: binding.accountId, limit: 32 });
+    const cached = yield* store.cacheSnapshot({
+      accountId: binding.accountId,
+      sharedProjectId: null,
+    });
+    if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
+    const pending = yield* store.pendingUploads({
+      accountId: binding.accountId,
+      limit: 32,
+      origins: cached.controls.capturePaused ? "imports" : "all",
+    });
     const first = pending[0];
     if (first === undefined) return { kind: "idle" } satisfies UploadStep;
     const origin = first.manifest.origin;
@@ -515,13 +591,6 @@ export const uploadOnce: Effect.Effect<
         : item.manifest.origin._tag === "import" &&
           item.manifest.origin.importGrantId === origin.importGrantId,
     );
-    const cached = yield* store.cacheSnapshot({
-      accountId: binding.accountId,
-      sharedProjectId: null,
-    });
-    if (cached === null) return { kind: "held", reason: "snapshot-needed" } satisfies UploadStep;
-    if (origin._tag === "capture" && cached.controls.capturePaused)
-      return { kind: "held", reason: "policy" } satisfies UploadStep;
     const decisions = candidates.map((item) => ({
       item,
       rejection: uploadRejection(item.manifest, binding, cached),
@@ -562,15 +631,37 @@ export const uploadOnce: Effect.Effect<
             operation: "uploadOnce",
             failure: "integrity",
           });
-        const staged = yield* relay.stageChunk(
-          {
-            manifest: item.manifest,
-            index: chunk.index,
-            digest: expected.digest,
-            base64: Base64.encode(chunk.bytes),
-          },
-          stamp,
-        );
+        const staged = yield* relay
+          .stageChunk(
+            {
+              manifest: item.manifest,
+              index: chunk.index,
+              digest: expected.digest,
+              base64: Base64.encode(chunk.bytes),
+            },
+            stamp,
+          )
+          .pipe(
+            Effect.catchIf(
+              (error) => error.failure === "capacity" || error.failure === "integrity",
+              (error) =>
+                Effect.succeed(
+                  error.failure === "capacity"
+                    ? ({ _tag: "held", reason: "capacity" } satisfies ItemResult)
+                    : ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult),
+                ),
+            ),
+          );
+        if (typeof staged !== "boolean") {
+          yield* store.settleUploads({
+            accountId: binding.accountId,
+            results: (staged._tag === "held" ? selected : [item]).map((upload) => ({
+              itemId: upload.itemId,
+              result: staged,
+            })),
+          });
+          return { kind: "held", reason: staged.reason } satisfies UploadStep;
+        }
         if (!staged) return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
       }
     }
@@ -676,6 +767,31 @@ export const uploadOnce: Effect.Effect<
 );
 
 const encodeRoutineResult = Schema.encodeEffect(Schema.fromJsonString(PublicationEnvelope));
+const failedRun = (journal: RoutineStore.RoutineJournal, idempotencyKey: string) =>
+  ({
+    idempotencyKey: IdempotencyKey.make(idempotencyKey),
+    batch: {
+      _tag: "run-result",
+      runId: journal.runId,
+      claimEpoch: journal.claimEpoch,
+      candidates: [],
+      outcomes: journal.inputs.map((input) => ({
+        input,
+        outcome: "failed",
+        reason: "generation-failed",
+      })),
+    },
+  }) satisfies PublicationEnvelope;
+const isHeld = (receipt: PublicationReceipt) =>
+  receipt.items.some((item) => item.result._tag === "held");
+const rejectedBatch = (receipt: PublicationReceipt) => {
+  const reasons = receipt.items.flatMap((item) =>
+    item.result._tag === "rejected" ? [item.result.reason] : [],
+  );
+  if (reasons.some((reason) => reason === "stale-claim" || reason === "routine-disabled"))
+    return "fenced";
+  return reasons.includes("integrity-mismatch") ? "terminal" : null;
+};
 export const routineOnce: Effect.Effect<
   RoutineStep,
   SharedContextStoreError,
@@ -684,11 +800,13 @@ export const routineOnce: Effect.Effect<
   | DistillRunner.DistillRunner
   | RoutineStore.SharedContextRoutineStore
   | ReconciliationGate
+  | DueClaims
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
   const runner = yield* DistillRunner.DistillRunner;
   const journalStore = yield* RoutineStore.SharedContextRoutineStore;
+  const dueClaims = yield* DueClaims;
   const partition = (yield* store.readPartitions).find((item) => item.kind === "active");
   if (partition === undefined || partition.kind !== "active" || partition.mode !== "current")
     return { kind: "idle" } satisfies RoutineStep;
@@ -709,18 +827,32 @@ export const routineOnce: Effect.Effect<
       return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
     if (journal === null) {
       const controls = yield* journalStore.controls(accountId);
-      if (controls === null || !controls.routine.enabled || controls.routine.profile === null)
+      if (controls === null || !controls.routine.enabled)
         return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
-      const profile = controls.routine.profile;
-      const inspected = yield* runner.offerFor(profile);
-      if (inspected.offer === null)
-        return {
-          kind: "ineligible",
-          reason: inspected.unavailable ?? "unqualified-profile",
-        } satisfies RoutineStep;
-      const claim = yield* relay.claim({ purpose: "day-dream", offer: inspected.offer }, stamp);
+      if (!(yield* journalStore.hasActiveLink(accountId, binding.environmentId)))
+        return { kind: "ineligible", reason: "no-active-link" } satisfies RoutineStep;
+      const routineChangedAt = controls.routine.changedAt;
+      const learned = (yield* Ref.get(dueClaims)).get(accountId);
+      if (
+        !claimMayBeDue({
+          runs: yield* journalStore.runs(accountId),
+          environmentId: binding.environmentId,
+          nowMs: yield* Clock.currentTimeMillis,
+          nextDueAtMs: learned?.routineChangedAt === routineChangedAt ? learned.nextDueAtMs : null,
+        })
+      )
+        return { kind: "idle" } satisfies RoutineStep;
+      if ((yield* runner.status)._tag !== "ready")
+        return { kind: "ineligible", reason: "no-model" } satisfies RoutineStep;
+      const claim = yield* relay.claim({ purpose: "day-dream" }, stamp);
       if (claim._tag === "ineligible")
         return { kind: "ineligible", reason: claim.reason } satisfies RoutineStep;
+      if (claim._tag === "nothing-due" && claim.nextDueAt !== undefined) {
+        const nextDueAtMs = Date.parse(claim.nextDueAt);
+        yield* Ref.update(dueClaims, (current) =>
+          new Map(current).set(accountId, { nextDueAtMs, routineChangedAt }),
+        );
+      }
       if (claim._tag !== "claimed") return { kind: "idle" } satisfies RoutineStep;
       journal = {
         accountId,
@@ -746,25 +878,11 @@ export const routineOnce: Effect.Effect<
           : [],
       );
       const generate = runner
-        .distill({ profile, inputs, contextRecords: claim.contextRecords })
-        .pipe(
-          Effect.catchTags({
-            DistillUnavailableError: () =>
-              Effect.succeed({
-                candidates: [],
-                outcomes: inputs.map(({ manifest }): InputOutcome => ({
-                  input: { sourceUnitId: manifest.sourceUnitId },
-                  outcome: "failed",
-                  reason: "generation-failed",
-                })),
-                failure: null,
-              }),
-          }),
-          Effect.map((output) => ({ kind: "generated" as const, output })),
-        );
+        .distill({ inputs, contextRecords: claim.contextRecords })
+        .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
       const renewWhileRunning = Effect.gen(function* () {
         while (true) {
-          yield* Effect.sleep(Math.max(1, Math.floor(profile.bounds.timeoutMs / 3)));
+          yield* Effect.sleep(Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3));
           const renewed = yield* relay.renewClaim(
             { runId: claim.run.runId, claimEpoch: claim.claimEpoch },
             stamp,
@@ -808,20 +926,8 @@ export const routineOnce: Effect.Effect<
         return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
       }
     }
-    const result: PublicationEnvelope = journal.result ?? {
-      idempotencyKey: IdempotencyKey.make(`shared-run:${journal.runId}:${journal.claimEpoch}`),
-      batch: {
-        _tag: "run-result",
-        runId: journal.runId,
-        claimEpoch: journal.claimEpoch,
-        candidates: [],
-        outcomes: journal.inputs.map((input) => ({
-          input,
-          outcome: "failed",
-          reason: "generation-failed",
-        })),
-      },
-    };
+    const result: PublicationEnvelope =
+      journal.result ?? failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}`);
     if (journal.result === null && !(yield* journalStore.complete({ ...journal, result })))
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
     const current = yield* journalStore.read(accountId);
@@ -845,14 +951,23 @@ export const routineOnce: Effect.Effect<
     if (storedResult !== intendedResult)
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
     const receipt = yield* relay.publish(result, stamp);
-    const held = receipt.items.some((item) => item.result._tag === "held");
-    if (held) return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+    if (isHeld(receipt))
+      return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+    const rejection = rejectedBatch(receipt);
+    if (rejection === "terminal") {
+      const failed = yield* relay.publish(
+        failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}:failed`),
+        stamp,
+      );
+      if (isHeld(failed))
+        return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
+      yield* journalStore.clear(journal);
+      return rejectedBatch(failed) === "fenced"
+        ? ({ kind: "fenced", runId: journal.runId } satisfies RoutineStep)
+        : ({ kind: "failed", runId: journal.runId } satisfies RoutineStep);
+    }
     yield* journalStore.clear(journal);
-    return receipt.items.some(
-      (item) =>
-        item.result._tag === "rejected" &&
-        (item.result.reason === "stale-claim" || item.result.reason === "routine-disabled"),
-    )
+    return rejection === "fenced"
       ? ({ kind: "fenced", runId: journal.runId } satisfies RoutineStep)
       : ({ kind: "published", runId: journal.runId } satisfies RoutineStep);
   });

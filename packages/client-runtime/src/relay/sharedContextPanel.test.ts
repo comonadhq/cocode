@@ -3,11 +3,10 @@ import {
   AccountOverview,
   AccountQueryResult,
   ControlRequest,
-  DistillOffer,
   SharedRecord,
 } from "@cocode/contracts/sharedContext";
-import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
 import { buildPage, type PageContext, type PageCursors } from "./sharedContextPage.ts";
@@ -58,8 +57,10 @@ const context: PageContext = {
     },
   ],
   projects: [],
-  destinationTitle: () => null,
+  destination: () => null,
   checks: new Map(),
+  failed: new Map(),
+  formatTime: DateTime.formatIso,
 };
 const request = Schema.decodeSync(ControlRequest)({
   requestId: "request-a",
@@ -74,11 +75,9 @@ const request = Schema.decodeSync(ControlRequest)({
   changedAt: 1,
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
-const decodeOffer = Schema.decodeSync(DistillOffer);
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeAccountResult = Schema.decodeSync(AccountQueryResult);
-const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 
 describe("shared context account controls", () => {
   it("[control:sc-useronly-review-exact-request] approves only the requested deletion digest and keeps changed previews unconfirmed", () => {
@@ -100,7 +99,7 @@ describe("shared context account controls", () => {
     });
     expect(Panel.previewResult(result, pending, review.request)).toEqual({
       title: "Delete this shared history?",
-      text: "Requested: Delete shared history: Account archive.\n\n3 source units will be removed.\n\n\nThis does not delete local provider history.",
+      text: "Requested: Delete shared history: Account archive.\n\n3 captured items will be removed.\nCapture, project links and sharing stay as they are, so new work uploads again. Pause capture and unlink projects to stop it.\n\nThis does not delete local provider history.",
       confirm: {
         kind: "control",
         label: "Approve: Delete shared history: Account archive",
@@ -123,115 +122,96 @@ describe("shared context account controls", () => {
       command: { _tag: "delete-scope", previewDigest: "b".repeat(64) },
     });
   });
-  it("[control:sc-profile-client-exact-selection] does not silently enable another qualified model", () => {
-    const offer = decodeOffer({
-      driver: "pi",
-      model: "local-test",
-      enforced: [
-        "exact-model",
-        "no-tools",
-        "no-mcp",
-        "no-shell",
-        "no-hooks",
-        "temporary-workspace",
-      ],
-      bounds: {
-        maxInputBytes: 65536,
-        maxOutputBytes: 16384,
-        timeoutMs: 120000,
-        maxParallel: 1,
-        maxInputsPerRun: 32,
+  it("counts what a delete or forget removes in plain words with plurals", () => {
+    const routine = { _tag: "routine", runId: "run-a", claimEpoch: 1 } as const;
+    const memory = decodeRecord({
+      recordId: "memory-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Use pnpm.",
+        basis: "owner-input",
+        evidence: [],
       },
-      qualification: { catalogEntry: "synthetic-test-only", evidenceDigest: "c".repeat(64) },
     });
-    const checked = (accountId: string, model: string) =>
-      decodeStatus({
-        projectId: "checkout-a",
-        localProjects: [],
-        distillOffers: [{ ...offer, model }],
-        availability: { kind: "active", accountId, mode: "current", lastSyncedRevision: 1 },
-        link: { kind: "unlinked" },
-        uploads: { pending: 0, rejected: 0, held: [] },
-      });
-    const status = (accountId: string, model: string) =>
-      new Map([[environmentId, checked(accountId, model)]]);
-    const withOffer = { ...context, checks: status("account-a", "local-test") };
-    const first = buildPage(data, withOffer, "memories", firstPages).dayDream;
-    expect(first).toMatchObject({
-      enable: null,
-      runNow: null,
-      edit: { label: "Schedule and model" },
-    });
-    const twice = buildPage(
-      data,
-      {
-        ...context,
-        checks: new Map([
-          [environmentId, checked("account-a", "local-test")],
-          [EnvironmentId.make("env-b"), checked("account-a", "local-test")],
-        ]),
+    const snapshot = decodeRecord({
+      recordId: "snapshot-a",
+      revision: 1,
+      changedAt: 1,
+      author: routine,
+      body: {
+        _tag: "working-snapshot",
+        workScope: {
+          sharedProjectId: "project-a",
+          workScopeId: "work-a",
+          environmentId: "env-a",
+          threadId: null,
+          label: "Fix relay pool",
+          branch: null,
+        },
+        summary: "Pool size raised.",
+        covers: [],
+        gaps: [],
+        acceptedPlan: null,
       },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(twice.offers).toEqual({
-      kind: "available",
-      count: 1,
-      summary: "1 qualified model found.",
     });
-    if (twice.edit.kind !== "form") throw new Error("Schedule and model is not a form");
-    expect(twice.edit.form.fields[2]?.choices?.map((option) => option.label)).toEqual([
-      "No model",
-      "Pi · local-test",
-    ]);
-    const profile = {
-      driver: offer.driver,
-      model: offer.model,
-      bounds: offer.bounds,
-      qualification: offer.qualification,
-    };
-    const routine = (enabled: boolean) => ({
+    const loaded = {
       ...data,
-      overview: {
-        ...overview,
-        controls: {
-          ...overview.controls,
-          routine: { ...overview.controls.routine, enabled, profile },
-        },
+      overview: decodeOverview({
+        ...Schema.encodeSync(AccountOverview)(overview),
+        sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      }),
+      records: [memory, snapshot],
+    };
+    const deletion = decodeResult({
+      _tag: "deletion-preview",
+      preview: {
+        scope: { _tag: "record", recordId: "memory-a" },
+        unitCount: 1,
+        derived: [
+          { record: { recordId: "memory-a", revision: 1 }, outcome: "invalidated" },
+          { record: { recordId: "snapshot-a", revision: 1 }, outcome: "invalidated" },
+          { record: { recordId: "unknown-a", revision: 1 }, outcome: "keeps-other-support" },
+        ],
+        digest: "a".repeat(64),
       },
     });
-    const selected = routine(false);
-    expect(buildPage(selected, withOffer, "memories", firstPages).dayDream).toMatchObject({
-      enable: {
-        kind: "control",
-        command: {
-          _tag: "set-routine",
-          enabled: true,
-          profile: { model: "local-test", qualification: offer.qualification },
-        },
+    expect(Panel.previewResult(deletion, loaded)).toMatchObject({
+      title: "Delete this record?",
+      text: [
+        "Deletes this record and 1 captured copy that agents received.",
+        "Use pnpm.: Deleted",
+        "Work snapshot · CoCode: Deleted, no evidence left",
+        "Related shared record: Kept, has other evidence",
+        "",
+        "This does not delete local provider history.",
+      ].join("\n"),
+    });
+    const forget = decodeResult({
+      _tag: "forget-preview",
+      preview: {
+        record: { recordId: "memory-a", revision: 1 },
+        units: [{ sourceUnitId: "unit-a" }],
+        collateral: [
+          { record: { recordId: "snapshot-a", revision: 1 }, outcome: "remains-without-evidence" },
+        ],
+        digest: "a".repeat(64),
       },
-      runNow: null,
     });
-    const unavailable = buildPage(
-      selected,
-      { ...context, checks: status("account-a", "other-model") },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(unavailable).toMatchObject({ enable: null, runNow: null });
-    const otherAccount = buildPage(
-      selected,
-      { ...context, checks: status("account-b", "local-test") },
-      "memories",
-      firstPages,
-    ).dayDream;
-    expect(otherAccount).toMatchObject({ enable: null, offers: { kind: "none" } });
-    expect(buildPage(routine(true), withOffer, "memories", firstPages).dayDream).toMatchObject({
-      enable: null,
-      disable: { kind: "control", command: { _tag: "set-routine", enabled: false } },
-      runNow: { kind: "control", command: { _tag: "request-run-now", purpose: "day-dream" } },
-    });
+    expect(Panel.previewResult(forget, loaded).text).toBe(
+      [
+        "Use pnpm.",
+        "Applies to: Personal",
+        "",
+        "This memory and 1 evidence item stop being used in briefs and day dream.",
+        "Work snapshot · CoCode: Stays, with no evidence left",
+      ].join("\n"),
+    );
   });
+
   it("states in the deletion preview of a shared project that the project goes and its checkouts unlink", () => {
     const named = {
       ...data,
@@ -250,7 +230,7 @@ describe("shared context account controls", () => {
       },
     });
     expect(Panel.previewResult(preview, named).text).toBe(
-      "2 source units will be removed.\nThe shared project CoCode is removed. Its linked checkouts are unlinked, and their capture stops.\n\n\nThis does not delete local provider history.",
+      "2 captured items will be removed.\nThe shared project CoCode is removed. Its linked checkouts are unlinked, and their capture stops.\n\nThis does not delete local provider history.",
     );
   });
   it("[control:sc-workscope-client-selection] offers bounded project choices for a checkout and preserves the selected link generation", () => {
@@ -306,7 +286,7 @@ describe("shared context account controls", () => {
     };
     expect(activeLink(linked).workScope.choose.intent).toEqual({
       kind: "work-scope",
-      label: "Choose work scope",
+      label: "Choose task",
       link,
       after: null,
     });
@@ -329,22 +309,20 @@ describe("shared context account controls", () => {
     const offPage = { ...linked, overview: selectedOverview, records: [] };
     const offPageRow = activeLink(offPage);
     expect(offPageRow.status.label).toBe("Capture off");
-    expect(offPageRow.workScope.label).toBe("Work scope: selected task");
+    expect(offPageRow.workScope.label).toBe("Task: a chosen task");
     expect(offPageRow.workScope.clear?.intent).toMatchObject({
       kind: "control",
-      label: "Clear work selection",
+      label: "Clear task",
       command: { _tag: "set-work-scope", expectedGeneration: 2, workScopeId: null },
     });
     expect(activeLink(linked).workScope).toMatchObject({
-      label: "Work scope: automatic exact-branch matching",
+      label: "Task: automatic (matches branch)",
       clear: null,
     });
-    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe(
-      "Work scope: work-b",
-    );
+    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe("Task: work-b");
     const action = {
       kind: "work-scope",
-      label: "Choose work scope",
+      label: "Choose task",
       link,
       after: null,
     } satisfies Extract<Panel.PanelAction, { readonly kind: "work-scope" }>;
@@ -387,17 +365,41 @@ describe("shared context account controls", () => {
         decodeAccountResult({ _tag: "work-scopes", link, scopes: foreign, next: null }),
       )._tag,
     ).toBe("Failure");
-    const more = Panel.workScopePage(
+    const firstPage = Panel.workScopePage(
       offPage,
       action,
       decodeAccountResult({ _tag: "work-scopes", link, scopes, next: "work-b" }),
     );
-    expect(more).toMatchObject({
+    expect(firstPage).toMatchObject({
       _tag: "Success",
-      success: { more: { kind: "work-scope", after: "work-b" } },
+      success: {
+        pages: [{ kind: "work-scope", label: "Next page of tasks", after: "work-b" }],
+      },
+    });
+    const [workA] = scopes;
+    if (workA === undefined) throw new Error("The work-a scope is missing");
+    const secondPage = Panel.workScopePage(
+      offPage,
+      { ...action, after: workA.workScopeId },
+      decodeAccountResult({ _tag: "work-scopes", link, scopes: [workA], next: null }),
+    );
+    if (secondPage._tag !== "Success") throw new Error("The second page was rejected");
+    expect(secondPage.success.pages).toEqual([
+      { ...action, label: "First page of tasks", after: null },
+    ]);
+    const kept = secondPage.success.form;
+    expect(kept.fields[0]?.choices?.map((item) => item.label)).toEqual([
+      "Automatic (matches branch)",
+      "Current: a chosen task",
+      "work-a · main",
+    ]);
+    expect(Panel.initialValues(kept)).toEqual({ workScope: '"work-b"' });
+    expect(Panel.buildControl(kept, { workScope: '"work-b"' })).toMatchObject({
+      _tag: "Success",
+      success: { _tag: "set-work-scope", workScopeId: "work-b" },
     });
     expect(form.fields[0]?.choices?.map((item) => item.label)).toEqual([
-      "Automatic exact-branch matching",
+      "Automatic (matches branch)",
       "work-a · main",
       "work-b · main",
     ]);

@@ -22,6 +22,11 @@ import { SettingsSection } from "./components/SettingsSection";
 
 const TEXT = SharedContextPage.LABELS.importReview;
 
+type Work = "build" | "scan" | "previous-text" | "next-text" | "approve";
+
+const rangeName = (label: string, path: string, range: number, ranges: number) =>
+  ranges > 1 ? `${label}, range ${range}: ${path}` : `${label}: ${path}`;
+
 export function SharedContextImportReview({
   session,
   root,
@@ -61,15 +66,24 @@ export function SharedContextImportReview({
     readonly next: number | null;
     readonly previous: ReadonlyArray<number>;
   } | null>(null);
+  const [working, setWorking] = useState<Work | null>(null);
   const requestVersion = useRef(0);
   const canScan = useAtomValue(sharedContextLocal.preview.permissionAtom(root.environmentId));
   const canRead = useAtomValue(sharedContextLocal.text.permissionAtom(root.environmentId));
   const canQueue = useAtomValue(sharedContextLocal.enqueue.permissionAtom(root.environmentId));
   const isCurrent = () => appAtomRegistry.get(managedRelaySessionAtom) === session;
+  const begin = (work: Work) => {
+    onBusy(true);
+    setWorking(work);
+  };
+  const end = () => {
+    onBusy(false);
+    setWorking(null);
+  };
   async function discover(continuation?: string) {
     if (target === undefined || !isCurrent()) return;
     const version = ++requestVersion.current;
-    onBusy(true);
+    begin(continuation === undefined ? "build" : "scan");
     setNotice(null);
     const result = await scan({
       environmentId: root.environmentId,
@@ -79,14 +93,14 @@ export function SharedContextImportReview({
         ...(continuation === undefined ? {} : { continuation }),
       },
     });
-    onBusy(false);
+    end();
     if (!isCurrent() || version !== requestVersion.current) return;
     if (result._tag === "Failure") {
       setNotice({ text: TEXT.scanFailed, tone: "danger" });
       return;
     }
     if (result.value.kind === "unavailable") {
-      setNotice({ text: TEXT.unavailable, tone: "danger" });
+      setNotice({ text: TEXT.unavailable(result.value.reason), tone: "danger" });
       return;
     }
     setPreview(result.value);
@@ -100,8 +114,10 @@ export function SharedContextImportReview({
     entry: SharedContextPreviewEntry,
     offset: number,
     previous: ReadonlyArray<number>,
+    work: Work,
   ) {
-    onBusy(true);
+    begin(work);
+    setNotice(null);
     const result = await read({
       environmentId: root.environmentId,
       input: {
@@ -111,7 +127,7 @@ export function SharedContextImportReview({
         maxBytes: 8_192,
       },
     });
-    onBusy(false);
+    end();
     if (!isCurrent()) return;
     if (result._tag === "Failure") {
       setNotice({ text: TEXT.readFailed, tone: "danger" });
@@ -151,7 +167,7 @@ export function SharedContextImportReview({
   }
   async function approve() {
     if (preview === null || target === undefined) return;
-    onBusy(true);
+    begin("approve");
     const result = await SharedContextLocal.approveImport(
       {
         accountId: session.accountId,
@@ -171,7 +187,7 @@ export function SharedContextImportReview({
         enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
       },
     );
-    onBusy(false);
+    end();
     if (!isCurrent()) return;
     setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
     if (result.queued) setSelected({});
@@ -197,6 +213,7 @@ export function SharedContextImportReview({
         {targets.length === 0 ? <AppText>{TEXT.noProject}</AppText> : null}
         <Button
           label={TEXT.build}
+          loading={working === "build"}
           disabled={busy || target === undefined || !canScan}
           onPress={() => void discover()}
         />
@@ -244,6 +261,7 @@ export function SharedContextImportReview({
                 />
                 <Button
                   label={TEXT.readText}
+                  accessibilityLabel={`${TEXT.readText}: ${entry.artifact.relativePath}`}
                   disabled={busy || !canRead}
                   onPress={() =>
                     setContent({
@@ -255,6 +273,46 @@ export function SharedContextImportReview({
                     })
                   }
                 />
+                {content === null ||
+                content.entry.artifact.artifactKey !== entry.artifact.artifactKey ? null : (
+                  <View className="gap-3">
+                    <AppText className="font-cocode-medium">
+                      {TEXT.reviewedText(content.entry.artifact.relativePath)}
+                    </AppText>
+                    <AppText selectable>{content.text}</AppText>
+                    <View className="flex-row flex-wrap gap-2">
+                      <Button
+                        label={TEXT.previousText}
+                        loading={working === "previous-text"}
+                        disabled={busy || content.previous.length === 0}
+                        onPress={() => {
+                          const previous = content.previous.at(-1);
+                          if (previous !== undefined)
+                            void readPage(
+                              content.entry,
+                              previous,
+                              content.previous.slice(0, -1),
+                              "previous-text",
+                            );
+                        }}
+                      />
+                      <Button
+                        label={TEXT.nextText}
+                        loading={working === "next-text"}
+                        disabled={busy || content.next === null}
+                        onPress={() => {
+                          if (content.next !== null)
+                            void readPage(
+                              content.entry,
+                              content.next,
+                              [...content.previous, content.offset],
+                              "next-text",
+                            );
+                        }}
+                      />
+                    </View>
+                  </View>
+                )}
                 {(selected[entry.artifact.artifactKey] ?? [])
                   .slice(
                     (rangePages[entry.artifact.artifactKey] ?? 0) * 8,
@@ -267,7 +325,12 @@ export function SharedContextImportReview({
                     >
                       <AppText textRole="footnote">{TEXT.firstItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel={TEXT.firstItem}
+                        accessibilityLabel={rangeName(
+                          TEXT.firstItem,
+                          entry.artifact.relativePath,
+                          (rangePages[entry.artifact.artifactKey] ?? 0) * 8 + index + 1,
+                          selected[entry.artifact.artifactKey]?.length ?? 0,
+                        )}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.first) ? String(item.first) : ""}
                         editable={!busy}
@@ -282,7 +345,12 @@ export function SharedContextImportReview({
                       />
                       <AppText textRole="footnote">{TEXT.lastItem}</AppText>
                       <AppTextInput
-                        accessibilityLabel={TEXT.lastItem}
+                        accessibilityLabel={rangeName(
+                          TEXT.lastItem,
+                          entry.artifact.relativePath,
+                          (rangePages[entry.artifact.artifactKey] ?? 0) * 8 + index + 1,
+                          selected[entry.artifact.artifactKey]?.length ?? 0,
+                        )}
                         keyboardType="number-pad"
                         value={Number.isFinite(item.last) ? String(item.last) : ""}
                         editable={!busy}
@@ -301,6 +369,7 @@ export function SharedContextImportReview({
                   <View className="flex-row flex-wrap gap-2">
                     <Button
                       label={TEXT.previousRanges}
+                      accessibilityLabel={`${TEXT.previousRanges}: ${entry.artifact.relativePath}`}
                       disabled={busy || (rangePages[entry.artifact.artifactKey] ?? 0) === 0}
                       onPress={() =>
                         setRangePages((current) => ({
@@ -312,6 +381,7 @@ export function SharedContextImportReview({
                     />
                     <Button
                       label={TEXT.nextRanges}
+                      accessibilityLabel={`${TEXT.nextRanges}: ${entry.artifact.relativePath}`}
                       disabled={
                         busy ||
                         ((rangePages[entry.artifact.artifactKey] ?? 0) + 1) * 8 >=
@@ -343,44 +413,16 @@ export function SharedContextImportReview({
               {preview.continuation !== null ? (
                 <Button
                   label={TEXT.scanNext}
+                  loading={working === "scan"}
                   disabled={busy}
                   onPress={() => void discover(preview.continuation ?? undefined)}
                 />
               ) : null}
             </View>
-            {content !== null ? (
-              <View className="gap-3">
-                <AppText className="font-cocode-medium">
-                  {TEXT.reviewedText(content.entry.artifact.relativePath)}
-                </AppText>
-                <AppText selectable>{content.text}</AppText>
-                <View className="flex-row flex-wrap gap-2">
-                  <Button
-                    label={TEXT.previousText}
-                    disabled={busy || content.previous.length === 0}
-                    onPress={() => {
-                      const previous = content.previous.at(-1);
-                      if (previous !== undefined)
-                        void readPage(content.entry, previous, content.previous.slice(0, -1));
-                    }}
-                  />
-                  <Button
-                    label={TEXT.nextText}
-                    disabled={busy || content.next === null}
-                    onPress={() => {
-                      if (content.next !== null)
-                        void readPage(content.entry, content.next, [
-                          ...content.previous,
-                          content.offset,
-                        ]);
-                    }}
-                  />
-                </View>
-              </View>
-            ) : null}
             <Button
               label={TEXT.approve}
               tone="primary"
+              loading={working === "approve"}
               disabled={busy || !canQueue || Object.keys(selected).length === 0}
               onPress={() => void approve()}
             />

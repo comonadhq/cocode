@@ -13,7 +13,7 @@ import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { formatShortTimestamp } from "../../../timestampFormat";
+import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
   Empty,
@@ -38,6 +38,7 @@ import {
   ImportsSection,
   ProjectsSection,
   RecordsSection,
+  RetryButton,
   SECTION_IDS,
   SummarySection,
 } from "./SharedContextSections";
@@ -106,13 +107,7 @@ function AccountState({ view }: { readonly view: AccountView }) {
             description={state.detail}
             role="alert"
             control={
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => sharedContextAccount.refresh(registry)}
-              >
-                {state.retry}
-              </Button>
+              <RetryButton failure={state} onRetry={() => sharedContextAccount.refresh(registry)} />
             }
           />
         </SettingsSection>
@@ -210,6 +205,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     name: project.title,
     path: project.workspaceRoot,
   }));
+  const formatTime = (at: DateTime.Utc) =>
+    formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const selected = requested ?? loaded;
   const page = SharedContextPage.buildPage(
@@ -218,18 +215,25 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       environments,
       projects,
       checks: flowState.checks.statuses,
-      destinationTitle: (target) =>
-        target._tag === "thread"
-          ? (threads.find(
-              (thread) =>
-                thread.environmentId === target.environmentId && thread.id === target.threadId,
-            )?.title ?? null)
-          : (tasks.find(
+      failed: flowState.checks.failed,
+      formatTime,
+      destination: (target) => {
+        if (target._tag === "scheduled-task")
+          return (
+            tasks.find(
               (task) =>
                 task.target._tag === "scheduled-task" &&
                 task.target.environmentId === target.environmentId &&
                 task.target.scheduledTaskId === target.scheduledTaskId,
-            )?.title ?? null),
+            ) ?? null
+          );
+        const thread = threads.find(
+          (item) => item.environmentId === target.environmentId && item.id === target.threadId,
+        );
+        return thread === undefined
+          ? null
+          : { target, title: thread.title, localProjectId: thread.projectId };
+      },
     },
     loaded,
     view,
@@ -243,10 +247,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     { ...view, refreshing: true },
     configured,
   ).title;
-  const checked = SharedContextPage.checkedStatus(view, (at) =>
-    formatShortTimestamp(DateTime.formatIso(at), timestampFormat),
-  );
-  const failures = [...flowState.checks.failed.values()];
+  const checked = SharedContextPage.checkedStatus(view, formatTime);
+  const failure = SharedContextPage.refreshFailure(view, formatTime);
+  const refresh = () => sharedContextAccount.refresh(registry);
   const showRecords = (filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
     sharedContextAccount.filterRecords(
@@ -262,7 +265,8 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         summary={page.summary}
         checked={checked}
         refreshing={view.refreshing}
-        onRefresh={() => sharedContextAccount.refresh(registry)}
+        failure={failure}
+        onRefresh={refresh}
         {...controls}
       />
     ),
@@ -271,8 +275,9 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <RecordsSection
         records={page.records}
         selected={selected}
-        reviewCount={data.overview.reviewItems}
         loading={refreshingTitle}
+        failure={failure}
+        onRetry={refresh}
         onFilter={showRecords}
         cursor={{
           onPage: (after) => sharedContextAccount.recordsPage(registry, view.session, after),
@@ -303,16 +308,23 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
-        checking={flowState.checks.running}
-        failures={failures}
-        onFindModels={(opener) => void shared.check(page.dayDream.findModels.targets, opener)}
+        checking={SharedContextFlow.isChecking(flowState.checks, page.dayDream.checkModels.targets)}
+        onCheckModels={(opener) => void shared.check(page.dayDream.checkModels.targets, opener)}
         {...controls}
       />
     ),
     environments: (
       <EnvironmentsSection
         environments={page.environments}
-        checking={flowState.checks.running}
+        checking={flowState.checks.checking}
+        checked={
+          new Map(
+            [...flowState.checks.checkedAt].map(([id, at]) => [
+              id,
+              SharedContextPage.LABELS.checked(formatTime(at)),
+            ]),
+          )
+        }
         onCheck={(target, opener) => void shared.check([target], opener)}
         onClearHeld={(environmentId, opener) => {
           const environment = environments.find((item) => item.environmentId === environmentId);
@@ -339,6 +351,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           description={page.destinations.meaning}
           environments={environments}
           connected={connected.map((environment) => environment.environmentId)}
+          accountEnvironments={data.overview.environments}
           exposures={exposures}
           links={data.overview.links}
           origin={shared.origin}

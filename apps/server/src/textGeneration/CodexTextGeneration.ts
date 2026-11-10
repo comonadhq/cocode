@@ -52,6 +52,33 @@ const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
     ? null
     : `mcp_servers={${names.map((name) => `${JSON.stringify(name)}={enabled=false}`).join(",")}}`;
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export interface CodexTextGenerationModel {
+  readonly model: string;
+  readonly match: "listed" | "custom" | "family" | "fallback" | "unchecked";
+}
+
+export const resolveCodexTextGenerationModel = (
+  runnableModels: ReadonlyArray<ServerProviderModel>,
+  customModels: ReadonlyArray<string>,
+  requested: string,
+): CodexTextGenerationModel => {
+  if (runnableModels.some((candidate) => candidate.slug === requested))
+    return { model: requested, match: "listed" };
+  if (customModels.includes(requested)) return { model: requested, match: "custom" };
+  const listed = runnableModels.filter((candidate) => !candidate.isCustom);
+  const family = codexModelFamily(requested);
+  const sameFamily = listed.find((candidate) => codexModelFamily(candidate.slug) === family);
+  if (sameFamily !== undefined) return { model: sameFamily.slug, match: "family" };
+  const fallback =
+    listed.find((candidate) => candidate.isDefault) ??
+    listed.find((candidate) => !candidate.isLegacy) ??
+    listed[0];
+  return fallback === undefined
+    ? { model: requested, match: "unchecked" }
+    : { model: fallback.slug, match: "fallback" };
+};
+
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
   codexConfig: CodexSettings,
   environment?: NodeJS.ProcessEnv,
@@ -222,6 +249,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
+    onExcessProperty,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -247,25 +275,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         : undefined;
       const effectiveConfig = resolved?.config ?? codexConfig;
       const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
-      const models = yield* getModels;
-      const requestedModel = modelSelection.model;
-      const listed = models.filter((candidate) => !candidate.isCustom);
-      // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
-      const requestedFamily = codexModelFamily(requestedModel);
-      const matchedModel =
-        models.find((candidate) => candidate.slug === requestedModel)?.slug ??
-        // Managed snapshots omit configured custom models; send those as requested.
-        readCustomModelEntries(codexConfig.customModels).find(
-          (entry) => entry.slug === requestedModel,
-        )?.slug ??
-        listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
-      const model =
-        matchedModel ??
-        listed.find((candidate) => candidate.isDefault)?.slug ??
-        listed.find((candidate) => !candidate.isLegacy)?.slug ??
-        listed[0]?.slug ??
-        requestedModel;
-      const fellBack = matchedModel === undefined && model !== requestedModel;
+      const { model, match } = resolveCodexTextGenerationModel(
+        yield* getModels,
+        readCustomModelEntries(codexConfig.customModels).map((entry) => entry.slug),
+        modelSelection.model,
+      );
+      const fellBack = match === "fallback";
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
       const reasoningEffort =
         (fellBack
@@ -384,7 +399,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ),
       );
 
-      const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
+      const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson), {
+        onExcessProperty,
+      });
 
       return yield* fileSystem.readFileString(outputPath).pipe(
         Effect.mapError(

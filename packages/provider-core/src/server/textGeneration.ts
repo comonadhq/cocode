@@ -5,6 +5,7 @@ import type {
   PullRequestReviewGuide,
   TextGenerationError,
 } from "@cocode/contracts";
+import type { ModelCandidate } from "@cocode/contracts/sharedContext";
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
@@ -107,7 +108,21 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface SharedContextProposalsInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface SharedContextProposalsResult {
+  candidates: ReadonlyArray<ModelCandidate>;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateSharedContextProposals: (
+    input: SharedContextProposalsInput,
+  ) => Effect.Effect<SharedContextProposalsResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

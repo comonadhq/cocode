@@ -9,13 +9,9 @@ import type {
   SyncCursor,
   SyncEpoch,
 } from "@cocode/contracts/sharedContext";
+import type { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
 
-export type PartitionHoldReason =
-  | "unlinked"
-  | "account-switched"
-  | "revoked"
-  | "relink-required"
-  | "recovery-hold";
+export type { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
 
 export type PartitionMode = "snapshot-needed" | "reconciling" | "current" | "relay-unreachable";
 

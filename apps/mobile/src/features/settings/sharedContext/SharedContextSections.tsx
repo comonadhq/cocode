@@ -1,4 +1,4 @@
-import type { SharedContextFlow, SharedContextPage } from "@cocode/client-runtime/relay";
+import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
 import { useState, type ReactNode } from "react";
@@ -8,7 +8,6 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Progress } from "../../../components/ui/Progress";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -98,6 +97,7 @@ export function AttentionSection({
   readonly attention: SharedContextPage.Attention;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
 }) {
+  const review = attention.review;
   return (
     <SettingsSection title={attention.title}>
       {attention.requests.map((request, index) => (
@@ -134,18 +134,16 @@ export function AttentionSection({
           />
         </DetailRow>
       ))}
-      {attention.review === null ? null : (
-        <View
-          className={attention.requests.length > 0 ? "border-t border-border-subtle" : undefined}
-        >
-          <ListRow
-            label={attention.review.label}
+      {review === null ? null : (
+        <DetailRow separated={attention.requests.length > 0} title={review.label}>
+          <ControlPill
+            variant="pill"
+            label={review.action}
+            accessibilityLabel={`${review.action}: ${review.label}`}
             disabled={pending}
-            onPress={() => {
-              if (attention.review !== null) onFilter(attention.review.filter);
-            }}
+            onPress={() => onFilter(review.filter)}
           />
-        </View>
+        </DetailRow>
       )}
       {attention.empty === null ? null : <EmptyRow text={attention.empty} />}
     </SettingsSection>
@@ -156,16 +154,20 @@ export function RecordsSection({
   records,
   selected,
   loading,
+  failure,
   pending,
   onIntent,
   onFilter,
   onPage,
+  onRetry,
 }: Controls & {
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
   readonly loading: string;
+  readonly failure: SharedContextPage.LoadFailure | null;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly onPage: (after: RecordId | null) => void;
+  readonly onRetry: () => void;
 }) {
   const settled = selected === records.filter;
   return (
@@ -173,7 +175,10 @@ export function RecordsSection({
       <View className="px-4 py-3">
         <SegmentedControl
           variant="card"
-          options={records.filters}
+          options={records.filters.map((filter) => ({
+            value: filter.value,
+            label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
+          }))}
           selected={selected}
           onSelect={onFilter}
         />
@@ -186,7 +191,13 @@ export function RecordsSection({
               separated
               title={row.text}
               status={{ label: row.kindLabel, tone: row.tone }}
-              notes={[row.scopeLabel, row.provenance]}
+              notes={[
+                row.scopeLabel,
+                row.currentMemory === null
+                  ? null
+                  : `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory}`,
+                row.provenance,
+              ]}
               accessory={
                 row.more.length === 0 ? null : (
                   <MoreMenu
@@ -224,8 +235,12 @@ export function RecordsSection({
             />
           )}
         </>
-      ) : (
+      ) : failure === null || failure.retrying ? (
         <DetailRow live separated title={loading} />
+      ) : (
+        <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
+          <Button label={failure.retry} onPress={onRetry} />
+        </DetailRow>
       )}
       <ActionRow
         label={records.addMemory.label}
@@ -284,7 +299,9 @@ export function ProjectsSection({
           }}
         />
       )}
-      {projects.linkHint === null ? null : <EmptyRow text={projects.linkHint} separated />}
+      {projects.linkHint === null || projects.empty !== null ? null : (
+        <EmptyRow text={projects.linkHint} separated />
+      )}
     </SettingsSection>
   );
 }
@@ -446,7 +463,17 @@ export function ImportsSection({
           title={grant.project}
           description={grant.detail}
           status={grant.status}
-        />
+          notes={[grant.retry?.blocked ?? null]}
+        >
+          {grant.retry === null ? null : (
+            <IntentPill
+              intent={grant.retry.intent}
+              name={grant.retry.name}
+              disabled={pending || grant.retry.blocked !== null}
+              onIntent={onIntent}
+            />
+          )}
+        </DetailRow>
       ))}
       {imports.paging === null ? null : (
         <PagingRow
@@ -458,6 +485,7 @@ export function ImportsSection({
           }}
         />
       )}
+      {imports.addFolderHint === null ? null : <EmptyRow text={imports.addFolderHint} separated />}
       {imports.addFolder.map((action) => (
         <ActionRow
           key={action.label}
@@ -477,15 +505,15 @@ export function DayDreamSection({
   running,
   skipped,
   onIntent,
-  onFindModels,
+  onCheckModels,
 }: Controls & {
   readonly dayDream: SharedContextPage.DayDream;
   readonly running: boolean;
   readonly skipped: ReadonlyArray<string>;
-  readonly onFindModels: () => void;
+  readonly onCheckModels: () => void;
 }) {
   const toggle = dayDream.status.enabled ? dayDream.disable : dayDream.enable;
-  const offers = dayDream.offers;
+  const models = dayDream.models;
   return (
     <SettingsSection title={dayDream.title} footer={dayDream.meaning}>
       <DetailRow
@@ -507,28 +535,33 @@ export function DayDreamSection({
           <IntentPill intent={dayDream.runNow} disabled={pending} onIntent={onIntent} />
         )}
       </DetailRow>
-      <DetailRow separated title={dayDream.schedule} notes={[dayDream.model, dayDream.limits]}>
+      <DetailRow separated title={dayDream.schedule}>
         <IntentPill intent={dayDream.edit} disabled={pending} onIntent={onIntent} />
       </DetailRow>
       <DetailRow
         separated
-        live
         title={
-          offers.kind === "unchecked"
-            ? offers.hint
-            : offers.kind === "none"
-              ? offers.reason
-              : offers.summary
+          running
+            ? SharedContextPage.LABELS.checkingModels
+            : models.kind === "unchecked"
+              ? models.hint
+              : SharedContextPage.LABELS.checkedModels
         }
-        notes={[dayDream.findModels.blocked, ...skipped]}
+        description={SharedContextPage.LABELS.dayDreamModel.mobile}
+        notes={[
+          dayDream.checkModels.blocked,
+          ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
+          ...skipped,
+        ]}
       >
         <ControlPill
           variant="primary"
-          label={dayDream.findModels.label}
-          disabled={pending || running || dayDream.findModels.blocked !== null}
-          onPress={onFindModels}
+          label={dayDream.checkModels.label}
+          disabled={pending || running || dayDream.checkModels.blocked !== null}
+          onPress={onCheckModels}
         />
       </DetailRow>
+      {dayDream.due === null ? null : <EmptyRow text={dayDream.due} separated />}
       {dayDream.runs.map((run) => (
         <DetailRow
           key={run.key}
@@ -545,6 +578,7 @@ export function DayDreamSection({
           />
         </DetailRow>
       ))}
+      {dayDream.olderRuns === null ? null : <EmptyRow text={dayDream.olderRuns} separated />}
     </SettingsSection>
   );
 }
@@ -552,15 +586,15 @@ export function DayDreamSection({
 export function EnvironmentsSection({
   environments,
   pending,
-  running,
-  failed,
+  checking,
+  checked,
   onIntent,
   onCheck,
   clearHeld,
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
-  readonly running: boolean;
-  readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly checking: ReadonlySet<EnvironmentId>;
+  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => (() => void) | null;
 }) {
@@ -575,14 +609,15 @@ export function EnvironmentsSection({
               row.connection.label,
               row.detail,
               row.check.kind === "blocked" ? row.check.reason : null,
-              failed.get(row.key) ?? null,
+              row.local.kind === "failed" ? row.local.text : null,
+              checking.has(row.key) ? SharedContextPage.LABELS.checking : null,
             ]}
           >
             <ControlPill
               variant="pill"
               label={row.check.label}
               accessibilityLabel={row.check.name}
-              disabled={pending || running || row.check.kind === "blocked"}
+              disabled={pending || checking.has(row.key) || row.check.kind === "blocked"}
               onPress={() => {
                 if (row.check.kind === "ready") onCheck(row.check.target);
               }}
@@ -597,8 +632,13 @@ export function EnvironmentsSection({
               />
             ))}
           </DetailRow>
-          {row.local.kind === "unchecked" ? null : (
-            <LocalCheckRow local={row.local} pending={pending} clear={clearHeld(row.key)} />
+          {row.local.kind !== "checked" ? null : (
+            <LocalCheckRow
+              local={row.local}
+              checked={checked.get(row.key) ?? null}
+              pending={pending}
+              clear={clearHeld(row.key)}
+            />
           )}
         </View>
       ))}
@@ -609,6 +649,7 @@ export function EnvironmentsSection({
 
 function LocalCheckRow(props: {
   readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
+  readonly checked: string | null;
   readonly pending: boolean;
   readonly clear: (() => void) | null;
 }) {
@@ -616,12 +657,12 @@ function LocalCheckRow(props: {
   return (
     <DetailRow
       nested
-      live
       title={props.local.status.label}
       description={props.local.detail}
       notes={[
-        ...props.local.held.map((item) => `${item.reason}: ${item.count}`),
+        ...props.local.notes.map((item) => item.text),
         clearHeld?.blocked ?? null,
+        props.checked,
       ]}
     >
       {clearHeld === null ? null : (
@@ -668,14 +709,12 @@ export function HistorySection({
               description={row.detail}
               status={row.status}
             >
-              {row.view === null ? null : (
-                <IntentPill
-                  intent={row.view.intent}
-                  name={row.view.name}
-                  disabled={pending}
-                  onIntent={onIntent}
-                />
-              )}
+              <IntentPill
+                intent={row.view.intent}
+                name={row.view.name}
+                disabled={pending}
+                onIntent={onIntent}
+              />
               {row.undo === null ? null : (
                 <IntentPill
                   intent={row.undo.intent}

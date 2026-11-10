@@ -858,6 +858,7 @@ function TaskForm({
             <SharedContextDestinationControl
               target={{ _tag: "scheduled-task", environmentId, scheduledTaskId: draft.task.id }}
               label={draft.task.title}
+              localProjectId={draft.task.projectId}
             />
           </SettingsSection>
         )}

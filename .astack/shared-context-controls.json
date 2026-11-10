@@ -29,6 +29,7 @@
     "infra/relay/scripts/shared-context-postgres.ts",
     "infra/relay/src/environments/EnvironmentCredentials.bound.test.ts",
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
+    "infra/relay/src/persistence/migrations.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
     "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
@@ -36,6 +37,7 @@
     "packages/client-runtime/src/relay/sharedContextPage.test.ts",
     "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
     "packages/client-runtime/src/relay/sharedContextState.test.ts",
+    "packages/contracts/src/sharedContext.test.ts",
     "packages/provider-acp/src/server/clientTerminals.test.ts",
     "packages/shared/src/sharedContext/authority.test.ts",
     "packages/shared/src/sharedContext/capture.test.ts",
@@ -449,9 +451,9 @@
         "sc-publication-user-correction",
         "sc-claim-postgres-fence",
         "sc-routine-durable-result",
-        "sc-schedule-profile-discovery",
-        "sc-schedule-production-config",
-        "sc-schedule-status-discovery"
+        "sc-pending-reason-current",
+        "sc-overview-due-now",
+        "sc-overview-runs-newest"
       ]
     },
     {
@@ -461,7 +463,14 @@
         "sc-claim-postgres-fence",
         "sc-routine-durable-result",
         "sc-routine-heartbeat-cancellation",
-        "sc-claim-expiry-after-lock"
+        "sc-claim-expiry-after-lock",
+        "sc-routine-enabled-claim",
+        "sc-routine-ready-claim",
+        "sc-runner-rejected-batch-terminal",
+        "sc-routine-claim-gating",
+        "sc-routine-link-gating",
+        "sc-claim-next-due",
+        "sc-overview-lease-clock"
       ]
     },
     {
@@ -479,7 +488,8 @@
         "sc-relink-queue-target",
         "sc-noenv-stale-pause-queue",
         "sc-db-run-state-disable",
-        "sc-db-run-state-revoke"
+        "sc-db-run-state-revoke",
+        "sc-publication-candidate-bytes"
       ]
     },
     {
@@ -496,26 +506,16 @@
       "criterion": "SC-RUNNER",
       "controls": [
         "sc-runner-plan-context",
-        "sc-runner-provider-eligibility",
-        "sc-runner-no-fallback",
         "sc-runner-output-authority",
-        "sc-runner-profile-limits",
+        "sc-runner-budget",
         "sc-runner-output-limits",
-        "sc-runner-process-isolation",
         "sc-runner-parallelism",
         "sc-runner-runtime",
-        "sc-runner-provider-capabilities",
-        "sc-runner-process-bounds",
         "sc-runner-fragment-coverage",
         "sc-runner-proposals-only",
-        "sc-runner-qualification-required",
-        "sc-runner-qualification-exact",
-        "sc-runner-offer-fence",
-        "sc-runner-offer-bounds",
         "sc-source-origin",
-        "sc-profile-client-exact-selection",
-        "sc-runner-config-authority",
-        "sc-runner-failure-cause"
+        "sc-runner-text-generation-model",
+        "sc-runner-temporary-workspace"
       ]
     },
     {
@@ -603,11 +603,14 @@
     {
       "criterion": "SC-ROLLOUT",
       "controls": [
-        "sc-runner-provider-eligibility",
         "sc-binding-exact",
         "sc-restore-lineage",
         "sc-noenv-account-controls",
-        "sc-rollout-client-unavailable"
+        "sc-rollout-client-unavailable",
+        "sc-rollout-retired-profile",
+        "sc-rollout-old-controls",
+        "sc-rollout-retired-pending-reason",
+        "sc-rollout-retired-profile-rows"
       ]
     },
     {
@@ -650,7 +653,11 @@
     },
     {
       "criterion": "SCP-DAYDREAM",
-      "controls": ["sc-daydream-any-project"]
+      "controls": [
+        "sc-daydream-any-project",
+        "sc-daydream-model-shown",
+        "sc-daydream-client-models"
+      ]
     },
     {
       "criterion": "SCP-PROJECT",

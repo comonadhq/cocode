@@ -1,25 +1,33 @@
-import type {
-  AccountId,
-  DistillProfile,
-  EnvironmentBindingView,
-  ImportGrant,
-  ImportGrantId,
-  ProviderRootGrant,
-  ProviderRootKind,
-  RunState,
-  UserControlCommand,
+import type { EnvironmentId } from "@cocode/contracts";
+import {
+  InputOutcome,
+  type AccountId,
+  type DayDreamReadiness,
+  type DayDreamRun,
+  type EnvironmentBindingView,
+  type ImportGrant,
+  type ImportGrantId,
+  type ProviderRootGrant,
+  type ProviderRootKind,
+  type PublicationHold,
+  type PublicationRejection,
+  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import {
   choice,
   control,
+  dayDreamWaitsFor,
   field,
-  json,
-  runState,
+  outcomeCount,
+  runStatus,
   type PanelAction,
   type PanelChoice,
   type PanelContext,
 } from "../sharedContextPanel.ts";
+import { HELD_DATA_MEANING } from "../sharedContextFlow.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type {
   ClearHeld,
@@ -35,12 +43,12 @@ import type {
   Tone,
 } from "./model.ts";
 import {
+  NO_ACCOUNT_ENVIRONMENT,
   SECTION_TITLES,
   accessBlocker,
+  accountEnvironmentIds,
   formAction,
   importBlocker,
-  limitsText,
-  modelName,
   named,
   paging,
   plural,
@@ -51,7 +59,7 @@ import {
 import { unlinkAction } from "./projects.ts";
 
 const DAY_DREAM_MEANING =
-  "Each night, day dream turns captured work into memories, progress, work snapshots and plan proposals. Clear memories that your messages or repository files support, progress and work snapshots publish directly. Uncertain, imported and disputed memories and plan changes wait under To review.";
+  "At its scheduled time, day dream turns captured work into memories, progress, work snapshots and plan proposals. Memories with clear support from your messages or repository files publish directly, and so do progress and work snapshots. Uncertain, imported and disputed memories and plan changes wait under To review.";
 function folderForm(kind: ProviderRootKind, environments: ReadonlyArray<PanelChoice>): PanelAction {
   const source = { claude: "Claude", codex: "Codex", configured: "Markdown" }[kind];
   const contents =
@@ -107,15 +115,10 @@ export function buildImports(
   names: Names,
 ): Imports {
   const overview = data.overview;
-  const environmentIds = [
-    ...new Set([
-      ...overview.environments
-        .filter((binding) => binding.state !== "revoked")
-        .map((binding) => binding.environmentId),
-      ...context.environments.map((environment) => environment.environmentId),
-    ]),
-  ];
-  const environments = environmentIds.map((id) => ({ value: id, label: names.environment(id) }));
+  const environments = [...accountEnvironmentIds(overview.environments)].map((id) => ({
+    value: id,
+    label: names.environment(id),
+  }));
   const roots = overview.controls.providerRoots;
   const sourceLabel = (root: ProviderRootGrant) => {
     if (root.kind === "configured")
@@ -177,7 +180,7 @@ export function buildImports(
         };
   };
   const grantStatus = {
-    authorized: { label: "Approved, waiting for upload", tone: "info" },
+    authorized: { label: "Approved", tone: "info" },
     uploaded: { label: "Imported", tone: "success" },
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<ImportGrant["state"], Status>;
@@ -185,9 +188,13 @@ export function buildImports(
     title: SECTION_TITLES.imports,
     meaning:
       "CoCode scans only the folder you approve. You review every file before it is imported. Imported memories and plans stay suggestions until you review them.",
-    addFolder: (["claude", "codex", "configured"] as const).map((kind) =>
-      folderForm(kind, environments),
-    ),
+    addFolder:
+      environments.length === 0
+        ? []
+        : (["claude", "codex", "configured"] as const).map((kind) =>
+            folderForm(kind, environments),
+          ),
+    addFolderHint: environments.length === 0 ? NO_ACCOUNT_ENVIRONMENT : null,
     folders: roots.map(folderRow),
     grants: data.importGrants.map((grant) => ({
       key: grant.importGrantId,
@@ -195,6 +202,22 @@ export function buildImports(
       detail: `${plural(grant.selections.length, "selected file", "selected files")} from ${names.environment(grant.environmentId)}`,
       state: grant.state,
       status: grantStatus[grant.state],
+      retry:
+        grant.state === "authorized"
+          ? {
+              ...named(
+                `Queue upload again: ${names.project(grant.sharedProjectId)} from ${names.environment(grant.environmentId)}`,
+                {
+                  kind: "retry-import",
+                  label: "Queue upload",
+                  environmentId: grant.environmentId,
+                  previewId: grant.previewId,
+                  importGrantId: grant.importGrantId,
+                },
+              ),
+              blocked: accessBlocker(context.environments, grant.environmentId),
+            }
+          : null,
     })),
     paging: paging("imports", after, data.nextImportGrants),
     detectionLimit:
@@ -203,108 +226,195 @@ export function buildImports(
   };
 }
 
-const sameProfile = (offer: DistillProfile, profile: DistillProfile) =>
-  offer.driver === profile.driver &&
-  offer.model === profile.model &&
-  json(offer.bounds) === json(profile.bounds) &&
-  json(offer.qualification) === json(profile.qualification);
+const OUTCOME_WORDS = {
+  processed: "processed",
+  failed: "failed",
+  ineligible: "skipped",
+  cancelled: "cancelled",
+} satisfies Record<InputOutcome["outcome"], string>;
 
-const RUN_TONES = {
-  pending: "warning",
-  claimed: "info",
-  published: "success",
-  cancelled: "neutral",
-} satisfies Record<RunState["_tag"], Tone>;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const runStatus = (state: RunState): Status => ({
-  label: runState(state),
-  tone: RUN_TONES[state._tag],
-});
+function runTitle(run: DayDreamRun, formatTime: PageContext["formatTime"]): string {
+  const requested = Option.match(
+    run.requestedAt === undefined ? Option.none() : DateTime.make(run.requestedAt),
+    { onNone: () => "", onSome: (at) => ` · ${formatTime(at)}` },
+  );
+  if (run.dueKey.startsWith("manual:")) return `Run now${requested}`;
+  if (run.dueKey.startsWith("followup:")) return `Follow-up run${requested}`;
+  const night = /:(\d{4})-(\d{2})-(\d{2})$/.exec(run.dueKey);
+  const month = MONTHS[Number(night?.[2]) - 1];
+  return night === null || month === undefined
+    ? `Day dream run${requested}`
+    : `Scheduled run · ${Number(night[3])} ${month} ${night[1]}`;
+}
+
+function runInputs(run: DayDreamRun): string {
+  const counts = InputOutcome.fields.outcome.literals.flatMap((outcome) => {
+    const count = outcomeCount(run, outcome);
+    return count === 0 ? [] : [`${count} ${OUTCOME_WORDS[outcome]}`];
+  });
+  return counts.length === 0 ? plural(run.inputCount, "input", "inputs") : counts.join(", ");
+}
+
+function unavailableModel(
+  name: string,
+  dayDream: Extract<DayDreamReadiness, { readonly _tag: "unavailable" }>,
+): string {
+  const provider = dayDream.provider;
+  switch (dayDream.reason) {
+    case "not-ready":
+      return provider === null
+        ? `${name}: no text generation provider is ready`
+        : `${name}: ${provider} is not ready for text generation`;
+    case "off":
+      return provider === null
+        ? `${name}: the selected text generator is not available`
+        : `${name}: the text generator ${provider} is off`;
+    case "settings-unreadable":
+      return `${name}: its settings could not be read`;
+    default: {
+      const unhandled: never = dayDream.reason;
+      return unhandled;
+    }
+  }
+}
+
+function sharingBlocker(
+  name: string,
+  status: SharedContextStatusResult,
+  accountId: AccountId,
+): string | null {
+  const availability = status.availability;
+  switch (availability.kind) {
+    case "signed-out":
+      return status.relayUnreachable === true
+        ? `${name} cannot reach CoCode Connect`
+        : `${name} is not linked to an account`;
+    case "relink-required":
+      return `${name} needs a relink`;
+    case "held":
+      return availability.accountId !== accountId
+        ? `${name} holds another account's data`
+        : availability.reason === "recovery-hold"
+          ? `${name}: sharing is paused while CoCode Connect checks your account data`
+          : `${name} holds local shared data`;
+    case "active":
+      return availability.accountId !== accountId
+        ? `${name} shares with a different account`
+        : status.relayUnreachable === true || availability.mode === "relay-unreachable"
+          ? `${name} cannot reach CoCode Connect`
+          : null;
+    default: {
+      const unhandled: never = availability;
+      return unhandled;
+    }
+  }
+}
+
+function modelRow(
+  name: string,
+  status: SharedContextStatusResult,
+  accountId: AccountId,
+  binding: EnvironmentBindingView["state"] | undefined,
+  linked: boolean,
+): { readonly text: string; readonly ready: boolean } {
+  const blocked = (text: string) => ({ text, ready: false });
+  const dayDream = status.dayDream;
+  if (dayDream === undefined) return blocked(`Update CoCode on ${name} to run day dream`);
+  if (binding === "relink-required") return blocked(`${name} needs a relink`);
+  if (binding === "revoked") return blocked(`${name} no longer shares with your account`);
+  const sharing = sharingBlocker(name, status, accountId);
+  if (sharing !== null) return blocked(sharing);
+  if (!linked) return blocked(`No linked project on ${name}`);
+  switch (dayDream._tag) {
+    case "ready":
+      return {
+        text: `${name}: ${dayDream.provider} · ${dayDream.model}${dayDream.replaces === null ? "" : ` (${dayDream.replaces} is not available to this ${dayDream.provider} login)`}`,
+        ready: true,
+      };
+    case "unavailable":
+      return blocked(unavailableModel(name, dayDream));
+    default: {
+      const unhandled: never = dayDream;
+      return unhandled;
+    }
+  }
+}
 
 export function buildDayDream(
   data: SharedContextAccountData,
   context: PageContext,
   environments: Environments,
+  names: Names,
 ): DayDream {
-  const routine = data.overview.controls.routine;
-  const profile = routine.profile;
-  const offers = [
-    ...new Map(
-      [...context.checks.values()]
-        .flatMap((status) =>
-          status.availability.kind === "active" &&
-          status.availability.accountId === data.overview.accountId
-            ? status.distillOffers
-            : [],
-        )
-        .map((offer): [string, DistillProfile] => {
-          const offered = {
-            driver: offer.driver,
-            model: offer.model,
-            bounds: offer.bounds,
-            qualification: offer.qualification,
-          };
-          return [json(offered), offered];
-        }),
-    ).values(),
-  ];
-  const exact = profile !== null && offers.some((offer) => sameProfile(offer, profile));
-  const profiles: ReadonlyArray<DistillProfile> = [
-    ...offers,
-    ...(profile !== null && profile.qualification !== null && !exact ? [profile] : []),
-  ];
-  const off = (label: string, blocker: string | null): DayDream["status"] => ({
-    label,
-    tone: blocker === null ? "neutral" : "warning",
-    enabled: false,
-    blocker,
-  });
+  const overview = data.overview;
+  const routine = overview.controls.routine;
+  const linked = (id: EnvironmentId) =>
+    overview.links.some((link) => link.environmentId === id && link.state === "active");
+  const rows = [...context.checks]
+    .filter(([id]) => reach(context.environments, id) !== "not-connected")
+    .map(([id, status]) => ({
+      key: id,
+      ...modelRow(
+        names.environment(id),
+        status,
+        overview.accountId,
+        overview.environments.find((binding) => binding.environmentId === id)?.state,
+        linked(id),
+      ),
+    }));
+  const failures = [...context.failed].map(([key, text]) => ({ key, text }));
+  const blocker = !overview.links.some((link) => link.state === "active")
+    ? "No environment has a linked project, so day dream has nothing to run on."
+    : rows.length > 0 && !rows.some((row) => row.ready)
+      ? "No checked environment can run day dream. Check models lists why."
+      : null;
   const status: DayDream["status"] = routine.enabled
-    ? { label: "On", tone: "success", enabled: true, blocker: null }
-    : profile === null
-      ? off("Off · no model", "Choose a qualified model to turn on day dream.")
-      : profile.qualification === null
-        ? off("Off · model not qualified", "Choose a qualified model to turn on day dream.")
-        : exact
-          ? off("Off", null)
-          : context.checks.size === 0
-            ? off(
-                "Off · model not checked",
-                "Find qualified models to confirm that the selected model is available.",
-              )
-            : off(
-                "Off · model unavailable",
-                "No checked environment offers the selected model. Day dream never falls back to another model.",
-              );
+    ? {
+        label: "On",
+        tone: blocker !== null ? "warning" : rows.some((row) => row.ready) ? "success" : "neutral",
+        enabled: true,
+        blocker,
+      }
+    : { label: "Off", tone: "neutral", enabled: false, blocker: null };
   const targets = environments.rows.flatMap((row) =>
     row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
   );
+  const schedule = (enabled: boolean): UserControlCommand => ({
+    _tag: "set-routine",
+    enabled,
+    schedule: routine.schedule,
+    profile: null,
+  });
   return {
     title: SECTION_TITLES.dayDream,
     meaning: DAY_DREAM_MEANING,
     status,
     schedule: `${routine.schedule.localTime} · ${routine.schedule.timeZone}`,
-    model: profile === null ? null : modelName(profile),
-    limits: profile === null ? null : limitsText(profile),
-    offers:
-      context.checks.size === 0
+    due: Option.match(
+      overview.dueNow === undefined ? Option.none() : DateTime.make(overview.dueNow.dueAt),
+      {
+        onNone: () => null,
+        onSome: (at) =>
+          `Due at ${context.formatTime(at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
+      },
+    ),
+    models:
+      rows.length === 0 && failures.length === 0
         ? {
             kind: "unchecked",
-            hint: "Not checked yet. The check asks each connected environment once.",
+            hint: "Each environment runs day dream with its default text generation model. Press Check models to see them.",
           }
-        : offers.length === 0
-          ? { kind: "none", reason: "No checked environment offers a qualified model." }
-          : {
-              kind: "available",
-              count: offers.length,
-              summary: `${plural(offers.length, "qualified model", "qualified models")} found.`,
-            },
-    findModels: {
-      label: "Find qualified models",
+        : { kind: "checked", rows: [...rows.map(({ key, text }) => ({ key, text })), ...failures] },
+    checkModels: {
+      label: "Check models",
       targets,
       skipped: environments.rows.flatMap((row) =>
         row.binding === "relink-required"
-          ? [{ environmentId: row.key, reason: `${row.name} needs a relink.` }]
+          ? rows.some((model) => model.key === row.key)
+            ? []
+            : [{ environmentId: row.key, reason: `${row.name} needs a relink.` }]
           : row.binding === "bound" && row.check.kind === "blocked"
             ? [{ environmentId: row.key, reason: row.check.reason }]
             : [],
@@ -316,104 +426,157 @@ export function buildDayDream(
             ? "Link an environment to your account first."
             : "No connected environment can be checked.",
     },
-    edit: formAction("Schedule and model", {
+    edit: formAction("Edit schedule", {
       title: "Day dream schedule",
       description:
-        "Day dream needs a qualified model that runs with no tools, no shell and a temporary workspace. It never falls back to another model. A run waits when no eligible environment is online.",
+        "Day dream runs at this local time each day. A run waits until an online environment with a ready model and a linked project picks it up.",
       submitLabel: "Save schedule",
       fields: [
         field("time", "Local time", routine.schedule.localTime, "time"),
         field("zone", "Time zone", routine.schedule.timeZone),
-        choice(
-          "profile",
-          "Model",
-          [
-            { value: "none", label: "No model" },
-            ...profiles.map((item) => ({ value: json(item), label: modelName(item) })),
-          ],
-          profile === null ? "none" : json(profile),
-        ),
       ],
       command: (values) => ({
         _tag: "set-routine",
-        enabled: routine.enabled && values.profile !== "none",
+        enabled: routine.enabled,
         schedule: { localTime: values.time, timeZone: values.zone },
-        profile: profiles.find((item) => json(item) === values.profile) ?? null,
+        profile: null,
       }),
     }),
-    enable:
-      routine.enabled || !exact
-        ? null
-        : control(
-            "Enable day dream",
-            { _tag: "set-routine", enabled: true, schedule: routine.schedule, profile },
-            "Enable day dream with this exact model and its limits? Clear memories, progress and work snapshots publish without review. Day dream never falls back to another model.",
-          ),
-    disable: routine.enabled
-      ? control("Disable day dream", {
-          _tag: "set-routine",
-          enabled: false,
-          schedule: routine.schedule,
-          profile,
-        })
-      : null,
+    enable: routine.enabled
+      ? null
+      : control(
+          "Turn on day dream",
+          schedule(true),
+          "At its scheduled time, an online environment runs day dream with that environment's default text generation model. Project overrides do not apply. Memories with clear support from your messages or repository files publish without review, and so do progress and work snapshots.",
+        ),
+    disable: routine.enabled ? control("Turn off day dream", schedule(false)) : null,
     runNow: routine.enabled
       ? control(
           "Run now",
           { _tag: "request-run-now", purpose: "day-dream" },
-          "Run day dream now? It joins or waits for an eligible shared run.",
+          "Run day dream now? If a run is already open, this request joins it.",
         )
       : null,
-    runs: data.overview.runs.map((run) => ({
-      key: run.runId,
-      title: `Run ${run.dueKey}`,
-      status: runStatus(run.state),
-      detail: `${plural(run.inputCount, "input", "inputs")} · ${plural(run.joinedRequests, "joined request", "joined requests")}`,
-      outcomes: named(`Input outcomes: Run ${run.dueKey}`, {
-        kind: "query",
-        label: "Input outcomes",
-        query: { _tag: "run", runId: run.runId },
-      }),
-    })),
+    runs: overview.runs.map((run) => {
+      const title = runTitle(run, context.formatTime);
+      return {
+        key: run.runId,
+        title,
+        status: runStatus(run, overview, names.environment),
+        detail:
+          run.joinedRequests === 0
+            ? runInputs(run)
+            : `${runInputs(run)} · ${plural(run.joinedRequests, "Run now request joined", "Run now requests joined")}`,
+        outcomes: named(`Input outcomes: ${title}`, {
+          kind: "query",
+          label: "Input outcomes",
+          query: { _tag: "run", runId: run.runId },
+        }),
+      };
+    }),
+    olderRuns:
+      overview.olderRunCount === undefined || overview.olderRunCount === 0
+        ? null
+        : `${plural(overview.olderRunCount, "older run is", "older runs are")} not shown.`,
   };
 }
 
+function heldUploads(reason: PublicationHold, count: number): string {
+  const uploads = plural(count, "upload", "uploads");
+  switch (reason) {
+    case "capacity":
+      return `${uploads} held until the archive has space. Raise the archive limit or delete history.`;
+    case "incomplete-upload":
+      return `${uploads} interrupted. CoCode tries again.`;
+    case "recovery-hold":
+      return `${uploads} paused while CoCode Connect checks your account data.`;
+    default: {
+      const unhandled: never = reason;
+      return unhandled;
+    }
+  }
+}
+
+const RELINK_STEPS =
+  'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.';
+
+const NOT_SHARED = {
+  "link-inactive": "the project link ended",
+  "link-generation-stale": "the project was linked again",
+  "capture-disabled-after-capture": "capture was turned off",
+  "deleted-source": "the source was deleted",
+  "suppressed-evidence": "the source was forgotten",
+  "stale-claim": "a newer day dream run took over",
+  "routine-disabled": "day dream was turned off",
+  "expected-revision-conflict": "the record changed first",
+  "grant-mismatch": "the import approval no longer matches",
+  "runtime-origin": "agent guidance is not shared",
+  "out-of-scope": "they fall outside the shared project",
+  "integrity-mismatch": "the uploaded data did not match",
+} satisfies Record<PublicationRejection, string>;
+
 function localCheck(
   status: SharedContextStatusResult | undefined,
+  failed: string | undefined,
   accountId: AccountId,
   name: string,
   blocked: string | null,
+  capturePaused: boolean,
 ): LocalCheck {
-  if (status === undefined) return { kind: "unchecked" };
+  if (status === undefined)
+    return failed === undefined ? { kind: "unchecked" } : { kind: "failed", text: failed };
   const uploads = status.uploads;
-  const held = uploads.held.map((item) => ({ reason: item.reason, count: item.count }));
+  const notes = [
+    ...uploads.held.map((item) => ({
+      key: item.reason,
+      text: heldUploads(item.reason, item.count),
+    })),
+    ...(uploads.rejectedReasons ?? []).map((item) => ({
+      key: item.reason,
+      text: `${plural(item.count, "upload", "uploads")} not shared: ${NOT_SHARED[item.reason]}.`,
+    })),
+  ];
   const checked = (
     label: string,
     tone: Tone,
     detail: string,
     clearHeld: ClearHeld | null = null,
-  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, held, clearHeld });
+  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, notes, clearHeld });
   const availability = status.availability;
   switch (availability.kind) {
     case "signed-out":
-      return checked(
-        "Not linked to an account",
-        "warning",
-        "This environment is not linked to an account.",
-      );
+      return status.relayUnreachable === true
+        ? checked(
+            "Not synced yet",
+            "warning",
+            "This environment could not reach CoCode Connect, so it has not synced with your account yet.",
+          )
+        : checked(
+            "Not linked to an account",
+            "warning",
+            "This environment is not linked to an account.",
+          );
     case "relink-required":
       return checked(
         "Needs relink",
         "warning",
-        "This environment must be linked again before it shares new work. Relink is not available yet.",
+        `This environment must be linked again before it shares new work. ${RELINK_STEPS} Then press Check, and clear held data if it shows.`,
       );
     case "held":
-      return checked(
-        "Local data held",
-        "warning",
-        `Local shared data is held: ${availability.reason}. Clearing it discards pending uploads. Cloud history stays.`,
-        { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
-      );
+      if (availability.accountId !== accountId)
+        return checked(
+          "Holds another account's data",
+          "warning",
+          "This environment holds local shared data for another account. Open that account's shared context to clear it.",
+        );
+      return availability.reason === "recovery-hold"
+        ? checked("Sharing paused", "warning", HELD_DATA_MEANING[availability.reason])
+        : checked(
+            "Local data held",
+            "warning",
+            `${HELD_DATA_MEANING[availability.reason]} Clearing discards uploads that were not sent. Cloud history stays.`,
+            { label: "Clear held data", name: `Clear held data on ${name}`, blocked },
+          );
     case "active": {
       if (availability.accountId !== accountId)
         return checked(
@@ -425,12 +588,23 @@ function localCheck(
         "snapshot-needed": { label: "Preparing account history", tone: "info" },
         reconciling: { label: "Checking account settings", tone: "info" },
         current: { label: "In sync", tone: "success" },
-        "relay-unreachable": { label: "Offline, changes waiting", tone: "warning" },
+        "relay-unreachable": { label: "Cannot reach your CoCode account", tone: "warning" },
       } satisfies Record<typeof availability.mode, Status>;
+      const unreachable = status.relayUnreachable === true;
+      const shown = mode[unreachable ? "relay-unreachable" : availability.mode];
+      const held = uploads.held.reduce((sum, item) => sum + item.count, 0);
       return checked(
-        mode[availability.mode].label,
-        mode[availability.mode].tone,
-        `${plural(uploads.pending, "upload", "uploads")} waiting, ${uploads.rejected} rejected, ${held.reduce((sum, item) => sum + item.count, 0)} held.`,
+        shown.label,
+        shown.tone,
+        [
+          `${plural(uploads.pending, "upload", "uploads")} waiting, ${held} held, ${uploads.rejected} not shared.`,
+          ...(unreachable && uploads.pending + held > 0
+            ? ["Changes wait on this environment until it reaches your account."]
+            : []),
+          ...(capturePaused && uploads.pending > 0
+            ? ["Capture is paused, so captured uploads wait until it resumes."]
+            : []),
+        ].join(" "),
       );
     }
     default: {
@@ -439,6 +613,14 @@ function localCheck(
     }
   }
 }
+
+const olderThanConnection = (local: LocalCheck, away: boolean): LocalCheck =>
+  away && local.kind === "checked"
+    ? {
+        ...local,
+        detail: `${local.detail} This result is from before this device lost its connection.`,
+      }
+    : local;
 
 export function buildEnvironments(
   data: SharedContextAccountData,
@@ -453,7 +635,7 @@ export function buildEnvironments(
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<EnvironmentBindingView["state"], Status>;
   const connection = {
-    offline: { label: "Offline", tone: "neutral" },
+    "not-connected": { label: "Not connected from this device", tone: "neutral" },
     "no-settings-access": { label: "Connected without settings access", tone: "warning" },
     "settings-access": { label: "Connected", tone: "success" },
   } satisfies Record<Reach, Status>;
@@ -468,7 +650,12 @@ export function buildEnvironments(
             kind: "ready",
             label: "Check",
             name: `Check ${name}`,
-            target: { environmentId: id, name, projectId: project.localProjectId },
+            target: {
+              environmentId: id,
+              name,
+              projectId: project.localProjectId,
+              accountId: overview.accountId,
+            },
           }
         : {
             kind: "blocked",
@@ -476,7 +663,15 @@ export function buildEnvironments(
             name: `Check ${name}`,
             reason: blocked ?? `No project on ${name}.`,
           };
-    const last = binding.lastSyncedRevision;
+    const status = context.checks.get(id);
+    const access = reach(context.environments, id);
+    const last =
+      status?.availability.kind === "active" &&
+      status.availability.accountId === overview.accountId &&
+      status.relayUnreachable !== true &&
+      status.availability.mode !== "relay-unreachable"
+        ? status.availability.lastSyncedRevision
+        : null;
     const freshness =
       last === null
         ? null
@@ -487,23 +682,36 @@ export function buildEnvironments(
       (link) => link.environmentId === id && link.state === "active",
     );
     const detail = {
-      bound: freshness ?? "Check it to see its sync state.",
+      bound:
+        freshness ??
+        (status === undefined && check.kind === "ready" ? "Check it to see its sync state." : null),
       "relink-required": [
-        "Relink is not available yet.",
+        RELINK_STEPS,
         ...(active.length === 0 ? [] : ["Unlink its projects to stop new capture."]),
         ...(freshness === null ? [] : [freshness]),
       ].join(" "),
-      revoked: "This environment no longer shares with your account.",
-    } satisfies Record<EnvironmentBindingView["state"], string>;
+      revoked:
+        "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
+    } satisfies Record<EnvironmentBindingView["state"], string | null>;
     return {
       key: id,
       name,
       binding: binding.state,
       status: bindingStatus[binding.state],
-      connection: connection[reach(context.environments, id)],
+      connection: connection[access],
       detail: detail[binding.state],
       check,
-      local: localCheck(context.checks.get(id), overview.accountId, name, blocked),
+      local: olderThanConnection(
+        localCheck(
+          status,
+          context.failed.get(id),
+          overview.accountId,
+          name,
+          blocked,
+          overview.controls.capturePaused,
+        ),
+        access === "not-connected",
+      ),
       unlink:
         binding.state === "relink-required"
           ? active.map((link) =>

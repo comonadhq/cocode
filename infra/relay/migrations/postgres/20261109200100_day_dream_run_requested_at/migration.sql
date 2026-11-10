@@ -1,0 +1,1 @@
+ALTER TABLE "relay_sc_runs" ADD COLUMN "requested_at" varchar(64);

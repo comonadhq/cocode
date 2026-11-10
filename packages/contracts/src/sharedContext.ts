@@ -1,4 +1,6 @@
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 
 import {
   EnvironmentId,
@@ -378,38 +380,12 @@ export const ProviderRootGrant = Schema.Struct({
 });
 export type ProviderRootGrant = typeof ProviderRootGrant.Type;
 
-export const DistillRestriction = Schema.Literals([
-  "exact-model",
-  "no-tools",
-  "no-mcp",
-  "no-shell",
-  "no-hooks",
-  "temporary-workspace",
-]);
-export type DistillRestriction = typeof DistillRestriction.Type;
-
-export const DistillBounds = Schema.Struct({
-  maxInputBytes: PositiveInt,
-  maxOutputBytes: PositiveInt,
-  timeoutMs: PositiveInt,
-  maxParallel: PositiveInt,
-  maxInputsPerRun: PositiveInt,
-});
-export type DistillBounds = typeof DistillBounds.Type;
-
-export const DistillQualification = Schema.Struct({
-  catalogEntry: TrimmedNonEmptyString,
-  evidenceDigest: ContentDigest,
-});
-export type DistillQualification = typeof DistillQualification.Type;
-
-export const DistillProfile = Schema.Struct({
-  driver: ProviderDriverKind,
-  model: TrimmedNonEmptyString,
-  bounds: DistillBounds,
-  qualification: Schema.NullOr(DistillQualification),
-});
-export type DistillProfile = typeof DistillProfile.Type;
+const ProfileKeyForOldPeers = Schema.optionalKey(Schema.Unknown).pipe(
+  Schema.decodeTo(Schema.Null, {
+    decode: SchemaGetter.transformOptional(() => Option.some(null)),
+    encode: SchemaGetter.transformOptional(() => Option.some(null)),
+  }),
+);
 
 export const RoutineSchedule = Schema.Struct({
   localTime: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
@@ -429,7 +405,7 @@ export type RoutineSchedule = typeof RoutineSchedule.Type;
 export const RoutineSettings = Schema.Struct({
   enabled: Schema.Boolean,
   schedule: RoutineSchedule,
-  profile: Schema.NullOr(DistillProfile),
+  profile: ProfileKeyForOldPeers,
   changedAt: AccountRevision,
 });
 export type RoutineSettings = typeof RoutineSettings.Type;
@@ -447,6 +423,7 @@ export const WorkScopeSelection = Schema.Struct({
   sharedProjectId: SharedProjectId,
   linkGeneration: LinkGeneration,
   workScopeId: Schema.NullOr(WorkScopeId),
+  label: Schema.optionalKey(TrimmedNonEmptyString),
   changedAt: AccountRevision,
 });
 export type WorkScopeSelection = typeof WorkScopeSelection.Type;
@@ -496,6 +473,7 @@ export const Deletion = Schema.Struct({
   deletionId: DeletionId,
   scope: DeletionScope,
   state: DeletionState,
+  label: Schema.optionalKey(TrimmedNonEmptyString),
   changedAt: AccountRevision,
 });
 export type Deletion = typeof Deletion.Type;
@@ -509,7 +487,19 @@ export const RunPendingReason = Schema.Literals([
   "unqualified-profile",
   "no-eligible-environment",
   "recovery-hold",
-]);
+]).pipe(
+  Schema.decodeTo(
+    Schema.Literals(["routine-disabled", "no-eligible-environment", "recovery-hold"]),
+    {
+      decode: SchemaGetter.transform((reason) =>
+        reason === "no-profile" || reason === "unqualified-profile"
+          ? "no-eligible-environment"
+          : reason,
+      ),
+      encode: SchemaGetter.passthroughSubtype(),
+    },
+  ),
+);
 export type RunPendingReason = typeof RunPendingReason.Type;
 
 export const RunState = Schema.Union([
@@ -555,6 +545,8 @@ export const DayDreamRun = Schema.Struct({
   inputCount: NonNegativeInt,
   joinedRequests: NonNegativeInt,
   inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
+  changedAt: Schema.optionalKey(AccountRevision),
+  requestedAt: Schema.optionalKey(IsoDateTime),
 });
 export type DayDreamRun = typeof DayDreamRun.Type;
 
@@ -643,7 +635,7 @@ export const UserControlCommand = Schema.Union([
   Schema.TaggedStruct("set-routine", {
     enabled: Schema.Boolean,
     schedule: RoutineSchedule,
-    profile: Schema.NullOr(DistillProfile),
+    profile: ProfileKeyForOldPeers,
   }),
   Schema.TaggedStruct("request-run-now", { purpose: RunPurpose }),
   Schema.TaggedStruct("set-exposure", { target: ExposureTarget, enabled: Schema.Boolean }),
@@ -787,10 +779,14 @@ export const AccountOverview = Schema.Struct({
   links: Schema.Array(ProjectLink),
   environments: Schema.Array(EnvironmentBindingView),
   runs: Schema.Array(DayDreamRun),
+  olderRunCount: Schema.optionalKey(NonNegativeInt),
+  dueNow: Schema.optionalKey(Schema.Struct({ dueKey: TrimmedNonEmptyString, dueAt: IsoDateTime })),
+  readAt: Schema.optionalKey(IsoDateTime),
   deletions: Schema.Array(Deletion),
   suppressions: Schema.Array(Suppression),
   pendingRequests: Schema.Array(ControlRequest),
   reviewItems: NonNegativeInt,
+  planProposals: Schema.optionalKey(NonNegativeInt),
   usage: UsageView,
 });
 export type AccountOverview = typeof AccountOverview.Type;
@@ -1047,19 +1043,7 @@ export const BindingView = Schema.Struct({
 });
 export type BindingView = typeof BindingView.Type;
 
-export const DistillOffer = Schema.Struct({
-  driver: ProviderDriverKind,
-  model: TrimmedNonEmptyString,
-  enforced: Schema.Array(DistillRestriction),
-  bounds: DistillBounds,
-  qualification: DistillQualification,
-});
-export type DistillOffer = typeof DistillOffer.Type;
-
-export const ClaimRequest = Schema.Struct({
-  purpose: RunPurpose,
-  offer: DistillOffer,
-});
+export const ClaimRequest = Schema.Struct({ purpose: RunPurpose });
 export type ClaimRequest = typeof ClaimRequest.Type;
 
 export const ClaimResult = Schema.Union([
@@ -1070,10 +1054,10 @@ export const ClaimResult = Schema.Union([
     inputs: Schema.Array(EvidenceRef),
     contextRecords: Schema.Array(SharedRecord),
   }),
-  Schema.TaggedStruct("nothing-due", {}),
+  Schema.TaggedStruct("nothing-due", { nextDueAt: Schema.optionalKey(IsoDateTime) }),
   Schema.TaggedStruct("held-by-other", { runId: DayDreamRunId }),
   Schema.TaggedStruct("ineligible", {
-    reason: Schema.Literals(["profile-mismatch", "routine-disabled", "no-active-link"]),
+    reason: Schema.Literals(["routine-disabled", "no-active-link"]),
   }),
 ]);
 export type ClaimResult = typeof ClaimResult.Type;
@@ -1091,3 +1075,16 @@ export const RenewClaimResult = Schema.Union([
   }),
 ]);
 export type RenewClaimResult = typeof RenewClaimResult.Type;
+
+export const DayDreamReadiness = Schema.Union([
+  Schema.TaggedStruct("ready", {
+    provider: TrimmedNonEmptyString,
+    model: TrimmedNonEmptyString,
+    replaces: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  Schema.TaggedStruct("unavailable", {
+    reason: Schema.Literals(["not-ready", "off", "settings-unreadable"]),
+    provider: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+]);
+export type DayDreamReadiness = typeof DayDreamReadiness.Type;

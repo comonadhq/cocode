@@ -89,7 +89,7 @@ function FlowStep(props: StepProps) {
         <FlowForm
           key={step.form.key ?? step.form.title}
           form={step.form}
-          more={step.more}
+          pages={step.pages}
           {...props}
         />
       );
@@ -108,7 +108,14 @@ function FlowStep(props: StepProps) {
             </DialogPanel>
           ) : null}
           <DialogFooter>
-            <CancelButton pending={props.pending} />
+            <CancelButton
+              pending={props.pending}
+              label={
+                step.confirm === null
+                  ? SharedContextPage.LABELS.close
+                  : SharedContextPage.LABELS.cancel
+              }
+            />
             {step.confirm === null ? null : (
               <Button
                 size="sm"
@@ -133,10 +140,16 @@ function FlowStep(props: StepProps) {
   }
 }
 
-function CancelButton({ pending }: { readonly pending: boolean }) {
+function CancelButton({
+  pending,
+  label = SharedContextPage.LABELS.cancel,
+}: {
+  readonly pending: boolean;
+  readonly label?: string;
+}) {
   return (
     <DialogClose disabled={pending} render={<Button size="sm" variant="outline" />}>
-      {SharedContextPage.LABELS.cancel}
+      {label}
     </DialogClose>
   );
 }
@@ -156,7 +169,7 @@ function NoticeLine({ notice }: { readonly notice: SharedContextFlow.Notice | nu
 
 function FlowForm({
   form,
-  more,
+  pages,
   notice,
   pending,
   environments,
@@ -164,7 +177,7 @@ function FlowForm({
   onSubmit,
 }: FlowDialogProps & {
   readonly form: SharedContextPanel.PanelForm;
-  readonly more: SharedContextPanel.PanelAction | null;
+  readonly pages: ReadonlyArray<SharedContextPanel.PanelAction>;
 }) {
   const [values, setValues] = useState(() => SharedContextPanel.initialValues(form));
   const change = (name: string, value: string) =>
@@ -200,15 +213,25 @@ function FlowForm({
             />
           ))}
         </fieldset>
+        {pages.length === 0 ? null : (
+          <div className="flex justify-end gap-1 pt-2">
+            {pages.map((page) => (
+              <Button
+                key={page.label}
+                size="xs"
+                variant="ghost-muted"
+                disabled={pending}
+                onClick={() => onRun(page)}
+              >
+                {page.label}
+              </Button>
+            ))}
+          </div>
+        )}
         <NoticeLine notice={notice} />
       </DialogPanel>
       <DialogFooter>
         <CancelButton pending={pending} />
-        {more === null ? null : (
-          <Button size="sm" variant="ghost" disabled={pending} onClick={() => onRun(more)}>
-            {more.label}
-          </Button>
-        )}
         <Button size="sm" type="submit" disabled={pending}>
           {form.submitLabel}
         </Button>

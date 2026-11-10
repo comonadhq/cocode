@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c8e8fbc3-ba5b-4191-b756-87a6be411085",
+  "prevIds": ["d415f061-ade4-4d6f-8069-22423b45775d"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "relay_sc_runs", "requested_at"],
+      "writes": [
+        "s|col|public.relay_sc_runs.requested_at",
+        "n|col|public.relay_sc_runs.requested_at",
+        "e|col|public.relay_sc_runs.requested_at"
+      ],
+      "reads": ["n|tbl|public.relay_sc_runs", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_runs",
+        "name": "requested_at",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

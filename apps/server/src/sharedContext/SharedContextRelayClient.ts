@@ -160,7 +160,8 @@ const classifyFailure = (cause: unknown): RelayCallFailure => {
       }
     }
   }
-  return HttpClientError.isHttpClientError(cause) && cause.reason._tag === "TransportError"
+  return HttpClientError.isHttpClientError(cause) &&
+    (cause.reason._tag === "TransportError" || (cause.response?.status ?? 0) >= 500)
     ? "relay-unreachable"
     : "protocol-error";
 };

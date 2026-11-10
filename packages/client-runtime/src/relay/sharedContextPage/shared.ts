@@ -1,18 +1,22 @@
-import { PROVIDER_DISPLAY_NAMES, type EnvironmentId, type ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import type {
-  DistillProfile,
+  EnvironmentBindingView,
   ExposureTarget,
   ProjectLink,
   RecordScope,
   SharedProjectId,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextPreviewEntry } from "@cocode/contracts/sharedContextRpc";
+import type {
+  SharedContextPreviewEntry,
+  SharedContextUnavailableReason,
+} from "@cocode/contracts/sharedContextRpc";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
-import type { ImportPreview } from "../sharedContextLocal.ts";
+import { UNAVAILABLE_REASONS, type ImportPreview } from "../sharedContextLocal.ts";
 import {
   json,
   mib,
   recordScopeName,
+  taskLabel,
   type PanelAction,
   type PanelContext,
   type PanelForm,
@@ -20,7 +24,7 @@ import {
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type { PageContext, Paging, RowAction, SectionKey } from "./model.ts";
 
-export type Reach = "offline" | "no-settings-access" | "settings-access";
+export type Reach = "not-connected" | "no-settings-access" | "settings-access";
 
 const SHARED_CONTEXT = "Shared context";
 
@@ -29,7 +33,7 @@ export const SECTION_TITLES = {
   attention: "Needs your review",
   records: "Memories and plans",
   projects: "Shared projects",
-  destinations: "Sharing",
+  destinations: "Where context goes",
   imports: "Imports",
   dayDream: "Day dream",
   environments: "Environments",
@@ -53,15 +57,26 @@ const SKIPPED_OUTCOMES = {
 export const LABELS = {
   page: SHARED_CONTEXT,
   manage: "Manage shared context",
+  notOnAccount: "This environment is not linked to your account, so it cannot use shared context.",
   signIn: "Sign in",
   refresh: "Refresh shared context",
   checked: (time: string) => `Checked ${time}`,
+  checking: "Checking…",
+  checkingModels: "Checking models…",
+  checkedModels: "Models on checked environments",
+  currentMemory: "Current memory",
+  filterFailed: "This filter could not load. Try again or choose another filter.",
   cancel: "Cancel",
   close: "Close",
   previous: "Previous",
   next: "Next",
   pageOf: (page: number, pages: number) => `${page} / ${pages}`,
   search: "Search threads and scheduled tasks",
+  dayDreamModel: {
+    web: "Change it in Settings → Threads → Text generation model. Project overrides do not apply.",
+    mobile:
+      "This app has no model picker. Change it on web or desktop in Settings → Threads → Text generation model.",
+  },
   clearSearch: "Clear search",
   importReview: {
     title: (folder: string) => `Review import · ${folder}`,
@@ -71,10 +86,11 @@ export const LABELS = {
     noProject: "Link a project in this environment before importing.",
     build: "Build preview",
     scanFailed: "This folder could not be reviewed. Check the environment and its settings access.",
-    unavailable: "Review is unavailable. Check the account, project link and folder approval.",
+    unavailable: (reason: SharedContextUnavailableReason) =>
+      `Review is unavailable. ${UNAVAILABLE_REASONS[reason]}`,
     readFailed: "Reviewed content could not be loaded. Try again.",
     volume: (preview: ImportPreview) =>
-      `${preview.volume.contentFilesRead} files read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
+      `${plural(preview.volume.contentFilesRead, "file", "files")} read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
     omitted: (preview: ImportPreview) =>
       `${preview.omittedEntries} preview entries and ${preview.omittedOutcomes} outcomes could not fit. Use a smaller folder for a fuller review.`,
     skipped: (path: string, kind: SkippedOutcome) => `${path}: ${SKIPPED_OUTCOMES[kind]}`,
@@ -82,10 +98,10 @@ export const LABELS = {
     nextOutcomes: "Next outcomes",
     select: (path: string) => `Select ${path}`,
     entry: (entry: SharedContextPreviewEntry) =>
-      `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${entry.masking.length} masked ranges`,
+      `${entry.sourceKind === "unsupported" ? "Unsupported" : `${entry.sourceKind.replaceAll("-", " ")} source`} · ${plural(entry.masking.length, "masked range", "masked ranges")}`,
     readText: "Read reviewed text",
-    firstItem: "First source item",
-    lastItem: "Last source item",
+    firstItem: "First entry number",
+    lastItem: "Last entry number",
     previousRanges: "Previous ranges",
     nextRanges: "Next ranges",
     previousFiles: "Previous files",
@@ -102,8 +118,27 @@ export const LABELS = {
 export const CAPTURE_UPLOADS =
   "Capture uploads conversation and tool output from linked checkouts to your private archive. It masks credentials that it detects, but it can miss some secrets.";
 
+export const moveLinkText = (place: string, from: string, to: string) =>
+  `Move ${place} from ${from} to ${to}? Capture turns off until you turn it on again.`;
+
+export const NO_ACCOUNT_ENVIRONMENT = "Link an environment to your account first.";
+
+export const accountEnvironmentIds = (
+  bindings: ReadonlyArray<EnvironmentBindingView>,
+): ReadonlySet<EnvironmentId> =>
+  new Set(
+    bindings
+      .filter((binding) => binding.state !== "revoked")
+      .map((binding) => binding.environmentId),
+  );
+
 export const LIMIT_PROMISE =
   "History stays until you delete it. Reaching the limit pauses uploads. It removes nothing.";
+
+export const shorten = (text: string) => {
+  const line = text.split("\n")[0] ?? text;
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
 
 export const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
@@ -113,9 +148,16 @@ export const formAction = (label: string, form: PanelForm): PanelAction => ({
   form,
 });
 export const named = (name: string, intent: PanelAction): RowAction => ({ name, intent });
-export const destinationLabel = (target: ExposureTarget, title: string | null) => {
+export const destinationLabel = (
+  target: ExposureTarget,
+  title: string | null,
+  connected = true,
+) => {
   const kind = target._tag === "thread" ? "thread" : "scheduled task";
-  if (title === null) return `Unknown ${kind}`;
+  if (title === null)
+    return connected
+      ? `Unknown ${kind}`
+      : `${target._tag === "thread" ? "Thread" : "Scheduled task"} (not connected)`;
   return title.trim() === "" ? `Untitled ${kind}` : title;
 };
 
@@ -128,7 +170,7 @@ export const environmentLabel = (
 
 export function reach(environments: ReadonlyArray<EnvironmentAccess>, id: EnvironmentId): Reach {
   const environment = environments.find((item) => item.environmentId === id);
-  if (environment === undefined || !environment.connected) return "offline";
+  if (environment === undefined || !environment.connected) return "not-connected";
   return environment.canWriteSettings ? "settings-access" : "no-settings-access";
 }
 
@@ -136,10 +178,10 @@ export function accessBlocker(environments: ReadonlyArray<EnvironmentAccess>, id
   const name = environmentLabel(environments, id);
   const access = reach(environments, id);
   switch (access) {
-    case "offline":
-      return `${name} is offline.`;
+    case "not-connected":
+      return `Connect to ${name} from this device first.`;
     case "no-settings-access":
-      return `Connect to ${name} with settings access to use this.`;
+      return `Connect to ${name} with settings access first.`;
     case "settings-access":
       return null;
     default: {
@@ -189,12 +231,20 @@ export function namesFor(
   const checkout = (environmentId: EnvironmentId, localProjectId: ProjectId) =>
     projects.find(
       (item) => item.environmentId === environmentId && item.localProjectId === localProjectId,
-    )?.name ?? "Linked checkout";
+    )?.name ??
+    (reach(context.environments, environmentId) === "not-connected"
+      ? "Project (not connected)"
+      : "Unknown project");
   const title = (target: ExposureTarget) =>
-    destinationLabel(target, context.destinationTitle(target));
+    destinationLabel(
+      target,
+      context.destination(target)?.title ?? null,
+      reach(context.environments, target.environmentId) !== "not-connected",
+    );
   const destination = (target: ExposureTarget) =>
     `“${title(target)}” on ${environment(target.environmentId)}`;
-  const scope = (value: RecordScope) => recordScopeName(value, project);
+  const scope = (value: RecordScope) =>
+    recordScopeName(value, project, (id) => taskLabel(data, id));
   return { environment, project, checkout, title, destination, scope };
 }
 export type Names = ReturnType<typeof namesFor>;
@@ -210,8 +260,3 @@ export function paging<Cursor>(
     next: next === null ? null : { label: "Next", name: `Next page of ${subject}`, after: next },
   };
 }
-
-export const modelName = (profile: DistillProfile) =>
-  `${PROVIDER_DISPLAY_NAMES[profile.driver] ?? profile.driver} · ${profile.model}`;
-export const limitsText = (profile: DistillProfile) =>
-  `Each run: up to ${profile.bounds.maxInputBytes / 1024} KiB input, ${profile.bounds.maxOutputBytes / 1024} KiB output, ${profile.bounds.timeoutMs / 1000} seconds.`;

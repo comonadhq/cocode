@@ -2,12 +2,20 @@ import type {
   RecordId,
   RecordRef,
   RecordScope,
+  ReviewReason,
   SharedProjectId,
   SharedRecord,
   SharedRecordKind,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { choice, control, field, type PanelAction, type PanelForm } from "../sharedContextPanel.ts";
+import {
+  choice,
+  control,
+  field,
+  progressText,
+  type PanelAction,
+  type PanelForm,
+} from "../sharedContextPanel.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
@@ -16,7 +24,15 @@ import {
   type Records,
   type Tone,
 } from "./model.ts";
-import { SECTION_TITLES, formAction, named, paging, plural, type Names } from "./shared.ts";
+import {
+  SECTION_TITLES,
+  formAction,
+  named,
+  paging,
+  plural,
+  shorten,
+  type Names,
+} from "./shared.ts";
 
 const RECORD_EMPTY = {
   review:
@@ -26,6 +42,15 @@ const RECORD_EMPTY = {
   plans: "No plans yet. A plan appears after you accept a plan proposal.",
   all: "No shared records yet.",
 } satisfies Record<RecordFilter, string>;
+
+const REVIEW_REASONS = {
+  "uncertain-conflict": "Uncertain or in conflict with a memory",
+  "correction-dispute": "Disputes your memory",
+  "unknown-origin": "Source unknown",
+  "external-authorship": "Not from your messages or repository files",
+  "uncertain-scope": "Scope unclear",
+  "imported-claim": "From an import",
+} satisfies Record<ReviewReason, string>;
 
 const isRecordFilter = (value: string): value is RecordFilter =>
   Object.hasOwn(RECORD_FILTERS, value);
@@ -41,10 +66,6 @@ export function loadedFilter(kinds: ReadonlyArray<SharedRecordKind>): RecordFilt
   return match ?? "all";
 }
 
-const shorten = (text: string) => {
-  const line = text.split("\n")[0] ?? text;
-  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
-};
 const ref = (record: SharedRecord): RecordRef => ({
   recordId: record.recordId,
   revision: record.revision,
@@ -140,6 +161,7 @@ export function buildRecords(
   names: Names,
 ): Records {
   const kinds: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
+  const waiting = data.overview.reviewItems + (data.overview.planProposals ?? 0);
   const rows = data.records
     .filter((record) => kinds.includes(record.body._tag))
     .map((record) => recordRow(record, data, names));
@@ -147,7 +169,11 @@ export function buildRecords(
     title: SECTION_TITLES.records,
     filterName: `${SECTION_TITLES.records} filter`,
     filter,
-    filters: FILTER_KEYS.map((value) => ({ value, label: RECORD_FILTERS[value].label })),
+    filters: FILTER_KEYS.map((value) => ({
+      value,
+      label: RECORD_FILTERS[value].label,
+      count: value === "review" && waiting > 0 ? waiting : null,
+    })),
     rows,
     empty:
       rows.length > 0 ? null : after === null ? RECORD_EMPTY[filter] : "No records on this page.",
@@ -158,11 +184,23 @@ export function buildRecords(
 
 function recordRow(record: SharedRecord, data: SharedContextAccountData, names: Names): RecordRow {
   const body = record.body;
-  const provenance = {
+  const forgotten = data.overview.suppressions.find(
+    (suppression) =>
+      suppression.state === "active" &&
+      suppression.record.recordId === record.recordId &&
+      suppression.record.revision === record.revision,
+  );
+  const author = {
     user: "Added by you",
     routine: "From day dream",
     import: "Imported",
   }[record.author._tag];
+  const provenance =
+    forgotten !== undefined
+      ? `${author} · Not used automatically`
+      : body._tag === "review-item"
+        ? `${author} · ${REVIEW_REASONS[body.reason]}`
+        : author;
   const row = (
     kindLabel: string,
     scopeLabel: string,
@@ -179,6 +217,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       kindLabel,
       scopeLabel,
       text,
+      currentMemory: null,
       provenance,
       tone,
       decisions: decisions.map(action),
@@ -194,10 +233,10 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
   switch (body._tag) {
     case "memory":
       return row(
-        "Memory",
+        forgotten === undefined ? "Memory" : "Forgotten memory",
         names.scope(body.scope),
         body.claim,
-        "neutral",
+        forgotten === undefined ? "neutral" : "warning",
         [],
         [
           formAction(
@@ -212,7 +251,13 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
               data,
             ),
           ),
-          { kind: "forget", label: "Forget", record: ref(record) },
+          forgotten === undefined
+            ? { kind: "forget", label: "Forget", record: ref(record) }
+            : control("Undo forgetting", {
+                _tag: "reverse-suppression",
+                suppressionId: forgotten.suppressionId,
+                expectedChangedAt: forgotten.changedAt,
+              }),
           ...body.evidence.map((evidence, index): PanelAction => ({
             kind: "query",
             label: `Evidence ${index + 1}`,
@@ -282,7 +327,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       return row(
         "Progress",
         names.project(body.sharedProjectId),
-        `${body.planItemKey}: ${body.state === "done" ? "Done" : "In progress"}`,
+        progressText(body, data.records),
         "neutral",
         [],
         [remove],
@@ -302,7 +347,18 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
       const resolve = (
         resolution: "accept-candidate" | "keep-current" | "dismiss",
       ): UserControlCommand => ({ _tag: "resolve-review", reviewItem: ref(record), resolution });
-      return row(
+      const contests = body.contests;
+      const current =
+        contests === null
+          ? undefined
+          : data.records.find((item) => item.recordId === contests.recordId)?.body;
+      const currentText =
+        current?._tag === "memory"
+          ? current.claim
+          : current?._tag === "correction"
+            ? current.statement
+            : null;
+      const suggestion = row(
         "Suggestion",
         names.scope(body.scope),
         body.candidate,
@@ -313,11 +369,12 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
             resolve("accept-candidate"),
             "Use this suggestion for the displayed scope?",
           ),
-          control("Keep current", resolve("keep-current")),
+          ...(contests === null ? [] : [control("Keep current", resolve("keep-current"))]),
           control("Dismiss", resolve("dismiss")),
         ],
         [],
       );
+      return { ...suggestion, currentMemory: currentText };
     }
     default: {
       const unhandled: never = body;

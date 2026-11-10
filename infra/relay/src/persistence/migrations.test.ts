@@ -14,6 +14,11 @@ const decodeTables = Schema.decodeUnknownEffect(
 const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
+const decodeRetiredRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ accountId: Schema.String, profile: Schema.Unknown, state: Schema.Unknown }),
+  ),
+);
 
 describe("relay migrations", () => {
   it.effect("apply in name order with RLS on private MCP snapshots and shared context", () =>
@@ -43,5 +48,49 @@ describe("relay migrations", () => {
       );
       expect(policies).toEqual([{ count: 0 }]);
     }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect(
+    "[control:sc-rollout-retired-profile-rows] clear stored day dream profiles and retired pending reasons",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const rows = yield* db.$client
+          .unsafe(
+            `select c.account_id as "accountId", c.controls -> 'routine' -> 'profile' as profile, r.state
+             from relay_sc_account_controls c join relay_sc_runs r using (account_id)
+             order by c.account_id`,
+          )
+          .pipe(Effect.flatMap(decodeRetiredRows));
+        expect(rows).toEqual([
+          {
+            accountId: "account-disabled",
+            profile: null,
+            state: { _tag: "pending", reason: "routine-disabled" },
+          },
+          {
+            accountId: "account-enabled",
+            profile: null,
+            state: { _tag: "pending", reason: "no-eligible-environment" },
+          },
+        ]);
+      }).pipe(
+        Effect.provide(
+          PgliteRelayDb.layerMigratedWith({
+            migration: "20261107213229_backfill_environment_credential_users",
+            statements: [
+              `INSERT INTO relay_sc_account_heads (account_id, enabled_at, updated_at) VALUES
+                ('account-enabled', '2026-11-08T00:00:00.000Z', '2026-11-08T00:00:00.000Z'),
+                ('account-disabled', '2026-11-08T00:00:00.000Z', '2026-11-08T00:00:00.000Z')`,
+              `INSERT INTO relay_sc_account_controls (account_id, controls, changed_at) VALUES
+                ('account-enabled', '{"routine":{"enabled":true,"schedule":{"localTime":"02:00","timeZone":"UTC"},"profile":{"driver":"codex","model":"old"},"changedAt":1}}', 1),
+                ('account-disabled', '{"routine":{"enabled":false,"schedule":{"localTime":"02:00","timeZone":"UTC"},"changedAt":1}}', 1)`,
+              `INSERT INTO relay_sc_runs (account_id, run_id, purpose, due_key, state, changed_at) VALUES
+                ('account-enabled', 'run-enabled', 'day-dream', 'manual:1', '{"_tag":"pending","reason":"no-profile"}', 1),
+                ('account-disabled', 'run-disabled', 'day-dream', 'manual:1', '{"_tag":"pending","reason":"unqualified-profile"}', 1)`,
+            ],
+          }),
+        ),
+      ),
   );
 });

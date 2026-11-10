@@ -6,25 +6,45 @@ import {
   ArtifactKey,
   BindingId,
   ContentDigest,
-  DistillOffer,
+  DayDreamReadiness,
   ImportGeneration,
   ImportGrantId,
   ImportPreviewId,
   MaskedRange,
   ProviderRootId,
+  PublicationHold,
+  PublicationRejection,
   SharedProjectId,
   UnitRange,
 } from "./sharedContext.ts";
 
-export const SharedContextStatusInput = Schema.Struct({ projectId: ProjectId });
+export const PartitionHoldReason = Schema.Literals([
+  "unlinked",
+  "account-switched",
+  "revoked",
+  "relink-required",
+  "recovery-hold",
+]);
+export type PartitionHoldReason = typeof PartitionHoldReason.Type;
+
+export const SharedContextStatusInput = Schema.Struct({
+  projectId: ProjectId,
+  accountId: Schema.optionalKey(AccountId),
+});
 export const SharedContextStatusResult = Schema.Struct({
   projectId: ProjectId,
   localProjects: Schema.Array(Schema.Struct({ localProjectId: ProjectId, name: Schema.String })),
-  distillOffers: Schema.Array(DistillOffer),
+  distillOffers: Schema.Tuple([]),
+  dayDream: Schema.optionalKey(DayDreamReadiness),
+  relayUnreachable: Schema.optionalKey(Schema.Boolean),
   availability: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("signed-out") }),
     Schema.Struct({ kind: Schema.Literal("relink-required") }),
-    Schema.Struct({ kind: Schema.Literal("held"), accountId: AccountId, reason: Schema.String }),
+    Schema.Struct({
+      kind: Schema.Literal("held"),
+      accountId: AccountId,
+      reason: PartitionHoldReason,
+    }),
     Schema.Struct({
       kind: Schema.Literal("active"),
       accountId: AccountId,
@@ -43,7 +63,10 @@ export const SharedContextStatusResult = Schema.Struct({
   uploads: Schema.Struct({
     pending: NonNegativeInt,
     rejected: NonNegativeInt,
-    held: Schema.Array(Schema.Struct({ reason: Schema.String, count: NonNegativeInt })),
+    held: Schema.Array(Schema.Struct({ reason: PublicationHold, count: NonNegativeInt })),
+    rejectedReasons: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ reason: PublicationRejection, count: NonNegativeInt })),
+    ),
   }),
 });
 export type SharedContextStatusResult = typeof SharedContextStatusResult.Type;
@@ -96,7 +119,40 @@ const ScanOutcome = Schema.Union([
     bound: Schema.String,
   }),
 ]);
-const Unavailable = Schema.Struct({ kind: Schema.Literal("unavailable"), reason: Schema.String });
+export const SharedContextUnavailableReason = Schema.Literals([
+  "relay-unreachable",
+  "authority-revoked",
+  "relink-required",
+  "not-enabled",
+  "recovery-hold",
+  "protocol-error",
+  "snapshot-changed",
+  "policy",
+  "capacity",
+  "integrity",
+  "connection-changed",
+  "root-revoked",
+  "binding-mismatch",
+  "root-unavailable",
+  "root-changed",
+  "invalid-continuation",
+  "capability-unavailable",
+  "scan-capacity",
+  "invalid-limits",
+  "randomness-unavailable",
+  "not-linked",
+  "partition-held",
+  "no-cache",
+  "root-not-granted",
+  "grant-not-authorized",
+  "new-preview-required",
+  "invalid-text-range",
+]);
+export type SharedContextUnavailableReason = typeof SharedContextUnavailableReason.Type;
+const Unavailable = Schema.Struct({
+  kind: Schema.Literal("unavailable"),
+  reason: SharedContextUnavailableReason,
+});
 export const SharedContextPreviewResult = Schema.Union([
   Unavailable,
   Schema.Struct({
