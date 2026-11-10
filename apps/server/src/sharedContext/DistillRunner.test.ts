@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   ServerProvider,
   type ServerSettings as ServerSettingsValue,
@@ -14,6 +15,7 @@ import {
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import { stableStringify } from "@cocode/shared/relaySigning";
+import { defaultTextGenerationModel } from "@cocode/shared/serverSettings";
 import type { DeepPartial } from "@cocode/shared/Struct";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -688,6 +690,26 @@ describe("DistillRunner", () => {
       name: "says the model is not ready when its provider is signed out and nothing else is",
       snapshots: [provider({ status: "error", auth: { status: "unauthenticated" } })],
       expected: { _tag: "unavailable", reason: "not-ready", provider: "Codex" },
+    },
+    {
+      name: "names the provider and model that text generation falls back to",
+      snapshots: [
+        provider({ status: "error", auth: { status: "unauthenticated" } }),
+        provider({
+          instanceId: "claudeAgent",
+          driver: "claudeAgent",
+          displayName: "Claude",
+          models: [
+            {
+              slug: defaultTextGenerationModel(ProviderDriverKind.make("claudeAgent")),
+              name: "Claude Haiku",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+        }),
+      ],
+      expected: { _tag: "ready", provider: "Claude", model: "Claude Haiku", replaces: null },
     },
     {
       name: "names the Codex model that replaces a slug this account does not offer",
