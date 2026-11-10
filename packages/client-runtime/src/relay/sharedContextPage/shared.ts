@@ -63,6 +63,8 @@ export const LABELS = {
   checked: (time: string) => `Checked ${time}`,
   checking: "Checking…",
   checkingModels: "Checking models…",
+  checkedModels: "Models on checked environments",
+  currentMemory: "Current memory",
   filterFailed: "This filter could not load. Try again or choose another filter.",
   cancel: "Cancel",
   close: "Close",

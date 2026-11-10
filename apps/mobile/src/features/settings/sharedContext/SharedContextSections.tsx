@@ -193,7 +193,9 @@ export function RecordsSection({
               status={{ label: row.kindLabel, tone: row.tone }}
               notes={[
                 row.scopeLabel,
-                row.currentMemory === null ? null : `Current memory: ${row.currentMemory}`,
+                row.currentMemory === null
+                  ? null
+                  : `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory}`,
                 row.provenance,
               ]}
               accessory={
@@ -543,7 +545,7 @@ export function DayDreamSection({
             ? SharedContextPage.LABELS.checkingModels
             : models.kind === "unchecked"
               ? models.hint
-              : "Models on checked environments"
+              : SharedContextPage.LABELS.checkedModels
         }
         description={SharedContextPage.LABELS.dayDreamModel.mobile}
         notes={[

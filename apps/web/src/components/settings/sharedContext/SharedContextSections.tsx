@@ -464,7 +464,9 @@ function RecordRowView({
         </p>
         {row.currentMemory === null ? null : (
           <p className="whitespace-pre-line text-pretty break-words border-l-2 border-border pl-2 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">Current memory: </span>
+            <span className="font-medium text-foreground">
+              {SharedContextPage.LABELS.currentMemory}:{" "}
+            </span>
             {row.currentMemory}
           </p>
         )}
@@ -853,7 +855,7 @@ export function DayDreamSection({
             ? SharedContextPage.LABELS.checkingModels
             : models.kind === "unchecked"
               ? models.hint
-              : "Models on checked environments"
+              : SharedContextPage.LABELS.checkedModels
         }
         description={check.blocked ?? SharedContextPage.LABELS.dayDreamModel.web}
         status={
