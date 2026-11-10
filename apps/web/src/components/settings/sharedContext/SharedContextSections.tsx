@@ -935,6 +935,13 @@ export function EnvironmentsSection({
       {environments.rows.map((row) => {
         const check = row.check;
         const clear = row.local.kind === "checked" ? row.local.clearHeld : null;
+        const local =
+          row.local.kind === "checked" ? (
+            <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
+          ) : row.local.kind === "failed" ? (
+            <span role="alert">{row.local.text}</span>
+          ) : null;
+        const blocked = check.kind === "blocked" ? <span>{check.reason}</span> : null;
         return (
           <SettingsRow
             key={row.key}
@@ -949,14 +956,10 @@ export function EnvironmentsSection({
             status={
               checking.has(row.key) ? (
                 SharedContextPage.LABELS.checking
-              ) : (
+              ) : local === null && blocked === null ? null : (
                 <span className="flex flex-col gap-1">
-                  {row.local.kind === "checked" ? (
-                    <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
-                  ) : row.local.kind === "failed" ? (
-                    <span role="alert">{row.local.text}</span>
-                  ) : null}
-                  {check.kind === "blocked" ? <span>{check.reason}</span> : null}
+                  {local}
+                  {blocked}
                 </span>
               )
             }
