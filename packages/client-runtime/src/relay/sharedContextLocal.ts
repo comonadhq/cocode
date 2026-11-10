@@ -76,7 +76,7 @@ export const UNAVAILABLE_REASONS = {
   "snapshot-changed": "Account data changed during the request. Try again.",
   policy: "Account settings changed. Try again after this environment syncs.",
   capacity:
-    "The review is too large to send, or account storage is full. Choose a smaller folder or raise the storage limit.",
+    "The review is too large to send, or the account archive is full. Choose a smaller folder or raise the archive limit.",
   integrity: "The reviewed data did not match. Try again.",
   "root-revoked": "This folder is no longer approved. Approve the folder again.",
   "root-not-granted": "This folder is no longer approved. Approve the folder again.",

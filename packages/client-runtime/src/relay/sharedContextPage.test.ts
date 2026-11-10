@@ -1328,7 +1328,7 @@ describe("shared context page model", () => {
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
       detail:
-        "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host. Unlink its projects to stop new capture.",
+        'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host. Unlink its projects to stop new capture.',
     });
     expect(row?.unlink).toMatchObject([
       {
@@ -1355,7 +1355,7 @@ describe("shared context page model", () => {
         (environment) => environment.detail,
       ),
     ).toEqual([
-      "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host.",
+      'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.',
       "Check it to see its sync state.",
     ]);
     const revoked = account({
@@ -1468,7 +1468,7 @@ describe("shared context page model", () => {
       notes: [
         {
           key: "capacity",
-          text: "3 uploads held until storage space is free. Raise the storage limit or delete history.",
+          text: "3 uploads held until the archive has space. Raise the archive limit or delete history.",
         },
         { key: "incomplete-upload", text: "1 upload interrupted. CoCode tries again." },
       ],

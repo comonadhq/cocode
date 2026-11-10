@@ -330,7 +330,7 @@ function modelRow(
   switch (dayDream._tag) {
     case "ready":
       return {
-        text: `${name}: ${dayDream.provider} · ${dayDream.model}${dayDream.replaces === null ? "" : ` (${dayDream.replaces} is not offered by this account)`}`,
+        text: `${name}: ${dayDream.provider} · ${dayDream.model}${dayDream.replaces === null ? "" : ` (${dayDream.replaces} is not available to this ${dayDream.provider} login)`}`,
         ready: true,
       };
     case "unavailable":
@@ -480,7 +480,7 @@ function heldUploads(reason: PublicationHold, count: number): string {
   const uploads = plural(count, "upload", "uploads");
   switch (reason) {
     case "capacity":
-      return `${uploads} held until storage space is free. Raise the storage limit or delete history.`;
+      return `${uploads} held until the archive has space. Raise the archive limit or delete history.`;
     case "incomplete-upload":
       return `${uploads} interrupted. CoCode tries again.`;
     case "recovery-hold":
@@ -493,7 +493,7 @@ function heldUploads(reason: PublicationHold, count: number): string {
 }
 
 const RELINK_STEPS =
-  "Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or `cocode connect link` on a command-line host.";
+  'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.';
 
 const NOT_SHARED = {
   "link-inactive": "the project link ended",
