@@ -261,17 +261,12 @@ type WithAccountWrite = <A, E, R>(
 
 const OVERVIEW_RUN_LIMIT = 20;
 
-const newestRunFirst = (
-  left: { readonly requestedAt: string | null; readonly changedAt: number },
-  right: { readonly requestedAt: string | null; readonly changedAt: number },
-) =>
-  left.requestedAt === right.requestedAt
-    ? right.changedAt - left.changedAt
-    : left.requestedAt === null
-      ? 1
-      : right.requestedAt === null || left.requestedAt > right.requestedAt
-        ? -1
-        : 1;
+const newestRunFirst = (left: typeof PersistedRun.Type, right: typeof PersistedRun.Type) => {
+  if (left.requestedAt === right.requestedAt) return right.changedAt - left.changedAt;
+  if (left.requestedAt === null) return 1;
+  if (right.requestedAt === null) return -1;
+  return left.requestedAt > right.requestedAt ? -1 : 1;
+};
 
 const withCurrentPendingReason = (
   run: Sc.DayDreamRun,
