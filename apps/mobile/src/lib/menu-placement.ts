@@ -23,3 +23,29 @@ export function deriveMenuHorizontalPlacement(input: {
   const left = Math.min(Math.max(preferredLeft, start + input.margin), end - width - input.margin);
   return { left, width };
 }
+
+export function deriveMenuVerticalPlacement(input: {
+  readonly anchorY: number;
+  readonly anchorHeight: number;
+  readonly overlayHeight: number;
+  readonly keyboardInset: number;
+  readonly gap: number;
+  readonly margin: number;
+  readonly minHeight: number;
+}) {
+  const usableBottom = input.overlayHeight - input.keyboardInset;
+  const spaceBelow = usableBottom - (input.anchorY + input.anchorHeight) - input.gap - input.margin;
+  const spaceAbove = input.anchorY - input.gap - input.margin;
+  const opensDown = spaceBelow >= 280 || spaceBelow >= spaceAbove;
+  const maxHeight = Math.min(opensDown ? spaceBelow : spaceAbove, 480);
+  if (maxHeight < input.minHeight) {
+    const top = Math.max(
+      input.margin,
+      Math.min(input.anchorY, usableBottom - input.margin - input.minHeight),
+    );
+    return { maxHeight: Math.min(usableBottom - input.margin - top, 480), top };
+  }
+  return opensDown
+    ? { maxHeight, top: input.anchorY + input.anchorHeight + input.gap }
+    : { maxHeight, bottom: input.overlayHeight - input.anchorY + input.gap };
+}

@@ -17,6 +17,7 @@ import {
   getProviderOptionDescriptors,
 } from "@cocode/shared/model";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
+import { resolveProvidersForCwd } from "@cocode/client-runtime/providerSkills";
 
 export type ModelOption = {
   readonly key: string;
@@ -133,6 +134,15 @@ function normalizeSelectionOptions(
         instanceId: selection.instanceId,
         model: selection.model,
       };
+}
+
+export function serverConfigForCwd<C extends CoCodeServerConfig | null | undefined>(
+  config: C,
+  cwd: string | null,
+): C {
+  if (!config) return config;
+  const providers = resolveProvidersForCwd(config.providers, cwd);
+  return providers === config.providers ? config : { ...config, providers };
 }
 
 /** Require explicit projectId or null so omissions cannot bypass project provider disablement. */

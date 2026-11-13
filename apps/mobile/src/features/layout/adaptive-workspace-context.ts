@@ -11,11 +11,7 @@ import {
   type WorkspacePaneLayout,
 } from "../../lib/layout";
 
-interface AdaptiveWorkspaceContextValue {
-  readonly layout: Layout;
-  readonly panes: WorkspacePaneLayout;
-  readonly fileInspector: FileInspectorPaneLayout;
-  readonly primarySidebarSearchQuery: string;
+export interface AdaptiveWorkspaceActions {
   readonly startNewTask: () => void;
   /** Use `useSelectWorkspaceDetail`, which also works outside the layout. */
   readonly selectDetail?: (detail: WorkspaceDetail, sheet?: WorkspaceDetailSheet) => void;
@@ -27,7 +23,6 @@ interface AdaptiveWorkspaceContextValue {
   readonly setPrimarySidebarSearchQuery: (query: string) => void;
   readonly showInspector: () => void;
   readonly toggleAuxiliaryPane: () => void;
-  readonly sidebarToggleable: boolean;
   readonly togglePrimarySidebar: () => void;
   readonly revealPrimarySidebar: () => void;
   readonly setPrimarySidebarVisible: (visible: boolean) => void;
@@ -37,22 +32,25 @@ interface AdaptiveWorkspaceContextValue {
     options?: { readonly columns?: boolean },
   ) => void;
   readonly setAuxiliaryPaneWidth: (width: number) => void;
-  readonly nativeInspectorWidth: number;
   readonly setNativeInspectorWidth: (width: number) => void;
-  /**
-   * Android split view while the thread composer has the soft keyboard: the
-   * sidebar and rail step aside and the thread header drops to one line.
-   */
-  readonly composerKeyboardActive: boolean;
+}
+
+interface AdaptiveWorkspaceLayoutValue extends AdaptiveWorkspaceActions {
+  readonly layout: Layout;
+  readonly nativeInspectorWidth: number;
+  readonly workspacePageWidth?: number | null;
+}
+
+interface WorkspacePaneStateValue {
+  readonly panes: WorkspacePaneLayout;
+  readonly fileInspector: FileInspectorPaneLayout;
+  readonly primarySidebarSearchQuery: string;
+  readonly sidebarToggleable: boolean;
   /**
    * Whether the sidebar shows in each orientation, where it floats over the content in portrait
    * (the unfolded Duo). The native split switches between them as a rotation starts.
    */
   readonly sidebarByOrientation: { readonly landscape: boolean; readonly portrait: boolean } | null;
-  readonly keyboardHoldsSidebar?: boolean;
-  readonly workspacePageWidth?: number | null;
-  /** The thread composer reports its focus so the layout can make room for typing. */
-  readonly setComposerEditing: (editing: boolean) => void;
 }
 
 const compactLayout = deriveLayout({ width: 0, height: 0 });
@@ -66,17 +64,13 @@ const compactFileInspector = deriveFileInspectorPaneLayout({
   layout: compactLayout,
   viewportWidth: 0,
 });
-export const AdaptiveWorkspaceContext = createContext<AdaptiveWorkspaceContextValue>({
+export const AdaptiveWorkspaceContext = createContext<AdaptiveWorkspaceLayoutValue>({
   layout: compactLayout,
-  panes: compactPanes,
-  fileInspector: compactFileInspector,
-  primarySidebarSearchQuery: "",
   startNewTask: () => undefined,
   registerWorkspaceInspector: () => () => undefined,
   setPrimarySidebarSearchQuery: () => undefined,
   showInspector: () => undefined,
   toggleAuxiliaryPane: () => undefined,
-  sidebarToggleable: false,
   togglePrimarySidebar: () => undefined,
   revealPrimarySidebar: () => undefined,
   setPrimarySidebarVisible: () => undefined,
@@ -84,11 +78,19 @@ export const AdaptiveWorkspaceContext = createContext<AdaptiveWorkspaceContextVa
   setAuxiliaryPaneWidth: () => undefined,
   nativeInspectorWidth: 0,
   setNativeInspectorWidth: () => undefined,
-  composerKeyboardActive: false,
+});
+export const WorkspacePaneStateContext = createContext<WorkspacePaneStateValue>({
+  panes: compactPanes,
+  fileInspector: compactFileInspector,
+  primarySidebarSearchQuery: "",
+  sidebarToggleable: false,
   sidebarByOrientation: null,
-  setComposerEditing: () => undefined,
 });
 
-export function useAdaptiveWorkspaceLayout(): AdaptiveWorkspaceContextValue {
+export function useAdaptiveWorkspaceLayout(): AdaptiveWorkspaceLayoutValue {
   return use(AdaptiveWorkspaceContext);
+}
+
+export function useWorkspacePaneState(): WorkspacePaneStateValue {
+  return use(WorkspacePaneStateContext);
 }

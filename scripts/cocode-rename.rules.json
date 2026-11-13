@@ -44,6 +44,7 @@
     "scripts/cocode-rename.test.mjs",
     "scripts/legacy-env.mjs",
     "scripts/sync-upstream.sh",
+    "patches/@cursor__sdk@1.2.0.patch",
     "packages/shared/src/legacyIdentity.ts",
     "packages/shared/src/legacyIdentity.test.ts",
     "packages/shared/src/legacyNames.ts",

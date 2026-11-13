@@ -1,0 +1,56 @@
+import type { ModelSelection, ProjectId, ServerProvider } from "@cocode/contracts";
+import type { UnifiedSettings } from "@cocode/contracts/settings";
+
+import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
+import {
+  resolveDefaultProviderModelSelection,
+  resolveProjectDefaultProviderModelSelection,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
+
+export interface DefaultModelSettingsPresentation {
+  readonly selection: ModelSelection | null;
+  readonly providerNote: string | null;
+}
+
+export function resolveDefaultModelSettingsPresentation(input: {
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly settings: UnifiedSettings;
+  readonly projectId: ProjectId | null;
+}): DefaultModelSettingsPresentation {
+  const saved = input.settings.defaultModelSelection;
+  if (saved === null) {
+    const automatic = resolveProjectDefaultProviderModelSelection(
+      input.providers,
+      input.settings,
+      input.projectId,
+    );
+    return {
+      selection: automatic
+        ? resolveEffectiveDefaultModelSelection(input.settings, input.providers, automatic)
+        : null,
+      providerNote: null,
+    };
+  }
+
+  const savedEntry = input.entries.find((entry) => entry.instanceId === saved.instanceId);
+  const resolved = resolveDefaultProviderModelSelection(input.providers, saved);
+  if (
+    !savedEntry?.enabled ||
+    !savedEntry.isAvailable ||
+    resolved?.instanceId !== saved.instanceId
+  ) {
+    return { selection: saved, providerNote: providerNote(savedEntry) };
+  }
+  return {
+    selection: resolveEffectiveDefaultModelSelection(input.settings, input.providers, resolved),
+    providerNote: null,
+  };
+}
+
+function providerNote(entry: ProviderInstanceEntry | undefined): string {
+  if (!entry) return "This provider is not available on this environment.";
+  if (!entry.enabled) return `${entry.displayName} is turned off.`;
+  return `${entry.displayName} is unavailable.`;
+}

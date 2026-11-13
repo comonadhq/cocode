@@ -1,0 +1,533 @@
+import {
+  AuthStandardClientScopes,
+  EnvironmentId,
+  ExecutionEnvironmentDescriptor,
+  MessageId,
+  OrchestrationV2DispatchCommandError,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ServerConfig,
+  ThreadId,
+  TurnItemId,
+  WS_METHODS,
+  WsRpcGroup,
+  type VcsStatusStreamEvent,
+  type ModelSelection,
+  type OrchestrationProjectShell,
+  type OrchestrationV2Command,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+  type TerminalMetadataStreamEvent,
+} from "@cocode/contracts";
+import type {
+  ConnectionAttemptError,
+  ConnectionCatalogEntry,
+  EnvironmentConnectionLease,
+  RouteCheck,
+} from "@cocode/client-runtime/connection";
+import type { WsRpcProtocolClient } from "@cocode/client-runtime/rpc";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@cocode/shared/keybindings";
+import { APP_VERSION } from "~/branding";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { RpcSchema } from "effect/rpc";
+
+export const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
+const PROJECT_ID = ProjectId.make("project-render");
+const CODEX = ProviderInstanceId.make("codex");
+const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
+const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+
+const descriptor = {
+  environmentId: ENVIRONMENT_ID,
+  label: "Render scenarios",
+  platform: { os: "linux", arch: "x64" },
+  serverVersion: APP_VERSION,
+  orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+  capabilities: { repositoryIdentity: true },
+};
+const auth = {
+  policy: "loopback-browser",
+  bootstrapMethods: ["one-time-token"],
+  sessionMethods: ["browser-session-cookie"],
+  sessionCookieName: "cocode_session",
+};
+
+const readyProvider = (
+  instanceId: string,
+  driver: string,
+  models: ReadonlyArray<{ readonly slug: string; readonly name: string }>,
+) => ({
+  instanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-03-17T19:12:28.000Z",
+  models: models.map((model) => ({ ...model, isCustom: false, capabilities: null })),
+});
+export const CODEX_PROVIDER = readyProvider(CODEX, "codex", [
+  { slug: "gpt-5.4", name: "GPT-5.4" },
+  { slug: "gpt-5.5", name: "GPT-5.5" },
+]);
+export const CLAUDE_PROVIDER = {
+  ...readyProvider("claudeAgent", "claudeAgent", [
+    { slug: "claude-opus-4-6", name: "Claude Opus 4.6" },
+  ]),
+  slashCommands: [{ name: "compact" }],
+};
+
+const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
+const makeServerConfig = (providers: ReadonlyArray<unknown>): ServerConfig => ({
+  ...decodeServerConfig({
+    environment: descriptor,
+    auth,
+    cwd: "/workspace/render",
+    keybindingsConfigPath: "/workspace/.cocode/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers,
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/workspace/.cocode/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: {},
+    threadSnapshotPagination: true,
+    threadResumeCompletionMarker: true,
+    shellResumeCompletionMarker: true,
+  }),
+  keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+});
+let baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
+const serverConfig = (): ServerConfig =>
+  threads.some((thread) => thread.olderSettled)
+    ? { ...baseServerConfig, shellThreadFamilies: true }
+    : baseServerConfig;
+
+const project: OrchestrationProjectShell = {
+  id: PROJECT_ID,
+  title: "render",
+  workspaceRoot: "/workspace/render",
+  repositoryIdentity: null,
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: "2026-03-17T19:12:28.000Z",
+  updatedAt: "2026-03-17T19:12:28.000Z",
+};
+
+const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
+  id: TurnItemId.make(id),
+  threadId,
+  runId,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal,
+  status: "completed" as const,
+  title: null,
+  startedAt: AT,
+  completedAt: AT,
+  updatedAt: AT,
+});
+
+function userItem(threadId: ThreadId, runId: RunId, id: string, ordinal: number, text: string) {
+  return {
+    ...base(threadId, runId, id, ordinal),
+    type: "user_message",
+    messageId: MessageId.make(id),
+    text,
+    attachments: [],
+    inputIntent: "turn_start",
+    createdBy: "user",
+    creationSource: "web",
+  } satisfies OrchestrationV2TurnItem;
+}
+
+function assistantItem(
+  threadId: ThreadId,
+  runId: RunId,
+  id: string,
+  ordinal: number,
+  text: string,
+  streaming = false,
+) {
+  return {
+    ...base(threadId, runId, id, ordinal),
+    type: "assistant_message",
+    messageId: MessageId.make(id),
+    text,
+    streaming,
+    ...(streaming ? { status: "running" as const, completedAt: null } : {}),
+  } satisfies OrchestrationV2TurnItem;
+}
+
+function historyRun(
+  threadId: ThreadId,
+  id: RunId,
+  ordinal: number,
+  userMessageId: string,
+  modelSelection: ModelSelection = MODEL,
+) {
+  return {
+    id,
+    threadId,
+    ordinal,
+    providerInstanceId: modelSelection.instanceId,
+    modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make(userMessageId),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "completed",
+    requestedAt: AT,
+    startedAt: AT,
+    completedAt: AT,
+    checkpointId: null,
+    contextHandoffId: null,
+  } satisfies OrchestrationV2Run;
+}
+
+export interface FakeThread {
+  readonly sideChatOf?: ThreadId;
+  readonly olderSettled?: true;
+  readonly settled?: true;
+  readonly id: ThreadId;
+  readonly title: string;
+  readonly modelSelection?: ModelSelection;
+  readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+}
+
+export function threadWithHistory(
+  name: string,
+  turns: number,
+  modelSelection: ModelSelection = MODEL,
+): FakeThread {
+  const id = ThreadId.make(name);
+  const runs: OrchestrationV2Run[] = [];
+  const items: OrchestrationV2TurnItem[] = [];
+  for (let turn = 0; turn < turns; turn++) {
+    const runId = RunId.make(`${name}-run-${turn}`);
+    runs.push(historyRun(id, runId, turn + 1, `${name}-user-${turn}`, modelSelection));
+    items.push(
+      userItem(id, runId, `${name}-user-${turn}`, turn * 2, `${name}: question ${turn}`),
+      assistantItem(
+        id,
+        runId,
+        `${name}-assistant-${turn}`,
+        turn * 2 + 1,
+        `Answer ${turn} for ${name}.\n\n- checked \`Sidebar.tsx\`\n- ran the tests\n\n` +
+          "The width is now `clamp(next, MIN_WIDTH, MAX_WIDTH)`, so the layout no longer jumps.",
+      ),
+    );
+  }
+  return { id, title: `Thread ${name}`, modelSelection, runs, items };
+}
+
+function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+  const latest = thread.runs.at(-1);
+  const modelSelection = thread.modelSelection ?? MODEL;
+  return {
+    id: thread.id,
+    projectId: PROJECT_ID,
+    title: thread.title,
+    providerInstanceId: modelSelection.instanceId,
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: "main",
+    worktreePath: null,
+    activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
+    lineage: {
+      rootThreadId: thread.sideChatOf ?? thread.id,
+      parentThreadId: thread.sideChatOf ?? null,
+      relationshipToParent: null,
+      ...(thread.sideChatOf ? { sideChat: true } : {}),
+    },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    latestRunId: latest?.id ?? null,
+    activeRunId: null,
+    status: latest ? "completed" : "idle",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: AT,
+    hasActionableProposedPlan: false,
+    itemCount: thread.items.length,
+    visibleItemCount: thread.items.length,
+    createdAt: AT,
+    updatedAt: AT,
+    archivedAt: null,
+    settledOverride: thread.olderSettled || thread.settled ? "settled" : null,
+    settledAt: thread.olderSettled || thread.settled ? AT : null,
+    lastVisitedAt: AT,
+    deletedAt: null,
+  };
+}
+
+function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
+  const shell = shellOf(thread);
+  const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = thread.items.map(
+    (item, position) => ({
+      position,
+      visibility: "local",
+      sourceThreadId: thread.id,
+      sourceItemId: item.id,
+      item,
+    }),
+  );
+  return {
+    thread: {
+      id: shell.id,
+      projectId: shell.projectId,
+      title: shell.title,
+      providerInstanceId: shell.providerInstanceId,
+      modelSelection: shell.modelSelection,
+      runtimeMode: shell.runtimeMode,
+      interactionMode: shell.interactionMode,
+      branch: shell.branch,
+      worktreePath: shell.worktreePath,
+      activeProviderThreadId: shell.activeProviderThreadId,
+      lineage: shell.lineage,
+      forkedFrom: null,
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: AT,
+      updatedAt: AT,
+      archivedAt: null,
+      settledOverride: shell.settledOverride,
+      settledAt: shell.settledAt,
+      lastVisitedAt: AT,
+      deletedAt: null,
+    },
+    runs: [...thread.runs],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    providerSessions: [],
+    providerThreads: [...(thread.providerThreads ?? [])],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    plans: [],
+    turnItems: [...thread.items],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    visibleTurnItems,
+    updatedAt: AT,
+  };
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const threadSubscribers = new Map<string, Queue.Queue<OrchestrationV2ThreadStreamItem>>();
+let terminalMetadataSubscriber: Queue.Queue<TerminalMetadataStreamEvent> | null = null;
+let threads: ReadonlyArray<FakeThread> = [];
+let dispatched: OrchestrationV2Command[] = [];
+let acceptCommands = false;
+let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
+let pendingDispatches: Array<{
+  readonly command: OrchestrationV2Command;
+  readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
+}> = [];
+let sequence = 1;
+let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
+
+const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const queue = yield* Queue.unbounded<A>();
+      yield* Queue.offerAll(queue, first);
+      if (register) {
+        const unregister = register(queue);
+        yield* Effect.addFinalizer(() => Effect.sync(unregister));
+      }
+      return Stream.fromQueue(queue);
+    }),
+  );
+
+const handlers: Record<string, (input: never) => unknown> = {
+  [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
+    Effect.suspend(() => {
+      dispatched.push(command);
+      if (acceptCommands && !holdCommand(command))
+        return Effect.succeed({ sequence: sequence + 1 });
+      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
+      pendingDispatches.push({ command, reply });
+      return Deferred.await(reply);
+    }),
+  [WS_METHODS.subscribeTerminalMetadata]: () =>
+    subscribe<TerminalMetadataStreamEvent>([{ type: "snapshot", terminals: [] }], (queue) => {
+      terminalMetadataSubscriber = queue;
+      return () => {
+        if (terminalMetadataSubscriber === queue) terminalMetadataSubscriber = null;
+      };
+    }),
+  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+    subscribe<OrchestrationV2ShellStreamItem>([
+      {
+        kind: "snapshot",
+        snapshot: {
+          schemaVersion: 1,
+          snapshotSequence: sequence,
+          projects: [project],
+          threads: threads.filter((thread) => !thread.olderSettled).map(shellOf),
+          archivedThreads: [],
+        },
+      },
+      { kind: "synchronized" },
+    ]),
+  [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
+    const thread = threads.find((candidate) => candidate.id === input.threadId);
+    if (!thread) return Stream.never;
+    return subscribe<OrchestrationV2ThreadStreamItem>(
+      [
+        { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
+        { kind: "synchronized" },
+      ],
+      (queue) => {
+        threadSubscribers.set(thread.id, queue);
+
+        return () => {
+          if (threadSubscribers.get(thread.id) === queue) threadSubscribers.delete(thread.id);
+        };
+      },
+    );
+  },
+  [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
+    const rootOf = (thread: FakeThread) => thread.sideChatOf ?? thread.id;
+    const requested = threads.find((candidate) => candidate.id === input.threadId);
+    return Effect.succeed({
+      snapshotSequence: sequence,
+      threads: requested
+        ? threads.filter((thread) => rootOf(thread) === rootOf(requested)).map(shellOf)
+        : [],
+    });
+  },
+  [WS_METHODS.subscribeVcsStatus]: () =>
+    subscribe<VcsStatusStreamEvent>([], (queue) => {
+      vcsStatusSubscriber = queue;
+      return () => {
+        if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
+      };
+    }),
+  [WS_METHODS.subscribeServerConfig]: () =>
+    subscribe([{ version: 1 as const, type: "snapshot" as const, config: serverConfig() }]),
+};
+
+const client = new Proxy(handlers, {
+  get: (target, method: string) =>
+    target[method] ??
+    (() => {
+      const rpc = WsRpcGroup.requests.get(method);
+      return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
+    }),
+});
+
+const session: EnvironmentConnectionLease["session"] = {
+  client: client as unknown as WsRpcProtocolClient,
+  initialConfig: Effect.sync(serverConfig),
+  subscribeServerConfig: () =>
+    subscribe([{ version: 1 as const, type: "snapshot" as const, config: serverConfig() }]),
+  ready: Effect.void,
+  probe: Effect.void,
+  inboundFrames: Effect.succeed(0),
+  closed: Effect.never,
+};
+
+export const fakeDriver = {
+  connect: (
+    entry: ConnectionCatalogEntry,
+  ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
+    Effect.succeed({
+      prepared: {
+        environmentId: ENVIRONMENT_ID,
+        label: descriptor.label,
+        httpBaseUrl: window.location.origin,
+        socketUrl: window.location.origin.replace(/^http/, "ws"),
+        httpAuthorization: null,
+        target: entry.target,
+      },
+      session,
+    }),
+  preflight: () => Effect.succeed(true),
+  checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
+};
+export type FakeDriver = typeof fakeDriver;
+
+const realFetch = globalThis.fetch;
+const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
+  Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor)(descriptor),
+);
+
+export function installFakeEnvironment(
+  fixtures: ReadonlyArray<FakeThread>,
+  options?: {
+    readonly acceptCommands?: boolean;
+    readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
+    readonly providers?: ReadonlyArray<unknown>;
+  },
+): Disposable {
+  threads = fixtures;
+  baseServerConfig = makeServerConfig(options?.providers ?? [CODEX_PROVIDER]);
+  dispatched = [];
+  acceptCommands = options?.acceptCommands === true;
+  holdCommand = options?.holdCommand ?? (() => false);
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+    if (url.origin !== window.location.origin) return realFetch(input, init);
+    if (url.pathname === "/.well-known/cocode/environment") return json(encodedDescriptor);
+    if (url.pathname === "/api/auth/session") {
+      return json({
+        authenticated: true,
+        auth,
+        scopes: AuthStandardClientScopes,
+        sessionMethod: "browser-session-cookie",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+    }
+    if (/^\/(api|oauth|\.well-known)\//.test(url.pathname)) return json({}, 404);
+    return realFetch(input, init);
+  };
+  return {
+    [Symbol.dispose]: () => {
+      globalThis.fetch = realFetch;
+      threads = [];
+      baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
+      dispatched = [];
+      acceptCommands = false;
+      holdCommand = () => false;
+      pendingDispatches = [];
+    },
+  };
+}
+
+export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
+  return dispatched;
+}

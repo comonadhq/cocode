@@ -32,8 +32,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { Check, Copy } from "lucide";
-import { TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../../confirmDialog";
@@ -51,7 +50,6 @@ import { useEnvironmentScope, usePreparedConnection } from "../../../state/sessi
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
 import { accessConfig } from "../../auth/ConnectAgentSurface";
-import { MorphIcon } from "../../MorphIcon";
 import { Alert, AlertDescription } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import {
@@ -971,7 +969,7 @@ function GuideCodeBlock({ label, code }: { readonly label: string; readonly code
         aria-label={`Copy ${label}`}
         onClick={() => copyToClipboard(code, undefined)}
       >
-        <MorphIcon className="size-3.5" icon={isCopied ? Check : Copy} />
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
       </Button>
     </div>
   );

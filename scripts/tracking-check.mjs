@@ -50,6 +50,8 @@ const EXEMPT_PATHS = new Set([
   "scripts/tracking-check.mjs",
   "scripts/tracking-check.test.mjs",
   "pnpm-lock.yaml",
+  // Minified SDK patch context includes unchanged vendor telemetry.
+  "patches/@cursor__sdk@1.2.0.patch",
   "apps/server/schema/expo.graphql",
 ]);
 const EXEMPT_PREFIXES = [".repos/"];

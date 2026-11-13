@@ -19,6 +19,8 @@ it.each([
   ["github.com:CoCodeTools/cocode.git", "CoCodeTools/cocode"],
   ["gitlab.com:CoCodeTools/platform/cocode", "CoCodeTools/platform/cocode"],
   ["https://github.com/CoCodeTools/cocode.git", "CoCodeTools/cocode"],
+  ["https://github.com/CoCodeTools/cocode.git?view=compact", "CoCodeTools/cocode"],
+  ["https://github.com/CoCodeTools/cocode.git#section", "CoCodeTools/cocode"],
   ["C:/repos/cocode", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);

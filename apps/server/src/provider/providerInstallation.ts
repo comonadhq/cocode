@@ -189,6 +189,16 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const subscribe = (input: ProviderSetupInput) =>
     Stream.unwrap(
       requireInstance(input.instanceId, "observe-install").pipe(
+        Effect.tap(({ installation }) =>
+          settings.getSettings.pipe(
+            Effect.flatMap((current) =>
+              current.enableProviderUpdateChecks
+                ? Effect.forkDetach(installation.checkForUpdate)
+                : Effect.void,
+            ),
+            Effect.ignore,
+          ),
+        ),
         Effect.map(({ installation }) => installation.changes),
       ),
     );

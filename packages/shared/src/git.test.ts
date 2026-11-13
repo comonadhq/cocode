@@ -19,14 +19,17 @@ import { LEGACY_WORKTREE_BRANCH_PREFIX, LEGACY_WORKTREE_PRODUCT_BRANCH } from ".
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {
-    expect(normalizeGitRemoteUrl("git@github.com:CoCodeTools/CoCode.git")).toBe(
-      "github.com/cocodetools/cocode",
+    expect(normalizeGitRemoteUrl("git@github.com:Acme/Repo.git")).toBe("github.com/acme/repo");
+    expect(normalizeGitRemoteUrl("https://github.com/Acme/Repo.git")).toBe("github.com/acme/repo");
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/Acme/Repo")).toBe("github.com/acme/repo");
+    expect(normalizeGitRemoteUrl("https://github.com/Acme/Repo.git?view=compact")).toBe(
+      "github.com/acme/repo",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/CoCodeTools/CoCode.git")).toBe(
-      "github.com/cocodetools/cocode",
+    expect(normalizeGitRemoteUrl("https://github.com/Acme/Repo.git#section")).toBe(
+      "github.com/acme/repo",
     );
-    expect(normalizeGitRemoteUrl("ssh://git@github.com/CoCodeTools/CoCode")).toBe(
-      "github.com/cocodetools/cocode",
+    expect(normalizeGitRemoteUrl("ssh://git@code.example.test/owner/repo.git.git")).toBe(
+      normalizeGitRemoteUrl("git@code.example.test:owner/repo.git.git"),
     );
   });
 

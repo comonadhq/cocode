@@ -18,11 +18,12 @@ Questionnaire and shared-context code exists only in CoCode, so a textual merge 
 
 ### D1. Installed migration identities never change
 
-Installed databases hold migrations 77 to 80: `McpClientGrantMetadata`, `McpRefreshGeneration`, `SharedContext`, and `SharedContextCaptureHeaders`.
+Installed databases hold migrations 77 to 84.
+These include the fork migrations and four earlier upstream operations.
 Each upstream operation that collides takes a later unique number.
 Installed names, numbers, and files stay as they are.
 
-[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 80 keep their installed names and files, and every upstream operation takes a later unique ID.
+[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 84 keep their installed names and files, and every upstream operation takes a later unique ID.
 
 ### D2. One event transaction owns events, headers, and receipts
 
@@ -76,7 +77,8 @@ The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
 Nine branches state integration contracts.
 
-- Migrations: ids 77 to 84, four installed identities, and four upstream operations.
+- Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
+  Each new upstream ID maps to its unique fork ID with an offset of four.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
 - Capture: two events, three wire forms, and one durable cursor.
 - Questionnaire: two requests with two owners and two options, where labels can collide.

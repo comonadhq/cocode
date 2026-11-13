@@ -1,9 +1,10 @@
 import { usePaneRole } from "../../components/ui/Pane";
-import { useAdaptiveWorkspaceLayout } from "./adaptive-workspace-context";
+import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "./adaptive-workspace-context";
 
 export function useSidebarToggle() {
   const role = usePaneRole();
-  const { layout, panes, sidebarToggleable, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
+  const { layout, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
+  const { panes, sidebarToggleable } = useWorkspacePaneState();
   if (role !== "content" || !sidebarToggleable) return null;
   const maximizes = panes.primarySidebarVisible && layout.variant !== "medium";
   return {

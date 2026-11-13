@@ -163,6 +163,36 @@ describe("question round gate", () => {
     ["nothing while a live tool call of its run follows it", [...asked, ...liveCall], true, null],
     ["nothing while thinking follows it", [...asked, thinking], true, null],
     [
+      "the answer past viewed images of its run",
+      [
+        ...asked,
+        {
+          type: "viewed-images" as const,
+          id: "images",
+          createdAt: "2026-09-06T11:00:00.000Z",
+          runId: firstRun,
+          paths: ["/workspace/result.png"],
+        },
+      ],
+      true,
+      "ask",
+    ],
+    [
+      "nothing once viewed images of a later run follow it",
+      [
+        ...asked,
+        {
+          type: "viewed-images" as const,
+          id: "images",
+          createdAt: "2026-09-06T11:00:00.000Z",
+          runId: RunId.make("run-2"),
+          paths: ["/workspace/result.png"],
+        },
+      ],
+      true,
+      null,
+    ],
+    [
       "nothing once a later run's work follows it",
       [...asked, workOf(RunId.make("run-2"))],
       true,

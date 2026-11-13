@@ -89,6 +89,9 @@ it("renames files and is idempotent on a fixture tree", () => {
       'export const name = "t3";\n',
     );
     NodeFS.writeFileSync(NodePath.join(root, "t3.json"), '{ "bin": "t3" }\n');
+    NodeFS.mkdirSync(NodePath.join(root, "patches"));
+    const cursorPatch = NodePath.join(root, "patches", "@cursor__sdk@1.2.0.patch");
+    NodeFS.writeFileSync(cursorPatch, "-const t3=false;\n+const t3=options.enabled;\n");
     NodeFS.mkdirSync(NodePath.join(root, ".repos", "effect"), { recursive: true });
     NodeFS.writeFileSync(
       NodePath.join(root, ".repos", "effect", "keep.ts"),
@@ -100,6 +103,10 @@ it("renames files and is idempotent on a fixture tree", () => {
     }
 
     const first = rewriteTree(root, rules);
+    NodeAssert.equal(
+      NodeFS.readFileSync(cursorPatch, "utf8"),
+      "-const t3=false;\n+const t3=options.enabled;\n",
+    );
     NodeAssert.equal(first.changed.length > 0, true);
     NodeAssert.equal(
       NodeFS.existsSync(NodePath.join(root, "oxlint-plugin-cocode", "CoCodeWordmark.ts")),

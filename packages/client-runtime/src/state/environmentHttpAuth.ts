@@ -97,7 +97,10 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
   E,
   R,
 >(input: {
-  readonly prepared: PreparedConnection;
+  readonly prepared: Pick<
+    PreparedConnection,
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target"
+  >;
   readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]

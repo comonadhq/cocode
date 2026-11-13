@@ -169,6 +169,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       /** Runs as if in a terminal, answering each question with this text. */
       readonly answer?: string;
       readonly prints?: string;
+      readonly omits?: string;
+      readonly json?: object;
       readonly env: string;
       readonly args: ReadonlyArray<string>;
       readonly installs: number;
@@ -273,11 +275,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         installed: true,
         status: { current: false, otherBaseDir: "/srv/cocode home" },
         reportStatus: true,
+        json: {
+          service: { otherBaseDir: "/srv/cocode home" },
+          lan: { enabled: false, inheritedDefault: false },
+        },
         env: "",
         args: ["--json"],
         installs: 0,
         restarts: 0,
         envAfter: "",
+      },
+      {
+        label: "a host override gets no --no-lan hint it would ignore",
+        installed: true,
+        reportStatus: true,
+        prints: "overridden · COCODE_HOST=0.0.0.0",
+        omits: "cocode up --no-lan",
+        env: "COCODE_HOST=0.0.0.0\n",
+        args: [],
+        installs: 0,
+        restarts: 0,
+        envAfter: "COCODE_HOST=0.0.0.0\n",
       },
       {
         label: "no service manager still records the choice",
@@ -375,11 +393,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         if (input.prints !== undefined) {
           expect(lines.join("\n")).toContain(input.prints.replace("<baseDir>", baseDir));
         }
-        if (input.reportStatus) {
-          expect(JSON.parse(lines.join("\n"))).toMatchObject({
-            service: { otherBaseDir: "/srv/cocode home" },
-            lan: { enabled: false, inheritedDefault: false },
-          });
+        if (input.omits !== undefined) {
+          expect(lines.join("\n")).not.toContain(input.omits);
+        }
+        if (input.json !== undefined) {
+          expect(JSON.parse(lines.join("\n"))).toMatchObject(input.json);
         }
         expect(exit._tag).toBe(
           input.restartFails === true || input.fails === true ? "Failure" : "Success",
@@ -400,4 +418,18 @@ it("rewrites only the named service.env keys and keeps the user's lines", () => 
     ["# my settings", "COCODE_PORT=4000", "COCODE_LAN=true", ""].join("\n"),
   );
   expect(upsertServiceEnv("", { COCODE_LAN: "false" })).toBe("COCODE_LAN=false\n");
+  expect(
+    upsertServiceEnv('COCODE_LAN="a\nb"\nCUSTOM="x\nCOCODE_LAN=y"\nCOCODE_LAN=true\n', {
+      COCODE_LAN: "false",
+    }),
+  ).toBe('COCODE_LAN=false\nCUSTOM="x\nCOCODE_LAN=y"\n');
+  expect(
+    upsertServiceEnv('COCODE_LAN=\u00a0"unused\nCUSTOM=keep\nEND="\nCOCODE_LAN=true\n', {
+      COCODE_LAN: "false",
+    }),
+  ).toBe('COCODE_LAN=false\nCUSTOM=keep\nEND="\n');
+  const long = `CUSTOM="${"\n".repeat(130_000)}"\n`;
+  expect(upsertServiceEnv(`${long}COCODE_LAN=true\n`, { COCODE_LAN: "false" })).toBe(
+    `${long}COCODE_LAN=false\n`,
+  );
 });

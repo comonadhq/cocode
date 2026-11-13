@@ -16,7 +16,10 @@ import {
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { defaultTextGenerationModel } from "@cocode/shared/serverSettings";
+import {
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  DEFAULT_TEXT_GENERATION_MODEL,
+} from "@cocode/contracts";
 import type { DeepPartial } from "@cocode/shared/Struct";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -709,7 +712,9 @@ describe("DistillRunner", () => {
           displayName: "Claude",
           models: [
             {
-              slug: defaultTextGenerationModel(ProviderDriverKind.make("claudeAgent")),
+              slug:
+                DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")] ??
+                DEFAULT_TEXT_GENERATION_MODEL,
               name: "Claude Haiku",
               isCustom: false,
               capabilities: null,

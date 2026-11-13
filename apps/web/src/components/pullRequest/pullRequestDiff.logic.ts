@@ -16,28 +16,24 @@ export function isLineInFileDiff(
 
 export type DiffFoldOverride = "expanded" | "folded" | null;
 
-/** Keep fold choices relative to the toolbar so later pages inherit Fold all. */
+export type FileDiffFoldChoices = ReadonlyMap<string, boolean>;
+
 export function isFileDiffCollapsed(
   fileKey: string,
   foldOverride: DiffFoldOverride,
-  toggledFileKeys: ReadonlySet<string>,
+  choices: FileDiffFoldChoices,
+  viewed = false,
 ): boolean {
-  const foldedByDefault = foldOverride === "folded";
-  return toggledFileKeys.has(fileKey) ? !foldedByDefault : foldedByDefault;
+  return choices.get(fileKey) ?? (foldOverride === "folded" || viewed);
 }
 
-export function toggleFileDiffFoldForViewed(
+export function withFileDiffFold(
+  choices: FileDiffFoldChoices,
   fileKey: string,
-  viewed: boolean,
-  foldOverride: DiffFoldOverride,
-  toggledFileKeys: ReadonlySet<string>,
-): ReadonlySet<string> {
-  if (isFileDiffCollapsed(fileKey, foldOverride, toggledFileKeys) === viewed)
-    return toggledFileKeys;
-  const next = new Set(toggledFileKeys);
-  if (next.has(fileKey)) next.delete(fileKey);
-  else next.add(fileKey);
-  return next;
+  collapsed: boolean,
+): FileDiffFoldChoices {
+  if (choices.get(fileKey) === collapsed) return choices;
+  return new Map(choices).set(fileKey, collapsed);
 }
 
 export function getFileViewedRange<T extends { readonly fileKey: string }>(

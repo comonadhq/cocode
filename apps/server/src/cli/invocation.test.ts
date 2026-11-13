@@ -54,7 +54,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           path: yield* pathWithT3,
         }),
       ).toBe('sudo env "PATH=$PATH" cocode browser setup');
-    }).pipe(Effect.scoped),
+    }),
   );
 
   it.effect("keeps the arguments, so root runs setup on the same CoCode home", () =>
@@ -76,7 +76,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           args,
         }),
       ).toBe("sudo /opt/cocode/cocode browser setup --base-dir '/srv/cocode home'");
-    }).pipe(Effect.scoped),
+    }),
   );
 
   it.effect("names this install's launcher when cocode is not on PATH", () =>
@@ -116,9 +116,43 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       ).toBe("sudo /opt/cocode/cocode browser setup");
 
       expect(
+        yield* rootCommand({
+          node: "/opt/cocode/cocode",
+          entry: "/opt/cocode/cocode",
+          executable: true,
+          path: yield* pathWithT3,
+        }),
+      ).toBe("sudo /opt/cocode/cocode browser setup");
+
+      const prefix = path.join(home, "npm");
+      const npmLauncher = path.join(
+        prefix,
+        "lib/node_modules",
+        BRAND_NPM_PACKAGE,
+        "bin/cocode.mjs",
+      );
+      yield* fs.makeDirectory(path.dirname(npmLauncher), { recursive: true });
+      yield* fs.makeDirectory(path.join(prefix, "bin"));
+      yield* fs.writeFileString(npmLauncher, "", { mode: 0o755 });
+      yield* fs.writeFileString(
+        path.join(prefix, "lib/node_modules", BRAND_NPM_PACKAGE, "package.json"),
+        `{"name":"${BRAND_NPM_PACKAGE}","version":"${packageJson.version}"}`,
+      );
+      yield* fs.symlink(npmLauncher, path.join(prefix, "bin/cocode"));
+      expect(
+        yield* rootCommand({
+          node: "/home/theo/.cocode/runtime/versions/1.0.0/cocode",
+          entry: "/home/theo/.cocode/runtime/versions/1.0.0/cocode",
+          executable: true,
+          path: path.join(prefix, "bin"),
+          env: { COCODE_NPM_LAUNCHER_PATH: npmLauncher },
+        }),
+      ).toBe('sudo env "PATH=$PATH" cocode browser setup');
+
+      expect(
         yield* rootCommand({ ...desktop, env: { COCODE_CLI_PATH: path.join(home, "gone") } }),
       ).toBe('sudo env "PATH=$PATH" cocode browser setup');
-    }).pipe(Effect.scoped),
+    }),
   );
 });
 
@@ -165,7 +199,7 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
       expect((yield* hostCommand("linux", { COCODE_CLI_PATH: shim })).command).toMatch(
         / doctor --base-dir 'C:\\Users\\Jane Doe\\\.cocode'$/,
       );
-    }).pipe(Effect.scoped),
+    }),
   );
 });
 
@@ -210,7 +244,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       const prefix = path.join(root, "bunx-tools");
       const packageRoot = path.join(prefix, "lib/node_modules", BRAND_NPM_PACKAGE);
       const entry = path.join(packageRoot, "dist/bin.mjs");
@@ -241,7 +275,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       const prefix = path.join(root, "bunx-tools");
       const packageRoot = path.join(prefix, "lib/node_modules", BRAND_NPM_PACKAGE);
       const launcher = path.join(packageRoot, "bin/cocode.mjs");
@@ -308,6 +342,41 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
           Effect.provideService(HostProcess.Environment, { COCODE_NPM_LAUNCHER_PATH: npxLauncher }),
         ),
       ).toBeNull();
+    }),
+  );
+
+  it.effect("names the launcher symlink that started a downloaded runtime", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const executable = path.join(root, "data/cocode/runtime/versions/1.0.0/cocode");
+      const launcher = path.join(root, "bin/cocode");
+      const copy = path.join(root, "bin/cocode-copy");
+      yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
+      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+      yield* fs.writeFileString(executable, "", { mode: 0o755 });
+      yield* fs.writeFileString(copy, "", { mode: 0o755 });
+      yield* fs.symlink(path.join(root, "data/cocode"), path.join(root, ".cocode"));
+      yield* fs.symlink(path.join(root, ".cocode/runtime/versions/1.0.0/cocode"), launcher);
+      yield* fs.makeDirectory(path.join(root, "shadow-dir/cocode"), { recursive: true });
+      yield* fs.makeDirectory(path.join(root, "shadow-file"));
+      yield* fs.writeFileString(path.join(root, "shadow-file/cocode"), "");
+      const resolve = (invokedAs: string) =>
+        resolveServerInstallation.pipe(
+          Effect.provideService(HostProcess.ExecutablePath, executable),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.InvokedAs, invokedAs),
+          Effect.provideService(HostProcess.WorkingDirectory, root),
+          Effect.provideService(HostProcess.Environment, { PATH: "shadow-dir:shadow-file:bin" }),
+          Effect.provideService(HostProcess.Platform, "linux"),
+        );
+      const baseDir = path.join(root, ".cocode");
+
+      expect(yield* resolve("cocode")).toEqual({ kind: "cocode-launcher", launcher, baseDir });
+      expect(yield* resolve(launcher)).toEqual({ kind: "cocode-launcher", launcher, baseDir });
+      expect(yield* resolve(executable)).toBeNull();
+      expect(yield* resolve(copy)).toBeNull();
     }),
   );
 

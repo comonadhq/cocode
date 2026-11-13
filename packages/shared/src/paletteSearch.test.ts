@@ -335,6 +335,13 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
       ranges: [{ start: 0, end: 7 }],
     });
     expect(scoreThreadSearch("trim", subject, NOW)?.explain?.()).toBeUndefined();
+    const flat = thread("Add search", { branch: "cocode-abcd1234" });
+    expect(scoreThreadSearch("cocode", flat, NOW)).toBeNull();
+    expect(scoreThreadSearch("cocode connect", flat, NOW)).toBeNull();
+    expect(scoreThreadSearch("abcd1234", flat, NOW)).not.toBeNull();
+    for (const query of ["cocode-abcd", "cocode-abcd1234 connect", "connect cocode-abcd1234"]) {
+      expect(scoreThreadSearch(query, { ...flat, projectTitle: "connect" }, NOW)).not.toBeNull();
+    }
   });
 
   it("reads letters and numbers typed together, without forgiving typos in numbers", () => {

@@ -43,6 +43,8 @@ async function runCliMain() {
   await cli.runCliCommand();
 }
 
+function ignoreOutputError(): void {}
+
 if (
   isEntrypoint({
     moduleUrl: import.meta.url,
@@ -50,6 +52,8 @@ if (
     runtimeMain: import.meta.main,
   })
 ) {
+  process.stdout.on("error", ignoreOutputError);
+  process.stderr.on("error", ignoreOutputError);
   if (process.argv[2] === "__service-launcher" && process.argv.length === 3) {
     const { runServiceLauncherCli } = await import("./cli/serviceLauncher.ts");
     await runServiceLauncherCli();

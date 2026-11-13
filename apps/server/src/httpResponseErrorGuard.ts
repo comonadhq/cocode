@@ -20,6 +20,24 @@ export function guardHttpResponseWriteErrors<T extends NodeHttp.Server>(
   return server;
 }
 
+const HTTP_KEEP_ALIVE_TIMEOUT_MS = 95_000;
+
+export function keepIdleConnections<T extends NodeHttp.Server>(server: T): T {
+  server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
+  const responsesInFlight = new WeakMap<object, number>();
+  server.on("request", (request, response) => {
+    const socket = request.socket;
+    responsesInFlight.set(socket, (responsesInFlight.get(socket) ?? 0) + 1);
+    response.once("close", () => {
+      const left = (responsesInFlight.get(socket) ?? 1) - 1;
+      responsesInFlight.set(socket, left);
+      // Pipelined requests share the socket, so the last response ends it.
+      if (left === 0 && !server.listening) socket.end();
+    });
+  });
+  return server;
+}
+
 /**
  * NodeHttpServer listens before serve() attaches its handlers, so requests in
  * between would hang. Install this after the write-error guards so only the

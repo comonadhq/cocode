@@ -289,6 +289,19 @@ describe("buildProjectGroups", () => {
     expect(groups[1]?.label).toBe("julius/cocode-fork");
   });
 
+  it("labels a renamed group by its title even when it matches the repository name", () => {
+    const folderTitles = [
+      makeProject("cocode", "/work/cocode", { title: "cocode" }),
+      makeProject("cocode-2", "/work/cocode-2", { title: "cocode" }),
+    ];
+    const renamed = folderTitles.map((project) => ({ ...project, hasCustomTitle: true }));
+
+    const label = (projects: ReadonlyArray<EnvironmentProject>) =>
+      buildProjectGroups({ projects, settings: settings("repository") })[0]?.label;
+    expect(label(folderTitles)).toBe("CoCode");
+    expect(label(renamed)).toBe("cocode");
+  });
+
   it("applies a physical-project override without dropping its siblings", () => {
     const first = makeProject("cocode", "/work/cocode");
     const second = makeProject("cocode-2", "/work/cocode-2");
