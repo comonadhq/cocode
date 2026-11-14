@@ -582,14 +582,12 @@ export function DayDreamSection({
 export function EnvironmentsSection({
   environments,
   checking,
-  checked,
   onCheck,
   clearHeld,
   ...controls
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
   readonly checking: ReadonlySet<EnvironmentId>;
-  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => SharedContextFlow.Intent | null;
 }) {
@@ -629,12 +627,7 @@ export function EnvironmentsSection({
               ))}
             </DetailRow>
             {row.local.kind !== "checked" ? null : (
-              <LocalCheckRow
-                local={row.local}
-                checked={checked.get(row.key) ?? null}
-                clear={clearHeld(row.key)}
-                {...rowState}
-              />
+              <LocalCheckRow local={row.local} clear={clearHeld(row.key)} {...rowState} />
             )}
           </View>
         );
@@ -646,7 +639,6 @@ export function EnvironmentsSection({
 
 function LocalCheckRow(props: {
   readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
-  readonly checked: string | null;
   readonly clear: SharedContextFlow.Intent | null;
   readonly disabled: boolean;
   readonly onIntent: (intent: SharedContextFlow.Intent) => void;
@@ -660,7 +652,7 @@ function LocalCheckRow(props: {
       notes={[
         ...props.local.notes.map((item) => item.text),
         clearHeld?.blocked ?? null,
-        props.checked,
+        props.local.time,
       ]}
     >
       {clearHeld === null ? null : (

@@ -320,6 +320,7 @@ When the sync line does not come from that Check, the badge shows the time of it
 [criterion:SCP-CHECK-WINS] A Check that reads after the stored received time wins at any revision.
 An earlier Check, a Check at that time, or a Check with no time leaves the stored state.
 The page moves the received time to the client clock with the overview load time before it compares the two times.
+Web and iOS show the Check time of an environment once, as the page model writes it in the sync detail or in `LocalCheck.time`.
 
 [criterion:SCP-USAGE] Archive usage states the used and limit amounts as text, and its tone comes only from `usage.state`.
 A missing limit has its own sentence, and an empty archive gives zero used bytes.

@@ -377,14 +377,6 @@ function ReadyPage({
       <EnvironmentsSection
         environments={page.environments}
         checking={state.checks.checking}
-        checked={
-          new Map(
-            [...state.checks.checkedAt].map(([id, at]) => [
-              id,
-              SharedContextPage.LABELS.checked(checkedTime(at)),
-            ]),
-          )
-        }
         onCheck={(target) => void flow.checkEnvironments([target])}
         clearHeld={clearHeld}
         {...controls}
