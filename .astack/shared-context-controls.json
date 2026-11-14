@@ -715,6 +715,14 @@
       "controls": ["sc-filter-record-fence"]
     },
     {
+      "criterion": "SCP-FILTER-PENDING",
+      "controls": ["sc-filter-pending"]
+    },
+    {
+      "criterion": "SCP-ACTION-REFRESH",
+      "controls": ["sc-action-refresh"]
+    },
+    {
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     },

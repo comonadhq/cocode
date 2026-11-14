@@ -231,6 +231,16 @@
       "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
       "obligation": "SC-SYNCED-MONO",
       "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "SCP-ACTION-REFRESH",
+      "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "SCP-ACTION-REFRESH",
+      "modelRefs": ["ConsumerSync"]
     }
   ],
   "domain": {
@@ -286,7 +296,9 @@
         "SC-SYNCED-BINDING",
         "SC-SYNCED-RATE",
         "SC-MIGRATION-ADDITIVE",
-        "SC-SYNCED-MONO"
+        "SC-SYNCED-MONO",
+        "SCP-ACTION-REFRESH",
+        "SCP-FILTER-PENDING"
       ]
     }
   },

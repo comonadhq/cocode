@@ -281,7 +281,15 @@ A model check calls each eligible environment once per press and names each skip
 
 [criterion:SCP-FILTER] Records of an older filter never show under a newer filter.
 
-[criterion:SCP-PERF] The page mounts with three relay queries and no status call, and it never polls.
+[criterion:SCP-FILTER-PENDING] While a filter loads, the loaded rows keep the filter label that they loaded with.
+The page drops a late answer for an older filter.
+
+[criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records.
+The page shows each review count beside the list that the relay read with it, so the count equals the list length.
+The lists load only after the overview loads. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
+
+[criterion:SCP-PERF] The page mounts with three relay queries and no status call.
+After the overview loads, a filter or a records page sends one query, and an imports page sends one query. The page never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
 
 [criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
