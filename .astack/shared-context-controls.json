@@ -44,7 +44,8 @@
     "packages/shared/src/sharedContext/authority.test.ts",
     "packages/shared/src/sharedContext/capture.test.ts",
     "packages/shared/src/sharedContext/importArtifacts.test.ts",
-    "packages/shared/src/sharedContext/routine.test.ts"
+    "packages/shared/src/sharedContext/routine.test.ts",
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
   ],
   "links": [
     {
@@ -879,6 +880,10 @@
     {
       "criterion": "SC-ROLLOUT-OLDCLIENT",
       "controls": ["sc-synced-binding-rows"]
+    },
+    {
+      "criterion": "SCP-ROW-LOCK",
+      "controls": ["sc-ios-row-lock"]
     }
   ],
   "exemptions": [

@@ -63,7 +63,8 @@
     "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
     "apps/web/src/components/auth/ApproveAgentSurface.browser.test.tsx",
     "apps/web/src/components/settings/mcp/OutsideAgentsSettings.browser.test.tsx",
-    "scripts/release-smoke.ts"
+    "scripts/release-smoke.ts",
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
   ],
   "links": [
     {
@@ -971,6 +972,10 @@
     {
       "criterion": "SC-ROLLOUT-OLDCLIENT",
       "controls": ["sc-synced-binding-rows"]
+    },
+    {
+      "criterion": "SCP-ROW-LOCK",
+      "controls": ["sc-ios-row-lock"]
     }
   ],
   "exemptions": [

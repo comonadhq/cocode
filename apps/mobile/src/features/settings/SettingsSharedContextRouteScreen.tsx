@@ -29,7 +29,8 @@ import {
   SharedContextFlowSheet,
   SharedContextFlowToast,
 } from "./sharedContext/SharedContextFlowSheet";
-import { DetailRow, StatusFootnote, type Controls } from "./sharedContext/SharedContextRows";
+import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
+import { pageControls, type ActiveRow } from "./sharedContext/screenState";
 import {
   AttentionSection,
   DayDreamSection,
@@ -258,10 +259,7 @@ function ReadyPage({
     ),
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
-  const [active, setActive] = useState<{
-    readonly intent: SharedContextFlow.Intent;
-    readonly row: string;
-  } | null>(null);
+  const [active, setActive] = useState<ActiveRow | null>(null);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
@@ -297,14 +295,15 @@ function ReadyPage({
     { ...view, refreshing: true },
     hasCloudPublicConfig(),
   );
-  const controls: Controls = {
-    busyRow: state.pending ? (active?.row ?? null) : null,
-    onIntent: (intent, row) => {
-      if (state.pending) return;
-      setActive({ intent, row });
-      void flow.run(intent, view.data);
+  const { controls } = pageControls({
+    active,
+    flow: state,
+    refreshing: view.refreshing,
+    run: (next) => {
+      setActive(next);
+      void flow.run(next.intent, view.data);
     },
-  };
+  });
   const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
   const failure = SharedContextPage.refreshFailure(view, checkedTime);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {

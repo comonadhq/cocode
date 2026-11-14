@@ -14,7 +14,8 @@ import { AppText } from "../../../components/ui/AppText";
 import { SearchField } from "../../../components/ui/SearchField";
 import { useQuietThreadShells } from "../../../state/entities";
 import { serverEnvironment } from "../../../state/server";
-import { DetailRow, ToggleSwitch, rowControls, type Controls } from "./SharedContextRows";
+import { DetailRow, ToggleSwitch } from "./SharedContextRows";
+import { rowControls, type Controls } from "./screenState";
 
 export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
   Atom.make((get) =>

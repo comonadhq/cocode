@@ -299,6 +299,9 @@ The lists load only after the overview loads. When the overview fails, the page 
 A records page sends one `records` query and at most one `record-ids` query, for the distinct contested records that are not on the page.
 The records page size equals the `record-ids` cap, so one query covers each page.
 
+[criterion:SCP-ROW-LOCK] On iOS, while a flow call runs, the flow controls of every row are disabled, so the page drops no press without feedback.
+The row that started the call is the busy row.
+
 [criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
 On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
 A revoked environment shows unknown, also after a Check.

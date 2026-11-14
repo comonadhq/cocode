@@ -21,9 +21,8 @@ import {
   PagingRow,
   StatusLabel,
   ToggleSwitch,
-  rowControls,
-  type Controls,
 } from "./SharedContextRows";
+import { rowControls, type Controls } from "./screenState";
 
 function ActionRow(props: {
   readonly label: string;
@@ -616,9 +615,7 @@ export function EnvironmentsSection({
                 variant="pill"
                 label={row.check.label}
                 accessibilityLabel={row.check.name}
-                disabled={
-                  rowState.disabled || checking.has(row.key) || row.check.kind === "blocked"
-                }
+                disabled={rowState.busy || checking.has(row.key) || row.check.kind === "blocked"}
                 onPress={() => {
                   if (row.check.kind === "ready") onCheck(row.check.target);
                 }}
