@@ -1,10 +1,11 @@
-import { beforeEach } from "vite-plus/test";
+import { afterAll, beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
 import { initializeI18n } from "../src/i18n/initializeI18n";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
+    collectGarbage: () => Promise<void>;
     /** Defined in vite.config.ts. Moves Playwright's mouse off the page. */
     resetPointer: () => Promise<void>;
   }
@@ -16,6 +17,11 @@ declare module "vite-plus/test/browser" {
 // running and can move the mouse after its own afterEach.
 beforeEach(async () => {
   await commands.resetPointer();
+});
+
+// Chromium retains detached documents and can close active sockets: vitest-dev/vitest#11702.
+afterAll(async () => {
+  await commands.collectGarbage();
 });
 
 initializeI18n(() => {});
