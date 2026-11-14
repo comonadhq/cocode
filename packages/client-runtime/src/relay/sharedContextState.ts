@@ -15,6 +15,7 @@ import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
@@ -99,6 +100,8 @@ const contestedOffPage = (page: ReadonlyArray<SharedRecord>): ReadonlyArray<Reco
   ];
 };
 
+const RELAY_UNDECODABLE_PAYLOAD_STATUS = 400;
+
 const queryContestedRecords = Effect.fn("SharedContextAccount.contestedRecords")(function* (
   registry: AtomRegistry.AtomRegistry,
   session: ManagedRelaySession,
@@ -112,7 +115,9 @@ const queryContestedRecords = Effect.fn("SharedContextAccount.contestedRecords")
   }).pipe(
     Effect.catchIf(
       (error) =>
-        error._tag === "ManagedRelaySharedContextError" && error.failure === "relay-failed",
+        error._tag === "ManagedRelaySharedContextError" &&
+        HttpClientError.isHttpClientError(error.cause) &&
+        error.cause.response?.status === RELAY_UNDECODABLE_PAYLOAD_STATUS,
       () => Effect.succeed(null),
     ),
   );
