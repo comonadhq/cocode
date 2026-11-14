@@ -742,33 +742,49 @@ const heldStatus = Schema.decodeSync(SharedContextStatusResult)({
   uploads: { pending: 0, rejected: 0, held: [] },
 });
 
-it("[control:sc-web-filter-label] SCP-FILTER-PENDING keeps the loaded rows under their pressed filter while a new filter loads", async () => {
-  setup();
-  await using _screen = await renderPage();
-  const filters = page.getByRole("group", { name: "Memories and plans filter" });
-  const all = filters.getByRole("button", { name: "All", exact: true });
-  const memories = filters.getByRole("button", { name: "Memories", exact: true });
-
-  await userEvent.click(memories);
-  show(readyView({ view: { refreshing: true } }));
-
-  await expect.element(page.getByText(candidate)).toBeVisible();
-  await expect.element(all).toHaveAttribute("aria-pressed", "true");
-  await expect.element(memories).toHaveAttribute("aria-pressed", "false");
-  await expect.element(filters).toHaveAttribute("aria-busy", "true");
-
+const loadedMemories = () => {
   const loaded = readyView();
-  show({
+  return {
     ...loaded,
     recordKinds: SharedContextPage.RECORD_FILTERS.memories.kinds,
     data: { ...loaded.data, records: [memory] },
-  });
+  };
+};
 
-  await expect.element(memories).toHaveAttribute("aria-pressed", "true");
-  await expect.element(filters).toHaveAttribute("aria-busy", "false");
-  await expect.element(page.getByText(claim)).toBeVisible();
-  await expect.element(page.getByText(candidate)).not.toBeInTheDocument();
-});
+it.each([
+  { outcome: "the new rows arrive", end: loadedMemories(), shown: claim, hidden: [candidate] },
+  {
+    outcome: "the new filter fails",
+    end: readyView({ view: { refreshError: "Offline." } }),
+    shown: SharedContextPage.LABELS.filterFailed,
+    hidden: [claim, candidate],
+  },
+])(
+  "[control:sc-web-filter-label] SCP-FILTER-PENDING keeps the loaded rows under their pressed filter while a new filter loads, then presses the new filter when $outcome",
+  async ({ end, shown, hidden }) => {
+    setup();
+    await using _screen = await renderPage();
+    const filters = page.getByRole("group", { name: "Memories and plans filter" });
+    const all = filters.getByRole("button", { name: "All", exact: true });
+    const memories = filters.getByRole("button", { name: "Memories", exact: true });
+
+    await userEvent.click(memories);
+    show(readyView({ view: { refreshing: true } }));
+
+    await expect.element(page.getByText(candidate)).toBeVisible();
+    await expect.element(all).toHaveAttribute("aria-pressed", "true");
+    await expect.element(memories).toHaveAttribute("aria-pressed", "false");
+    await expect.element(filters).toHaveAttribute("aria-busy", "true");
+
+    show(end);
+
+    await expect.element(memories).toHaveAttribute("aria-pressed", "true");
+    await expect.element(all).toHaveAttribute("aria-pressed", "false");
+    await expect.element(filters).toHaveAttribute("aria-busy", "false");
+    await expect.element(page.getByText(shown)).toBeVisible();
+    for (const text of hidden) await expect.element(page.getByText(text)).not.toBeInTheDocument();
+  },
+);
 
 const fillShare = (meter: Element) => {
   const fill = meter.querySelector('[data-slot="meter-fill"]');

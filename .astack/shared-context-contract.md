@@ -289,6 +289,7 @@ A model check calls each eligible environment once per press and names each skip
 
 [criterion:SCP-FILTER-PENDING] While a filter loads, the loaded rows keep the filter label that they loaded with.
 The page drops a late answer for an older filter.
+When the new filter fails to load, that filter shows as pressed and the failure row replaces the older rows.
 
 [criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records.
 The page shows each review count beside the list that the relay read with it, so the count equals the list length.

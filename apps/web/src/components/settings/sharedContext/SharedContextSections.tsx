@@ -500,6 +500,7 @@ export function RecordsSection({
   const pending = selected !== records.filter;
   const failed = pending && failure !== null && !failure.retrying ? failure : null;
   const loading = pending && failed === null;
+  const pressed = failed === null ? records.filter : selected;
   return (
     <SettingsSection
       id={SECTION_IDS.records}
@@ -517,11 +518,10 @@ export function RecordsSection({
         <ToggleGroup
           aria-label={records.filterName}
           aria-busy={loading}
-          value={[records.filter]}
+          value={[pressed]}
           onValueChange={(value) => {
             const next =
-              records.filters.find((filter) => value.includes(filter.value))?.value ??
-              records.filter;
+              records.filters.find((filter) => value.includes(filter.value))?.value ?? pressed;
             if (next !== selected) onFilter(next);
           }}
         >
@@ -540,18 +540,19 @@ export function RecordsSection({
           ))}
         </ToggleGroup>
       </div>
-      {failed === null ? null : (
+      {failed !== null ? (
         <SettingsRow
           title={SharedContextPage.LABELS.filterFailed}
           control={<RetryButton failure={failed} onRetry={onRetry} />}
         />
-      )}
-      {records.empty !== null ? (
+      ) : records.empty !== null ? (
         <SettingsRow title={records.empty} />
       ) : (
         records.rows.map((row) => <RecordRowView key={row.key} row={row} {...controls} />)
       )}
-      <Paging paging={records.paging} busy={controls.busy || pending} cursor={cursor} />
+      {failed === null ? (
+        <Paging paging={records.paging} busy={controls.busy || pending} cursor={cursor} />
+      ) : null}
     </SettingsSection>
   );
 }
