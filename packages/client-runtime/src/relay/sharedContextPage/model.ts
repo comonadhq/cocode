@@ -19,7 +19,10 @@ import {
   type Suppression,
   type SuppressionId,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import type {
+  PartitionHoldReason,
+  SharedContextStatusResult,
+} from "@cocode/contracts/sharedContextRpc";
 import type { CheckTarget, EnvironmentAccess } from "../sharedContextFlow.ts";
 import type { PanelAction, PanelContext } from "../sharedContextPanel.ts";
 import type { SharedContextAccountView } from "../sharedContextState.ts";
@@ -138,6 +141,33 @@ export interface Usage {
   readonly status: Status;
   readonly fraction: number | null;
 }
+
+export type UsageTone = Extract<Tone, "neutral" | "warning" | "error">;
+
+export type UsageAmount =
+  | {
+      readonly kind: "limited";
+      readonly text: string;
+      readonly usedBytes: number;
+      readonly limitBytes: number;
+      readonly tone: UsageTone;
+    }
+  | { readonly kind: "no-limit"; readonly text: string; readonly tone: UsageTone };
+
+type SyncSeen =
+  | { readonly source: "relay"; readonly receivedAt: DateTime.Utc; readonly asOf: DateTime.Utc }
+  | { readonly source: "check"; readonly checkedAt: DateTime.Utc };
+
+export type EnvironmentSync =
+  | { readonly kind: "unknown" }
+  | ({ readonly kind: "current" } & SyncSeen)
+  | ({ readonly kind: "behind" } & SyncSeen)
+  | {
+      readonly kind: "held";
+      readonly reason: PartitionHoldReason;
+      readonly checkedAt: DateTime.Utc;
+    }
+  | { readonly kind: "unreachable"; readonly checkedAt: DateTime.Utc };
 
 export interface Attention {
   readonly title: string;

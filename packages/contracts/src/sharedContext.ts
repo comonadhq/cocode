@@ -761,6 +761,7 @@ export const EnvironmentBindingView = Schema.Struct({
   environmentId: EnvironmentId,
   state: Schema.Literals(["bound", "relink-required", "revoked"]),
   lastSyncedRevision: Schema.NullOr(AccountRevision),
+  sync: Schema.optionalKey(Schema.Struct({ revision: AccountRevision, receivedAt: IsoDateTime })),
 });
 export type EnvironmentBindingView = typeof EnvironmentBindingView.Type;
 
@@ -788,6 +789,7 @@ export const AccountOverview = Schema.Struct({
   reviewItems: NonNegativeInt,
   planProposals: Schema.optionalKey(NonNegativeInt),
   usage: UsageView,
+  omitted: Schema.optionalKey(Schema.Struct({ deletions: NonNegativeInt })),
 });
 export type AccountOverview = typeof AccountOverview.Type;
 
@@ -1043,7 +1045,14 @@ export const BindingView = Schema.Struct({
 });
 export type BindingView = typeof BindingView.Type;
 
-export const ClaimRequest = Schema.Struct({ purpose: RunPurpose });
+export const BindingQuery = Schema.Struct({
+  cursor: Schema.optionalKey(Schema.fromJsonString(SyncCursor)),
+});
+
+export const ClaimRequest = Schema.Struct({
+  purpose: RunPurpose,
+  claimGate: Schema.optionalKey(Schema.Literal(true)),
+});
 export type ClaimRequest = typeof ClaimRequest.Type;
 
 export const ClaimResult = Schema.Union([

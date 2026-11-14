@@ -3,6 +3,7 @@
 This contract records the accepted shared-context behavior for executable traceability.
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
 [ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
+[ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor and the claim gate marker.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority
@@ -183,6 +184,11 @@ Local, relay, and tunnel paths retain those rules.
 [criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner isolation, adapter verification, and current change-specific proof.
 Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.
 Old clients and servers keep decoding the routine controls, the status result, and stored pending reasons.
+
+The wire keys of ADR 0014 only expand, and each one is optional.
+`GET binding` takes `BindingQuery`. Its optional query key `cursor` holds the JSON text of the machine's `SyncCursor`.
+`ClaimRequest.claimGate` marks a server with the claim gate. `EnvironmentBindingView.sync` holds the stored cursor revision and its received time.
+`AccountOverview.omitted` counts the rows of each capped overview list.
 
 ## Shared context page
 
