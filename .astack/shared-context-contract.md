@@ -259,3 +259,14 @@ A model check calls each eligible environment once per press and names each skip
 
 [criterion:SCP-PERF] The page mounts with three relay queries and no status call, and it never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
+
+[criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
+
+[criterion:SC-RECORDS-EQUIV] A keyset page on `record_id` returns the same records and `next` as the old filter.
+A project filter keeps the account-scope records.
+
+[criterion:SC-OVERVIEW-READS] `overview` reads no record body, and it counts the inputs of each listed run in SQL.
+It reads the same number of rows for 50 and 500 records, deletions, runs, deleted shared projects or run inputs with no outcome.
+It lists the 50 newest deletions, and `omitted.deletions` counts the others. Control lists stay uncapped.
+
+[criterion:SC-RELAY-READS] Each bounded relay read has a data row control at two account sizes.

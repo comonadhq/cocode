@@ -852,6 +852,22 @@
     {
       "criterion": "INT-NOTEBOOK-RESERVE",
       "controls": ["int-notebook-reserve"]
+    },
+    {
+      "criterion": "SC-RECORDS-BOUNDED",
+      "controls": ["sc-records-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RECORDS-EQUIV",
+      "controls": ["sc-records-keyset-equivalent"]
+    },
+    {
+      "criterion": "SC-OVERVIEW-READS",
+      "controls": ["sc-overview-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RELAY-READS",
+      "controls": ["sc-records-reads-bounded", "sc-overview-reads-bounded"]
     }
   ],
   "exemptions": [

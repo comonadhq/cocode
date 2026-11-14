@@ -186,6 +186,16 @@
         "IdleCallsBounded",
         "EventuallyCurrent"
       ]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "SC-RECORDS-BOUNDED",
+      "modelRefs": ["Pull", "ConsumerSync"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "SC-RECORDS-BOUNDED",
+      "modelRefs": ["Pull", "ConsumerSync"]
     }
   ],
   "domain": {
@@ -230,7 +240,14 @@
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
-      "criteria": ["SC-CURSOR", "SC-ROLLOUT", "SC-CLAIM", "SCP-ENV", "SC-SYNC-IDLE"]
+      "criteria": [
+        "SC-CURSOR",
+        "SC-ROLLOUT",
+        "SC-CLAIM",
+        "SCP-ENV",
+        "SC-SYNC-IDLE",
+        "SC-RECORDS-BOUNDED"
+      ]
     }
   },
   "category": {

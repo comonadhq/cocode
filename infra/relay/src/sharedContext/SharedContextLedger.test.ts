@@ -5,6 +5,7 @@ import {
   PublicationEnvelope,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -35,6 +36,7 @@ const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
 const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
 const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
+const decodeSharedProjectId = Schema.decodeEffect(Sc.SharedProjectId);
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
@@ -1038,6 +1040,532 @@ it.effect(
       const large = yield* claimWritesForBacklog(150);
       expect(small.claimed).toBe(DAY_DREAM_BOUNDS.maxInputsPerRun);
       expect(large).toEqual(small);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+type RecordsQuery = Extract<Sc.AccountQuery, { readonly _tag: "records" }>;
+interface RecordsPage {
+  readonly records: ReadonlyArray<Sc.SharedRecord>;
+  readonly next: Sc.RecordId | null;
+}
+type SeedState = "active" | "superseded" | "deleted";
+interface SeedRecord {
+  readonly record: Sc.SharedRecord;
+  readonly project: Sc.SharedProjectId | null;
+  readonly state: SeedState;
+}
+
+const uuidAt = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+const SCOPED_KINDS = ["memory", "correction", "review-item"] as const;
+const PROJECT_KINDS = ["accepted-plan", "plan-proposal", "progress", "working-snapshot"] as const;
+
+const scopedBody = (
+  kind: (typeof SCOPED_KINDS)[number],
+  project: Sc.SharedProjectId | null,
+  text: string,
+): typeof Sc.SharedRecordBody.Encoded => {
+  const scope =
+    project === null
+      ? ({ _tag: "personal" } as const)
+      : ({ _tag: "project", sharedProjectId: project } as const);
+  switch (kind) {
+    case "memory":
+      return { _tag: kind, scope, claim: text, basis: "owner-input", evidence: [] };
+    case "correction":
+      return { _tag: kind, scope, statement: text, supersedes: null };
+    case "review-item":
+      return {
+        _tag: kind,
+        reason: "uncertain-scope",
+        scope,
+        candidate: text,
+        sources: [],
+        contests: null,
+      };
+  }
+};
+
+const projectBody = (
+  kind: (typeof PROJECT_KINDS)[number],
+  project: Sc.SharedProjectId,
+  text: string,
+): typeof Sc.SharedRecordBody.Encoded => {
+  switch (kind) {
+    case "accepted-plan":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        items: [{ key: "a", text }],
+        fromProposal: null,
+      };
+    case "plan-proposal":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        baseAccepted: null,
+        items: [{ key: "a", text }],
+        evidence: [],
+      };
+    case "progress":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        planItemKey: "a",
+        state: "in-progress",
+        evidenceClass: "agent-self-report",
+        evidence: [],
+      };
+    case "working-snapshot":
+      return {
+        _tag: kind,
+        workScope: {
+          workScopeId: `work-${text}`,
+          sharedProjectId: project,
+          environmentId: "seed-env",
+          threadId: null,
+          branch: "main",
+          label: text,
+        },
+        summary: text,
+        covers: [],
+        gaps: [],
+        acceptedPlan: null,
+      };
+  }
+};
+
+const seedRecord = (
+  recordId: string,
+  body: typeof Sc.SharedRecordBody.Encoded,
+  project: Sc.SharedProjectId | null,
+  state: SeedState,
+): SeedRecord => ({
+  record: decodeRecord({
+    recordId,
+    revision: 1,
+    changedAt: 1,
+    author: { _tag: "routine", runId: "seed-run", claimEpoch: 1 },
+    body,
+  }),
+  project,
+  state,
+});
+
+const seedRecords = Effect.fn("SharedContextLedgerTest.seedRecords")(function* (
+  accountId: string,
+  seed: ReadonlyArray<SeedRecord>,
+) {
+  if (seed.length === 0) return;
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScRecords).values(
+    seed.map(({ record, project, state }) => ({
+      accountId,
+      recordId: record.recordId,
+      kind: record.body._tag,
+      revision: record.revision,
+      sharedProjectId: project,
+      body: state === "deleted" ? null : record.body,
+      author: record.author,
+      state,
+      changedAt: record.changedAt,
+    })),
+  );
+});
+
+const dataRowsOf = Effect.fn("SharedContextLedgerTest.dataRowsOf")(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+) {
+  const dataRows = yield* PgliteRelayDb.WireDataRows;
+  const before = yield* Ref.get(dataRows);
+  const result = yield* read;
+  return { result, rows: (yield* Ref.get(dataRows)) - before };
+});
+
+const recordsPageRows = Effect.fn("SharedContextLedgerTest.recordsPageRows")(function* (
+  count: number,
+  limit: number,
+) {
+  const f = yield* setupCapture(`records-rows-${count}-${limit}`);
+  yield* seedRecords(
+    f.actor.accountId,
+    Array.from({ length: count }, (_, index) =>
+      seedRecord(
+        uuidAt(index),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        "active",
+      ),
+    ),
+  );
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.query(f.actor, {
+      _tag: "records",
+      sharedProjectId: null,
+      kinds: [],
+      after: null,
+      limit,
+    }),
+  );
+  if (result._tag !== "records") throw new Error(`Expected records, received ${result._tag}`);
+  return { count, limit, rows, records: result.records.length, next: result.next };
+});
+
+it.effect(
+  "[control:sc-records-reads-bounded] a records page reads at most min(limit, 500) + 1 record rows",
+  () =>
+    Effect.gen(function* () {
+      const empty = yield* recordsPageRows(0, 50);
+      const pages = [];
+      for (const [count, limit] of [
+        [49, 50],
+        [50, 50],
+        [51, 50],
+        [500, 50],
+        [502, 1000],
+      ] as const) {
+        const page = yield* recordsPageRows(count, limit);
+        pages.push({ ...page, rows: page.rows - empty.rows });
+      }
+      expect({ empty: [empty.records, empty.next], pages }).toEqual({
+        empty: [0, null],
+        pages: [
+          { count: 49, limit: 50, rows: 49, records: 49, next: null },
+          { count: 50, limit: 50, rows: 50, records: 50, next: null },
+          { count: 51, limit: 50, rows: 51, records: 50, next: uuidAt(49) },
+          { count: 500, limit: 50, rows: 51, records: 50, next: uuidAt(49) },
+          { count: 502, limit: 1000, rows: 501, records: 500, next: uuidAt(499) },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const oldRecordsFilter = (seed: ReadonlyArray<SeedRecord>, query: RecordsQuery): RecordsPage => {
+  const records = seed
+    .filter(
+      (item) =>
+        item.state === "active" &&
+        (query.sharedProjectId === null ||
+          item.project === null ||
+          item.project === query.sharedProjectId) &&
+        (query.kinds.length === 0 || query.kinds.includes(item.record.body._tag)) &&
+        (query.after === null || item.record.recordId > query.after),
+    )
+    .map((item) => item.record)
+    .sort((a, b) => (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0));
+  const page = records.slice(0, Math.min(query.limit, 500));
+  return {
+    records: page,
+    next: records.length > page.length ? (page.at(-1)?.recordId ?? null) : null,
+  };
+};
+
+const walkRecords = <E>(
+  filter: Pick<RecordsQuery, "sharedProjectId" | "kinds">,
+  limit: number,
+  read: (query: RecordsQuery) => Effect.Effect<RecordsPage, E>,
+) =>
+  Effect.gen(function* () {
+    const pages: RecordsPage[] = [];
+    let after: Sc.RecordId | null = null;
+    do {
+      const page: RecordsPage = yield* read({ _tag: "records", ...filter, after, limit });
+      pages.push(page);
+      after = page.next;
+    } while (after !== null && pages.length <= 1000);
+    return pages;
+  });
+
+it.effect(
+  "[control:sc-records-keyset-equivalent] keyset pages match the old filter over both scopes, every kind and the limit edges",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("records-keyset");
+      const other = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "other-project",
+          command: { _tag: "create-shared-project", name: "Other project" },
+        }),
+      );
+      const otherRef = other.outcome._tag === "applied" ? other.outcome.refs[0] : undefined;
+      if (otherRef?._tag !== "shared-project") throw new Error("Expected the other project");
+      const projects = [f.projectId, otherRef.sharedProjectId];
+      const shapes = [
+        ...SCOPED_KINDS.flatMap((kind) =>
+          [null, ...projects].map((project) => ({
+            project,
+            body: (text: string) => scopedBody(kind, project, text),
+          })),
+        ),
+        ...PROJECT_KINDS.flatMap((kind) =>
+          projects.map((project) => ({
+            project,
+            body: (text: string) => projectBody(kind, project, text),
+          })),
+        ),
+      ];
+      const states = ["active", "superseded", "active", "deleted"] as const;
+      const total = shapes.length * states.length;
+      const seed = shapes.flatMap((shape, shapeIndex) =>
+        states.map((state, stateIndex) => {
+          const index = shapeIndex * states.length + stateIndex;
+          return seedRecord(
+            uuidAt((index * 37) % total),
+            shape.body(`record ${index}`),
+            shape.project,
+            state,
+          );
+        }),
+      );
+      yield* seedRecords(f.actor.accountId, seed);
+      const kindSets: ReadonlyArray<ReadonlyArray<Sc.SharedRecordKind>> = [
+        [],
+        ...[...SCOPED_KINDS, ...PROJECT_KINDS].map((kind) => [kind]),
+        ["memory", "plan-proposal"],
+      ];
+      const projectFilters = [
+        null,
+        ...projects,
+        yield* decodeSharedProjectId("project-without-records"),
+      ];
+      const readLedger = (query: RecordsQuery) =>
+        f.ledger.query(f.actor, query).pipe(
+          Effect.map((result): RecordsPage => {
+            if (result._tag !== "records") throw new Error(`Expected records, got ${result._tag}`);
+            return { records: result.records, next: result.next };
+          }),
+        );
+      const actual: Record<string, ReadonlyArray<RecordsPage>> = {};
+      const expected: Record<string, ReadonlyArray<RecordsPage>> = {};
+      for (const sharedProjectId of projectFilters) {
+        for (const kinds of kindSets) {
+          const filter = { sharedProjectId, kinds };
+          const all = oldRecordsFilter(seed, {
+            _tag: "records",
+            ...filter,
+            after: null,
+            limit: 500,
+          });
+          const matching = all.records.length;
+          const limits = new Set([1, matching - 1, matching, matching + 1, 501]);
+          for (const limit of [...limits].filter((value) => value > 0)) {
+            const key = `${sharedProjectId ?? "any"}/${kinds.join("+") || "all"}/${limit}`;
+            actual[key] = yield* walkRecords(filter, limit, readLedger);
+            expected[key] = yield* walkRecords(filter, limit, (query) =>
+              Effect.succeed(oldRecordsFilter(seed, query)),
+            );
+          }
+        }
+      }
+      const count = (key: string) => expected[key]?.flatMap((page) => page.records).length;
+      expect({
+        pagesAtLimitOne: expected["any/all/1"]?.length,
+        active: count("any/all/501"),
+        accountScopeUnderProjectFilter: count("project-without-records/all/501"),
+      }).toEqual({ pagesAtLimitOne: 34, active: 34, accountScopeUnderProjectFilter: 6 });
+      expect(actual).toEqual(expected);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const OVERVIEW_TABLES = [
+  "records",
+  "deletions",
+  "runs",
+  "deleted projects",
+  "unresolved run inputs",
+] as const;
+
+const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function* (
+  table: (typeof OVERVIEW_TABLES)[number],
+  count: number,
+) {
+  const f = yield* setupCapture(`overview-${table.replaceAll(" ", "-")}-${count}`);
+  const db = yield* RelayDb.RelayDb;
+  const accountId = f.actor.accountId;
+  switch (table) {
+    case "records":
+      yield* seedRecords(accountId, [
+        ...Array.from({ length: count }, (_, index) =>
+          index % 2 === 0
+            ? seedRecord(
+                uuidAt(index),
+                scopedBody("review-item", f.projectId, `review ${index}`),
+                f.projectId,
+                "active",
+              )
+            : seedRecord(
+                uuidAt(index),
+                projectBody("plan-proposal", f.projectId, `proposal ${index}`),
+                f.projectId,
+                "active",
+              ),
+        ),
+        seedRecord(
+          uuidAt(count),
+          scopedBody("review-item", f.projectId, "resolved"),
+          f.projectId,
+          "superseded",
+        ),
+      ]);
+      break;
+    case "deletions":
+      yield* db.insert(Tables.relayScSharedProjects).values(
+        Array.from({ length: count / 2 }, (_, index) => ({
+          accountId,
+          sharedProjectId: `deleted-project-${index * 2 + 1}`,
+          name: `Deleted project ${index * 2 + 1}`,
+          deletedAt: 1,
+          changedAt: 1,
+        })),
+      );
+      yield* db.insert(Tables.relayScDeletions).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          deletionId: `deletion-${String(index).padStart(4, "0")}`,
+          scope:
+            index % 2 === 0
+              ? { _tag: "record" as const, recordId: uuidAt(index) }
+              : { _tag: "shared-project" as const, sharedProjectId: `deleted-project-${index}` },
+          state: "purged" as const,
+          changedAt: index + 1,
+        })),
+      );
+      break;
+    case "runs":
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          runId: `run-${String(index).padStart(4, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `manual:seed-${index}`,
+          state: { _tag: "cancelled", remainingInputs: 0 } as const,
+          changedAt: 1,
+          requestedAt: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 0, 1) + index * 1000)),
+        })),
+      );
+      break;
+    case "deleted projects":
+      yield* db.insert(Tables.relayScSharedProjects).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          sharedProjectId: `deleted-project-${index}`,
+          name: `Deleted project ${index}`,
+          deletedAt: 1,
+          changedAt: 1,
+        })),
+      );
+      break;
+    case "unresolved run inputs":
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId,
+        runId: "run-with-backlog",
+        purpose: "day-dream",
+        dueKey: "followup:seed",
+        state: { _tag: "pending", reason: "no-eligible-environment" },
+        changedAt: 1,
+        requestedAt: "2026-01-01T00:00:00.000Z",
+      });
+      yield* db.insert(Tables.relayScRunInputs).values(
+        Array.from({ length: count + 2 }, (_, index) => ({
+          accountId,
+          runId: "run-with-backlog",
+          sourceUnitId: `unit-${String(index).padStart(4, "0")}`,
+          ...(index < 2
+            ? { outcome: "ineligible" as const, outcomeReason: "echo-origin" as const }
+            : {}),
+        })),
+      );
+      break;
+  }
+  const { result, rows } = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview" }));
+  if (result._tag !== "overview") throw new Error(`Expected the overview, received ${result._tag}`);
+  const overview = result.overview;
+  return {
+    rows,
+    shape: {
+      records: { reviewItems: overview.reviewItems, planProposals: overview.planProposals },
+      deletions: {
+        shown: overview.deletions.length,
+        newest: [overview.deletions[0]?.deletionId, overview.deletions[0]?.label],
+        labelled: overview.deletions.filter((deletion) => deletion.label !== undefined).length,
+        omitted: overview.omitted?.deletions,
+      },
+      runs: {
+        shown: overview.runs.length,
+        newest: overview.runs[0]?.runId,
+        older: overview.olderRunCount,
+      },
+      "deleted projects": { projects: overview.sharedProjects.map((project) => project.name) },
+      "unresolved run inputs": {
+        inputCount: overview.runs[0]?.inputCount,
+        outcomes: overview.runs[0]?.inputOutcomes,
+      },
+    }[table],
+  };
+});
+
+it.effect(
+  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table for 50 and 500 rows",
+  () =>
+    Effect.gen(function* () {
+      const skippedOutcomes = ["unit-0000", "unit-0001"].map((sourceUnitId) => ({
+        input: { sourceUnitId },
+        outcome: "ineligible",
+        reason: "echo-origin",
+      }));
+      const results = [];
+      for (const table of OVERVIEW_TABLES) {
+        const small = yield* overviewWith(table, 50);
+        const large = yield* overviewWith(table, 500);
+        results.push({
+          table,
+          extraRowsAt500: large.rows - small.rows,
+          at50: small.shape,
+          at500: large.shape,
+        });
+      }
+      expect(results).toEqual([
+        {
+          table: "records",
+          extraRowsAt500: 0,
+          at50: { reviewItems: 25, planProposals: 25 },
+          at500: { reviewItems: 250, planProposals: 250 },
+        },
+        {
+          table: "deletions",
+          extraRowsAt500: 0,
+          at50: {
+            shown: 50,
+            newest: ["deletion-0049", "Deleted project 49"],
+            labelled: 25,
+            omitted: 0,
+          },
+          at500: {
+            shown: 50,
+            newest: ["deletion-0499", "Deleted project 499"],
+            labelled: 25,
+            omitted: 450,
+          },
+        },
+        {
+          table: "runs",
+          extraRowsAt500: 0,
+          at50: { shown: 20, newest: "run-0049", older: 30 },
+          at500: { shown: 20, newest: "run-0499", older: 480 },
+        },
+        {
+          table: "deleted projects",
+          extraRowsAt500: 0,
+          at50: { projects: ["overview-deleted-projects-50"] },
+          at500: { projects: ["overview-deleted-projects-500"] },
+        },
+        {
+          table: "unresolved run inputs",
+          extraRowsAt500: 0,
+          at50: { inputCount: 52, outcomes: skippedOutcomes },
+          at500: { inputCount: 502, outcomes: skippedOutcomes },
+        },
+      ]);
     }).pipe(Effect.provide(testLayer)),
 );
 
