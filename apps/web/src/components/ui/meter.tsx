@@ -48,11 +48,11 @@ export function Meter({
           Array.from({ length: max }, (_, index) => (
             <span
               key={index}
-              className={cn("flex-1 rounded-full", index < shown ? FILL[tone] : "bg-muted")}
+              className={cn("flex-1 rounded-full", index < shown ? FILL[tone] : "bg-input")}
             />
           ))
         ) : (
-          <span className="flex-1 overflow-hidden rounded-full bg-muted">
+          <span className="flex-1 overflow-hidden rounded-full bg-input">
             {shown === 0 ? null : (
               <span
                 data-slot="meter-fill"
