@@ -172,6 +172,8 @@ export const makeOwnedPostgres = Effect.fn("SharedContextPostgres.makeOwnedPostg
         "log_min_messages=log",
         "-c",
         "log_line_prefix=scpg|%a|%p|",
+        "-c",
+        "log_lock_waits=on",
       ],
       { env: { LC_ALL: "C" }, detached: false, stdin: "ignore", stdout: "ignore" },
     ),

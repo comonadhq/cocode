@@ -643,13 +643,14 @@ const runSynced = Effect.fn("SharedContextPostgres.syncCursorCommitOrder")(funct
   const second = cursorAt(yield* free.ledger.binding(fixture.envA, null));
   const admin = yield* Kit.makeAdminClient(database.connectionString);
   const marker = "sc-synced-held-inside-write";
+  const syncTable = Kit.quoteIdentifier(getTableName(Tables.relayScEnvironmentSync));
   yield* Kit.query(
     admin,
-    `CREATE FUNCTION sc_synced_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('application_name') = 'sc-synced-held' THEN RAISE LOG '${marker}'; PERFORM pg_advisory_xact_lock(71002, 1); END IF; RETURN NEW; END $$; CREATE TRIGGER sc_synced_barrier BEFORE INSERT ON ${Kit.quoteIdentifier(getTableName(Tables.relayScEnvironmentSync))} FOR EACH ROW EXECUTE FUNCTION sc_synced_barrier()`,
+    `CREATE FUNCTION sc_synced_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('application_name') = 'sc-synced-held' THEN RAISE LOG '${marker}'; PERFORM pg_advisory_xact_lock(71002, 1); END IF; RETURN NEW; END $$; CREATE TRIGGER sc_synced_barrier BEFORE INSERT ON ${syncTable} FOR EACH ROW EXECUTE FUNCTION sc_synced_barrier()`,
   );
   const storedRevisions = Kit.query(
     admin,
-    `SELECT environment_id, revision::double precision AS revision FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScEnvironmentSync))} ORDER BY environment_id`,
+    `SELECT environment_id, revision::double precision AS revision FROM ${syncTable} ORDER BY environment_id`,
   ).pipe(Effect.map((result) => decodeSyncRows(result.rows)));
   const raceHeldWrite = Effect.fn("SharedContextPostgres.raceHeldWrite")(function* <A>(
     heldCall: Effect.Effect<A, Ledger.LedgerError>,
@@ -721,6 +722,43 @@ const runSynced = Effect.fn("SharedContextPostgres.syncCursorCommitOrder")(funct
         { environment_id: fixture.envA.environmentId, revision: second.revision },
         { environment_id: fixture.envB.environmentId, revision: second.revision + 1 },
       ],
+    },
+  );
+
+  const head = cursorAt(yield* free.ledger.binding(fixture.envA, null));
+  yield* Kit.query(admin, "BEGIN");
+  yield* Kit.query(
+    admin,
+    `UPDATE ${syncTable} SET received_at = received_at WHERE environment_id = $1`,
+    [fixture.envA.environmentId],
+  );
+  const lockWait = yield* postgres.watchLog("still waiting for");
+  const heldRowPull = yield* free.ledger
+    .pull(fixture.envA, { cursor: head, limit: 100 })
+    .pipe(Effect.forkScoped);
+  const returnedBeforeLockWait = yield* Effect.raceFirst(
+    Fiber.join(heldRowPull).pipe(Effect.as(true)),
+    lockWait.observed.pipe(Effect.as(false)),
+  );
+  yield* Kit.query(admin, "ROLLBACK");
+  NodeAssert.deepEqual(
+    {
+      returnedBeforeLockWait,
+      heldRowPull: yield* Fiber.join(heldRowPull),
+      afterHeldRow: yield* storedRevisions,
+    },
+    {
+      returnedBeforeLockWait: true,
+      heldRowPull: {
+        _tag: "changes",
+        epoch: head.epoch,
+        entries: [],
+        through: head.revision,
+        throughChangeId: head.changeId,
+        head: head.revision,
+        headChangeId: head.changeId,
+      },
+      afterHeldRow: afterBindingRace,
     },
   );
 });

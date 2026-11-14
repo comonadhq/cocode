@@ -213,6 +213,7 @@ The wire keys of ADR 0014 only expand, and each one is optional.
 [criterion:SC-SYNCED-MONO] For one binding and one epoch, the stored sync cursor revision never goes down, in either commit order of two writes.
 
 [criterion:SC-SYNCED-NONBLOCKING] A failed or conflicting sync cursor write changes no `pull` result and no `binding` result. The relay logs it.
+A write that waits on a sync cursor row that another transaction holds gives up after 100 ms.
 
 [criterion:SC-SYNCED-EPOCH] A stored sync cursor from another epoch reads as unknown. A write in the head epoch replaces it.
 

@@ -675,6 +675,7 @@ const make = Effect.gen(function* () {
         .limit(1);
       if (!advancesSyncPosition(stored, next)) return;
       const receivedAt = sql.raw(RELAY_NOW_ISO);
+      yield* db.$client.unsafe("SET LOCAL lock_timeout = '100ms'");
       yield* db
         .insert(Tables.relayScEnvironmentSync)
         .values({
@@ -690,6 +691,7 @@ const make = Effect.gen(function* () {
           ],
           set: { ...next, receivedAt },
         });
+      yield* db.$client.unsafe("SET LOCAL lock_timeout TO DEFAULT");
     });
     yield* transactions
       .withTransaction(write)
