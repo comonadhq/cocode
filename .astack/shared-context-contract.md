@@ -322,7 +322,7 @@ The page moves the received time to the client clock with the overview load time
 
 [criterion:SCP-USAGE] Archive usage states the used and limit amounts as text, and its tone comes only from `usage.state`.
 A missing limit has its own sentence, and an empty archive gives zero used bytes.
-Each byte amount on the page, also the import review volume, shows KiB below 1 MiB and MiB above it.
+Each byte amount on the page, also the import review volume and the archive limit field, uses the 1024-based KB and MB of the sibling settings pages, with KB below 1 MB and MB above it.
 Each number has its unit.
 A non-empty amount never reads as zero.
 

@@ -163,7 +163,7 @@ export const capacityForm = (
   description:
     "History stays until you delete it. Reaching the limit pauses uploads without removing existing history.",
   submitLabel: enabled ? "Save limit" : "Turn on with this limit",
-  fields: [field("limit", "Archive limit in MiB", formatMib(limitBytes), "number")],
+  fields: [field("limit", "Archive limit in MB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
     limitBytes: Math.round(Number(values.limit?.replace(",", ".")) * mib),

@@ -336,6 +336,16 @@
       "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
       "obligation": "SCP-FILTER-PENDING",
       "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
     }
   ],
   "domain": {

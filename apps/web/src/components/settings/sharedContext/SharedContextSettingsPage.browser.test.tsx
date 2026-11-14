@@ -797,19 +797,19 @@ it.each([
   {
     name: "a quarter of the limit",
     usage: { storedBytes: 6_710_886, limitBytes: 26_214_400, state: "ok" },
-    text: "6.4 MiB of 25 MiB used",
+    text: "6.4 MB of 25 MB used",
     fill: 0.256,
   },
   {
     name: "an empty archive",
     usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
-    text: "0 KiB of 25 MiB used",
+    text: "0 KB of 25 MB used",
     fill: null,
   },
   {
     name: "no limit",
     usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
-    text: "1 MiB used. No archive limit is set.",
+    text: "1 MB used. No archive limit is set.",
     fill: undefined,
   },
 ] satisfies ReadonlyArray<{

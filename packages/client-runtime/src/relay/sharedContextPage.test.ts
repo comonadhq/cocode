@@ -728,7 +728,7 @@ describe("shared context page model", () => {
     },
   );
 
-  it("shows archive limits in MiB with at most one decimal and rounds a typed limit, with a decimal point or comma, to whole bytes", () => {
+  it("shows archive limits in MB with at most one decimal and rounds a typed limit, with a decimal point or comma, to whole bytes", () => {
     const page = Page.buildPage(
       account({
         usage: { storedBytes: 1_048_576, limitBytes: 10_000_000, state: "ok" },
@@ -739,9 +739,9 @@ describe("shared context page model", () => {
       firstPages,
     );
     expect(page.attention.requests[0]?.description).toBe(
-      "Set the archive limit to 9.5 MiB. Existing history stays.",
+      "Set the archive limit to 9.5 MB. Existing history stays.",
     );
-    expect(page.summary.usage.detail.startsWith("9.5 MiB archive limit.")).toBe(true);
+    expect(page.summary.usage.detail.startsWith("9.5 MB archive limit.")).toBe(true);
     const limit = page.summary.changeLimit;
     if (limit.kind !== "form") throw new Error("Expected the archive limit form");
     expect(limit.form.fields[0]?.value).toBe("9.5");
@@ -757,10 +757,10 @@ describe("shared context page model", () => {
     {
       name: "an empty archive",
       usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
-      title: "0 KiB stored",
+      title: "0 KB stored",
       amount: {
         kind: "limited",
-        text: "0 KiB of 25 MiB used",
+        text: "0 KB of 25 MB used",
         usedBytes: 0,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -769,34 +769,34 @@ describe("shared context page model", () => {
     {
       name: "an archive of one byte",
       usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
-      title: "1 KiB stored",
+      title: "1 KB stored",
       amount: {
         kind: "limited",
-        text: "1 KiB of 25 MiB used",
+        text: "1 KB of 25 MB used",
         usedBytes: 1,
         limitBytes: 26_214_400,
         tone: "neutral",
       },
     },
     {
-      name: "an archive of 1023 KiB",
+      name: "an archive of 1023 KB",
       usage: { storedBytes: 1_047_552, limitBytes: 26_214_400, state: "ok" },
-      title: "1023 KiB stored",
+      title: "1023 KB stored",
       amount: {
         kind: "limited",
-        text: "1023 KiB of 25 MiB used",
+        text: "1023 KB of 25 MB used",
         usedBytes: 1_047_552,
         limitBytes: 26_214_400,
         tone: "neutral",
       },
     },
     {
-      name: "an archive one byte above 1023 KiB",
+      name: "an archive one byte above 1023 KB",
       usage: { storedBytes: 1_047_553, limitBytes: 26_214_400, state: "ok" },
-      title: "1 MiB stored",
+      title: "1 MB stored",
       amount: {
         kind: "limited",
-        text: "1 MiB of 25 MiB used",
+        text: "1 MB of 25 MB used",
         usedBytes: 1_047_553,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -805,10 +805,10 @@ describe("shared context page model", () => {
     {
       name: "79 percent of the limit",
       usage: { storedBytes: 20_709_376, limitBytes: 26_214_400, state: "ok" },
-      title: "19.8 MiB stored",
+      title: "19.8 MB stored",
       amount: {
         kind: "limited",
-        text: "19.8 MiB of 25 MiB used",
+        text: "19.8 MB of 25 MB used",
         usedBytes: 20_709_376,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -817,10 +817,10 @@ describe("shared context page model", () => {
     {
       name: "80 percent of the limit",
       usage: { storedBytes: 20_971_520, limitBytes: 26_214_400, state: "near-limit" },
-      title: "20 MiB stored",
+      title: "20 MB stored",
       amount: {
         kind: "limited",
-        text: "20 MiB of 25 MiB used",
+        text: "20 MB of 25 MB used",
         usedBytes: 20_971_520,
         limitBytes: 26_214_400,
         tone: "warning",
@@ -829,10 +829,10 @@ describe("shared context page model", () => {
     {
       name: "a full archive",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "uploads-paused" },
-      title: "25 MiB stored",
+      title: "25 MB stored",
       amount: {
         kind: "limited",
-        text: "25 MiB of 25 MiB used",
+        text: "25 MB of 25 MB used",
         usedBytes: 26_214_400,
         limitBytes: 26_214_400,
         tone: "error",
@@ -841,10 +841,10 @@ describe("shared context page model", () => {
     {
       name: "a full archive that the relay still reports as below the limit",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "ok" },
-      title: "25 MiB stored",
+      title: "25 MB stored",
       amount: {
         kind: "limited",
-        text: "25 MiB of 25 MiB used",
+        text: "25 MB of 25 MB used",
         usedBytes: 26_214_400,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -853,20 +853,20 @@ describe("shared context page model", () => {
     {
       name: "no limit",
       usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
-      title: "1 MiB stored",
+      title: "1 MB stored",
       amount: {
         kind: "no-limit",
-        text: "1 MiB used. No archive limit is set.",
+        text: "1 MB used. No archive limit is set.",
         tone: "neutral",
       },
     },
     {
       name: "a small archive with no limit",
       usage: { storedBytes: 40_960, limitBytes: null, state: "ok" },
-      title: "40 KiB stored",
+      title: "40 KB stored",
       amount: {
         kind: "no-limit",
-        text: "40 KiB used. No archive limit is set.",
+        text: "40 KB used. No archive limit is set.",
         tone: "neutral",
       },
     },
@@ -879,7 +879,7 @@ describe("shared context page model", () => {
     },
   );
 
-  it("[control:sc-import-volume-unit] SCP-USAGE states the import review volume in the archive usage units, so a small preview never reads 0.0 MiB", () => {
+  it("[control:sc-import-volume-unit] SCP-USAGE states the import review volume in the archive usage units, so a small preview never reads 0.0 MB", () => {
     expect(
       [8, 3_145_728].map((reviewedBytes) =>
         Page.LABELS.importReview.volume({
@@ -893,8 +893,8 @@ describe("shared context page model", () => {
         }),
       ),
     ).toEqual([
-      "1 file read for review · 1 KiB · Scan complete",
-      "1 file read for review · 3 MiB · Scan complete",
+      "1 file read for review · 1 KB · Scan complete",
+      "1 file read for review · 3 MB · Scan complete",
     ]);
   });
 
@@ -1910,7 +1910,7 @@ describe("shared context page model", () => {
     ).summary.usage;
     expect({ detail: usage.detail, amount: usage.amount.text }).toEqual({
       detail: "History stays until you delete it.",
-      amount: "1 MiB used. No archive limit is set.",
+      amount: "1 MB used. No archive limit is set.",
     });
   });
 

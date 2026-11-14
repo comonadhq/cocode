@@ -532,7 +532,7 @@ describe("shared context flow", () => {
     expect(sent.controls).toEqual([]);
     expect(flow.getSnapshot()).toMatchObject({
       step,
-      notice: { tone: "error", text: "Archive limit in MiB is required." },
+      notice: { tone: "error", text: "Archive limit in MB is required." },
     });
 
     await flow.submit({ limit: "30" });

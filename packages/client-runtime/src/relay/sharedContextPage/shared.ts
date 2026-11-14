@@ -143,7 +143,7 @@ export const shorten = (text: string) => {
 
 export const formatBytes = (bytes: number) => {
   const kib = Math.ceil(bytes / 1024);
-  return kib * 1024 < mib ? `${kib} KiB` : `${formatMib(bytes)} MiB`;
+  return kib * 1024 < mib ? `${kib} KB` : `${formatMib(bytes)} MB`;
 };
 
 export const plural = (count: number, one: string, many: string) =>
