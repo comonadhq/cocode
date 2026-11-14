@@ -4,6 +4,11 @@
   "base": "935923385ff796c6b909397c62a3518f3c43e4cd",
   "scope": [
     {
+      "path": "scripts/release-smoke.ts",
+      "obligation": "INT-RELEASE-PEERS",
+      "modelRefs": ["ReleasePeersCompatible"]
+    },
+    {
       "path": "apps/web/src/components/settings/mcp/**",
       "obligation": "INT-MCP-SETUP",
       "modelRefs": ["CopiedBeforeOpen", "HandoffEnvironmentStable", "FailedCopyDoesNotOpen"]
@@ -375,13 +380,13 @@
     },
     {
       "path": "pnpm-lock.yaml",
-      "obligation": "INT-SELECTION",
-      "modelRefs": ["ExclusionsStayOut"]
+      "obligation": "INT-RELEASE-PEERS",
+      "modelRefs": ["ExclusionsStayOut", "ReleasePeersCompatible"]
     },
     {
       "path": "pnpm-workspace.yaml",
-      "obligation": "INT-SELECTION",
-      "modelRefs": ["ExclusionsStayOut"]
+      "obligation": "INT-RELEASE-PEERS",
+      "modelRefs": ["ExclusionsStayOut", "ReleasePeersCompatible"]
     },
     {
       "path": "scripts/**",
@@ -592,6 +597,10 @@
       {
         "name": "ApprovalNeedsChoice",
         "modelRef": "ApprovalNeedsChoice"
+      },
+      {
+        "name": "Fresh release peers retain the selected compatible pair",
+        "modelRef": "ReleasePeersCompatible"
       }
     ],
     "adrs": [
@@ -698,14 +707,15 @@
         "INT-TOOL-SCHEMA",
         "INT-PR-SIZE",
         "INT-MCP-SETUP",
-        "INT-MCP-APPROVAL"
+        "INT-MCP-APPROVAL",
+        "INT-RELEASE-PEERS"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval. Fresh release resolution retains the compatible runtime peer pair."
     },
     "objects": [
       {
@@ -801,7 +811,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions.",
     "laws": [
       {
         "law": "id-left",
@@ -860,7 +870,8 @@
       "Advertised tool schemas remove one optional omission alternative and retain explicit nullable values.",
       "The trusted-base PR-size workflow streams all numstat records and rejects process failures before any label write.",
       "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract.",
-      "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants."
+      "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants.",
+      "Fresh release resolution pins the existing compatible unenv and Cloudflare preset pair at the Alchemy runtime consumer. Strict peer validation remains enabled."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
@@ -1126,6 +1137,13 @@
           "symbol": "authorizationPage"
         },
         "modelAction": "Route"
+      },
+      {
+        "concrete": {
+          "path": "pnpm-workspace.yaml",
+          "symbol": "overrides"
+        },
+        "modelAction": "ResolveReleasePeers"
       }
     ],
     "omitted": [
@@ -1170,7 +1188,7 @@
       "Migrations use ids 77 to 93, eight installed identities and nine upstream operations. Each new upstream id maps to its fork id plus four.",
       "Capture uses two events, three wire forms and one durable cursor.",
       "Questionnaire uses two requests with two owners and two options, where labels can collide.",
-      "Selection uses one row for each of the five audit decisions.",
+      "Selection uses one row for each of five audit decisions, one pinned Cloudflare preset, and the two observed unenv prerelease candidates.",
       "Context uses fresh, enabled, bound, and fits booleans with pending and prepared phases for an ordinary prompt.",
       "Commit uses two command ids, two threads, one receipt-free append transaction, one open transaction, and batch counts up to two.",
       "Accepted event and effect batch presence vary independently. A header batch is required only for eligible capture sources in an accepted event batch.",
@@ -1257,7 +1275,8 @@
       "HostedOnlyManaged",
       "ApprovalScopeCeiling",
       "ApprovalSessionBound",
-      "ApprovalNeedsChoice"
+      "ApprovalNeedsChoice",
+      "ReleasePeersCompatible"
     ],
     "properties": []
   },
@@ -1289,6 +1308,7 @@
     "The device branch compares catalog membership and failure retention. Implementation controls check exact display metadata, state decoding, and typed HTTP failures.",
     "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior.",
     "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch.",
-    "MCP models abstract cryptographic validation and external apps. OAuth HTTP controls and browser checks cover the selected implementation paths."
+    "MCP models abstract cryptographic validation and external apps. OAuth HTTP controls and browser checks cover the selected implementation paths.",
+    "The dependency model covers the pinned preset and two observed candidates. The release smoke script validates the actual fresh graph against package metadata."
   ]
 }

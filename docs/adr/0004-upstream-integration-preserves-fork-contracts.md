@@ -71,6 +71,12 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 [criterion:INT-SELECTION] Accepted audit rows enter the branch, and excluded rows and vendor integrations stay out.
 
+Release smoke tests rebuild the lockfile.
+The runtime's prerelease range can select a version that violates its preset's exact peer.
+The workspace pins the existing compatible pair at that runtime consumer and keeps strict peer validation.
+
+[criterion:INT-RELEASE-PEERS] A fresh release graph uses the selected compatible runtime peer pair.
+
 #### Formal claim
 
 The root model selects one finite branch, as the shared-context model does.
@@ -82,7 +88,8 @@ Eleven branches state integration contracts.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
 - Capture: two events, three wire forms, and one durable cursor.
 - Questionnaire: two requests with two owners and two options, where labels can collide.
-- Selection: one row for each of the five audit decisions.
+- Selection: five audit decisions, one pinned preset, and two observed unenv candidates.
+  Release resolution admits only the compatible pair.
 - Context: four policy booleans and two preparation phases for an ordinary prompt.
 - Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
 - Tool schemas: two value shapes and independent optional, nullable, nested, and JSON fallback flags.
@@ -127,6 +134,9 @@ After commit, the server publishes events, signals cancellations, and runs effec
 Equality compares the event log, capture headers, receipts, outbox rows, delivered answers, and cancellation outcomes.
 
 #### Implementation correspondence
+
+The workspace overrides correspond to `ResolveReleasePeers`.
+The release smoke script validates a fresh resolution against real package metadata with strict peer validation.
 
 `commitCommand` corresponds to `Commit` for an accepted command batch.
 `dispatchWithReceiptEffect` corresponds to that action for an empty command batch.

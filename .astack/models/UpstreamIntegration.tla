@@ -131,6 +131,7 @@ OwnerOnlyCancellation == IF branch = "questionnaire" THEN Questionnaire!OwnerOnl
 AnswerNeverErased == IF branch = "questionnaire" THEN Questionnaire!AnswerNeverErased ELSE TRUE
 CancellationNeverAnswered == IF branch = "questionnaire" THEN Questionnaire!CancellationNeverAnswered ELSE TRUE
 ExclusionsStayOut == IF branch = "selection" THEN Selection!ExclusionsStayOut ELSE TRUE
+ReleasePeersCompatible == IF branch = "selection" THEN Selection!ReleasePeersCompatible ELSE TRUE
 FreshTranscriptExcluded == IF branch = "context" THEN Context!FreshTranscriptExcluded ELSE TRUE
 EligibleSharedContextRetained == IF branch = "context" THEN Context!EligibleSharedContextRetained ELSE TRUE
 AvailableIosListed == IF branch = "devices" THEN Devices!AvailableIosListed ELSE TRUE
