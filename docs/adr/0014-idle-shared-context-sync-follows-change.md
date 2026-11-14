@@ -94,7 +94,8 @@ The [shared context matrix](../../.astack/shared-context-controls.json) links ea
 A PGlite test drops the table and shows that the pull still succeeds.
 A ledger test reads the overview across a restore and across a relink.
 A statement trigger counts one write for ten caught-up pulls.
-A ledger test sends a cursor with the head epoch and revision and another `changeId` on `binding` and on `pull`. Neither call writes a row.
+A ledger test sends a cursor with the head epoch and revision and another `changeId` on `binding`, and `binding` writes no row.
+`pull` refuses such a cursor with a recovery hold before it stores a cursor. The control `sc-restore-lineage` in shared-context-postgres.ts asserts that hold.
 A ledger test completes a snapshot and finds no row. The next `binding` with the snapshot cursor writes it.
 
 ### D2. Idle sync calls the relay only for change
