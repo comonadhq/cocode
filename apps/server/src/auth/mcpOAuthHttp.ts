@@ -14,6 +14,9 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as McpClients from "./McpClients.ts";
+import * as CloudLink from "../cloud/CloudLink.ts";
+import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
 
@@ -64,6 +67,9 @@ export const layer = HttpApiBuilder.group(
   "mcpOAuth",
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
+    const cloudLink = yield* CloudLink.CloudLink;
+    const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+    const hostedAppUrl = yield* hostedAppUrlConfig;
     const protectedResource = () =>
       requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
 
@@ -100,6 +106,21 @@ export const layer = HttpApiBuilder.group(
             .pipe(Effect.result);
           const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
           if (Result.isSuccess(authorization)) {
+            const hosted =
+              !authorization.success.client.peerLink &&
+              (yield* cloudLink.ownsManagedOrigin(urls.issuer).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not check the managed MCP approval origin.", {
+                    cause,
+                  }).pipe(Effect.as(false)),
+                ),
+              ));
+            if (hosted) {
+              const approvalUrl = new URL("/approve-agent", hostedAppUrl);
+              approvalUrl.search = url.search;
+              approvalUrl.searchParams.set("environment", yield* identity.getEnvironmentId);
+              return HttpServerResponse.redirect(approvalUrl.toString(), { headers });
+            }
             return HttpServerResponse.redirect(`${APPROVAL_PAGE_PATH}${url.search}`, { headers });
           }
           const error = authorization.failure;
@@ -119,7 +140,7 @@ export const layer = HttpApiBuilder.group(
           const resolved = yield* forwardedAuthorization(oauth, payload);
           if ("redirectTo" in resolved) return resolved;
           const urls = yield* requestUrls;
-          const session = yield* oauth.approvingBrowserSession(request, resolved);
+          const session = yield* oauth.approvingSession(request, resolved);
           yield* noStore;
           return {
             clientName: resolved.client.name,

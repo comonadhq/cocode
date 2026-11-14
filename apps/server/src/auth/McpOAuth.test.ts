@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AuthMcpApprovalDetails,
   AuthMcpClientAccess,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
@@ -25,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -53,7 +55,10 @@ interface RouteServices {
   readonly clients: McpClients.McpClients["Service"];
 }
 
-const makeLayerRoutes = (capture: (services: RouteServices) => void) =>
+const makeLayerRoutes = (
+  capture: (services: RouteServices) => void,
+  managedOrigin: string | null,
+) =>
   Layer.mergeAll(
     Layer.effectDiscard(
       Effect.gen(function* () {
@@ -68,6 +73,11 @@ const makeLayerRoutes = (capture: (services: RouteServices) => void) =>
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(
+            Layer.mock(CloudLink.CloudLink)({
+              ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
+            }),
+          ),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -109,6 +119,7 @@ const withRoutes = <A, E>(
     auth: EnvironmentAuth.EnvironmentAuth["Service"],
     clients: McpClients.McpClients["Service"],
   ) => Effect.Effect<A, E>,
+  managedOrigin: string | null = null,
 ) =>
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
@@ -116,7 +127,7 @@ const withRoutes = <A, E>(
     let routeServices = Option.none<RouteServices>();
     const layerRoutes = makeLayerRoutes((services) => {
       routeServices = Option.some(services);
-    });
+    }, managedOrigin);
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
@@ -815,6 +826,109 @@ it.live("one-click approves only access the browser session holds the scopes for
       expect(new URL(readOnly.redirectTo!).searchParams.get("code")).toEqual(expect.any(String));
     }),
   ),
+);
+
+it.live(
+  "[control:int-mcp-session-scopes] approves through an authenticated session without widening its scopes",
+  () =>
+    withRoutes((handler, auth) =>
+      Effect.gen(function* () {
+        const params = authorizeParams(yield* registeredClientId(handler));
+        const session = yield* auth.issueSession({
+          scopes: ["access:write", "orchestration:read"],
+        });
+        const send = (path: string, body: unknown, token = session.token) =>
+          handler(
+            at(path, {
+              method: "POST",
+              headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+              body: encodeJson(body),
+            }),
+          );
+        const response = yield* send("/oauth/mcp/approval", params);
+        const details = yield* Effect.promise(() => response.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(AuthMcpApprovalDetails)),
+        );
+        expect(details.oneClickAccess).toEqual(["read-only"]);
+        const csrfToken = details.csrfToken;
+        if (csrfToken === undefined)
+          return yield* Effect.die("The authorized session needs CSRF proof.");
+        for (const decision of [
+          { _tag: "browser-session", access: "auto", csrfToken },
+          { _tag: "browser-session", access: "read-only", csrfToken: "forged" },
+        ]) {
+          const rejected = yield* send("/oauth/mcp/decision", { authorization: params, decision });
+          expect(rejected.status).toBe(400);
+        }
+        const other = yield* auth.issueSession({ scopes: [...AuthStandardClientScopes] });
+        const wrongSession = yield* send(
+          "/oauth/mcp/decision",
+          {
+            authorization: params,
+            decision: { _tag: "browser-session", access: "read-only", csrfToken },
+          },
+          other.token,
+        );
+        expect(wrongSession.status).toBe(400);
+        const approved = yield* send("/oauth/mcp/decision", {
+          authorization: params,
+          decision: { _tag: "browser-session", access: "read-only", csrfToken },
+        });
+        expect(approved.status).toBe(200);
+        const result = yield* Effect.promise(() => approved.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ redirectTo: Schema.String }))),
+        );
+        const redirect = new URL(result.redirectTo);
+        expect(redirect.origin + redirect.pathname).toBe("http://localhost:51234/callback");
+        expect(redirect.searchParams.get("code")).toEqual(expect.any(String));
+        expect(redirect.searchParams.get("state")).toBe("state-1");
+      }),
+    ),
+);
+
+it.live(
+  "[control:int-mcp-hosted-route] sends only linked tunnel app sign-ins to account approval",
+  () =>
+    Effect.gen(function* () {
+      const handoff = (managedOrigin: string | null, peerLink = false) =>
+        withRoutes(
+          (handler) =>
+            Effect.gen(function* () {
+              const registration = yield* handler(
+                postJson("/oauth/mcp/register", {
+                  client_name: "Agent",
+                  redirect_uris: [REDIRECT],
+                  token_endpoint_auth_method: "none",
+                  ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
+                }),
+              ).pipe(
+                Effect.flatMap((response) => Effect.promise(() => response.json())),
+                Effect.flatMap(
+                  Schema.decodeUnknownEffect(Schema.Struct({ client_id: Schema.String })),
+                ),
+              );
+              const query = new URLSearchParams(authorizeParams(registration.client_id));
+              const response = yield* handler(at(`/oauth/mcp/authorize?${query}`));
+              return { location: response.headers.get("location"), query: query.toString() };
+            }),
+          managedOrigin,
+        );
+      const onTunnel = yield* handoff(ORIGIN);
+      expect(onTunnel.location).toMatch(/^https:\/\/code\.comonad\.co\.uk\/approve-agent\?/);
+      const hosted = new URL(onTunnel.location ?? "");
+      expect(hosted.origin + hosted.pathname).toBe("https://code.comonad.co.uk/approve-agent");
+      expect(hosted.searchParams.get("environment")).toEqual(expect.any(String));
+      hosted.searchParams.delete("environment");
+      expect(hosted.searchParams.toString()).toBe(onTunnel.query);
+      for (const [managedOrigin, peerLink] of [
+        [null, false],
+        ["https://other.example.com", false],
+        [ORIGIN, true],
+      ] as const) {
+        const local = yield* handoff(managedOrigin, peerLink);
+        expect(local.location).toBe(`/connect-agent?${local.query}`);
+      }
+    }),
 );
 
 it("matches loopback redirects on everything but the port, and https redirects exactly", () => {

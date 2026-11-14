@@ -75,7 +75,7 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Nine branches state integration contracts.
+Eleven branches state integration contracts.
 
 - Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
   Each new upstream ID maps to its unique fork ID with an offset of four.
@@ -87,6 +87,8 @@ Nine branches state integration contracts.
 - Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
 - Tool schemas: two value shapes and independent optional, nullable, nested, and JSON fallback flags.
 - PR size: zero to two records, test membership, eleven boundary line counts, stream completion, process failure, and label publication.
+- MCP approval: two environments, three scopes, two session epochs, explicit access choice, and managed or local routing.
+- MCP setup: two environments, a destination captured on click, clipboard success or failure, and external app opening.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -249,6 +251,46 @@ The `pull_request_target` job executes the base workflow and reads PR commits on
 It does not install or execute PR code.
 A workflow repair in a PR takes effect only after the default branch receives it.
 This trust boundary remains unchanged.
+
+### D8. Upstream MCP onboarding uses the fork's existing authority
+
+The existing Outside agents page owns setup guides, reachable addresses, grants, and revocation.
+It also owns upstream app handoffs, rather than adding a second wizard.
+Cloud apps receive an internet route. Local commands can use the selected environment's other routes.
+A handoff copies its URL or message before opening the app.
+It carries no pairing code or access token.
+
+[criterion:INT-MCP-SETUP] App handoffs keep their selected environment. A failed clipboard write prevents the app from opening.
+
+Account approval uses the existing Supabase account and relay DPoP authorization service.
+The server sends an app sign-in to hosted consent only when the current connector owns its exact HTTPS issuer.
+The link must remain active. Peer links keep the local pairing page.
+Hosted consent requires an explicit access choice.
+
+Every approval keeps the destination environment's scope limits and session-bound CSRF proof.
+The local page remains available as the code fallback.
+
+[criterion:INT-MCP-APPROVAL] Hosted routing requires the current managed origin. Approval requires a matching environment, fresh session proof, and all granted scopes.
+
+`mcpClientHandoff` maps a guide and MCP URL to a setup action or absence.
+The guide's `handOff` handler adds clipboard and external app effects.
+`ownsManagedOrigin` reads link state and the running connector's hostname.
+`callConnectMcpApproval` maps an environment and approval call to an Effect with a typed unavailable error.
+It authorizes that environment, signs the exact HTTP request, and decodes the response.
+
+It renews a rejected credential through the existing authorization service.
+Its result names the renewed destination.
+`approvingSession` and `approve` enforce the environment's grant limits.
+
+These arrows add network, credential-store reads, and client state effects at existing service edges.
+Their observable equality compares the selected destination, copied text, CSRF binding, granted scopes, metadata, and grant lifetime.
+This change declares no custom composite, functor, or monad. Their laws remain not applicable.
+
+`Route`, `Load`, `Choose`, `SwitchSession`, and `Approve` represent the consent protocol.
+The model compares held scopes, selected environment, session epoch, and explicit choice before approval.
+`Begin`, `Copy`, and `Open` represent app setup. `SwitchEnvironment` cannot retarget a pending handoff.
+The implementation controls exercise real OAuth HTTP routes, signed relay request fixtures, and browser interactions.
+The model abstracts cryptographic proof validation and third-party app behavior.
 
 ## Alternatives considered
 

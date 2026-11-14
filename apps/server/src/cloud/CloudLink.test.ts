@@ -22,6 +22,9 @@ import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import {
+  CLOUD_LINKED_USER_ID,
+  CLOUD_LINK_REVOKED,
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
   HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET,
   PUBLISH_AGENT_ACTIVITY_SECRET,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -37,6 +40,7 @@ const withService = <A, E>(
     readonly relayFails?: boolean;
     readonly failActivityRead?: boolean;
     readonly failHoldRead?: boolean;
+    readonly connectorHostname?: string;
     readonly holdFirstRelayCall?: {
       readonly started: () => void;
       readonly released: Promise<void>;
@@ -46,6 +50,7 @@ const withService = <A, E>(
     readonly preferences: { readonly update: CloudLink.CloudLink["Service"]["updatePreferences"] };
     readonly stored: Map<string, Uint8Array>;
     readonly relayCalls: Array<boolean>;
+    readonly link: CloudLink.CloudLink["Service"];
   }) => Effect.Effect<A, E, never>,
 ) =>
   Effect.gen(function* () {
@@ -98,7 +103,18 @@ const withService = <A, E>(
       }),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ requestCatchUp: () => Effect.void }),
       Layer.mock(McpClientMirror.McpClientMirror)({}),
-      Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({}),
+      Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+        inspectConnector: Effect.succeed(
+          options.connectorHostname === undefined
+            ? null
+            : {
+                pid: 1,
+                readyConnections: 1,
+                hostname: options.connectorHostname,
+                protocol: "http2",
+              },
+        ),
+      }),
       Layer.mock(ConnectReachability.ConnectReachability)({
         latest: Effect.succeedNone,
       }),
@@ -117,7 +133,12 @@ const withService = <A, E>(
     );
     return yield* Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      return yield* body({ preferences: { update: link.updatePreferences }, stored, relayCalls });
+      return yield* body({
+        preferences: { update: link.updatePreferences },
+        stored,
+        relayCalls,
+        link,
+      });
     }).pipe(
       Effect.provide(
         CloudLink.layer.pipe(
@@ -128,6 +149,25 @@ const withService = <A, E>(
       Effect.provideService(FetchHttpClient.Fetch, fetch),
     );
   });
+
+it.effect(
+  "[control:int-mcp-owned-origin] account approval uses only the current linked tunnel origin",
+  () =>
+    withService({ connectorHostname: "box.relay.example.com" }, ({ link, stored }) =>
+      Effect.gen(function* () {
+        const origin = "https://box.relay.example.com";
+        assert.isFalse(yield* link.ownsManagedOrigin(origin));
+        stored.set(CLOUD_LINKED_USER_ID, encode("owner"));
+        stored.set(CLOUD_ENDPOINT_RUNTIME_CONFIG, encode("configured"));
+        assert.isTrue(yield* link.ownsManagedOrigin(origin));
+        assert.isFalse(yield* link.ownsManagedOrigin("https://other.relay.example.com"));
+        assert.isFalse(yield* link.ownsManagedOrigin("http://box.relay.example.com"));
+        assert.isFalse(yield* link.ownsManagedOrigin("https://box.relay.example.com:8443"));
+        stored.set(CLOUD_LINK_REVOKED, encode("true"));
+        assert.isFalse(yield* link.ownsManagedOrigin(origin));
+      }),
+    ),
+);
 
 it.effect("tells the relay before saving the hold setting locally", () =>
   withService({}, ({ preferences, stored, relayCalls }) =>

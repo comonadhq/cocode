@@ -33,6 +33,8 @@ const fake = vi.hoisted(() => ({
   revoked: new Array<readonly [string, string]>(),
   created: new Array<readonly [string, unknown]>(),
   relayLabels: new Map<string, string>(),
+  opened: new Array<string>(),
+  appLaunchFails: false,
 }));
 
 function setup(input: {
@@ -48,6 +50,8 @@ function setup(input: {
   fake.revoked = [];
   fake.created = [];
   fake.relayLabels = new Map(input.relayLabels);
+  fake.opened = [];
+  fake.appLaunchFails = false;
   const registry = AtomRegistry.make();
   if (input.mirror !== undefined) {
     setManagedRelaySession(registry, {
@@ -79,6 +83,21 @@ vi.mock("../../../state/session", async (importOriginal) => ({
     fake.scopes.has(scope),
 }));
 vi.mock("../../../hooks/useNowMinute", () => ({ useNowMinute: () => "2026-10-31T12:00" }));
+vi.mock("../../../env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../env")>()),
+  isElectron: true,
+}));
+vi.mock("../../../localApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../localApi")>()),
+  readLocalApi: () => ({
+    shell: {
+      openExternal: async (url: string) => {
+        fake.opened.push(url);
+        if (fake.appLaunchFails && url.startsWith("grokbot:")) throw new Error("App not installed");
+      },
+    },
+  }),
+}));
 vi.mock("../../../state/mcpClients", () => ({
   mcpClientsMirror: () => mirrorAtom,
   mcpClientEnvironment: {
@@ -127,7 +146,10 @@ const LAPTOP = direct("laptop", "Laptop", "https://laptop.example.com/");
 const DESK_PUBLIC = direct("desk", "Desk", "https://desk.example.com/");
 const DESK_LAN = direct("desk", "Desk", "http://192.168.1.10:3773/");
 
-function environments(capabilities: { readonly mcpClients?: boolean }) {
+function environments(capabilities: {
+  readonly mcpClients?: boolean;
+  readonly mcpHostedApproval?: boolean;
+}) {
   return [
     {
       environmentId: EnvironmentId.make("laptop"),
@@ -151,7 +173,7 @@ function environments(capabilities: { readonly mcpClients?: boolean }) {
 }
 
 const OLD_ENVIRONMENTS = environments({});
-const CURRENT_ENVIRONMENTS = environments({ mcpClients: true });
+const CURRENT_ENVIRONMENTS = environments({ mcpClients: true, mcpHostedApproval: true });
 
 function agent(
   sessionId: string,
@@ -270,7 +292,7 @@ function outsideAgentsPage(registry: AtomRegistry.AtomRegistry): ReactNode {
   );
 }
 
-it("guides agents to the first connected environment and warns about its http route", async () => {
+it("[control:int-mcp-handoff-url] guides agents to the first connected environment and warns about its http route", async () => {
   using environment = setup({ listsAgents: false, scopes: [] });
   await using screen = await render(outsideAgentsPage(environment.registry));
 
@@ -286,6 +308,72 @@ it("guides agents to the first connected environment and warns about its http ro
   expect(
     routes.filter({ hasText: "https://desk.example.com/mcp" }).getByRole("alert").elements(),
   ).toHaveLength(0);
+  await screen.getByRole("button", { name: "Open in Claude", exact: true }).click();
+  const [opened] = fake.opened;
+  expect(opened).toBeDefined();
+  const connector = new URL(opened ?? "");
+  expect(connector.origin).toBe("https://claude.ai");
+  expect(connector.searchParams.get("connectorName")).toBe("CoCode");
+  expect(connector.searchParams.get("connectorUrl")).toBe("https://desk.example.com/mcp");
+});
+
+it("[control:int-mcp-handoff-copy] opens ChatGPT only after copying the selected environment URL", async () => {
+  using environment = setup({ listsAgents: true, scopes: [] });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+  const completeCopy = vi.fn<() => void>();
+  const copied = new Promise<void>((resolve) => completeCopy.mockImplementation(resolve));
+  using clipboard = vi.spyOn(navigator.clipboard, "writeText").mockReturnValue(copied);
+  await screen.getByRole("button", { name: "Copy URL and open ChatGPT" }).click();
+  expect(clipboard).toHaveBeenCalledWith("https://desk.example.com/mcp");
+  expect(fake.opened).toEqual([]);
+  completeCopy();
+  await vi.waitFor(() => expect(fake.opened).toEqual(["https://chatgpt.com/plugins"]));
+});
+
+it("uses the public route for hosted apps while this client uses a private route", async () => {
+  using environment = setup({ listsAgents: true, scopes: [], connectedOverLan: true });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+  await expect
+    .element(screen.getByRole("group", { name: "MCP URL" }))
+    .toHaveTextContent("http://192.168.1.10:3773/mcp");
+  await screen.getByRole("button", { name: "Open in Claude", exact: true }).click();
+  const connector = new URL(fake.opened[0] ?? "");
+  expect(connector.searchParams.get("connectorUrl")).toBe("https://desk.example.com/mcp");
+});
+
+it("copies the Grok Bot prompt and opens its download page when the desktop app is absent", async () => {
+  using environment = setup({ listsAgents: true, scopes: [] });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+  fake.appLaunchFails = true;
+  using clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await screen.getByRole("button", { name: "Copy message and open Grok Bot" }).click();
+  const message = "Add the MCP server https://desk.example.com/mcp and connect it.";
+  expect(clipboard).toHaveBeenCalledWith(message);
+  await vi.waitFor(() =>
+    expect(fake.opened).toEqual([
+      `grokbot://app/v1/prompt?text=${encodeURIComponent(message)}`,
+      "https://x.ai/bot",
+    ]),
+  );
+});
+
+it("[control:int-mcp-handoff-failure] keeps manual setup available when copying an app message fails", async () => {
+  using environment = setup({ listsAgents: true, scopes: [] });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+  using clipboard = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockRejectedValue(new Error("Clipboard denied"));
+  await screen.getByRole("button", { name: "Copy message and open Muse" }).click();
+  expect(clipboard).toHaveBeenCalledWith(
+    "Create a custom connector for the MCP server https://desk.example.com/mcp.",
+  );
+  await expect
+    .element(screen.getByRole("alert").filter({ hasText: "Failed to copy" }))
+    .toHaveTextContent(
+      "Failed to copy Muse setup to the clipboard. Use the setup instructions below.",
+    );
+  await expect.element(screen.getByRole("group", { name: "Muse server URL" })).toBeVisible();
+  expect(fake.opened).toEqual([]);
 });
 
 it("keeps the guide and asks for an update on an environment that cannot list its agents", async () => {

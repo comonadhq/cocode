@@ -55,7 +55,12 @@
     "packages/shared/src/sharedContext/authority.test.ts",
     "packages/shared/src/sharedContext/capture.test.ts",
     "packages/shared/src/sharedContext/importArtifacts.test.ts",
-    "packages/shared/src/sharedContext/routine.test.ts"
+    "packages/shared/src/sharedContext/routine.test.ts",
+    "apps/server/src/auth/McpOAuth.test.ts",
+    "apps/server/src/cloud/CloudLink.test.ts",
+    "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
+    "apps/web/src/components/auth/ApproveAgentSurface.browser.test.tsx",
+    "apps/web/src/components/settings/mcp/OutsideAgentsSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -787,6 +792,21 @@
     {
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
+    },
+    {
+      "criterion": "INT-MCP-SETUP",
+      "controls": ["int-mcp-handoff-url", "int-mcp-handoff-copy", "int-mcp-handoff-failure"]
+    },
+    {
+      "criterion": "INT-MCP-APPROVAL",
+      "controls": [
+        "int-mcp-session-scopes",
+        "int-mcp-hosted-route",
+        "int-mcp-owned-origin",
+        "int-mcp-relay-proof",
+        "int-mcp-consent-choice",
+        "int-mcp-consent-account"
+      ]
     }
   ],
   "exemptions": [

@@ -4,6 +4,101 @@
   "base": "935923385ff796c6b909397c62a3518f3c43e4cd",
   "scope": [
     {
+      "path": "apps/web/src/components/settings/mcp/**",
+      "obligation": "INT-MCP-SETUP",
+      "modelRefs": ["CopiedBeforeOpen", "HandoffEnvironmentStable", "FailedCopyDoesNotOpen"]
+    },
+    {
+      "path": "apps/web/src/components/auth/ApproveAgentSurface*",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/auth/ConnectAgentSurface.tsx",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/web/src/state/connectMcpApproval.ts",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/web/src/routes/approve-agent.tsx",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "packages/client-runtime/src/state/connectMcpApproval.ts",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "packages/client-runtime/src/state/environmentHttpAuth.test.ts",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/server/src/auth/McpOAuth*",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/server/src/auth/mcpOAuthHttp.ts",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink*",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": [
+        "HostedOnlyManaged",
+        "ApprovalScopeCeiling",
+        "ApprovalSessionBound",
+        "ApprovalNeedsChoice"
+      ]
+    },
+    {
       "path": ".astack/integration-migrations.test.ts",
       "obligation": "INT-MIGRATION-IDENTITY",
       "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled"]
@@ -469,6 +564,34 @@
       {
         "name": "Published size labels use complete counts and retain the test-only rule",
         "modelRef": "SizeLabelExact"
+      },
+      {
+        "name": "CopiedBeforeOpen",
+        "modelRef": "CopiedBeforeOpen"
+      },
+      {
+        "name": "HandoffEnvironmentStable",
+        "modelRef": "HandoffEnvironmentStable"
+      },
+      {
+        "name": "FailedCopyDoesNotOpen",
+        "modelRef": "FailedCopyDoesNotOpen"
+      },
+      {
+        "name": "HostedOnlyManaged",
+        "modelRef": "HostedOnlyManaged"
+      },
+      {
+        "name": "ApprovalScopeCeiling",
+        "modelRef": "ApprovalScopeCeiling"
+      },
+      {
+        "name": "ApprovalSessionBound",
+        "modelRef": "ApprovalSessionBound"
+      },
+      {
+        "name": "ApprovalNeedsChoice",
+        "modelRef": "ApprovalNeedsChoice"
       }
     ],
     "adrs": [
@@ -499,6 +622,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D7"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D8"
       }
     ],
     "controls": {
@@ -569,14 +696,16 @@
         "INT-FRESH-CONTEXT",
         "INT-DEVICE-DISCOVERY",
         "INT-TOOL-SCHEMA",
-        "INT-PR-SIZE"
+        "INT-PR-SIZE",
+        "INT-MCP-SETUP",
+        "INT-MCP-APPROVAL"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval."
     },
     "objects": [
       {
@@ -672,7 +801,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination.",
     "laws": [
       {
         "law": "id-left",
@@ -730,7 +859,8 @@
       "A full-catalog failure leaves DeviceService prior devices intact and reports a failed host.",
       "Advertised tool schemas remove one optional omission alternative and retain explicit nullable values.",
       "The trusted-base PR-size workflow streams all numstat records and rejects process failures before any label write.",
-      "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract."
+      "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract.",
+      "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
@@ -947,6 +1077,48 @@
           "symbol": "stopOnSettle"
         },
         "modelAction": "ImportRow"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/cloud/CloudLink.ts",
+          "symbol": "ownsManagedOrigin"
+        },
+        "modelAction": "Route"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/auth/McpOAuth.ts",
+          "symbol": "approvingSession"
+        },
+        "modelAction": "Load"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/auth/McpOAuth.ts",
+          "symbol": "approve"
+        },
+        "modelAction": "Approve"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/state/connectMcpApproval.ts",
+          "symbol": "callConnectMcpApproval"
+        },
+        "modelAction": "Load"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/settings/mcp/mcpClientGuides.ts",
+          "symbol": "mcpClientHandoff"
+        },
+        "modelAction": "Begin"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/settings/mcp/OutsideAgentsSettings.tsx",
+          "symbol": "handOff"
+        },
+        "modelAction": "Open"
       }
     ],
     "omitted": [
@@ -981,10 +1153,12 @@
       ".astack/models/IntegrationContext.tla",
       ".astack/models/IntegrationDeviceDiscovery.tla",
       ".astack/models/IntegrationToolSchema.tla",
-      ".astack/models/IntegrationPrSize.tla"
+      ".astack/models/IntegrationPrSize.tla",
+      ".astack/models/IntegrationMcpApproval.tla",
+      ".astack/models/IntegrationMcpHandoff.tla"
     ],
     "bounds": [
-      "The root selects one of fifteen independent branches. It does not compose cross-branch transitions.",
+      "The root selects one of seventeen independent branches. It does not compose cross-branch transitions.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "Migrations use ids 77 to 93, eight installed identities and nine upstream operations. Each new upstream id maps to its fork id plus four.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -996,7 +1170,9 @@
       "The model counts abstract batches, not event, header, or outbox rows. It includes empty accepted command commits and receipt-free append commits.",
       "Devices use four abstract IDs, primary and grid subsets, one iOS support flag, and pending, listed, or failed discovery phases.",
       "Tool schemas use two value shapes and independent optional, nullable, nested, and JSON fallback flags with raw, value, and compacted phases.",
-      "PR size uses zero to two records, test membership, and eleven line counts at label boundaries from zero to one thousand. Each stream can fail before publication."
+      "PR size uses zero to two records, test membership, and eleven line counts at label boundaries from zero to one thousand. Each stream can fail before publication.",
+      "MCP approval uses two environments, three held scopes, two session epochs, two access choices, and managed or local routing.",
+      "MCP handoffs use two selectable environments, one captured destination, and clipboard success or failure before opening."
     ],
     "fairness": [],
     "invariants": [
@@ -1067,7 +1243,14 @@
       "SizePrefixExact",
       "SizeCountsComplete",
       "FailedSizeHasNoLabel",
-      "SizeLabelExact"
+      "SizeLabelExact",
+      "CopiedBeforeOpen",
+      "HandoffEnvironmentStable",
+      "FailedCopyDoesNotOpen",
+      "HostedOnlyManaged",
+      "ApprovalScopeCeiling",
+      "ApprovalSessionBound",
+      "ApprovalNeedsChoice"
     ],
     "properties": []
   },
@@ -1098,6 +1281,7 @@
     "The commit branch models new outbox batch publication. It does not model individual cancellation status changes; the linked cancellation control verifies their actual commit order.",
     "The device branch compares catalog membership and failure retention. Implementation controls check exact display metadata, state decoding, and typed HTTP failures.",
     "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior.",
-    "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch."
+    "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch.",
+    "MCP models abstract cryptographic validation and external apps. OAuth HTTP controls and browser checks cover the selected implementation paths."
   ]
 }

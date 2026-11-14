@@ -6,6 +6,7 @@ import {
   ProjectId,
   ThreadId,
   type AuthSessionState,
+  type AuthMcpApprovalDetails,
   type OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadBoundedSnapshot,
@@ -21,6 +22,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import type { HttpClient } from "effect/http";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
@@ -34,6 +36,7 @@ import { type RemoteEnvironmentRequestError } from "../rpc/http.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import { fetchEnvironmentSessionState } from "./session.ts";
+import { createConnectMcpApprovalCommand } from "./connectMcpApproval.ts";
 import { fetchEnvironmentShellSnapshot } from "./shellSnapshotHttp.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
@@ -165,6 +168,7 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
     calls,
     authorizations,
     proofs,
+    signer,
     remoteAuthorization,
     input: {
       prepared: PREPARED,
@@ -176,6 +180,95 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
 }
 
 // Resolves "settled" instead of hanging when the load finishes without sending another request.
+it.effect(
+  "[control:int-mcp-relay-proof] renews a stale approval credential and signs the new destination",
+  () =>
+    Effect.gen(function* () {
+      const approval = {
+        clientName: "Agent",
+        clientId: "client-1",
+        redirectHost: "localhost:5000",
+        environmentHost: "new.test",
+        grantDays: 90,
+        csrfToken: "csrf-proof",
+        oneClickAccess: ["read-only"],
+      } satisfies AuthMcpApprovalDetails;
+      const harness = makeHarness((n) =>
+        Response.json(n === 1 ? { ...approval, csrfToken: undefined } : approval),
+      );
+      const runtime = Atom.runtime(
+        Layer.mergeAll(
+          harness.httpLayer,
+          Layer.succeed(
+            RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+            harness.remoteAuthorization,
+          ),
+          Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, harness.signer),
+        ),
+      );
+      const registry = AtomRegistry.make();
+      try {
+        const result = yield* Effect.promise(() =>
+          createConnectMcpApprovalCommand(runtime).run(registry, {
+            environmentId: TARGET.environmentId,
+            call: {
+              kind: "approval",
+              payload: {
+                client_id: "client-1",
+                response_type: "code",
+                redirect_uri: "http://localhost:5000/callback",
+                code_challenge: "a".repeat(43),
+                code_challenge_method: "S256",
+                resource: `${CURRENT_ORIGIN}/mcp`,
+              },
+            },
+          }),
+        );
+        expect(result).toMatchObject({
+          _tag: "Success",
+          value: {
+            answer: { kind: "details", details: approval },
+            environmentUrl: RENEWED_ORIGIN,
+            environmentLabel: TARGET.label,
+          },
+        });
+        expect(harness.authorizations).toEqual([
+          { expectedEnvironmentId: TARGET.environmentId },
+          { expectedEnvironmentId: TARGET.environmentId, rejectedAccessToken: "current-token" },
+        ]);
+        expect(harness.calls.map(({ url }) => url)).toEqual([
+          `${CURRENT_ORIGIN}/oauth/mcp/approval`,
+          `${RENEWED_ORIGIN}/oauth/mcp/approval`,
+        ]);
+        expect(
+          harness.calls.map(({ init }) => {
+            const headers = new Headers(init.headers);
+            return [headers.get("authorization"), headers.get("dpop")];
+          }),
+        ).toEqual([
+          ["DPoP current-token", "proof-1"],
+          ["DPoP renewed-token", "proof-2"],
+        ]);
+        expect(
+          harness.proofs.map(({ accessToken, url, method }) => ({ accessToken, url, method })),
+        ).toEqual([
+          {
+            accessToken: "current-token",
+            url: `${CURRENT_ORIGIN}/oauth/mcp/approval`,
+            method: "POST",
+          },
+          {
+            accessToken: "renewed-token",
+            url: `${RENEWED_ORIGIN}/oauth/mcp/approval`,
+            method: "POST",
+          },
+        ]);
+      } finally {
+        registry.dispose();
+      }
+    }),
+);
+
 function nextRequestOrSettled(requests: Queue.Queue<number>, load: Fiber.Fiber<unknown, unknown>) {
   return Effect.raceFirst(
     Queue.take(requests).pipe(Effect.as("sent" as const)),

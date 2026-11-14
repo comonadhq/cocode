@@ -1338,7 +1338,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Agent setup",
     to: "/settings/mcp",
     searchTerms: [
-      "mcp outside agents agent claude code codex chatgpt claude connector cursor vs code mcp.json command token",
+      "mcp outside agents agent claude code codex chatgpt claude connector cursor vs code mcp.json command token poke grok bot muse instinct openclaw hermes",
     ],
   },
   {

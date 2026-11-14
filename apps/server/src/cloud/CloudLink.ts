@@ -444,6 +444,7 @@ export class CloudLink extends Context.Service<
       EnvironmentCloudLinkStateResult,
       CloudLinkInternalError
     >;
+    readonly ownsManagedOrigin: (origin: string) => Effect.Effect<boolean, CloudLinkInternalError>;
     readonly unlink: () => Effect.Effect<EnvironmentCloudRelayConfigResult, CloudLinkInternalError>;
     readonly updatePreferences: (
       input: EnvironmentCloudPreferencesRequest,
@@ -1311,6 +1312,17 @@ const make = Effect.gen(function* () {
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("read-relay-config")),
   );
 
+  const ownsManagedOrigin = Effect.fn("environment.cloud.ownsManagedOrigin")(
+    function* (origin: string) {
+      const state = yield* readCloudLinkState();
+      if (!state.linked || state.linkRevoked || !state.managedTunnelActive) return false;
+      const connector = yield* endpointRuntime.inspectConnector;
+      if (connector === null || connector.hostname === null) return false;
+      return origin === `https://${connector.hostname}`;
+    },
+    Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("read-relay-config")),
+  );
+
   const unlink = Effect.fn("environment.cloud.unlink")(
     function* () {
       return yield* endpointRuntime.withLinkStateLock(
@@ -1621,6 +1633,7 @@ const make = Effect.gen(function* () {
     linkProof,
     applyRelayConfig,
     linkState,
+    ownsManagedOrigin,
     unlink,
     updatePreferences,
     answerHealthRequest,

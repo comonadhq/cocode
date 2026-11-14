@@ -20,6 +20,7 @@ const SHELL_LESS_PATHS = new Set([
   "/pair",
   "/connect",
   "/connect-agent",
+  "/approve-agent",
   "/device",
   GUEST_PAGE_PATH,
 ]);

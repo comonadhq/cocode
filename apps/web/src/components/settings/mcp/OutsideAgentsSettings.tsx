@@ -36,7 +36,9 @@ import { CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../../confirmDialog";
-import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
+import { useCopyToClipboard, writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
+import { isElectron } from "../../../env";
+import { readLocalApi } from "../../../localApi";
 import { useNowMinute } from "../../../hooks/useNowMinute";
 import {
   type EnvironmentPresentation,
@@ -74,7 +76,7 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settings
 import { searchableSetting } from "../settingsSearch";
 import {
   MCP_CLIENT_GUIDES,
-  MCP_CLIENT_GUIDES_CHECKED_ON,
+  mcpClientHandoff,
   MCP_TOKEN_ENV_VAR,
   MCP_TOKEN_SETUPS,
   type McpClientGuide,
@@ -199,10 +201,18 @@ function ConnectAgentGuide({
         <SettingsRow
           title="Approve a sign-in"
           description={
-            <>
-              The agent opens a sign-in page on this environment. Approve it with a pairing code
-              from here, or from <code>cocode auth pairing create</code> on the host.
-            </>
+            environment.serverConfig?.environment.capabilities.mcpHostedApproval === true ? (
+              <>
+                On a CoCode Connect tunnel, approve with the account linked to this environment.
+                Other routes use a pairing code from here or <code>cocode auth pairing create</code>{" "}
+                on the host.
+              </>
+            ) : (
+              <>
+                The agent opens a sign-in page on this environment. Approve with a pairing code from
+                here or <code>cocode auth pairing create</code> on the host.
+              </>
+            )
           }
           control={<CreatePairingCodeAction environmentId={environment.environmentId} />}
         />
@@ -883,23 +893,66 @@ function ClientGuideRow({
   readonly guide: McpClientGuide;
   readonly mcpUrl: string | null;
 }) {
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const action = mcpUrl === null ? null : mcpClientHandoff(guide, mcpUrl);
+  const handOff = async () => {
+    if (action === null) return;
+    setHandoffError(null);
+    const api = readLocalApi();
+    if (api === undefined) {
+      setHandoffError("Could not open the app. Use the setup instructions below.");
+      return;
+    }
+    try {
+      if (action.copy !== null) {
+        const copied = await writeTextToClipboard(action.copy.text, `${guide.name} setup`);
+        if (!copied) {
+          setHandoffError("Could not copy. Use the setup instructions below.");
+          return;
+        }
+        toastManager.add({
+          type: "success",
+          title: action.copy.title,
+          actionProps: {
+            children: `Open ${guide.name}`,
+            onClick: () => {
+              void api.shell.openExternal(action.url).catch(() => {
+                setHandoffError("Could not open the app. Use the setup instructions below.");
+              });
+            },
+          },
+        });
+      }
+      if (action.appUrl !== null && !isElectron) {
+        window.location.assign(action.appUrl);
+      } else if (action.appUrl !== null) {
+        await api.shell.openExternal(action.appUrl).catch(() => api.shell.openExternal(action.url));
+      } else {
+        await api.shell.openExternal(action.url);
+      }
+    } catch (error) {
+      setHandoffError(
+        error instanceof Error
+          ? `${error.message} Use the setup instructions below.`
+          : "Could not connect the app. Use the setup instructions below.",
+      );
+    }
+  };
   return (
     <SettingsRow
       title={guide.name}
       description={guide.note}
       status={
-        <>
-          Checked against{" "}
+        guide.docsUrl === null ? null : (
           <a
             href={guide.docsUrl}
             target="_blank"
             rel="noreferrer"
             className="underline underline-offset-2"
           >
-            the vendor docs
-          </a>{" "}
-          on {MCP_CLIENT_GUIDES_CHECKED_ON}. Not tested with CoCode yet.
-        </>
+            Vendor instructions
+          </a>
+        )
       }
     >
       <div className="space-y-2 pb-2">
@@ -908,7 +961,16 @@ function ClientGuideRow({
             {guide.name} needs an address on the internet, such as CoCode Connect.
           </p>
         ) : (
-          <ClientSetup name={guide.name} setup={guide.setup} mcpUrl={mcpUrl} />
+          <>
+            {action === null ? null : (
+              <Button onClick={() => void handOff()}>{action.label}</Button>
+            )}
+            {handoffError === null ? null : <p role="alert">{handoffError}</p>}
+            {guide.handoff?._tag === "Message" && action?.copy ? (
+              <GuideCodeBlock label={`${guide.name} setup message`} code={action.copy.text} />
+            ) : null}
+            <ClientSetup name={guide.name} setup={guide.setup} mcpUrl={mcpUrl} />
+          </>
         )}
       </div>
     </SettingsRow>

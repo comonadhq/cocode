@@ -292,6 +292,7 @@ export const make = Effect.gen(function* () {
       mcpModeLimitHeader: true,
       linkFence: true,
       mcpClients: true,
+      mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
     },

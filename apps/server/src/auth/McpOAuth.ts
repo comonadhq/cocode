@@ -205,7 +205,7 @@ export class McpOAuth extends Context.Service<
       readonly urls: McpOAuthUrls;
       readonly request: AuthMcpAuthorizationRequest;
     }) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
-    readonly approvingBrowserSession: (
+    readonly approvingSession: (
       request: HttpServerRequest.HttpServerRequest,
       authorization: AuthorizationRequest,
     ) => Effect.Effect<
@@ -418,11 +418,8 @@ const make = Effect.gen(function* () {
     } satisfies AuthorizationRequest;
   });
 
-  const approvingBrowserSession: McpOAuth["Service"]["approvingBrowserSession"] = (
-    request,
-    authorization,
-  ) =>
-    environmentAuth.authenticateBrowserSession(request).pipe(
+  const approvingSession: McpOAuth["Service"]["approvingSession"] = (request, authorization) =>
+    environmentAuth.authenticateHttpRequest(request).pipe(
       Effect.flatMap((session) =>
         // Approving manages access, and a session may only hand out scopes it holds.
         session.scopes.includes(AuthAccessWriteScope) &&
@@ -475,7 +472,7 @@ const make = Effect.gen(function* () {
         ),
       );
     } else {
-      const session = yield* approvingBrowserSession(input.request, input.authorization);
+      const session = yield* approvingSession(input.request, input.authorization);
       if (
         session === undefined ||
         !timingSafeEqualBase64Url(decision.csrfToken, session.csrfToken) ||
@@ -612,7 +609,7 @@ const make = Effect.gen(function* () {
   return McpOAuth.of({
     register,
     validateAuthorization,
-    approvingBrowserSession,
+    approvingSession,
     approve,
     deny,
     exchangeCode,

@@ -47,34 +47,50 @@ type Loaded =
 
 const UNREACHABLE = "Could not reach this environment. Try again.";
 const isApprovalError = Schema.is(AuthMcpApprovalError);
+const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 
-type Answer<A> =
-  | { readonly kind: "ok"; readonly value: A }
+export type McpApprovalAnswer =
+  | { readonly kind: "ok"; readonly value: AuthMcpApprovalDetails }
   | { readonly kind: "redirect"; readonly url: string }
   | { readonly kind: "error"; readonly message: string };
 
-function runApproval<A>(
+export interface McpApprovalTransport {
+  readonly load: (authorization: AuthMcpAuthorizationRequest) => Promise<McpApprovalAnswer>;
+  readonly decide: (
+    authorization: AuthMcpAuthorizationRequest,
+    decision: AuthMcpApprovalDecision,
+  ) => Promise<McpApprovalAnswer>;
+}
+
+function runApproval(
   call: (
     client: Context.Service.Shape<typeof PrimaryEnvironmentHttpClient>,
-  ) => Effect.Effect<A | { readonly redirectTo: string }, unknown>,
-): Promise<Answer<A>> {
+  ) => Effect.Effect<AuthMcpApprovalDetails | { readonly redirectTo: string }, unknown>,
+): Promise<McpApprovalAnswer> {
   return runPrimaryHttp(
     PrimaryEnvironmentHttpClient.pipe(
       Effect.flatMap(call),
-      Effect.map((value): Answer<A> =>
-        typeof value === "object" && value !== null && "redirectTo" in value
-          ? { kind: "redirect", url: value.redirectTo }
-          : { kind: "ok", value: value as A },
+      Effect.map((value): McpApprovalAnswer =>
+        "redirectTo" in value ? { kind: "redirect", url: value.redirectTo } : { kind: "ok", value },
       ),
       Effect.catch((error) =>
-        Effect.succeed<Answer<A>>({
+        Effect.succeed<McpApprovalAnswer>({
           kind: "error",
           message: isApprovalError(error) ? error.message : UNREACHABLE,
         }),
       ),
     ),
-  ).catch((): Answer<A> => ({ kind: "error", message: UNREACHABLE }));
+  ).catch((): McpApprovalAnswer => ({ kind: "error", message: UNREACHABLE }));
 }
+
+const primaryTransport: McpApprovalTransport = {
+  load: (authorization) =>
+    runApproval((client) => client.mcpOAuth.approval({ headers: {}, payload: authorization })),
+  decide: (authorization, decision) =>
+    runApproval((client) =>
+      client.mcpOAuth.decision({ headers: {}, payload: { authorization, decision } }),
+    ),
+};
 
 const decodeAuthorizationRequest = Schema.decodeSync(AuthMcpAuthorizationRequest);
 
@@ -89,8 +105,28 @@ function oneClickApproves(details: AuthMcpApprovalDetails, access: AuthMcpClient
 
 export function ConnectAgentSurface() {
   const [authorization] = useState(readAuthorizationRequest);
+  return <McpConsent authorization={authorization} transport={primaryTransport} acceptsCode />;
+}
+
+export function McpConsent({
+  authorization,
+  transport,
+  acceptsCode = false,
+  requireLevelChoice = false,
+  environmentLabel,
+  footer,
+}: {
+  readonly authorization: AuthMcpAuthorizationRequest;
+  readonly transport: McpApprovalTransport;
+  readonly acceptsCode?: boolean;
+  readonly requireLevelChoice?: boolean;
+  readonly environmentLabel?: string;
+  readonly footer?: ReactNode;
+}) {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
-  const [access, setAccess] = useState<AuthMcpClientAccess>("read-only");
+  const [access, setAccess] = useState<AuthMcpClientAccess | null>(
+    requireLevelChoice ? null : "read-only",
+  );
   const [pairingCode, setPairingCode] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
@@ -98,39 +134,45 @@ export function ConnectAgentSurface() {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- fetches the MCP OAuth approval and redirects the window or stores details, ignoring stale answers
   useEffect(() => {
     let cancelled = false;
-    void runApproval((client) => client.mcpOAuth.approval({ payload: authorization })).then(
-      (answer) => {
-        if (cancelled) return;
-        if (answer.kind === "redirect") {
-          window.location.replace(answer.url);
-          return;
-        }
-        setLoaded(
-          answer.kind === "error"
-            ? { status: "invalid", message: answer.message }
-            : { status: "ready", details: answer.value },
-        );
-      },
-    );
+    void transport.load(authorization).then((answer) => {
+      if (cancelled) return;
+      if (answer.kind === "redirect") {
+        window.location.replace(answer.url);
+        return;
+      }
+      setLoaded(
+        answer.kind === "error"
+          ? { status: "invalid", message: answer.message }
+          : { status: "ready", details: answer.value },
+      );
+    });
     return () => {
       cancelled = true;
     };
-  }, [authorization]);
+  }, [authorization, transport]);
 
   const decide = async (choice: "approve" | "deny") => {
-    if (loaded.status !== "ready") return;
+    if (loaded.status !== "ready" || (choice === "approve" && access === null)) return;
     setPending(choice);
     setErrorMessage("");
     const { csrfToken } = loaded.details;
-    const decision: AuthMcpApprovalDecision =
-      choice === "deny"
-        ? { _tag: "deny" }
-        : csrfToken !== undefined && oneClickApproves(loaded.details, access)
-          ? { _tag: "browser-session", access, csrfToken }
-          : { _tag: "pairing-code", access, code: pairingCode.trim() };
-    const answer = await runApproval((client) =>
-      client.mcpOAuth.decision({ payload: { authorization, decision } }),
-    );
+    let decision: AuthMcpApprovalDecision;
+    if (choice === "deny") {
+      decision = { _tag: "deny" };
+    } else if (
+      access !== null &&
+      csrfToken !== undefined &&
+      oneClickApproves(loaded.details, access)
+    ) {
+      decision = { _tag: "browser-session", access, csrfToken };
+    } else if (access !== null && acceptsCode) {
+      decision = { _tag: "pairing-code", access, code: pairingCode.trim() };
+    } else {
+      setPending(null);
+      setErrorMessage("Your session cannot approve this access. Use a sign-in code instead.");
+      return;
+    }
+    const answer = await transport.decide(authorization, decision);
     if (answer.kind === "redirect") {
       window.location.replace(answer.url);
       return;
@@ -163,8 +205,11 @@ export function ConnectAgentSurface() {
   }
 
   const { details } = loaded;
-  const oneClick = oneClickApproves(details, access);
-  const canApprove = pending === null && (oneClick || pairingCode.trim().length > 0);
+  const oneClick = access !== null && oneClickApproves(details, access);
+  const canApprove =
+    pending === null &&
+    access !== null &&
+    (oneClick || (acceptsCode && pairingCode.trim().length > 0));
 
   return (
     <StandalonePage>
@@ -173,7 +218,10 @@ export function ConnectAgentSurface() {
         description={
           <>
             This agent wants to use the threads in every project on{" "}
-            <span className="font-medium text-foreground">{details.environmentHost}</span>.
+            <span className="font-medium text-foreground">
+              {environmentLabel ?? details.environmentHost}
+            </span>
+            .
           </>
         }
       />
@@ -211,8 +259,10 @@ export function ConnectAgentSurface() {
           </span>
           <RadioGroup
             aria-labelledby="connect-agent-access-label"
-            value={access}
-            onValueChange={(value) => setAccess(value as AuthMcpClientAccess)}
+            value={access ?? ""}
+            onValueChange={(value) => {
+              if (isMcpClientAccess(value)) setAccess(value);
+            }}
           >
             {AuthMcpClientAccess.literals.map((option) => (
               <AccessOption key={option} access={option} selected={option === access} />
@@ -224,7 +274,7 @@ export function ConnectAgentSurface() {
           </p>
         </div>
 
-        {oneClick ? null : (
+        {oneClick || !acceptsCode ? null : (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="connect-agent-pairing-code">
               Pairing code
@@ -268,6 +318,7 @@ export function ConnectAgentSurface() {
           </Button>
         </div>
       </form>
+      {footer}
     </StandalonePage>
   );
 }

@@ -3,6 +3,7 @@ import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 
 const TEST_EXCLUDE = [
+  "**/.claude/worktrees/**",
   "**/.repos/**",
   "**/.cocode/**",
   "**/node_modules/**",
