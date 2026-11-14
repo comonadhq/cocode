@@ -236,6 +236,7 @@ it.effect(
 
 const publication = Schema.decodeSync(PublicationEnvelope);
 const sourceManifest = Schema.decodeSync(SourceUnitManifest);
+const encodeSourceManifest = Schema.encodeEffect(SourceUnitManifest);
 const environmentId = Schema.decodeSync(EnvironmentId);
 
 const setupCapture = Effect.fn("SharedContextLedgerTest.setupCapture")(function* (name: string) {
@@ -964,6 +965,79 @@ it.effect(
       const long = yield* pullRowsForLog(500);
       expect(short.pulled).toBe(0);
       expect(long).toEqual(short);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const claimWritesForBacklog = Effect.fn("SharedContextLedgerTest.claimWritesForBacklog")(function* (
+  backlog: number,
+) {
+  const f = yield* setupCapture(`claim-writes-${backlog}`);
+  const db = yield* RelayDb.RelayDb;
+  const base = yield* encodeSourceManifest(f.manifest);
+  yield* db.insert(Tables.relayScSources).values(
+    Array.from({ length: backlog }, (_, index) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: `claim-writes-${backlog}-${String(index).padStart(3, "0")}`,
+        streamKey: `claim-writes-${backlog}-stream-${index}`,
+        sourceClass: index % 4 === 0 ? ("runtime-guidance" as const) : ("owner-input" as const),
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: manifest.sharedProjectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+      };
+    }),
+  );
+  yield* f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "routine",
+      command: {
+        _tag: "set-routine",
+        enabled: true,
+        schedule: { localTime: "02:00", timeZone: "UTC" },
+      },
+    }),
+  );
+  yield* f.ledger.control(
+    f.actor,
+    control({ idempotencyKey: "run", command: { _tag: "request-run-now", purpose: "day-dream" } }),
+  );
+  yield* db.$client.unsafe("TRUNCATE sc_run_input_writes");
+  const claim = yield* f.ledger.claim(f.env, claimRequest);
+  return {
+    claimed: claim._tag === "claimed" ? claim.inputs.length : claim._tag,
+    writes: yield* db.$client.unsafe(
+      "SELECT op, count(*)::int AS statements FROM sc_run_input_writes GROUP BY op ORDER BY op",
+    ),
+  };
+});
+
+it.effect(
+  "[control:sc-claim-writes-bounded] a claim sends the same run input writes for a backlog of 60 or 150 sources",
+  () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.$client.unsafe("CREATE TABLE sc_run_input_writes (op text NOT NULL)");
+      yield* db.$client.unsafe(
+        "CREATE FUNCTION sc_log_run_input_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO sc_run_input_writes VALUES (TG_OP); RETURN NULL; END $$",
+      );
+      yield* db.$client.unsafe(
+        "CREATE TRIGGER sc_run_input_write_log AFTER INSERT OR UPDATE OR DELETE ON relay_sc_run_inputs FOR EACH STATEMENT EXECUTE FUNCTION sc_log_run_input_write()",
+      );
+      const small = yield* claimWritesForBacklog(60);
+      const large = yield* claimWritesForBacklog(150);
+      expect(small.claimed).toBe(DAY_DREAM_BOUNDS.maxInputsPerRun);
+      expect(large).toEqual(small);
     }).pipe(Effect.provide(testLayer)),
 );
 
