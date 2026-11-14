@@ -28,6 +28,7 @@ import {
   RelayOkResponse,
 } from "@cocode/contracts/relay";
 import {
+  decodeRelayJwt,
   normalizeRelayIssuer,
   RELAY_HEALTH_REQUEST_TYP,
   RELAY_HEALTH_RESPONSE_TYP,
@@ -443,6 +444,7 @@ export class CloudLink extends Context.Service<
       EnvironmentCloudLinkStateResult,
       CloudLinkInternalError
     >;
+    readonly ownsManagedOrigin: (origin: string) => Effect.Effect<boolean, CloudLinkInternalError>;
     readonly unlink: () => Effect.Effect<EnvironmentCloudRelayConfigResult, CloudLinkInternalError>;
     readonly updatePreferences: (
       input: EnvironmentCloudPreferencesRequest,
@@ -586,16 +588,21 @@ const make = Effect.gen(function* () {
       return yield* new CloudLinkOriginInvalidError({ origin: "endpoint" });
     }
     const now = yield* DateTime.now;
-    const expiresAt = DateTime.add(now, { minutes: 5 });
     const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
+    const issuedAt = yield* decodeRelayJwt(request.challenge).pipe(
+      Effect.map(({ iat }) =>
+        typeof iat === "number" && Number.isSafeInteger(iat) && iat > 0 ? iat : nowSeconds,
+      ),
+      Effect.orElseSucceed(() => nowSeconds),
+    );
     const descriptor = yield* environment.getDescriptor;
     const payload = {
       iss: `cocode-env:${descriptor.environmentId}`,
       aud: normalizeRelayIssuer(request.relayIssuer),
       sub: descriptor.environmentId,
       jti: yield* random.uuidV4(),
-      iat: nowSeconds,
-      exp: Math.floor(expiresAt.epochMilliseconds / 1_000),
+      iat: issuedAt,
+      exp: issuedAt + 5 * 60,
       challenge: request.challenge,
       descriptor,
       environmentId: descriptor.environmentId,
@@ -1305,6 +1312,17 @@ const make = Effect.gen(function* () {
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("read-relay-config")),
   );
 
+  const ownsManagedOrigin = Effect.fn("environment.cloud.ownsManagedOrigin")(
+    function* (origin: string) {
+      const state = yield* readCloudLinkState();
+      if (!state.linked || state.linkRevoked || !state.managedTunnelActive) return false;
+      const connector = yield* endpointRuntime.inspectConnector;
+      if (connector === null || connector.hostname === null) return false;
+      return origin === `https://${connector.hostname}`;
+    },
+    Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("read-relay-config")),
+  );
+
   const unlink = Effect.fn("environment.cloud.unlink")(
     function* () {
       return yield* endpointRuntime.withLinkStateLock(
@@ -1615,6 +1633,7 @@ const make = Effect.gen(function* () {
     linkProof,
     applyRelayConfig,
     linkState,
+    ownsManagedOrigin,
     unlink,
     updatePreferences,
     answerHealthRequest,

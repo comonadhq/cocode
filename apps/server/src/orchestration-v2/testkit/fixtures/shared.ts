@@ -257,6 +257,7 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: "advance_clock";
       readonly duration: Duration.Input;
+      readonly releasesProviderSession?: boolean;
     };
 
 export interface OrchestratorFixtureInput {
@@ -854,7 +855,13 @@ export function materializeFixtureInput(input: {
           });
           break;
         case "advance_clock":
-          steps.push({ type: "advance_clock", duration: step.duration });
+          steps.push({
+            type: "advance_clock",
+            duration: step.duration,
+            ...(step.releasesProviderSession === true
+              ? { awaitProviderSessionRelease: ids.threadId }
+              : {}),
+          });
           break;
         case "rollback":
           {

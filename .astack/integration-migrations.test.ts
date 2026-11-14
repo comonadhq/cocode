@@ -28,6 +28,26 @@ const INSTALLED = [
     name: "SharedContextCaptureHeaders",
     sha256: "a34638ae0ec34fb94948ec5d932a3181242a7917f5ae0692a080cc581288df66",
   },
+  {
+    id: 81,
+    name: "RepairBooleanSettledOverride",
+    sha256: "d3b6994b456bc0175c8b6cc7591a58b42cbc380b9cec6772566ee0c25ffc78ba",
+  },
+  {
+    id: 82,
+    name: "DropOrchestrationEventCorrelationIndex",
+    sha256: "1e3ea9860ce115e460d6c65d55bbe4572cd122d09aca48baeb3bfcb0f8b775c2",
+  },
+  {
+    id: 83,
+    name: "DelegatedRecoveryIndexes",
+    sha256: "f6af752f08608a7a4502df53fdef448fb001d4db98e721af2c9b12e701cf6916",
+  },
+  {
+    id: 84,
+    name: "ScheduledTaskThreadMode",
+    sha256: "6f6fe4a40d3fe470a479c398ae88ad9c0f1d587bc75ae31f65f0d606368a6d3b",
+  },
 ] as const;
 
 const ENTRY = /^\s*\[(?<id>\d+), "(?<name>\w+)", Migration\d+\],$/gm;
@@ -64,9 +84,9 @@ function registryProblems(source: string) {
 const registrySource = NodeFS.readFileSync(NodePath.join(persistence, "Migrations.ts"), "utf8");
 
 describe("installed migration identities", () => {
-  it("[control:int-migrations-installed-identities] keeps ids 77 to 80 and rejects an overwrite", () => {
-    expect(readRegistry(registrySource).slice(0, 80)).toEqual(
-      Array.from({ length: 80 }, (_, index) => ({
+  it("[control:int-migrations-installed-identities] keeps ids 77 to 84 and rejects an overwrite", () => {
+    expect(readRegistry(registrySource).slice(0, 84)).toEqual(
+      Array.from({ length: 84 }, (_, index) => ({
         id: index + 1,
         name: expect.stringMatching(/^\w+$/),
       })),
@@ -79,6 +99,7 @@ describe("installed migration identities", () => {
     );
     expect(registryProblems(overwritten)).toEqual([
       "id 79 must stay SharedContext, found DelegatedRecoveryIndexes",
+      "DelegatedRecoveryIndexes moved to id 79",
     ]);
 
     const renumbered = registrySource.replace(
@@ -89,6 +110,7 @@ describe("installed migration identities", () => {
       "id 81 does not follow id 81",
       "id 80 must stay SharedContextCaptureHeaders, found undefined",
       "SharedContextCaptureHeaders moved to id 81",
+      "id 81 must stay RepairBooleanSettledOverride, found SharedContextCaptureHeaders",
     ]);
   });
 

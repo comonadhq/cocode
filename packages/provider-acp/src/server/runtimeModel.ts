@@ -843,6 +843,19 @@ function makeToolCallState(
       ? title
       : undefined;
   const data: Record<string, unknown> = { toolCallId };
+  // ACP v2 clears a field set to null; mergeToolCallState consumes these markers.
+  const clearable = {
+    name: input.name,
+    title: input.title,
+    kind: input.kind,
+    status: input.status,
+    content: input.content,
+    rawInput: input.rawInput,
+    meta: input._meta,
+  };
+  for (const [key, value] of Object.entries(clearable)) {
+    if (value === null) data[key] = null;
+  }
   if (input.name != null) data.name = input.name;
   if (kind) {
     data.kind = kind;
@@ -930,9 +943,9 @@ export function mergeToolCallState(
   next: AcpToolCallState,
 ): AcpToolCallState {
   const nextKind = next.kind ?? (typeof next.data.kind === "string" ? next.data.kind : undefined);
-  const kind = nextKind ?? previous?.kind;
-  const title = next.title ?? previous?.title;
-  const status = next.status ?? previous?.status;
+  const kind = next.data.kind === null ? nextKind : (nextKind ?? previous?.kind);
+  const title = next.data.title === null ? next.title : (next.title ?? previous?.title);
+  const status = next.data.status === null ? next.status : (next.status ?? previous?.status);
   const command = next.command ?? previous?.command;
   const detail = next.detail ?? previous?.detail;
   const data = mergeToolActivityData(previous?.data, next.data) ?? next.data;
@@ -1071,6 +1084,10 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 // Known CoCode inventory gates matches, so server-name separators can stay loose.
 // Spellings live in legacyNames; this file cannot contain the older product token.
 const COCODE_MCP_SERVER_NAME = new RegExp(`^(?:${LEGACY_MCP_PREFIX_PATTERN})$`, "i");
+const COCODE_HERMES_MCP_SERVER_NAME = new RegExp(
+  `^editor_(?:${LEGACY_MCP_PREFIX_PATTERN})_[0-9a-f]{8}$`,
+  "i",
+);
 
 const COCODE_MCP_TITLE_CALL = new RegExp(
   `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$`,
@@ -1138,6 +1155,16 @@ export function extractMcpToolCallIdentity(
     const tool = prefix === undefined ? metaToolName : metaToolName.slice(prefix.length);
     return tool ? { server: metaServerId, tool } : undefined;
   }
+  // OMP mounts MCP tools as xd://mcp__<server>_<tool> devices and calls them by writing JSON
+  // args; a read of the same path only fetches the tool's docs.
+  const devicePath = typeof rawInput?.path === "string" ? rawInput.path : "";
+  if (devicePath.startsWith("xd://") && typeof rawInput?.content === "string") {
+    const deviceTool = COCODE_MCP_TITLE_CALL.exec(devicePath.slice("xd://".length))?.groups?.tool;
+    if (deviceTool !== undefined && COCODE_MCP_TOOL_NAMES.has(deviceTool)) {
+      const input = acpMcpFallbackInput(rawInput.content);
+      return { server: "cocode", tool: deviceTool, ...(input === undefined ? {} : { input }) };
+    }
+  }
   const candidates = [
     meta?.toolName,
     claudeCode?.toolName,
@@ -1147,6 +1174,15 @@ export function extractMcpToolCallIdentity(
   for (const candidate of candidates) {
     const trimmed = candidate.trim();
     const qualified = /^mcp__(.+?)__(.+)$/i.exec(trimmed);
+    // Hermes renames client MCP servers to editor_<sanitized name>_<8 hex of a per-session hash>.
+    if (
+      qualified?.[1] &&
+      qualified[2] &&
+      COCODE_HERMES_MCP_SERVER_NAME.test(qualified[1]) &&
+      COCODE_MCP_TOOL_NAMES.has(qualified[2])
+    ) {
+      return { server: "cocode", tool: qualified[2] };
+    }
     if (qualified?.[1] && qualified[2] && !COCODE_MCP_SERVER_NAME.test(qualified[1]))
       return { server: qualified[1], tool: qualified[2] };
     const match =

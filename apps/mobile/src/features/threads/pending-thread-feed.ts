@@ -119,8 +119,14 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
       );
     case "work-toggle":
       return !row.live && (row.runId === null || row.runId === runId);
+    case "viewed-images":
+      return row.runId === null || row.runId === runId;
     case "run-fold":
       return row.runId === runId;
+    default: {
+      const unhandled: never = row;
+      return unhandled;
+    }
   }
 }
 

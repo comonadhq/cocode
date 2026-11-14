@@ -1,11 +1,18 @@
 import packageJson from "../../package.json" with { type: "json" };
-import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
+import { skippedV2Migrations } from "../persistence/Migrations.ts";
+import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
+import {
+  isSupportedLauncherProtocol,
+  SERVICE_LAUNCHER_PROTOCOL,
+  type SupportedLauncherProtocol,
+} from "./serviceProtocol.ts";
 
 export type ServicePreflightResult =
   | {
       readonly status: "ready";
       readonly version: string;
-      readonly launcherProtocol: typeof SERVICE_LAUNCHER_PROTOCOL;
+      readonly launcherProtocol: SupportedLauncherProtocol;
     }
   | {
       readonly status: "blocked";
@@ -19,14 +26,15 @@ export function runServicePreflight(input: {
   readonly version?: string;
 }): ServicePreflightResult {
   const version = input.version ?? packageJson.version;
-  if (input.launcherProtocol !== SERVICE_LAUNCHER_PROTOCOL) {
+  const { launcherProtocol } = input;
+  if (!isSupportedLauncherProtocol(launcherProtocol)) {
     return {
       status: "blocked",
       version,
       // A stale `cocode` earlier on PATH (an old npm/nvm global) makes `cocode service install`
       // reinstall itself and report success, so name the exact install and the path check.
       reason: [
-        `The installed service launcher speaks protocol ${input.launcherProtocol}, but cocode@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
+        `The installed service launcher speaks protocol ${launcherProtocol}, but cocode@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
         `On the server machine, install this exact CLI: \`curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_VERSION=${version} sh\`.`,
         `Check that \`cocode --version\` prints ${version} and that \`which -a cocode\` lists no older cocode (such as an npm or nvm install) first, then run \`~/.local/bin/cocode service install\` (the installer's default path).`,
         "Updating the desktop app does not update this CLI, and `cocode service update` only repairs the service with whichever CLI runs it.",
@@ -34,24 +42,53 @@ export function runServicePreflight(input: {
     };
   }
 
-  return { status: "ready", version, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL };
+  const recorded = recordedMigrations(input.databasePath);
+  if (recorded === null) {
+    return {
+      status: "blocked",
+      version,
+      reason: `Could not read this database to confirm cocode@${version} supports it.`,
+    };
+  }
+  const newer = recorded
+    .filter(({ id }) => id > BUILD_MIGRATION_HEAD)
+    .map(({ id, name }) => `${id}_${name}`);
+  if (newer.length > 0) {
+    return {
+      status: "blocked",
+      version,
+      reason: `This database has migrations that cocode@${version} does not know: ${newer.join(", ")}. A newer build wrote them, and running cocode@${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`,
+    };
+  }
+
+  const reconciled = reconciledV2PreviewHistory(recorded);
+  const incompatible =
+    reconciled === null ? ["an unexpected V2 preview history"] : skippedV2Migrations(reconciled);
+  if (incompatible.length > 0) {
+    return {
+      status: "blocked",
+      version,
+      reason: `This database has incompatible migration history: ${incompatible.join(", ")}. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
+    };
+  }
+
+  return { status: "ready", version, launcherProtocol };
 }
 
-export function decodeServicePreflightResult(value: unknown): ServicePreflightResult | undefined {
+export function decodeServicePreflightResult(
+  value: unknown,
+  launcherProtocol: SupportedLauncherProtocol,
+): ServicePreflightResult | undefined {
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
   const record = value as Record<string, unknown>;
   if (
     record.status === "ready" &&
-    record.launcherProtocol === SERVICE_LAUNCHER_PROTOCOL &&
+    record.launcherProtocol === launcherProtocol &&
     typeof record.version === "string"
   ) {
-    return {
-      status: "ready",
-      version: record.version,
-      launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
-    };
+    return { status: "ready", version: record.version, launcherProtocol };
   }
   if (
     record.status === "blocked" &&

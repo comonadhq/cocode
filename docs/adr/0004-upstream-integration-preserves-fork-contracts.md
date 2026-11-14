@@ -18,11 +18,12 @@ Questionnaire and shared-context code exists only in CoCode, so a textual merge 
 
 ### D1. Installed migration identities never change
 
-Installed databases hold migrations 77 to 80: `McpClientGrantMetadata`, `McpRefreshGeneration`, `SharedContext`, and `SharedContextCaptureHeaders`.
+Installed databases hold migrations 77 to 84.
+These include the fork migrations and four earlier upstream operations.
 Each upstream operation that collides takes a later unique number.
 Installed names, numbers, and files stay as they are.
 
-[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 80 keep their installed names and files, and every upstream operation takes a later unique ID.
+[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 84 keep their installed names and files, and every upstream operation takes a later unique ID.
 
 ### D2. One event transaction owns events, headers, and receipts
 
@@ -70,21 +71,44 @@ Behavior claims come from D1 to D3 and from the existing gates.
 
 [criterion:INT-SELECTION] Accepted audit rows enter the branch, and excluded rows and vendor integrations stay out.
 
+Release smoke tests rebuild the lockfile.
+The runtime's prerelease range can select a version that violates its preset's exact peer.
+The workspace pins the existing compatible pair at that runtime consumer and keeps strict peer validation.
+
+[criterion:INT-RELEASE-PEERS] A fresh release graph uses the selected compatible runtime peer pair.
+
 #### Formal claim
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Nine branches state integration contracts.
+Twelve branches state integration contracts.
 
-- Migrations: ids 77 to 84, four installed identities, and four upstream operations.
+- Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
+  Each new upstream ID maps to its unique fork ID with an offset of four.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
 - Capture: two events, three wire forms, and one durable cursor.
 - Questionnaire: two requests with two owners and two options, where labels can collide.
-- Selection: one row for each of the five audit decisions.
+- Selection: five audit decisions, one pinned preset, and two observed unenv candidates.
+  Release resolution admits only the compatible pair.
 - Context: four policy booleans and two preparation phases for an ordinary prompt.
 - Devices: four IDs, primary and full-grid subsets, one platform flag, and success or failure after pending discovery.
 - Tool schemas: two value shapes and independent optional, nullable, nested, and JSON fallback flags.
 - PR size: zero to two records, test membership, eleven boundary line counts, stream completion, process failure, and label publication.
+- MCP approval: two environments, three scopes, two session epochs, explicit access choice, and managed or local routing.
+- MCP setup: two environments, a destination captured on click, clipboard success or failure, and external app opening.
+- Notebook layout: one output, a cache or default estimate, and hidden, pending, or measured phases.
+  Height levels are 0 collapsed, 1 short, 2 estimate, and 3 tall.
+
+[criterion:INT-NOTEBOOK-RESERVE] A pending iframe retains its reserved height. A measured iframe uses the latest natural body height, including shrink.
+
+The notebook branch states a separate client layout contract.
+The artifact selection relation does not establish that contract.
+`Mount` uses the cached height, or level 2 when the cache has no value.
+`Measure` replaces the height with any natural level, including a smaller value.
+`Unmount` caches the current height for the next mount.
+The natural height denotes the latest measurement that the iframe supplies.
+`NotebookPendingReserve` and `NotebookMeasuredNaturalHeight` state these finite safety claims.
+The branch does not establish scrolling, iframe limits, CSS pixels, or asynchronous DOM timing.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -122,7 +146,24 @@ Its transaction requires no command receipt.
 After commit, the server publishes events, signals cancellations, and runs effects.
 Equality compares the event log, capture headers, receipts, outbox rows, delivered answers, and cancellation outcomes.
 
+For notebook output, `NotebookPreview` passes its cached or default height estimate to `DocumentPages` as `initialOutputHeight: number`.
+`DocumentPages` initializes its height state once, then replaces that state with body measurements.
+DOM observation and React state updates retain their current owners.
+This parameter handoff adds no composition operator, identity operator, functor, monad, or law witness.
+The existing typed witness covers the persistence arrows.
+The notebook browser control exercises the existing component seam.
+Notebook equality compares rendered content, reserved mount height, measured natural height, and mounted iframe count.
+The finite model covers only the two height observations.
+
 #### Implementation correspondence
+
+`NotebookPreview` and `DocumentPages` correspond to notebook `Mount` through the initial height parameter.
+`DocumentPages` corresponds to notebook `Measure` through its load and resize callbacks.
+`NotebookPreview` corresponds to notebook `Unmount` through its departing-output height cache.
+The model abstracts wrapper borders, actual pixel values, content bytes, browser scheduling, and interactions between outputs.
+
+The workspace overrides correspond to `ResolveReleasePeers`.
+The release smoke script validates a fresh resolution against real package metadata with strict peer validation.
 
 `commitCommand` corresponds to `Commit` for an accepted command batch.
 `dispatchWithReceiptEffect` corresponds to that action for an empty command batch.
@@ -168,6 +209,12 @@ The fresh-context control compares the exact provider message with the shared br
 Existing account and budget controls cover the eligibility decisions that the context model abstracts.
 Existing relay controls check exact account binding, claim fences, cursor order, restore lineage, and affected PostgreSQL roles.
 The relay migration test compares the migrated table set and private-table RLS with the current schema.
+
+The notebook branch is [.astack/models/IntegrationNotebookReserve.tla](../../.astack/models/IntegrationNotebookReserve.tla).
+The marked [notebook reserve control](../../apps/web/src/components/files/NotebookPreview.browser.test.tsx) compares actual placeholder and mounted iframe heights.
+The existing [attachment browser case](../../apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx) checks scrolling, the final output, and reverse scrolling.
+That case also retains its sixteen-frame limit.
+These browser controls establish separate implementation evidence.
 
 The negative control removes the capture-header guard from `Commit` and must violate `HeadersCommitWithEvents`.
 The model does not establish code correspondence or all upstream behavior.
@@ -247,6 +294,56 @@ The `pull_request_target` job executes the base workflow and reads PR commits on
 It does not install or execute PR code.
 A workflow repair in a PR takes effect only after the default branch receives it.
 This trust boundary remains unchanged.
+
+### D8. Upstream MCP onboarding uses the fork's existing authority
+
+The existing Outside agents page owns setup guides, reachable addresses, grants, and revocation.
+It also owns upstream app handoffs, rather than adding a second wizard.
+Cloud apps receive an internet route. Local commands can use the selected environment's other routes.
+A handoff copies its URL or message before opening the app.
+It carries no pairing code or access token.
+
+[criterion:INT-MCP-SETUP] App handoffs keep their selected environment. A failed clipboard write prevents the app from opening.
+
+Account approval uses the existing Supabase account and relay DPoP authorization service.
+The server sends an app sign-in to hosted consent only when the current connector owns its exact HTTPS issuer.
+The link must remain active. Peer links keep the local pairing page.
+Hosted consent requires an explicit access choice.
+
+Every approval keeps the destination environment's scope limits and session-bound CSRF proof.
+The local page remains available as the code fallback.
+A failed request keeps account recovery.
+When the environment address is known, it also keeps the code fallback.
+
+[criterion:INT-MCP-APPROVAL] Hosted routing requires the current managed origin. Approval requires a matching environment, fresh session proof, and all granted scopes.
+
+`mcpClientHandoff` maps a guide and MCP URL to a setup action or absence.
+The guide's `handOff` handler adds clipboard and external app effects.
+`ownsManagedOrigin` reads link state and the running connector's hostname.
+`authorizationPage` validates the OAuth request and selects its consent page inside the OAuth service.
+The HTTP handler decodes input and maps the resulting redirect or error.
+
+`callConnectMcpApproval` maps an environment and approval call to an Effect with a typed unavailable error.
+It authorizes that environment, signs the exact HTTP request, and decodes the response.
+
+It renews a rejected credential through the existing authorization service.
+Its result names the renewed destination.
+A refused browser-session decision reloads consent under the current credential without another decision request.
+The client clears its access choice and pairing text before the next user decision.
+`approvingSession` and `approve` enforce the environment's grant limits.
+
+These arrows add network, credential-store reads, and client state effects at existing service edges.
+Their observable equality compares the selected destination, copied text, CSRF binding, granted scopes, metadata, and grant lifetime.
+This change declares no custom composite, functor, or monad. Their laws remain not applicable.
+
+`Route`, `Load`, `Choose`, `SwitchSession`, and `Approve` represent the consent protocol.
+The model compares held scopes, selected environment, session epoch, and explicit choice before approval.
+`Load` replaces the session-bound details and clears the choice after renewal.
+Focused transport and browser controls exercise refusal, detail refresh, and a new explicit choice.
+The model does not establish HTTP failure detection or eventual user approval.
+`Begin`, `Copy`, and `Open` represent app setup. `SwitchEnvironment` cannot retarget a pending handoff.
+The implementation controls exercise real OAuth HTTP routes, signed relay request fixtures, and browser interactions.
+The model abstracts cryptographic proof validation and third-party app behavior.
 
 ## Alternatives considered
 

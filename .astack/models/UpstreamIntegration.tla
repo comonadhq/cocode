@@ -17,8 +17,11 @@ Context == INSTANCE IntegrationContext WITH state <- state
 Devices == INSTANCE IntegrationDeviceDiscovery WITH state <- state
 ToolSchema == INSTANCE IntegrationToolSchema WITH state <- state
 PrSize == INSTANCE IntegrationPrSize WITH state <- state
+McpApproval == INSTANCE IntegrationMcpApproval WITH state <- state
+McpHandoff == INSTANCE IntegrationMcpHandoff WITH state <- state
+Notebook == INSTANCE IntegrationNotebookReserve WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -35,6 +38,9 @@ Init == branch \in Branches
              [] branch = "devices" -> Devices!Init
              [] branch = "toolSchema" -> ToolSchema!Init
              [] branch = "prSize" -> PrSize!Init
+             [] branch = "mcpApproval" -> McpApproval!Init
+             [] branch = "mcpHandoff" -> McpHandoff!Init
+             [] branch = "notebook" -> Notebook!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -51,6 +57,9 @@ Next == UNCHANGED branch
              [] branch = "devices" -> Devices!Next
              [] branch = "toolSchema" -> ToolSchema!Next
              [] branch = "prSize" -> PrSize!Next
+             [] branch = "mcpApproval" -> McpApproval!Next
+             [] branch = "mcpHandoff" -> McpHandoff!Next
+             [] branch = "notebook" -> Notebook!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -68,6 +77,9 @@ TypeOK == branch \in Branches
                [] branch = "devices" -> Devices!TypeOK
                [] branch = "toolSchema" -> ToolSchema!TypeOK
                [] branch = "prSize" -> PrSize!TypeOK
+             [] branch = "mcpApproval" -> McpApproval!TypeOK
+             [] branch = "mcpHandoff" -> McpHandoff!TypeOK
+             [] branch = "notebook" -> Notebook!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -123,6 +135,7 @@ OwnerOnlyCancellation == IF branch = "questionnaire" THEN Questionnaire!OwnerOnl
 AnswerNeverErased == IF branch = "questionnaire" THEN Questionnaire!AnswerNeverErased ELSE TRUE
 CancellationNeverAnswered == IF branch = "questionnaire" THEN Questionnaire!CancellationNeverAnswered ELSE TRUE
 ExclusionsStayOut == IF branch = "selection" THEN Selection!ExclusionsStayOut ELSE TRUE
+ReleasePeersCompatible == IF branch = "selection" THEN Selection!ReleasePeersCompatible ELSE TRUE
 FreshTranscriptExcluded == IF branch = "context" THEN Context!FreshTranscriptExcluded ELSE TRUE
 EligibleSharedContextRetained == IF branch = "context" THEN Context!EligibleSharedContextRetained ELSE TRUE
 AvailableIosListed == IF branch = "devices" THEN Devices!AvailableIosListed ELSE TRUE
@@ -136,4 +149,13 @@ SizePrefixExact == IF branch = "prSize" THEN PrSize!SizePrefixExact ELSE TRUE
 SizeCountsComplete == IF branch = "prSize" THEN PrSize!SizeCountsComplete ELSE TRUE
 FailedSizeHasNoLabel == IF branch = "prSize" THEN PrSize!FailedSizeHasNoLabel ELSE TRUE
 SizeLabelExact == IF branch = "prSize" THEN PrSize!SizeLabelExact ELSE TRUE
+CopiedBeforeOpen == IF branch = "mcpHandoff" THEN McpHandoff!CopiedBeforeOpen ELSE TRUE
+HandoffEnvironmentStable == IF branch = "mcpHandoff" THEN McpHandoff!HandoffEnvironmentStable ELSE TRUE
+FailedCopyDoesNotOpen == IF branch = "mcpHandoff" THEN McpHandoff!FailedCopyDoesNotOpen ELSE TRUE
+HostedOnlyManaged == IF branch = "mcpApproval" THEN McpApproval!HostedOnlyManaged ELSE TRUE
+ApprovalScopeCeiling == IF branch = "mcpApproval" THEN McpApproval!ApprovalScopeCeiling ELSE TRUE
+ApprovalSessionBound == IF branch = "mcpApproval" THEN McpApproval!ApprovalSessionBound ELSE TRUE
+ApprovalNeedsChoice == IF branch = "mcpApproval" THEN McpApproval!ApprovalNeedsChoice ELSE TRUE
+NotebookPendingReserve == IF branch = "notebook" THEN Notebook!NotebookPendingReserve ELSE TRUE
+NotebookMeasuredNaturalHeight == IF branch = "notebook" THEN Notebook!NotebookMeasuredNaturalHeight ELSE TRUE
 =============================================================================

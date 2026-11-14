@@ -100,9 +100,12 @@ export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
 ): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   if (installation?.kind === "npm-global") {
-    const prefix = `'${installation.prefix.replaceAll("'", "'\\''")}'`;
-    return `npm install --global --prefix ${prefix} ${BRAND_NPM_PACKAGE}@${targetVersion}`;
+    return `npm install --global --prefix ${quote(installation.prefix)} ${BRAND_NPM_PACKAGE}@${targetVersion}`;
+  }
+  if (installation?.kind === "cocode-launcher") {
+    return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
   }
   const runner =
     installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";

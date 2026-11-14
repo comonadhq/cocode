@@ -1,0 +1,47 @@
+import type { ThreadActivitySnapshot } from "@cocode/client-runtime/state/thread-activity-announcement";
+import type { RunId, OrchestrationV2RunStatus } from "@cocode/contracts";
+
+export interface ThreadActivityInput {
+  readonly approvalRequestId: string | null;
+  readonly userInputRequestId: string | null;
+  readonly shellRequestId: string | null;
+  readonly shellPendingUserInput: boolean;
+  readonly working: boolean;
+  readonly run: { readonly runId: RunId; readonly status: OrchestrationV2RunStatus } | null;
+}
+
+export interface ThreadActivityMemory {
+  readonly snapshot: ThreadActivitySnapshot;
+  readonly cardRequestIds: ReadonlySet<string>;
+}
+
+export function nextThreadActivitySnapshot(
+  previous: ThreadActivityMemory | null,
+  input: ThreadActivityInput,
+): ThreadActivityMemory {
+  const { approvalRequestId, userInputRequestId, shellRequestId } = input;
+  const cardRequestId = approvalRequestId ?? userInputRequestId;
+  const seen = previous?.cardRequestIds ?? new Set<string>();
+  const requestId =
+    cardRequestId ??
+    (shellRequestId !== null && seen.has(shellRequestId)
+      ? (previous?.snapshot.requestId ?? null)
+      : shellRequestId);
+  return {
+    snapshot: {
+      status:
+        approvalRequestId !== null
+          ? "approval"
+          : userInputRequestId !== null || input.shellPendingUserInput
+            ? "input"
+            : input.working
+              ? "working"
+              : "idle",
+      requestId,
+      runId: input.run?.runId ?? null,
+      runStatus: input.run?.status ?? null,
+    },
+    cardRequestIds:
+      cardRequestId === null || seen.has(cardRequestId) ? seen : new Set([...seen, cardRequestId]),
+  };
+}

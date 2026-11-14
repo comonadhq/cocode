@@ -201,7 +201,7 @@ try {
     "Merged manifest is missing the x64 asset.",
   );
 
-  Effect.runSync(Console.log("Release smoke checks passed."));
+  Effect.runSync(Console.log("[control:int-release-peers] Release smoke checks passed."));
 } finally {
   NodeFS.rmSync(tempRoot, { recursive: true, force: true });
 }

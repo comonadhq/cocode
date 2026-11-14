@@ -37,6 +37,14 @@ describe("fileBreadcrumbs", () => {
     expect(isListableHostFolder("~/.claude")).toBe(true);
   });
 
+  it("keeps a literal backslash inside a workspace path segment", () => {
+    expect(fileBreadcrumbs("cocode", "dir\\one/report.txt")).toEqual([
+      { label: "cocode", path: "", kind: "project" },
+      { label: "dir\\one", path: "dir\\one", kind: "directory" },
+      { label: "report.txt", path: "dir\\one/report.txt", kind: "file" },
+    ]);
+  });
+
   it("keeps a project folder named ~ inside the project", () => {
     expect(fileBreadcrumbs("cocode", "~").map((crumb) => crumb.path)).toEqual(["", "~"]);
   });

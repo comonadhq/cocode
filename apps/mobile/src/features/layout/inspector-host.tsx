@@ -22,7 +22,13 @@ const PANE_HEADER_OPTIONS = { ...GLASS_HEADER_OPTIONS, headerShown: false };
 
 function PaneHeader(props: { readonly store: InspectorBarStore }) {
   const options = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot);
-  return <V5StackHeader options={{ ...PANE_HEADER_OPTIONS, ...options }} canGoBack={false} />;
+  return (
+    <V5StackHeader
+      options={{ ...PANE_HEADER_OPTIONS, ...options }}
+      canGoBack={false}
+      searchIdentifier="inspector-search"
+    />
+  );
 }
 
 function PaneScreenContent(props: {

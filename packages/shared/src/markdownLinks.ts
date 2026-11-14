@@ -15,16 +15,16 @@ import {
 const RELATIVE_PATH_PREFIX_PATTERN = /^(~\/|\.{1,2}\/)/;
 
 const RELATIVE_FILE_PATH_PATTERN =
-  /^(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*(?::\d+){0,2})?$/u;
+  /^(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*(?::\d+(?::\d+|-\d+)?)?)?$/u;
 
 const RELATIVE_FILE_NAME_PATTERN =
-  /^[\p{L}\p{M}\p{N}._$+()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+){0,2}$/u;
+  /^[\p{L}\p{M}\p{N}._$+()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+(?::\d+|-\d+)?)?$/u;
 
 const EXTERNAL_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/;
 
-const POSITION_SUFFIX_PATTERN = /:\d+(?::\d+)?$/;
+const POSITION_SUFFIX_PATTERN = /:\d+(?::\d+|-\d+)?$/;
 
-const POSITION_ONLY_PATTERN = /^\d+(?::\d+)?$/;
+const POSITION_ONLY_PATTERN = /^\d+(?::\d+|-\d+)?$/;
 
 const INLINE_CODE_DISQUALIFIER_PATTERN = /[\s`]/;
 
@@ -33,6 +33,7 @@ const PATH_SEPARATOR_PATTERN = /[\\/]/;
 const ELIDED_PATH_SEGMENT_PATTERN = /(?:^|[\\/])(?:\.{3,}|…)(?:[\\/]|$)/;
 
 const FILE_EXTENSION_PATTERN = /\.[A-Za-z0-9_-]+$/;
+const ANY_FILE_EXTENSION_PATTERN = /\.[^./\\]+$/;
 const VERSION_SUFFIX_PATTERN = /\d\.\d[^.]*$/;
 const NUMERIC_DOTTED_PATTERN = /^\d+(?:\.\d+)+$/;
 
@@ -196,7 +197,16 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
         .split(/[\\/]/)
         .at(-1) ?? "";
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
-    if (!hasPosition && !FILE_EXTENSION_PATTERN.test(basename)) return null;
+    if (!FILE_EXTENSION_PATTERN.test(basename)) {
+      if (!hasPosition) return null;
+      if (
+        withoutPosition.includes("/") &&
+        !ANY_FILE_EXTENSION_PATTERN.test(basename) &&
+        !EXTENSIONLESS_FILE_NAMES.has(basename)
+      ) {
+        return null;
+      }
+    }
   }
   return candidate;
 }
@@ -252,7 +262,8 @@ export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
   const labelPosition = splitFilePathPosition(label.trim());
   if (
     (labelPosition.line !== undefined && labelPosition.line !== destination.line) ||
-    (labelPosition.column !== undefined && labelPosition.column !== destination.column)
+    (labelPosition.column !== undefined && labelPosition.column !== destination.column) ||
+    (labelPosition.endLine !== undefined && labelPosition.endLine !== destination.endLine)
   ) {
     return false;
   }
@@ -310,8 +321,18 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   const hash = safeDecodeURIComponent(source.hash.trim());
   if (path.length === 0 || hasExternalScheme(path)) return null;
 
+  const position = parseFilePathLink(path, hash);
+  // `src\a.ts` is Windows-relative. A link that already parses keeps its spelling, since POSIX
+  // names may contain `\`; a rooted `\\host` or `\foo` would change root if rewritten.
+  if (position || /^[\\/]/.test(path) || isWindowsAbsolutePath(path)) return position;
+  return path.includes("\\") ? parseFilePathLink(path.replaceAll("\\", "/"), hash) : null;
+}
+
+function parseFilePathLink(path: string, hash: string): FilePathPosition | null {
   const position = splitFilePathPosition(path, hash);
-  return looksLikeFilePath(position.path, path) ? position : null;
+  return !ELIDED_PATH_SEGMENT_PATTERN.test(position.path) && looksLikeFilePath(position.path, path)
+    ? position
+    : null;
 }
 
 const FENCED_CODE_SEGMENT_PATTERN = /(```[\s\S]*?(?:```|$))/;
@@ -381,6 +402,18 @@ function markdownLinkDestinationScanner(markdown: string) {
   };
 }
 
+// The composer escapes brackets in labels (`[\[id\].tsx](...)`), and `\]` does not close one.
+function unescapedLabelEnd(markdown: string, start: number): number {
+  let end = markdown.indexOf("]", start);
+  while (end !== -1) {
+    let backslashes = 0;
+    while (end - backslashes > start && markdown[end - backslashes - 1] === "\\") backslashes += 1;
+    if (backslashes % 2 === 0) return end;
+    end = markdown.indexOf("]", end + 1);
+  }
+  return -1;
+}
+
 export function extractMarkdownLinkHrefs(markdown: string): string[] {
   const hrefs: string[] = [];
   const scanDestination = markdownLinkDestinationScanner(markdown);
@@ -388,7 +421,7 @@ export function extractMarkdownLinkHrefs(markdown: string): string[] {
   while (cursor < markdown.length) {
     const labelStart = markdown.indexOf("[", cursor);
     if (labelStart === -1) break;
-    const labelEnd = markdown.indexOf("]", labelStart + 1);
+    const labelEnd = unescapedLabelEnd(markdown, labelStart + 1);
     if (labelEnd === -1) break;
 
     // Skip a failed label once; nested openings share its closing bracket.
@@ -425,4 +458,44 @@ export function resolveMarkdownFileLinkTarget(
 
 export function isWindowsDrivePathHref(href: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(safeDecodeURIComponent(href));
+}
+
+export function absoluteFilePathMatches(text: string): Array<{ index: number; path: string }> {
+  const paths: Array<{ index: number; path: string }> = [];
+  for (const match of text.matchAll(/(^|[\s(["'])(\/[^\s<>"'`]+)/g)) {
+    const source = match[2]!;
+    let parentheses = 0;
+    let brackets = 0;
+    for (const character of source) {
+      if (character === "(") parentheses += 1;
+      if (character === ")") parentheses -= 1;
+      if (character === "[") brackets += 1;
+      if (character === "]") brackets -= 1;
+    }
+    let end = source.length;
+    while (end > 0) {
+      const character = source[end - 1]!;
+      if (character === ")" && parentheses < 0) parentheses += 1;
+      else if (character === "]" && brackets < 0) brackets += 1;
+      else if (!".,;!?:".includes(character)) break;
+      end -= 1;
+    }
+    const path = source.slice(0, end);
+    if (path.endsWith("/") && source.startsWith("...", end)) continue;
+    if (
+      !POSIX_FILE_ROOT_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
+      !POSITION_SUFFIX_PATTERN.test(path)
+    )
+      continue;
+    const basename = path.slice(path.lastIndexOf("/") + 1);
+    if (
+      !POSITION_SUFFIX_PATTERN.test(path) &&
+      !FILE_EXTENSION_PATTERN.test(basename) &&
+      !EXTENSIONLESS_FILE_NAMES.has(basename)
+    )
+      continue;
+    if (!parseMarkdownFileLink(path)) continue;
+    paths.push({ index: match.index + match[1]!.length, path });
+  }
+  return paths;
 }

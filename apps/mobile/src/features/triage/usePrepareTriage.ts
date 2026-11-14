@@ -1,0 +1,15 @@
+import type { EnvironmentId } from "@cocode/contracts";
+import Constants from "expo-constants";
+
+import { authClientMetadata } from "../../lib/authClientMetadata";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+
+export function usePrepareTriage() {
+  const prepare = useAtomCommand(serverEnvironment.prepareTriage, { reportFailure: false });
+  return (environmentId: EnvironmentId) =>
+    prepare({
+      environmentId,
+      input: { client: authClientMetadata(Constants.expoConfig?.version) },
+    });
+}

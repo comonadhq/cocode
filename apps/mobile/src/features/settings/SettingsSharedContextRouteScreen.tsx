@@ -8,11 +8,11 @@ import type { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
-import { RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useQuietThreadShells } from "../../state/entities";

@@ -50,6 +50,7 @@
     "@cocode/shared": "workspace:*",
     "@cursor/sdk": "1.2.0",
     "effect": "catalog:",
+    "jsonc-parser": "3.3.1",
     "yaml": "catalog:"
   },
   "devDependencies": {

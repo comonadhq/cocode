@@ -91,6 +91,20 @@ export function settingsNavigationState<State extends { readonly routes: readonl
   return { ...state, index: routes.length - 1, routes };
 }
 
+export function settingsLinkAction(
+  link: PartialState<NavigationState>,
+  current: NavigationState | undefined,
+) {
+  const top = link.routes.at(-1);
+  if (!current || !top || top.state || !isSettingsRoute(top.name)) return undefined;
+  const page = top.name === "Settings" ? undefined : (top.name as SettingsPageName);
+  return {
+    type: "RESET" as const,
+    payload: settingsNavigationState(current, page, top.params),
+    target: current.key,
+  };
+}
+
 /** Opens one Settings page in the Settings tab, from anywhere outside it. */
 export function openSettings<Name extends SettingsPageName>(
   navigation: RootStackNavigation,

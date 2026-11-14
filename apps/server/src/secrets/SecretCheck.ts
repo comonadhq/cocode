@@ -1,0 +1,35 @@
+import type { SecretReference, SecretSourceCheckResult } from "@cocode/contracts";
+import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+
+export class SecretCheck extends Context.Service<
+  SecretCheck,
+  {
+    readonly check: (reference: SecretReference) => Effect.Effect<SecretSourceCheckResult>;
+  }
+>()("cocode/secrets/SecretCheck") {}
+
+const make = Effect.gen(function* () {
+  const resolver = yield* SecretResolver.SecretResolver;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+
+  const check = Effect.fn("SecretCheck.check")(function* (reference: SecretReference) {
+    const [value] = yield* resolver.read([reference], { fresh: true });
+    if (value === undefined || value.trim() === "") {
+      return {
+        _tag: "Failed",
+        detail: `Could not read this secret from "${yield* resolver.label(reference.provider)}". Check the provider's settings and that its store is unlocked.`,
+      } as const;
+    }
+    yield* providerRegistry.applySecretAndRefresh(reference, value);
+    return { _tag: "Resolved" } as const;
+  });
+
+  return SecretCheck.of({ check });
+});
+
+export const layer = Layer.effect(SecretCheck, make);

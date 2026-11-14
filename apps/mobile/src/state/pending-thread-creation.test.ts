@@ -4,13 +4,17 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@cocode/contracts";
+import { isThreadWorking } from "@cocode/client-runtime/state/thread-inbox";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  pendingThreadCreationShell,
   resolvePendingThreadCreation,
   selectThreadCreationDetail,
+  withLaunchingThreads,
   type PendingThreadCreation,
 } from "./pending-thread-creation";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
@@ -184,5 +188,31 @@ describe("selectThreadCreationDetail", () => {
         outcomes: {},
       }),
     ).toEqual({ pendingCreation: null, detailRef: threadRef });
+  });
+});
+
+describe("withLaunchingThreads", () => {
+  it("reads as working from Send until the thread's first run arrives", () => {
+    const launch = (threads: Parameters<typeof withLaunchingThreads>[0]["threads"]) =>
+      withLaunchingThreads({ threads, launches: [creation], hiddenThreadKeys: new Set() });
+    const created = { ...pendingThreadCreationShell(creation)!, title: "Server title" };
+    for (const threads of [launch([]), launch([created])]) {
+      expect(threads).toHaveLength(1);
+      expect(isThreadWorking(threads[0]!)).toBe(true);
+    }
+    expect(launch([created])[0]!.title).toBe("Server title");
+
+    const started = {
+      ...created,
+      latestRun: {
+        runId: RunId.make("run-1"),
+        status: "completed" as const,
+        requestedAt: null,
+        startedAt: null,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    };
+    expect(launch([started])[0]).toBe(started);
   });
 });

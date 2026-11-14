@@ -1,5 +1,6 @@
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   DraftId,
@@ -84,6 +85,42 @@ describe("queued message file edits", () => {
     expect(store.getComposerDraft(threadTarget)?.prompt).toBe("Original message");
     expect(store.getComposerDraft(threadTarget)?.files).toEqual([file]);
     expect(store.getComposerDraft(editTarget)).toBeNull();
+  });
+
+  it("removes a kept edit draft that held a thread mention", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(editTarget, "Edited message");
+    store.setThreadContexts(editTarget, [
+      threadContextRecord(scopeThreadRef(environmentId, ThreadId.make("thread:other")), "Other"),
+    ]);
+    expect(
+      recoverQueuedMessageEdit({ editTarget, threadTarget, originalText: "Original message" }),
+    ).toBe("kept");
+    expect(store.getComposerDraft(editTarget)).toBeNull();
+  });
+
+  it("reports a removed queued attachment as an edit when the run leaves", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(editTarget, "Original message");
+    expect(
+      recoverQueuedMessageEdit({
+        editTarget,
+        threadTarget,
+        originalText: "Original message",
+        removedExistingAttachment: true,
+      }),
+    ).toBe("kept");
+    expect(store.getComposerDraft(threadTarget)?.prompt).toBe("Original message");
+    store.clearComposerContent(threadTarget);
+    expect(
+      recoverQueuedMessageEdit({
+        editTarget,
+        threadTarget,
+        originalText: "",
+        removedExistingAttachment: true,
+      }),
+    ).toBe("discarded");
+    expect(store.getComposerDraft(threadTarget)).toBeNull();
   });
 
   it("does not overwrite a separate draft when the queued run leaves", () => {

@@ -53,7 +53,10 @@ it.each([
   NodeAssert.deepEqual(idsIn("apps/server/src/x.ts", line), []);
 });
 
-it("skips the vendored Expo schema and the lockfile", () => {
+it("skips vendor context while rejecting the same tracking call in application code", () => {
   NodeAssert.deepEqual(idsIn("apps/server/schema/expo.graphql", "type PostHogEvent"), []);
   NodeAssert.deepEqual(idsIn("pnpm-lock.yaml", "/@distilled.cloud/axiom@1.0.0"), []);
+  const vendorContext = 'fetch("https://us.i.posthog.com/batch/")';
+  NodeAssert.deepEqual(idsIn("patches/@cursor__sdk@1.2.0.patch", vendorContext), []);
+  NodeAssert.deepEqual(idsIn("apps/server/src/x.ts", vendorContext), ["posthog"]);
 });

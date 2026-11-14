@@ -17,8 +17,6 @@ import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
 
-const APPROVAL_PAGE_PATH = "/connect-agent";
-
 const PAGE_HEADERS = {
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
@@ -96,11 +94,11 @@ export const layer = HttpApiBuilder.group(
             Object.fromEntries(url.searchParams),
           ).pipe(Effect.orDie);
           const authorization = yield* oauth
-            .validateAuthorization({ urls, request: authorizationRequest })
+            .authorizationPage({ urls, request: authorizationRequest })
             .pipe(Effect.result);
           const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
           if (Result.isSuccess(authorization)) {
-            return HttpServerResponse.redirect(`${APPROVAL_PAGE_PATH}${url.search}`, { headers });
+            return HttpServerResponse.redirect(authorization.success, { headers });
           }
           const error = authorization.failure;
           return error._tag === "McpOAuthPageError"
@@ -119,7 +117,7 @@ export const layer = HttpApiBuilder.group(
           const resolved = yield* forwardedAuthorization(oauth, payload);
           if ("redirectTo" in resolved) return resolved;
           const urls = yield* requestUrls;
-          const session = yield* oauth.approvingBrowserSession(request, resolved);
+          const session = yield* oauth.approvingSession(request, resolved);
           yield* noStore;
           return {
             clientName: resolved.client.name,

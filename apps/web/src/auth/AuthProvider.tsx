@@ -21,7 +21,7 @@ export interface AuthState {
   readonly isSignedIn: boolean;
   readonly userId: string | null;
   readonly email: string | null;
-  readonly signOut: () => Promise<void>;
+  readonly signOut: (options?: Parameters<SupabaseClient["auth"]["signOut"]>[0]) => Promise<void>;
 }
 
 const signedOut: AuthState = {
@@ -278,8 +278,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         isSignedIn: session !== null,
         userId: session?.user.id ?? null,
         email: session?.user.email ?? null,
-        signOut: async () => {
-          await client.auth.signOut();
+        signOut: async (options) => {
+          await client.auth.signOut(options);
         },
       }
     : signedOut;

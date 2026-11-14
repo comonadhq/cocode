@@ -82,8 +82,8 @@ it.each(entries)(
       // The RouterProvider above already mounts the real route tree.
       { router: false },
     );
-    const sections = page.getByRole("tree", { name: "Settings sections" });
-    const general = sections.getByRole("treeitem", { name: "General" });
+    const sections = page.getByRole("navigation", { name: "Settings sections" });
+    const general = sections.getByRole("button", { name: "General", exact: true });
     await expect.element(general).toBeVisible();
     const pressResolved = new Promise<void>((resolve) => {
       const unsubscribe = router.subscribe("onResolved", () => {
@@ -92,7 +92,7 @@ it.each(entries)(
       });
     });
 
-    await userEvent.click(sections.getByRole("treeitem", { name: "Shared context" }));
+    await userEvent.click(sections.getByRole("button", { name: "Shared context", exact: true }));
     await pressResolved;
 
     await expect

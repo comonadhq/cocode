@@ -86,18 +86,6 @@ export interface FileInspectorPaneLayout {
   readonly width: number | null;
 }
 
-export function deriveThreadFeedInitialContentInset(input: {
-  readonly platform: string;
-  readonly usesNativeAutomaticInsets: boolean;
-  readonly bottomContentInset: number;
-}): { readonly bottom: number } | undefined {
-  if (input.platform !== "android" || input.usesNativeAutomaticInsets) {
-    return undefined;
-  }
-
-  return { bottom: Math.max(0, input.bottomContentInset) };
-}
-
 export function deriveLayout(input: {
   readonly width: number;
   readonly height: number;
@@ -209,6 +197,8 @@ export function isPrimarySidebarPinned(input: {
 export function deriveWorkspacePaneLayout(input: {
   readonly layout: Layout;
   readonly viewportWidth: number;
+  /** Width UIKit keeps out of its columns, such as the Duo's system bar. */
+  readonly horizontalSafeArea?: number;
   readonly nativeWorkspace?: boolean;
   readonly primarySidebarFloats?: boolean;
   readonly primarySidebarPreferredVisible: boolean;
@@ -240,7 +230,11 @@ export function deriveWorkspacePaneLayout(input: {
     auxiliaryPaneVisible &&
     inspectorWidth !== null &&
     input.layout.listPaneWidth !== null &&
-    viewportWidth - input.layout.listPaneWidth - (input.layout.listPaneGap ?? 0) - inspectorWidth <
+    viewportWidth -
+      (input.nativeWorkspace ? (input.horizontalSafeArea ?? 0) : 0) -
+      input.layout.listPaneWidth -
+      (input.layout.listPaneGap ?? 0) -
+      inspectorWidth <
       (input.nativeWorkspace ? NATIVE_INSPECTOR_MIN_MAIN_WIDTH : FILE_INSPECTOR_MIN_MAIN_WIDTH);
   const primarySidebarVisible =
     preferredPrimarySidebarVisible && !primarySidebarSuppressedByAuxiliary;

@@ -5,9 +5,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
+import { formatHostForUrl, isWildcardHost } from "@cocode/shared/hostClassification";
 import packageJson from "../package.json" with { type: "json" };
 import type * as ServerConfig from "./config.ts";
-import { formatHostForUrl, isWildcardHost } from "./startupAccess.ts";
 
 export const PersistedServerRuntimeState = Schema.Struct({
   version: Schema.Literal(1),
@@ -179,4 +179,12 @@ export const readPersistedServerRuntimeState = Effect.fn(
         Effect.as(Option.none<PersistedServerRuntimeState>()),
       ),
   }),
+);
+
+export const readLiveServerRuntimeState = Effect.fn(
+  "serverRuntimeState.readLiveServerRuntimeState",
+)((path: string) =>
+  readPersistedServerRuntimeState(path).pipe(
+    Effect.map(Option.filter((state) => isProcessAlive(state.pid))),
+  ),
 );

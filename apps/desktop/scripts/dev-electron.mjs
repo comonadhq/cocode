@@ -52,6 +52,8 @@ const childTreeGracePeriodMs = 1_200;
 const remoteDebuggingPort = process.env.COCODE_DESKTOP_REMOTE_DEBUGGING_PORT?.trim();
 // oxlint-disable-next-line cocode/no-global-process-runtime -- Standalone dev script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
+const parentPid = process.ppid;
+const parentWatchIntervalMs = 1_000;
 
 NodeChildProcess.execFileSync(
   process.execPath,
@@ -271,3 +273,10 @@ process.once("SIGTERM", () => {
 process.once("SIGHUP", () => {
   void shutdown(129);
 });
+if (hostPlatform !== "win32") {
+  setInterval(() => {
+    if (process.ppid !== parentPid) {
+      void shutdown(129);
+    }
+  }, parentWatchIntervalMs).unref();
+}

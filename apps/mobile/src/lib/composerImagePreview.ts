@@ -32,6 +32,16 @@ async function materializeDataUrlPreview(id: string, dataUrl: string): Promise<s
   return file.uri;
 }
 
+const inFlightPreviews = new Map<string, Promise<string | null>>();
+
+function materializePreviewOnce(id: string, dataUrl: string): Promise<string | null> {
+  const pending = inFlightPreviews.get(id);
+  if (pending) return pending;
+  const next = materializeDataUrlPreview(id, dataUrl).finally(() => inFlightPreviews.delete(id));
+  inFlightPreviews.set(id, next);
+  return next;
+}
+
 class ImagePreviewCacheError extends Schema.TaggedError<ImagePreviewCacheError>()(
   "ImagePreviewCacheError",
   { cause: Schema.Defect() },
@@ -59,7 +69,7 @@ export class MaterializedPreviewKey implements Equal.Equal {
 export const materializedPreviewAtom = Atom.family(({ attachment }: MaterializedPreviewKey) =>
   Atom.make(
     Effect.tryPromise({
-      try: () => materializeDataUrlPreview(attachment.id, attachment.previewUri),
+      try: () => materializePreviewOnce(attachment.id, attachment.previewUri),
       catch: (cause) => new ImagePreviewCacheError({ cause }),
     }).pipe(
       Effect.catch((error) =>

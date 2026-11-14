@@ -74,6 +74,7 @@ export default function DocumentPages(props: {
   readonly html: string;
   readonly name: string;
   readonly output?: boolean;
+  readonly initialOutputHeight?: number;
   readonly details?: string;
 }) {
   const { theme, resolvedTheme, themeHalves } = useTheme();
@@ -86,7 +87,7 @@ export default function DocumentPages(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Theme values invalidate the palette read from the host DOM.
   }, [theme, resolvedTheme, themeHalves]);
   const [zoom, setZoom] = useState(1);
-  const [outputHeight, setOutputHeight] = useState(0);
+  const [outputHeight, setOutputHeight] = useState(() => props.initialOutputHeight ?? 0);
   const stopObserving = useRef<(() => void) | null>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Disconnect the iframe body's resize observer when the document unmounts.
   useEffect(() => () => stopObserving.current?.(), []);

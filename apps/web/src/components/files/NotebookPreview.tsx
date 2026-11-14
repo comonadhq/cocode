@@ -129,42 +129,44 @@ export default function NotebookPreview(props: {
                   text={cell.source}
                 />
               ) : null}
-              {cell.outputs.map((output, outputIndex) => (
-                <div
-                  key={outputIndex}
-                  data-notebook-output={
-                    output.kind === "html" ? `${index}-${outputIndex}` : undefined
-                  }
-                  className="border-t border-border/60"
-                  style={{
-                    minHeight:
-                      output.kind !== "html" || outputView.mounted.has(`${index}-${outputIndex}`)
-                        ? undefined
-                        : (outputView.heights.get(`${index}-${outputIndex}`) ?? 80),
-                  }}
-                >
-                  {output.kind === "html" ? (
-                    !outputView.mounted.has(`${index}-${outputIndex}`) ? null : (
-                      <DocumentPages
-                        html={output.text}
-                        name={`Cell ${index + 1} HTML output`}
-                        output
+              {cell.outputs.map((output, outputIndex) => {
+                const outputKey = `${index}-${outputIndex}`;
+                const initialOutputHeight = outputView.heights.get(outputKey) ?? 80;
+                const isMounted = outputView.mounted.has(outputKey);
+                return (
+                  <div
+                    key={outputIndex}
+                    data-notebook-output={output.kind === "html" ? outputKey : undefined}
+                    className="border-t border-border/60"
+                    style={{
+                      minHeight:
+                        output.kind !== "html" || isMounted ? undefined : initialOutputHeight,
+                    }}
+                  >
+                    {output.kind === "html" ? (
+                      !isMounted ? null : (
+                        <DocumentPages
+                          html={output.text}
+                          name={`Cell ${index + 1} HTML output`}
+                          initialOutputHeight={initialOutputHeight}
+                          output
+                        />
+                      )
+                    ) : output.kind === "image" ? (
+                      <img
+                        src={output.text}
+                        alt={`Cell ${index + 1} output`}
+                        loading="lazy"
+                        className="max-h-96 max-w-full p-4 object-contain"
                       />
-                    )
-                  ) : output.kind === "image" ? (
-                    <img
-                      src={output.text}
-                      alt={`Cell ${index + 1} output`}
-                      loading="lazy"
-                      className="max-h-96 max-w-full p-4 object-contain"
-                    />
-                  ) : (
-                    <pre className="overflow-x-auto p-4 text-xs whitespace-pre-wrap break-words">
-                      {output.text}
-                    </pre>
-                  )}
-                </div>
-              ))}
+                    ) : (
+                      <pre className="overflow-x-auto p-4 text-xs whitespace-pre-wrap break-words">
+                        {output.text}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
             </section>
           ))}
           {props.notebook.cells.length === 0 ? (

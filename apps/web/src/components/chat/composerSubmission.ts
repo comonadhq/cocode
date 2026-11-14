@@ -30,6 +30,18 @@ export function getComposerSubmissionValidationMessage(
     : null;
 }
 
+export function isComposerSubmissionBlocked(input: {
+  submissionTarget: ComposerSubmissionInput["submissionTarget"];
+  noProviderAvailable: boolean;
+  sendDisabledReason: string | null;
+  attachmentBlockReason: string | null;
+  environmentUnavailable: boolean;
+}): boolean {
+  return input.submissionTarget === "pending-user-input"
+    ? input.attachmentBlockReason !== null || input.environmentUnavailable
+    : input.noProviderAvailable || input.sendDisabledReason !== null;
+}
+
 export function submitComposerDraft(
   options: ComposerSubmissionInput & {
     event: ComposerSubmitEvent | undefined;

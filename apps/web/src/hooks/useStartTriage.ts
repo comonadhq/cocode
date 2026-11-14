@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { type EnvironmentId, TRIAGE_PROMPT_FILE_NAME } from "@cocode/contracts";
+import { type EnvironmentId } from "@cocode/contracts";
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { useRouter } from "@tanstack/react-router";
 
@@ -26,9 +26,6 @@ const copyTriageCliCommand = () =>
       title: `Could not copy. Type ${TRIAGE_CLI_COMMAND} instead.`,
     }),
   );
-
-/** A draft is a triage draft while its message still links the playbook file. */
-export const isTriagePrompt = (prompt: string) => prompt.includes(`[${TRIAGE_PROMPT_FILE_NAME}](`);
 
 /**
  * In-app `cocode triage`: the server writes the session files and starts cloning

@@ -41,7 +41,7 @@ reach. **Copy MCP URL** in a saved environment's menu in
 
 ## Approve a sign-in
 
-The first time an agent connects, it opens a sign-in page on the environment.
+The first time an agent connects, it opens a sign-in page.
 The page names the agent, shows its client ID and how long the sign-in lasts,
 and says where its access goes:
 
@@ -50,7 +50,12 @@ and says where its access goes:
 - For a hosted agent, approval goes to that service, such as `chatgpt.com`.
   Anyone who runs that service gets the access.
 
-Only approve a sign-in you just started. To approve, enter a pairing code from
+Only approve a sign-in you just started.
+For a CoCode Connect tunnel, sign in with the account linked to the environment.
+Choose the agent's access, then approve it.
+To use a code, select **Use a sign-in code instead**.
+
+For other routes, enter a pairing code from
 **Create pairing code** in **Settings → Outside agents**, or from
 `cocode auth pairing create` on the host. A code from the page carries the
 access you pick there, so pick the same access on the sign-in page. A browser
@@ -59,8 +64,8 @@ approve without a code.
 
 Then choose what the agent may do:
 
-- **Read only** is the default. The agent can read projects and threads and see
-  the available providers and models. It cannot change anything.
+- An agent with **Read only** access can read projects and threads.
+  It can see the available providers and models. It cannot change anything.
 - **Supervised** through **Full access** also let it start, message and stop
   threads in every project. A thread it starts or steers cannot run with more
   permissions than the mode you chose.
@@ -90,20 +95,25 @@ codex mcp login cocode
 ## ChatGPT
 
 These steps follow OpenAI's documentation. They are not tested with CoCode yet.
-Add the environment as a custom MCP app in ChatGPT's apps settings:
+Use **Copy URL and open ChatGPT** in **Settings → Outside agents**.
+Then add the environment as a plugin:
 
-1. Create a new app or plugin with a custom MCP server.
+1. Select **+**, then **Add custom MCP server**.
 2. Set the server URL to `https://<environment-address>/mcp`, using the CoCode
    Connect address.
 3. Choose **OAuth** for authentication. ChatGPT discovers the rest. You do not
    need a client ID or secret.
-4. Create the app, then approve the sign-in page that opens.
+4. Create it as a plugin.
+5. Install it.
+6. Approve the sign-in.
 
 ## Claude on the web, desktop and mobile
 
 These steps follow Anthropic's documentation. They are not tested with CoCode
 yet. Claude connects from Anthropic's cloud, not from your device, so it needs
-the CoCode Connect address:
+the CoCode Connect address.
+Use **Open in Claude** in **Settings → Outside agents** to fill in the connector.
+You can also add it yourself:
 
 1. In Claude, add a custom connector.
 2. Set the URL to `https://<environment-address>/mcp`, using the CoCode Connect
@@ -114,8 +124,12 @@ the CoCode Connect address:
 
 Any agent that supports remote MCP servers over HTTP with OAuth can connect. Give
 it the MCP URL and choose OAuth, and the agent finds the sign-in settings itself.
-**Settings → Outside agents** also shows the setup for Cursor and VS Code. The
-server speaks MCP version `2025-06-18`. An agent without OAuth support can
+
+**Settings → Outside agents** includes setup for Cursor, VS Code, OpenClaw, and Hermes Agent.
+It also offers setup links or messages for Poke, Grok Bot, Muse, and Instinct.
+Hosted apps need an internet address.
+Run setup commands on the computer that runs the agent.
+An agent without OAuth support can
 connect with an access token if it can send a custom header.
 
 ## Use an access token
