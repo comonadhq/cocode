@@ -14,7 +14,7 @@ import { AppText } from "../../../components/ui/AppText";
 import { SearchField } from "../../../components/ui/SearchField";
 import { useQuietThreadShells } from "../../../state/entities";
 import { serverEnvironment } from "../../../state/server";
-import { DetailRow, ToggleSwitch, type RunIntent } from "./SharedContextRows";
+import { DetailRow, ToggleSwitch, rowControls, type Controls } from "./SharedContextRows";
 
 export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
   Atom.make((get) =>
@@ -33,14 +33,14 @@ export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArra
   ),
 );
 
-export function SharedContextDestinationChooser(props: {
-  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
-  readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
-  readonly exposures: ReadonlyArray<ExposureGrant>;
-  readonly links: ReadonlyArray<ProjectLink>;
-  readonly pending: boolean;
-  readonly onIntent: RunIntent;
-}) {
+export function SharedContextDestinationChooser(
+  props: Controls & {
+    readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+    readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
+    readonly exposures: ReadonlyArray<ExposureGrant>;
+    readonly links: ReadonlyArray<ProjectLink>;
+  },
+) {
   const inputRef = useRef<TextInputInstance | null>(null);
   const [query, setQuery] = useState("");
   const threads = useQuietThreadShells();
@@ -94,8 +94,7 @@ export function SharedContextDestinationChooser(props: {
               accessory={
                 <ToggleSwitch
                   toggle={option.sharing}
-                  disabled={props.pending}
-                  onIntent={props.onIntent}
+                  {...rowControls(props, `destinations:${option.key}`)}
                 />
               }
             />

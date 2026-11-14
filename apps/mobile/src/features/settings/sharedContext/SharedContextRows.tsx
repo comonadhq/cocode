@@ -10,6 +10,18 @@ import { cn } from "../../../lib/cn";
 
 export type RunIntent = (intent: SharedContextFlow.Intent) => void;
 
+export interface Controls {
+  readonly busyRow: string | null;
+  readonly onIntent: (intent: SharedContextFlow.Intent, row: string) => void;
+}
+
+export function rowControls(controls: Controls, row: string) {
+  return {
+    disabled: controls.busyRow === row,
+    onIntent: (intent: SharedContextFlow.Intent) => controls.onIntent(intent, row),
+  };
+}
+
 const TONE_TEXT = {
   success: "text-foreground-muted",
   info: "text-foreground-muted",

@@ -29,7 +29,7 @@ import {
   SharedContextFlowSheet,
   SharedContextFlowToast,
 } from "./sharedContext/SharedContextFlowSheet";
-import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
+import { DetailRow, StatusFootnote, type Controls } from "./sharedContext/SharedContextRows";
 import {
   AttentionSection,
   DayDreamSection,
@@ -67,8 +67,23 @@ const checkedTime = (at: DateTime.Utc) => {
     : shortDateTime(at);
 };
 
+interface UserRefresh {
+  readonly showing: boolean;
+  readonly start: () => void;
+}
+
 export function SettingsSharedContextRouteScreen() {
   const view = useAtomValue(sharedContextAccount.viewAtom);
+  const [requested, setRequested] = useState(false);
+  const refreshing = view.kind === "ready" && view.refreshing;
+  if (requested && !refreshing) setRequested(false);
+  const refresh: UserRefresh = {
+    showing: requested && refreshing,
+    start: () => {
+      setRequested(true);
+      sharedContextAccount.refresh(appAtomRegistry);
+    },
+  };
   return (
     <SettingsScreen
       title={SharedContextPage.LABELS.page}
@@ -77,12 +92,12 @@ export function SettingsSharedContextRouteScreen() {
           ? {
               accessibilityLabel: SharedContextPage.LABELS.refresh,
               disabled: view.refreshing,
-              onPress: () => sharedContextAccount.refresh(appAtomRegistry),
+              onPress: refresh.start,
             }
           : undefined
       }
     >
-      <AccountState view={view} />
+      <AccountState view={view} refresh={refresh} />
     </SettingsScreen>
   );
 }
@@ -108,7 +123,13 @@ function PageScroll(props: {
   );
 }
 
-function AccountState({ view }: { readonly view: AccountView }) {
+function AccountState({
+  view,
+  refresh,
+}: {
+  readonly view: AccountView;
+  readonly refresh: UserRefresh;
+}) {
   const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
   switch (state.kind) {
     case "signed-out":
@@ -145,7 +166,9 @@ function AccountState({ view }: { readonly view: AccountView }) {
       ) : null;
     case "ready":
     case "refreshing":
-      return view.kind === "ready" ? <ReadyPage key={view.sessionKey} view={view} /> : null;
+      return view.kind === "ready" ? (
+        <ReadyPage key={view.sessionKey} view={view} userRefresh={refresh} />
+      ) : null;
     default: {
       const unhandled: never = state;
       return unhandled;
@@ -209,7 +232,13 @@ function EnableState({
   );
 }
 
-function ReadyPage({ view }: { readonly view: ReadyView }) {
+function ReadyPage({
+  view,
+  userRefresh,
+}: {
+  readonly view: ReadyView;
+  readonly userRefresh: UserRefresh;
+}) {
   const { flow, state } = useSharedContextFlow(view.session);
   const linked = useManagedRelayEnvironments();
   const environments = useSharedContextEnvironments(linked.data ?? []);
@@ -229,9 +258,10 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     ),
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
-  const [active, setActive] = useState<SharedContextFlow.Intent | null>(null);
-  const [pulled, setPulled] = useState(false);
-  if (pulled && !view.refreshing) setPulled(false);
+  const [active, setActive] = useState<{
+    readonly intent: SharedContextFlow.Intent;
+    readonly row: string;
+  } | null>(null);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
@@ -256,20 +286,24 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
           : { target, title: thread.title, localProjectId: thread.projectId };
       },
       checks: state.checks.statuses,
+      checkTimes: { overviewLoadedAt: view.checkedAt, checkedAt: state.checks.checkedAt },
       failed: state.checks.failed,
       formatTime: shortDateTime,
     },
     loaded,
     view,
   );
-  const pending = view.pending || view.refreshing || state.pending;
   const refreshing = SharedContextPage.describeView(
     { ...view, refreshing: true },
     hasCloudPublicConfig(),
   );
-  const run = (intent: SharedContextFlow.Intent) => {
-    setActive(intent);
-    void flow.run(intent, view.data);
+  const controls: Controls = {
+    busyRow: state.pending ? (active?.row ?? null) : null,
+    onIntent: (intent, row) => {
+      if (state.pending) return;
+      setActive({ intent, row });
+      void flow.run(intent, view.data);
+    },
   };
   const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
   const failure = SharedContextPage.refreshFailure(view, checkedTime);
@@ -284,21 +318,14 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
   const clearHeld = (environmentId: EnvironmentId) => {
     const access = environments.access.find((item) => item.environmentId === environmentId);
     const status = state.checks.statuses.get(environmentId);
-    const intent =
-      access === undefined || status === undefined
-        ? null
-        : SharedContextFlow.clearHeldData(access, status);
-    return intent === null ? null : () => run(intent);
+    return access === undefined || status === undefined
+      ? null
+      : SharedContextFlow.clearHeldData(access, status);
   };
   const sections = {
-    summary: <SummarySection summary={page.summary} pending={pending} onIntent={run} />,
+    summary: <SummarySection summary={page.summary} {...controls} />,
     attention: (
-      <AttentionSection
-        attention={page.attention}
-        pending={pending}
-        onIntent={run}
-        onFilter={changeFilter}
-      />
+      <AttentionSection attention={page.attention} onFilter={changeFilter} {...controls} />
     ),
     records: (
       <RecordsSection
@@ -306,53 +333,49 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         selected={requested ?? loaded}
         loading={refreshing.title}
         failure={failure}
-        pending={pending}
-        onIntent={run}
+        pageLoading={view.refreshing}
         onFilter={changeFilter}
         onRetry={refresh}
         onPage={(after) => sharedContextAccount.recordsPage(appAtomRegistry, view.session, after)}
+        {...controls}
       />
     ),
-    projects: <ProjectsSection projects={page.projects} pending={pending} onIntent={run} />,
+    projects: <ProjectsSection projects={page.projects} {...controls} />,
     destinations: (
       <DestinationsSection
         destinations={page.destinations}
-        pending={pending}
-        onIntent={run}
         chooser={
           <SharedContextDestinationChooser
             environments={environments.access}
             accountEnvironments={view.data.overview.environments}
             exposures={exposures}
             links={view.data.overview.links}
-            pending={pending}
-            onIntent={run}
+            {...controls}
           />
         }
+        {...controls}
       />
     ),
     imports: (
       <ImportsSection
         imports={page.imports}
-        pending={pending}
-        onIntent={run}
+        pageLoading={view.refreshing}
         onPage={(after) => sharedContextAccount.importsPage(appAtomRegistry, view.session, after)}
+        {...controls}
       />
     ),
     dayDream: (
       <DayDreamSection
         dayDream={page.dayDream}
-        pending={pending}
         running={SharedContextFlow.isChecking(state.checks, page.dayDream.checkModels.targets)}
         skipped={page.dayDream.checkModels.skipped.map((skip) => skip.reason)}
-        onIntent={run}
         onCheckModels={() => void flow.checkEnvironments(page.dayDream.checkModels.targets)}
+        {...controls}
       />
     ),
     environments: (
       <EnvironmentsSection
         environments={page.environments}
-        pending={pending}
         checking={state.checks.checking}
         checked={
           new Map(
@@ -362,24 +385,18 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
             ]),
           )
         }
-        onIntent={run}
         onCheck={(target) => void flow.checkEnvironments([target])}
         clearHeld={clearHeld}
+        {...controls}
       />
     ),
-    history: <HistorySection history={page.history} pending={pending} onIntent={run} />,
+    history: <HistorySection history={page.history} {...controls} />,
   } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
   return (
     <>
       <PageScroll
         refreshControl={
-          <RefreshControl
-            refreshing={pulled && view.refreshing}
-            onRefresh={() => {
-              setPulled(true);
-              refresh();
-            }}
-          />
+          <RefreshControl refreshing={userRefresh.showing} onRefresh={userRefresh.start} />
         }
       >
         <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
@@ -397,7 +414,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <SharedContextFlowToast
         state={state}
         flow={flow}
-        busy={active === null ? null : SharedContextPage.busyLabel(active)}
+        busy={active === null ? null : SharedContextPage.busyLabel(active.intent)}
       />
       <SharedContextFlowSheet
         state={state}
