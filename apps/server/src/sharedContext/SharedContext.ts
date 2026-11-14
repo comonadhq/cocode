@@ -1075,5 +1075,5 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SharedContext, make).pipe(
   Layer.provideMerge(SharedContextWorkers.layerReconciliation),
-  Layer.provideMerge(SharedContextWorkers.layerDueClaims),
+  Layer.provideMerge(SharedContextWorkers.layerClaimGates),
 );
