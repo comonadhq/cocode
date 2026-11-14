@@ -196,6 +196,11 @@
       "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
       "obligation": "SC-RECORDS-BOUNDED",
       "modelRefs": ["Pull", "ConsumerSync"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "SC-DAYDREAM-GATE",
+      "modelRefs": ["Probe"]
     }
   ],
   "domain": {
@@ -246,7 +251,8 @@
         "SC-CLAIM",
         "SCP-ENV",
         "SC-SYNC-IDLE",
-        "SC-RECORDS-BOUNDED"
+        "SC-RECORDS-BOUNDED",
+        "SC-DAYDREAM-GATE"
       ]
     }
   },

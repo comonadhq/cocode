@@ -8,6 +8,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -887,11 +888,12 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({ purpose: "day-dream" });
+const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({
+  purpose: "day-dream",
+  claimGate: true,
+});
 
-const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
-  name: string,
-) {
+const setupDueRun = Effect.fn("SharedContextLedgerTest.setupDueRun")(function* (name: string) {
   const fixture = yield* setupCapture(name);
   yield* fixture.ledger.stageChunk(fixture.env, fixture.chunk);
   yield* fixture.ledger.publish(
@@ -919,6 +921,13 @@ const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(fun
       command: { _tag: "request-run-now", purpose: "day-dream" },
     }),
   );
+  return fixture;
+});
+
+const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
+  name: string,
+) {
+  const fixture = yield* setupDueRun(name);
   const claim = yield* fixture.ledger.claim(fixture.env, claimRequest);
   if (claim._tag !== "claimed") throw new Error("Expected one qualified claimed input");
   return { ...fixture, claim };
@@ -1567,6 +1576,102 @@ it.effect(
         },
       ]);
     }).pipe(Effect.provide(testLayer)),
+);
+
+const unmarkedClaimBodies = [
+  {
+    release: "v0.1.13",
+    body: {
+      purpose: "day-dream",
+      offer: {
+        driver: "codex",
+        model: "gpt-5.4-mini",
+        enforced: ["exact-model", "no-tools", "no-mcp", "no-shell", "no-hooks"],
+        bounds: {
+          maxInputBytes: 65536,
+          maxOutputBytes: 16384,
+          timeoutMs: 120000,
+          maxParallel: 1,
+          maxInputsPerRun: 20,
+        },
+        qualification: { catalogEntry: "codex:gpt-5.4-mini", evidenceDigest: "0".repeat(64) },
+      },
+    },
+  },
+  { release: "v0.1.14", body: { purpose: "day-dream" } },
+] as const;
+const decodeClaimBody = Schema.decodeEffect(Schema.fromJsonString(Sc.ClaimRequest));
+const decodeClockRows = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ ms: Schema.Number })]),
+);
+
+const relayClockMs = Effect.gen(function* () {
+  const db = yield* RelayDb.RelayDb;
+  const [row] = yield* decodeClockRows(
+    yield* db.$client.unsafe(
+      "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms",
+    ),
+  );
+  return row.ms;
+});
+
+it.effect(
+  "[control:sc-claim-unmarked-nothing-due] a claim without the claim gate marker gets nothing due one day after relay time, reads no account row and logs the missing gate for the canary",
+  () => {
+    const logs: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      logs.push(message);
+    });
+    return Effect.gen(function* () {
+      const f = yield* setupDueRun("claim-unmarked");
+      const dataRows = yield* PgliteRelayDb.WireDataRows;
+      const dayMs = 24 * 60 * 60 * 1000;
+      const head = yield* f.ledger.binding(f.env);
+      const answers = [];
+      for (const { release, body } of unmarkedClaimBodies) {
+        const request = yield* decodeClaimBody(JSON.stringify(body));
+        const relayBeforeMs = yield* relayClockMs;
+        const rowsBefore = yield* Ref.get(dataRows);
+        const logsBefore = logs.length;
+        const result = yield* f.ledger.claim(f.env, request);
+        const rowsRead = (yield* Ref.get(dataRows)) - rowsBefore;
+        const relayAfterMs = yield* relayClockMs;
+        const dueMs =
+          result._tag === "nothing-due" && result.nextDueAt !== undefined
+            ? Date.parse(result.nextDueAt) - dayMs
+            : Number.NaN;
+        answers.push({
+          release,
+          result: result._tag,
+          rowsRead,
+          dueOneDayAfterRelayTime: dueMs >= relayBeforeMs && dueMs <= relayAfterMs,
+          logs: logs.slice(logsBefore),
+        });
+      }
+      const headAfterUnmarked = (yield* f.ledger.binding(f.env)).head;
+      const logsBeforeMarked = logs.length;
+      const marked = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        answers,
+        headAfterUnmarked,
+        marked: marked._tag === "claimed" ? marked.inputs : marked._tag,
+        markedLogs: logs.slice(logsBeforeMarked),
+      }).toEqual({
+        answers: unmarkedClaimBodies.map(({ release }) => ({
+          release,
+          result: "nothing-due",
+          rowsRead: 1,
+          dueOneDayAfterRelayTime: true,
+          logs: [["relay shared context claim without claim gate"]],
+        })),
+        headAfterUnmarked: head.head,
+        marked: [{ sourceUnitId: f.manifest.sourceUnitId }],
+        markedLogs: [],
+      });
+    }).pipe(
+      Effect.provide(Layer.merge(testLayer, Logger.layer([logger], { mergeWithExisting: false }))),
+    );
+  },
 );
 
 it.effect.each([

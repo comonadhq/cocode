@@ -5620,6 +5620,14 @@ const make = Effect.gen(function* () {
         );
     }),
     claim: Effect.fn("relay.shared_context.claim")(function* (env, request) {
+      if (request.claimGate === undefined) {
+        yield* Effect.logInfo("relay shared context claim without claim gate");
+        const relayNow = DateTime.makeUnsafe(yield* readClock("read-ungated-claim-clock"));
+        return {
+          _tag: "nothing-due",
+          nextDueAt: DateTime.formatIso(DateTime.add(relayNow, { days: 1 })),
+        } satisfies Sc.ClaimResult;
+      }
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* (): Effect.fn.Return<Sc.ClaimResult, LedgerError> {
           const live = yield* liveEnvironment(env);

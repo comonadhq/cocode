@@ -667,6 +667,10 @@
       ]
     },
     {
+      "criterion": "SC-DAYDREAM-GATE",
+      "controls": ["sc-claim-unmarked-nothing-due"]
+    },
+    {
       "criterion": "INT-COMMIT-LIFECYCLE",
       "controls": [
         "int-command-receipt-owner",

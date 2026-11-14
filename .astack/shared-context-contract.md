@@ -210,6 +210,10 @@ The wire keys of ADR 0014 only expand, and each one is optional.
 `ClaimRequest.claimGate` marks a server with the claim gate. `EnvironmentBindingView.sync` holds the stored cursor revision and its received time.
 `AccountOverview.omitted` counts the rows of each capped overview list.
 
+[criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
+It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
+It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
+
 ## Shared context page
 
 [ADR 0007](../docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md) records why the page keeps no state in the URL.

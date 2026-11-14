@@ -354,7 +354,7 @@ const runCursor = Effect.fn("SharedContextPostgres.cursorCommitOrder")(function*
 
 const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgres: OwnedPostgres) {
   const database = yield* postgres.makeDatabase("sc_claim");
-  const claimRequest = decodeClaim({ purpose: "day-dream" });
+  const claimRequest = decodeClaim({ purpose: "day-dream", claimGate: true });
   const a = yield* Kit.makeLedgerSession(database, "sc-claim-a");
   const b = yield* Kit.makeLedgerSession(database, "sc-claim-b");
   const fixture = yield* seedAccount(a, "claim");
