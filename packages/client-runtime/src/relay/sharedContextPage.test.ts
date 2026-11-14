@@ -1211,7 +1211,15 @@ describe("shared context page model", () => {
       ["time", "03:00"],
       ["zone", "Europe/London"],
     ]);
-    expect(dayDream.schedule).toBe(`Daily at 03:00 ${scheduleTimeZoneLabel("Europe/London")}`);
+    const dueAt = "2026-07-09T02:00:00.000Z";
+    const due = account({ dueNow: { dueKey: "Europe/London:2026-07-09", dueAt } });
+    expect([
+      dayDream.schedule,
+      Page.buildPage(due, context(), "memories", firstPages).dayDream.schedule,
+    ]).toEqual([
+      `Daily at 03:00 ${scheduleTimeZoneLabel("Europe/London")}`,
+      `Daily at 03:00 ${scheduleTimeZoneLabel("Europe/London", dueAt)}`,
+    ]);
     expect(
       buildControl(dayDream.edit.form, { time: "04:30", zone: "Europe/London" }),
     ).toMatchObject({

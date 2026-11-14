@@ -395,7 +395,7 @@ export function buildDayDream(
     title: SECTION_TITLES.dayDream,
     meaning: DAY_DREAM_MEANING,
     status,
-    schedule: `Daily at ${routine.schedule.localTime} ${scheduleTimeZoneLabel(routine.schedule.timeZone) ?? routine.schedule.timeZone}`,
+    schedule: `Daily at ${routine.schedule.localTime} ${scheduleTimeZoneLabel(routine.schedule.timeZone, overview.dueNow?.dueAt) ?? routine.schedule.timeZone}`,
     due: Option.match(
       overview.dueNow === undefined ? Option.none() : DateTime.make(overview.dueNow.dueAt),
       {
