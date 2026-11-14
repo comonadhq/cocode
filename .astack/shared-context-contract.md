@@ -211,7 +211,8 @@ The wire keys of ADR 0014 only expand, and each one is optional.
 `AccountOverview.omitted` counts the rows of each capped overview list.
 The `record-ids` account query is a new variant that only new clients send, and its answer is the existing `records` result.
 When an old relay rejects it, the page keeps its review items and shows no current memory.
-An old relay rejects it with an empty 400. Any other failure of that query fails the page load, as a `records` failure does.
+An old relay rejects it with an empty 400. After any other failure of that query, the records list still loads.
+Then a review item whose current memory did not load says "Current memory could not load."
 
 [criterion:SC-SYNCED-MONO] For one binding and one epoch, the stored sync cursor revision never goes down, in either commit order of two writes.
 

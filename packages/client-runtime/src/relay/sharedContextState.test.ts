@@ -286,6 +286,12 @@ const holdRecords = () => {
 };
 
 const shownIds = (view: ReadyView) => view.data.records.map((record) => record.recordId);
+const contestedIds = (view: ReadyView) => {
+  const contested = view.data.contestedRecords;
+  return contested?.kind === "loaded"
+    ? contested.records.map((record) => record.recordId)
+    : contested?.kind;
+};
 
 const viewWhere = <View extends SharedContextAccountView>(
   registry: AtomRegistry.AtomRegistry,
@@ -876,9 +882,7 @@ describe("shared context account state", () => {
           mountQueries: mountQueries.toSorted(),
           reviewQueries,
           memoriesQueries: sent,
-          contested: [mounted, review, memories].map((view) =>
-            (view.data.contestedRecords ?? []).map((record) => record.recordId),
-          ),
+          contested: [mounted, review, memories].map(contestedIds),
         }).toEqual({
           mountQueries: ["import-grants", "overview", "record-ids memory-off-page", "records"],
           reviewQueries: ["records", "record-ids memory-x memory-on-page"],
@@ -889,10 +893,10 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "[control:sc-rollout-record-ids] SC-ROLLOUT keeps the review items with no current memory only when an old relay rejects record-ids with an empty 400",
+    "[control:sc-rollout-record-ids] SC-ROLLOUT keeps the records list when record-ids fails, with no current memory after an empty 400 from an old relay and a failed current memory after any other failure",
     () =>
       Effect.gen(function* () {
-        const failed = ["failed", "Shared context could not complete this request. Try again."];
+        const failed = [null, ["review-a"], "failed"];
         const rows = [
           ["old relay", () => new Response(null, { status: 400 }), [null, ["review-a"], []]],
           [
@@ -952,7 +956,7 @@ describe("shared context account state", () => {
                 name,
                 sent.toSorted(),
                 settled.kind === "ready"
-                  ? [settled.refreshError, shownIds(settled), settled.data.contestedRecords]
+                  ? [settled.refreshError, shownIds(settled), contestedIds(settled)]
                   : [settled.kind, settled.message],
               ];
             }).pipe(Effect.scoped),

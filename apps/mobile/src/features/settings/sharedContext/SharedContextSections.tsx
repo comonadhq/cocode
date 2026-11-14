@@ -207,9 +207,9 @@ export function RecordsSection({
             status={{ label: row.kindLabel, tone: row.tone }}
             notes={[
               row.scopeLabel,
-              row.currentMemory === null
-                ? null
-                : `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory}`,
+              row.currentMemory?.kind === "loaded"
+                ? `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory.text}`
+                : (row.currentMemory?.text ?? null),
               row.provenance,
             ]}
             accessory={

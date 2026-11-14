@@ -66,6 +66,7 @@ export const LABELS = {
   checkingModels: "Checking models…",
   checkedModels: "Models on checked environments",
   currentMemory: "Current memory",
+  currentMemoryFailed: "Current memory could not load.",
   filterFailed: "This filter could not load. Try again or choose another filter.",
   cancel: "Cancel",
   close: "Close",

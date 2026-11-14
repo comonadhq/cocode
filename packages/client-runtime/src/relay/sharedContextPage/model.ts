@@ -220,13 +220,17 @@ export interface Records {
   readonly paging: Paging<RecordId> | null;
 }
 
+export type CurrentMemory =
+  | { readonly kind: "loaded"; readonly text: string }
+  | { readonly kind: "failed"; readonly text: string };
+
 export interface RecordRow {
   readonly key: RecordId;
   readonly kind: SharedRecordKind;
   readonly kindLabel: string;
   readonly scopeLabel: string;
   readonly text: string;
-  readonly currentMemory: string | null;
+  readonly currentMemory: CurrentMemory | null;
   readonly provenance: string;
   readonly tone: Tone;
   readonly decisions: ReadonlyArray<RowAction>;

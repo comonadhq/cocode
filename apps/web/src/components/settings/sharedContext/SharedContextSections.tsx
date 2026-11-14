@@ -457,10 +457,12 @@ function RecordRowView({
         </p>
         {row.currentMemory === null ? null : (
           <p className="whitespace-pre-line text-pretty break-words border-l-2 border-border pl-2 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {SharedContextPage.LABELS.currentMemory}:{" "}
-            </span>
-            {row.currentMemory}
+            {row.currentMemory.kind === "loaded" ? (
+              <span className="font-medium text-foreground">
+                {SharedContextPage.LABELS.currentMemory}:{" "}
+              </span>
+            ) : null}
+            {row.currentMemory.text}
           </p>
         )}
         <p className="text-xs text-muted-foreground">{row.provenance}</p>

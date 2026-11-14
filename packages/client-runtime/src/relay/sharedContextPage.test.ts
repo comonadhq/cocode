@@ -24,7 +24,11 @@ import { createManagedRelaySession } from "./managedRelayState.ts";
 import type { EnvironmentAccess } from "./sharedContextFlow.ts";
 import { buildControl, previewResult } from "./sharedContextPanel.ts";
 import * as Page from "./sharedContextPage.ts";
-import type { SharedContextAccountData, SharedContextAccountView } from "./sharedContextState.ts";
+import type {
+  ContestedRecords,
+  SharedContextAccountData,
+  SharedContextAccountView,
+} from "./sharedContextState.ts";
 
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
@@ -1038,9 +1042,10 @@ describe("shared context page model", () => {
       "review",
       firstPages,
     ).records.rows[0];
+    const shownMemory = { kind: "loaded", text: "Run vp run check:changed before every push." };
     expect(dispute).toMatchObject({
       text: "Use npm for installs.",
-      currentMemory: "Run vp run check:changed before every push.",
+      currentMemory: shownMemory,
       provenance: "From day dream · Disputes your memory",
     });
     expect(dispute?.decisions.map((action) => action.intent.label)).toEqual([
@@ -1048,16 +1053,26 @@ describe("shared context page model", () => {
       "Keep current",
       "Dismiss",
     ]);
-    const underReview = (contestedRecords: ReadonlyArray<SharedRecord>) =>
+    const underReview = (
+      records: ReadonlyArray<SharedRecord>,
+      contestedRecords: ContestedRecords,
+    ) =>
       Page.buildPage(
-        { ...account({ reviewItems: 1 }, [contested]), contestedRecords },
+        { ...account({ reviewItems: 1 }, records), contestedRecords },
         context(),
         "review",
         firstPages,
       ).records.rows[0]?.currentMemory;
-    expect([underReview([memory]), underReview([])]).toEqual([
-      "Run vp run check:changed before every push.",
+    expect([
+      underReview([contested], { kind: "loaded", records: [memory] }),
+      underReview([contested], { kind: "loaded", records: [] }),
+      underReview([contested], { kind: "failed" }),
+      underReview([contested, memory], { kind: "failed" }),
+    ]).toEqual([
+      shownMemory,
       null,
+      { kind: "failed", text: "Current memory could not load." },
+      shownMemory,
     ]);
     expect(
       Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),

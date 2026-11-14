@@ -102,29 +102,37 @@ const contestedOffPage = (page: ReadonlyArray<SharedRecord>): ReadonlyArray<Reco
 
 const RELAY_UNDECODABLE_PAYLOAD_STATUS = 400;
 
+export type ContestedRecords =
+  | { readonly kind: "loaded"; readonly records: ReadonlyArray<SharedRecord> }
+  | { readonly kind: "failed" };
+
+const NO_CONTESTED_RECORDS: ContestedRecords = { kind: "loaded", records: [] };
+
 const queryContestedRecords = Effect.fn("SharedContextAccount.contestedRecords")(function* (
   registry: AtomRegistry.AtomRegistry,
   session: ManagedRelaySession,
   page: ReadonlyArray<SharedRecord>,
 ) {
   const recordIds = contestedOffPage(page);
-  if (recordIds.length === 0) return [];
-  const result = yield* querySharedContextAccount(registry, session, {
+  if (recordIds.length === 0) return NO_CONTESTED_RECORDS;
+  return yield* querySharedContextAccount(registry, session, {
     _tag: "record-ids",
     recordIds,
   }).pipe(
+    Effect.flatMap((result) =>
+      result._tag === "records"
+        ? Effect.succeed<ContestedRecords>({ kind: "loaded", records: result.records })
+        : Effect.fail(new SharedContextSessionError({ reason: "unexpected-response" })),
+    ),
     Effect.catchIf(
       (error) =>
         error._tag === "ManagedRelaySharedContextError" &&
         HttpClientError.isHttpClientError(error.cause) &&
         error.cause.response?.status === RELAY_UNDECODABLE_PAYLOAD_STATUS,
-      () => Effect.succeed(null),
+      () => Effect.succeed(NO_CONTESTED_RECORDS),
     ),
+    Effect.orElseSucceed((): ContestedRecords => ({ kind: "failed" })),
   );
-  if (result === null) return [];
-  if (result._tag !== "records")
-    return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-  return result.records;
 });
 
 const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(function* (
@@ -152,7 +160,7 @@ export interface SharedContextAccountData {
   readonly overview: AccountOverview;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly nextRecords: RecordId | null;
-  readonly contestedRecords?: ReadonlyArray<SharedRecord>;
+  readonly contestedRecords?: ContestedRecords;
   readonly importGrants: ReadonlyArray<ImportGrant>;
   readonly nextImportGrants: ImportGrantId | null;
 }
@@ -178,7 +186,7 @@ interface LoadedRecords {
   readonly request: RecordsRequest;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly next: RecordId | null;
-  readonly contested: ReadonlyArray<SharedRecord>;
+  readonly contested: ContestedRecords;
 }
 
 interface LoadedImports {
