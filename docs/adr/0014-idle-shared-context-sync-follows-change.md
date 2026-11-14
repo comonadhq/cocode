@@ -201,7 +201,7 @@ A server with the claim gate of ADR 0013 sends `claimGate: true` in each `ClaimR
 The relay answers a claim without the marker with `nothing-due` and a `nextDueAt` one day after the relay time.
 It answers before it reads any account row.
 
-A v0.1.14 server has the claim gate but sends no marker. With a pending run, it still sends an unmarked claim on each tick.
+A v0.1.14 server has only the older due-time gate (`DueClaims`) and sends no marker. With a pending run, it sends a `binding` call and an unmarked claim on each tick.
 The relay logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary leaves those claims out.
 
 Day dream goes back on only after this relay deploys and Hyperdrive result bytes stay under 2 GB each day for 2 days.
