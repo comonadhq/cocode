@@ -921,7 +921,7 @@
       "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract.",
       "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants.",
       "Fresh release resolution pins the existing compatible unenv and Cloudflare preset pair at the Alchemy runtime consumer. Strict peer validation remains enabled.",
-      "The web test task reports the Playwright process and test pool lifecycle. It preserves the selected projects, assertions, and retry policy.",
+      "The web test setup awaits a typed Playwright garbage-collection command after each file. It preserves the selected projects, assertions, and retry policy.",
       "NotebookPreview passes its placeholder estimate as DocumentPages.initialOutputHeight when it mounts a saved output.",
       "DocumentPages initializes output height once, then replaces it with actual body measurements that may shrink or grow.",
       "DOM observation and React state updates retain their current owners. The notebook change adds no filesystem, process, network, clock, or environment effects."
