@@ -747,7 +747,7 @@
     },
     {
       "criterion": "SC-SYNC-BACKOFF",
-      "controls": ["sc-sync-backoff", "sc-sync-backoff-reconcile"]
+      "controls": ["sc-sync-backoff", "sc-sync-backoff-reconcile", "sc-sync-behind-held"]
     },
     {
       "criterion": "SC-SYNC-HELD",

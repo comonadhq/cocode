@@ -3053,6 +3053,30 @@ it.effect.each([
     ),
 );
 
+it.effect.each(["relay-unreachable", "protocol-error"] as const)(
+  "keeps the probe delay for an upload that waits behind a head it cannot pull, when pull fails with %s [control:sc-sync-behind-held]",
+  (failure) =>
+    inBackground(-1, ({ relay, runFor, unit }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        relay.state.head = 2;
+        relay.state.failOn.set("pull", failure);
+        yield* (yield* Store.SharedContextStore).commitCapture({
+          throughSequence: 1,
+          units: [unit],
+          gaps: [],
+        });
+        yield* runFor(3600);
+        const hour = relay.state.calls.slice(warm);
+        expect(callTimes(hour, "pull")).toEqual(
+          Array.from({ length: 15 }, (_, probe) => 605 + 240 * probe),
+        );
+        expect(countCalls(hour)).toEqual({ total: 31, operations: { binding: 16, pull: 15 } });
+      }),
+    ),
+);
+
 it.effect.each(["held", "protocol-error"] as const)(
   "retries a day dream publication that the relay answers with %s after a doubling delay, not on each tick [control:sc-routine-held]",
   (answer) =>
