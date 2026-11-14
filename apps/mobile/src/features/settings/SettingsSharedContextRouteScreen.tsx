@@ -259,7 +259,7 @@ function ReadyPage({
     ),
   );
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
-  const [active, setActive] = useState<ActiveRow | null>(null);
+  const [held, setHeld] = useState<ActiveRow | null>(null);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const page = SharedContextPage.buildPage(
     view.data,
@@ -295,15 +295,16 @@ function ReadyPage({
     { ...view, refreshing: true },
     hasCloudPublicConfig(),
   );
-  const { controls } = pageControls({
-    active,
+  const { active, controls } = pageControls({
+    active: held,
     flow: state,
     refreshing: view.refreshing,
     run: (next) => {
-      setActive(next);
+      setHeld(next);
       void flow.run(next.intent, view.data);
     },
   });
+  if (active !== held) setHeld(active);
   const refresh = () => sharedContextAccount.refresh(appAtomRegistry);
   const failure = SharedContextPage.refreshFailure(view, checkedTime);
   const changeFilter = (next: SharedContextPage.RecordFilter) => {

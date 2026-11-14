@@ -17,10 +17,12 @@ export function pageControls(input: {
   readonly refreshing: boolean;
   readonly run: (active: ActiveRow) => void;
 }): { readonly active: ActiveRow | null; readonly controls: Controls } {
+  const working = input.flow.pending || input.flow.step !== null || input.refreshing;
+  const active = working ? input.active : null;
   return {
-    active: input.active,
+    active,
     controls: {
-      busyRow: input.flow.pending ? (input.active?.row ?? null) : null,
+      busyRow: active?.row ?? null,
       locked: input.flow.pending,
       onIntent: (intent, row) => {
         if (!input.flow.pending) input.run({ intent, row });

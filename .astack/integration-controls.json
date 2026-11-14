@@ -811,6 +811,10 @@
       "controls": ["sc-review-current-queries", "sc-review-to-review"]
     },
     {
+      "criterion": "SCP-ROW-RELOAD",
+      "controls": ["sc-ios-row-reload"]
+    },
+    {
       "criterion": "SCP-SYNC-WORDS",
       "controls": ["sc-sync-words", "sc-sync-one-verdict"]
     },

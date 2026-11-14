@@ -79,7 +79,7 @@ const reviewItems = (recordIds: ReadonlyArray<string>) =>
   });
 const noGrants = decodeResult({ _tag: "import-grants", grants: [], next: null });
 const decodeCommand = Schema.decodeSync(UserControlCommand);
-const accept = (recordId: string) =>
+const accept = (recordId: string, confirmation?: string) =>
   SharedContextPanel.control(
     "Accept",
     decodeCommand({
@@ -87,6 +87,7 @@ const accept = (recordId: string) =>
       reviewItem: { recordId, revision: 1 },
       resolution: "accept-candidate",
     }),
+    confirmation,
   );
 const applied = Schema.decodeSync(ControlReceipt)({
   actor: "account-a",
@@ -213,8 +214,16 @@ const openPage = Effect.gen(function* () {
   return {
     relay,
     loaded,
+    flow,
+    view,
+    controls,
     row: (key: string) => rowControls(controls(), key),
     running: () => running,
+    confirmOpenStep: () => {
+      const step = flow.getSnapshot().step;
+      if (step?.kind === "confirm") running = flow.run(step.confirm, view().data);
+    },
+    refresh: () => manager.refresh(registry),
   };
 });
 
@@ -241,6 +250,50 @@ describe("shared context screen controls", () => {
             { busy: false, disabled: true },
           ],
           after: { busy: false, disabled: false },
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { name: "a direct control", confirmation: undefined },
+    { name: "a control confirmed in its sheet", confirmation: "Accept this review item?" },
+  ])(
+    "[control:sc-ios-row-reload] keeps the acting row busy until the reload after $name lands",
+    ({ confirmation }) =>
+      Effect.gen(function* () {
+        const page = yield* openPage;
+        page.relay.overview.hold();
+        page.row("records:review-a").onIntent(accept("review-a", confirmation));
+        yield* Effect.promise(page.running);
+        const first = shown(page.row("records:review-a"));
+        page.confirmOpenStep();
+        yield* Effect.promise(page.running);
+        const reloading = {
+          flowPending: page.flow.getSnapshot().pending,
+          refreshing: page.view().refreshing,
+          acting: shown(page.row("records:review-a")),
+          other: shown(page.row("records:review-b")),
+        };
+        page.relay.overview.release();
+        yield* page.loaded;
+        const reloaded = page.controls().busyRow;
+        page.relay.overview.hold();
+        page.refresh();
+        const laterRefresh = {
+          refreshing: page.view().refreshing,
+          busyRow: page.controls().busyRow,
+        };
+        page.relay.overview.release();
+        expect({ first, reloading, reloaded, laterRefresh }).toEqual({
+          first: { busy: true, disabled: true },
+          reloading: {
+            flowPending: false,
+            refreshing: true,
+            acting: { busy: true, disabled: true },
+            other: { busy: false, disabled: false },
+          },
+          reloaded: null,
+          laterRefresh: { refreshing: true, busyRow: null },
         });
       }).pipe(Effect.scoped),
   );
