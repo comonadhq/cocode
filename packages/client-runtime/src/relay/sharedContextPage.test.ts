@@ -218,11 +218,18 @@ const activeCheck = (
 interface SyncInput {
   readonly binding?: Partial<OverviewInput["environments"][number]>;
   readonly readAt?: string | null;
+  readonly loadedAt?: string;
   readonly check?: SharedContextStatusResult;
   readonly checkedAt?: string;
 }
 
-const environmentSync = ({ binding, readAt = relayReadAt, check, checkedAt }: SyncInput) => {
+const environmentSync = ({
+  binding,
+  readAt = relayReadAt,
+  loadedAt = relayReadAt,
+  check,
+  checkedAt,
+}: SyncInput) => {
   const row = Page.buildPage(
     account({
       ...(readAt === null ? {} : { readAt }),
@@ -234,7 +241,12 @@ const environmentSync = ({ binding, readAt = relayReadAt, check, checkedAt }: Sy
       checks: check === undefined ? new Map() : new Map([[macbook, check]]),
       ...(checkedAt === undefined
         ? {}
-        : { checkedAt: new Map([[macbook, DateTime.makeUnsafe(checkedAt)]]) }),
+        : {
+            checkTimes: {
+              overviewLoadedAt: DateTime.makeUnsafe(loadedAt),
+              checkedAt: new Map([[macbook, DateTime.makeUnsafe(checkedAt)]]),
+            },
+          }),
     }),
     "memories",
     firstPages,
@@ -1454,7 +1466,10 @@ describe("shared context page model", () => {
             }),
           ],
         ]),
-        checkedAt: new Map([[macbook, DateTime.makeUnsafe("2026-11-14T10:45:00.000Z")]]),
+        checkTimes: {
+          overviewLoadedAt: DateTime.makeUnsafe(relayReadAt),
+          checkedAt: new Map([[macbook, DateTime.makeUnsafe("2026-11-14T10:45:00.000Z")]]),
+        },
       }),
       "memories",
       firstPages,
@@ -1688,11 +1703,39 @@ describe("shared context page model", () => {
         detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
       },
     },
+    {
+      name: "a held check after the receipt beats the stored head on a client clock 10 minutes behind",
+      binding: { sync: receivedAtHead },
+      loadedAt: "2026-11-14T10:20:00.000Z",
+      check: checked(undefined, {
+        availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+      }),
+      checkedAt: "2026-11-14T10:21:00.000Z",
+      expected: { kind: "held", detail: "Sync held. Checked 2026-11-14T10:21:00.000Z." },
+    },
+    {
+      name: "a held check before the receipt loses to the stored head on a client clock 10 minutes ahead",
+      binding: { sync: receivedAtHead },
+      loadedAt: "2026-11-14T10:40:00.000Z",
+      check: checked(undefined, {
+        availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+      }),
+      checkedAt: "2026-11-14T10:30:00.000Z",
+      expected: {
+        kind: "current",
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+    },
   ])(
     "[control:sc-sync-check-wins] SCP-CHECK-WINS uses a Check only when it reads after the stored time: $name",
-    ({ binding, check, checkedAt, expected }) => {
+    ({ binding, check, checkedAt, expected, ...clock }) => {
       expect(
-        environmentSync({ binding, check, ...(checkedAt === undefined ? {} : { checkedAt }) }),
+        environmentSync({
+          binding,
+          check,
+          ...clock,
+          ...(checkedAt === undefined ? {} : { checkedAt }),
+        }),
       ).toMatchObject(expected);
     },
   );

@@ -681,15 +681,19 @@ function deriveEnvironmentSync(
   binding: EnvironmentBindingView,
   overview: AccountOverview,
   status: SharedContextStatusResult | undefined,
-  checkedAt: DateTime.Utc | undefined,
+  times: PageContext["checkTimes"],
 ): EnvironmentSync {
   const stored = storedSync(binding, overview);
-  if (
-    status === undefined ||
-    checkedAt === undefined ||
-    (stored !== null && !DateTime.isGreaterThan(checkedAt, stored.receivedAt))
-  )
+  const checkedAt = times?.checkedAt.get(binding.environmentId);
+  if (status === undefined || times === undefined || checkedAt === undefined)
     return stored ?? UNKNOWN_SYNC;
+  if (stored !== null) {
+    const receivedOnClient = DateTime.addDuration(
+      stored.receivedAt,
+      DateTime.distance(stored.asOf, times.overviewLoadedAt),
+    );
+    if (!DateTime.isGreaterThan(checkedAt, receivedOnClient)) return stored;
+  }
   return checkedSync(status, checkedAt, overview);
 }
 
@@ -772,7 +776,7 @@ export function buildEnvironments(
           };
     const status = context.checks.get(id);
     const access = reach(context.environments, id);
-    const sync = deriveEnvironmentSync(binding, overview, status, context.checkedAt?.get(id));
+    const sync = deriveEnvironmentSync(binding, overview, status, context.checkTimes);
     const freshness = syncText(sync, context.formatTime);
     const active = overview.links.filter(
       (link) => link.environmentId === id && link.state === "active",

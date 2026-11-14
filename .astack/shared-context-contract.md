@@ -300,6 +300,7 @@ On open, only the relay-backed states unknown, current and behind show. Held and
 
 [criterion:SCP-CHECK-WINS] A Check that reads after the stored received time wins at any revision.
 An earlier Check, a Check at that time, or a Check with no time leaves the stored state.
+The page moves the received time to the client clock with the overview load time before it compares the two times.
 
 [criterion:SCP-USAGE] Archive usage states the used and limit MiB as text, and its tone comes only from `usage.state`.
 A missing limit has its own sentence, and an empty archive gives zero used bytes.

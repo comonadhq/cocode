@@ -74,7 +74,10 @@ export interface PageContext {
   readonly projects: PanelContext["projects"];
   readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
-  readonly checkedAt?: ReadonlyMap<EnvironmentId, DateTime.Utc>;
+  readonly checkTimes?: {
+    readonly overviewLoadedAt: DateTime.Utc;
+    readonly checkedAt: ReadonlyMap<EnvironmentId, DateTime.Utc>;
+  };
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
 }
