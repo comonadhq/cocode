@@ -19,8 +19,9 @@ ToolSchema == INSTANCE IntegrationToolSchema WITH state <- state
 PrSize == INSTANCE IntegrationPrSize WITH state <- state
 McpApproval == INSTANCE IntegrationMcpApproval WITH state <- state
 McpHandoff == INSTANCE IntegrationMcpHandoff WITH state <- state
+Notebook == INSTANCE IntegrationNotebookReserve WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -39,6 +40,7 @@ Init == branch \in Branches
              [] branch = "prSize" -> PrSize!Init
              [] branch = "mcpApproval" -> McpApproval!Init
              [] branch = "mcpHandoff" -> McpHandoff!Init
+             [] branch = "notebook" -> Notebook!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -57,6 +59,7 @@ Next == UNCHANGED branch
              [] branch = "prSize" -> PrSize!Next
              [] branch = "mcpApproval" -> McpApproval!Next
              [] branch = "mcpHandoff" -> McpHandoff!Next
+             [] branch = "notebook" -> Notebook!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -76,6 +79,7 @@ TypeOK == branch \in Branches
                [] branch = "prSize" -> PrSize!TypeOK
              [] branch = "mcpApproval" -> McpApproval!TypeOK
              [] branch = "mcpHandoff" -> McpHandoff!TypeOK
+             [] branch = "notebook" -> Notebook!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -152,4 +156,6 @@ HostedOnlyManaged == IF branch = "mcpApproval" THEN McpApproval!HostedOnlyManage
 ApprovalScopeCeiling == IF branch = "mcpApproval" THEN McpApproval!ApprovalScopeCeiling ELSE TRUE
 ApprovalSessionBound == IF branch = "mcpApproval" THEN McpApproval!ApprovalSessionBound ELSE TRUE
 ApprovalNeedsChoice == IF branch = "mcpApproval" THEN McpApproval!ApprovalNeedsChoice ELSE TRUE
+NotebookPendingReserve == IF branch = "notebook" THEN Notebook!NotebookPendingReserve ELSE TRUE
+NotebookMeasuredNaturalHeight == IF branch = "notebook" THEN Notebook!NotebookMeasuredNaturalHeight ELSE TRUE
 =============================================================================

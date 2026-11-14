@@ -31,6 +31,7 @@
     "apps/server/src/sharedContext/imports/ProviderArtifactScanner.test.ts",
     "apps/server/src/sharedContext/sync.test.ts",
     "apps/web/src/components/chat/QuestionRoundSheet.browser.test.tsx",
+    "apps/web/src/components/files/NotebookPreview.browser.test.tsx",
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/components/settings/settingsSearch.test.ts",
     "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
@@ -813,6 +814,10 @@
     {
       "criterion": "INT-RELEASE-PEERS",
       "controls": ["int-release-peers"]
+    },
+    {
+      "criterion": "INT-NOTEBOOK-RESERVE",
+      "controls": ["int-notebook-reserve"]
     }
   ],
   "exemptions": [

@@ -81,7 +81,7 @@ The workspace pins the existing compatible pair at that runtime consumer and kee
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Eleven branches state integration contracts.
+Twelve branches state integration contracts.
 
 - Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
   Each new upstream ID maps to its unique fork ID with an offset of four.
@@ -96,6 +96,19 @@ Eleven branches state integration contracts.
 - PR size: zero to two records, test membership, eleven boundary line counts, stream completion, process failure, and label publication.
 - MCP approval: two environments, three scopes, two session epochs, explicit access choice, and managed or local routing.
 - MCP setup: two environments, a destination captured on click, clipboard success or failure, and external app opening.
+- Notebook layout: one output, a cache or default estimate, and hidden, pending, or measured phases.
+  Height levels are 0 collapsed, 1 short, 2 estimate, and 3 tall.
+
+[criterion:INT-NOTEBOOK-RESERVE] A pending iframe retains its reserved height. A measured iframe uses the latest natural body height, including shrink.
+
+The notebook branch states a separate client layout contract.
+The artifact selection relation does not establish that contract.
+`Mount` uses the cached height, or level 2 when the cache has no value.
+`Measure` replaces the height with any natural level, including a smaller value.
+`Unmount` caches the current height for the next mount.
+The natural height denotes the latest measurement that the iframe supplies.
+`NotebookPendingReserve` and `NotebookMeasuredNaturalHeight` state these finite safety claims.
+The branch does not establish scrolling, iframe limits, CSS pixels, or asynchronous DOM timing.
 
 These safety claims need no fairness or temporal property.
 The branches do not interleave.
@@ -133,7 +146,21 @@ Its transaction requires no command receipt.
 After commit, the server publishes events, signals cancellations, and runs effects.
 Equality compares the event log, capture headers, receipts, outbox rows, delivered answers, and cancellation outcomes.
 
+For notebook output, `NotebookPreview` passes its cached or default height estimate to `DocumentPages` as `initialOutputHeight: number`.
+`DocumentPages` initializes its height state once, then replaces that state with body measurements.
+DOM observation and React state updates retain their current owners.
+This parameter handoff adds no composition operator, identity operator, functor, monad, or law witness.
+The existing typed witness covers the persistence arrows.
+The notebook browser control exercises the existing component seam.
+Notebook equality compares rendered content, reserved mount height, measured natural height, and mounted iframe count.
+The finite model covers only the two height observations.
+
 #### Implementation correspondence
+
+`NotebookPreview` and `DocumentPages` correspond to notebook `Mount` through the initial height parameter.
+`DocumentPages` corresponds to notebook `Measure` through its load and resize callbacks.
+`NotebookPreview` corresponds to notebook `Unmount` through its departing-output height cache.
+The model abstracts wrapper borders, actual pixel values, content bytes, browser scheduling, and interactions between outputs.
 
 The workspace overrides correspond to `ResolveReleasePeers`.
 The release smoke script validates a fresh resolution against real package metadata with strict peer validation.
@@ -182,6 +209,12 @@ The fresh-context control compares the exact provider message with the shared br
 Existing account and budget controls cover the eligibility decisions that the context model abstracts.
 Existing relay controls check exact account binding, claim fences, cursor order, restore lineage, and affected PostgreSQL roles.
 The relay migration test compares the migrated table set and private-table RLS with the current schema.
+
+The notebook branch is [.astack/models/IntegrationNotebookReserve.tla](../../.astack/models/IntegrationNotebookReserve.tla).
+The marked [notebook reserve control](../../apps/web/src/components/files/NotebookPreview.browser.test.tsx) compares actual placeholder and mounted iframe heights.
+The existing [attachment browser case](../../apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx) checks scrolling, the final output, and reverse scrolling.
+That case also retains its sixteen-frame limit.
+These browser controls establish separate implementation evidence.
 
 The negative control removes the capture-header guard from `Commit` and must violate `HeadersCommitWithEvents`.
 The model does not establish code correspondence or all upstream behavior.

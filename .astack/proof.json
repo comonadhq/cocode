@@ -4,6 +4,46 @@
   "base": "935923385ff796c6b909397c62a3518f3c43e4cd",
   "scope": [
     {
+      "path": "apps/web/src/components/files/NotebookPreview.tsx",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": "apps/web/src/components/files/DocumentPages.tsx",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": "apps/web/src/components/files/NotebookPreview.browser.test.tsx",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": ".astack/models/IntegrationNotebookReserve.tla",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": ".astack/models/UpstreamIntegration.tla",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": ".astack/models/UpstreamIntegration.cfg",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
+      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+      "obligation": "INT-NOTEBOOK-RESERVE",
+      "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
+    },
+    {
       "path": "scripts/release-smoke.ts",
       "obligation": "INT-RELEASE-PEERS",
       "modelRefs": ["ReleasePeersCompatible"]
@@ -126,7 +166,7 @@
     {
       "path": ".astack/proof.json",
       "obligation": "INT-SELECTION",
-      "modelRefs": ["TypeOK"]
+      "modelRefs": ["TypeOK", "NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
     },
     {
       "path": "apps/mobile/src/Stack.tsx",
@@ -601,6 +641,14 @@
       {
         "name": "Fresh release peers retain the selected compatible pair",
         "modelRef": "ReleasePeersCompatible"
+      },
+      {
+        "name": "A pending notebook iframe retains its reserved mount height",
+        "modelRef": "NotebookPendingReserve"
+      },
+      {
+        "name": "A measured notebook iframe uses the latest natural body height, including shrink",
+        "modelRef": "NotebookMeasuredNaturalHeight"
       }
     ],
     "adrs": [
@@ -708,14 +756,15 @@
         "INT-PR-SIZE",
         "INT-MCP-SETUP",
         "INT-MCP-APPROVAL",
-        "INT-RELEASE-PEERS"
+        "INT-RELEASE-PEERS",
+        "INT-NOTEBOOK-RESERVE"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval. Fresh release resolution retains the compatible runtime peer pair."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval. Fresh release resolution retains the compatible runtime peer pair. Notebook output layout preserves its reserved mount height until the iframe supplies a measured natural height."
     },
     "objects": [
       {
@@ -811,7 +860,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations.",
     "laws": [
       {
         "law": "id-left",
@@ -857,7 +906,7 @@
     "typedWitness": "apps/server/src/orchestration-v2/FoundationPersistence.test.ts"
   },
   "abstraction": {
-    "hides": "Event normalization, projection updates, eligible capture headers, requested outbox batches, command receipts where required, and post-commit publication behind EventSinkV2. Orchestrator dispatch handles accepted no-op receipts.",
+    "hides": "Event normalization, projection updates, eligible capture headers, requested outbox batches, command receipts where required, and post-commit publication behind EventSinkV2. Orchestrator dispatch handles accepted no-op receipts. NotebookPreview retains cached or default height selection. DocumentPages retains iframe height state and DOM measurement.",
     "callersKnow": [
       "EventSinkV2 commits accepted event and effect batches with their required eligible capture headers.",
       "commitCommand also commits an accepted command receipt. writeWithEffects does not require a receipt.",
@@ -872,9 +921,12 @@
       "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract.",
       "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants.",
       "Fresh release resolution pins the existing compatible unenv and Cloudflare preset pair at the Alchemy runtime consumer. Strict peer validation remains enabled.",
-      "The web test task reports the Playwright process and test pool lifecycle. It preserves the selected projects, assertions, and retry policy."
+      "The web test task reports the Playwright process and test pool lifecycle. It preserves the selected projects, assertions, and retry policy.",
+      "NotebookPreview passes its placeholder estimate as DocumentPages.initialOutputHeight when it mounts a saved output.",
+      "DocumentPages initializes output height once, then replaces it with actual body measurements that may shrink or grow.",
+      "DOM observation and React state updates retain their current owners. The notebook change adds no filesystem, process, network, clock, or environment effects."
     ],
-    "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
+    "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
       {
         "name": "Raw upstream history merge",
@@ -891,6 +943,10 @@
       {
         "name": "Reuse of upstream migration numbers",
         "rejectedBecause": "Installed databases skip or misread the fork operations."
+      },
+      {
+        "name": "Keep a cached minimum on the mounted wrapper",
+        "rejectedBecause": "A stale cached minimum prevents natural shrink after a width or content change."
       }
     ],
     "relation": [
@@ -1145,6 +1201,34 @@
           "symbol": "overrides"
         },
         "modelAction": "ResolveReleasePeers"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/NotebookPreview.tsx",
+          "symbol": "NotebookPreview"
+        },
+        "modelAction": "Mount"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/DocumentPages.tsx",
+          "symbol": "DocumentPages"
+        },
+        "modelAction": "Mount"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/DocumentPages.tsx",
+          "symbol": "DocumentPages"
+        },
+        "modelAction": "Measure"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/NotebookPreview.tsx",
+          "symbol": "NotebookPreview"
+        },
+        "modelAction": "Unmount"
       }
     ],
     "omitted": [
@@ -1158,7 +1242,8 @@
       "The device branch assumes a coherent grid snapshot. It does not establish vendor correctness, native UI behavior, session locks, or concurrent device creation.",
       "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior.",
       "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch.",
-      "The project-schema relation represents an accepted artifact import only. It makes no runtime or terminal-lifecycle claim. The full-object control checks generated-artifact parity."
+      "The project-schema relation represents an accepted artifact import only. It makes no runtime or terminal-lifecycle claim. The full-object control checks generated-artifact parity.",
+      "The notebook model contains one output. It does not establish scrolling, iframe limits, browser scheduling, CSS pixels, or multi-output intersections."
     ]
   },
   "model": {
@@ -1181,10 +1266,11 @@
       ".astack/models/IntegrationToolSchema.tla",
       ".astack/models/IntegrationPrSize.tla",
       ".astack/models/IntegrationMcpApproval.tla",
-      ".astack/models/IntegrationMcpHandoff.tla"
+      ".astack/models/IntegrationMcpHandoff.tla",
+      ".astack/models/IntegrationNotebookReserve.tla"
     ],
     "bounds": [
-      "The root selects one of seventeen independent branches. It does not compose cross-branch transitions.",
+      "The root selects one of eighteen independent branches. It does not compose cross-branch transitions.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "Migrations use ids 77 to 93, eight installed identities and nine upstream operations. Each new upstream id maps to its fork id plus four.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1198,7 +1284,8 @@
       "Tool schemas use two value shapes and independent optional, nullable, nested, and JSON fallback flags with raw, value, and compacted phases.",
       "PR size uses zero to two records, test membership, and eleven line counts at label boundaries from zero to one thousand. Each stream can fail before publication.",
       "MCP approval uses two environments, three held scopes, two session epochs, two access choices, and managed or local routing.",
-      "MCP handoffs use two selectable environments, one captured destination, and clipboard success or failure before opening."
+      "MCP handoffs use two selectable environments, one captured destination, and clipboard success or failure before opening.",
+      "Notebook layout uses one output with hidden, pending, or measured phases. Cache absence uses default height 2. Height levels are 0 collapsed, 1 short, 2 estimate, and 3 tall. Each measurement can replace the height, including shrink."
     ],
     "fairness": [],
     "invariants": [
@@ -1277,7 +1364,9 @@
       "ApprovalScopeCeiling",
       "ApprovalSessionBound",
       "ApprovalNeedsChoice",
-      "ReleasePeersCompatible"
+      "ReleasePeersCompatible",
+      "NotebookPendingReserve",
+      "NotebookMeasuredNaturalHeight"
     ],
     "properties": []
   },
@@ -1310,6 +1399,7 @@
     "The tool-schema branch abstracts value alternatives, omission, and required membership. It does not establish arbitrary JSON Schema conversion or decoder behavior.",
     "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch.",
     "MCP models abstract cryptographic validation and external apps. OAuth HTTP controls and browser checks cover the selected implementation paths.",
-    "The dependency model covers the pinned preset and two observed candidates. The release smoke script validates the actual fresh graph against package metadata."
+    "The dependency model covers the pinned preset and two observed candidates. The release smoke script validates the actual fresh graph against package metadata.",
+    "The notebook model checks one output's reserve handoff and measured height replacement. It does not prove scrolling, iframe counts, or asynchronous DOM timing. The existing AttachmentFilePreview browser case checks scrolling and its sixteen-frame limit."
   ]
 }
