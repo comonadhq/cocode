@@ -797,13 +797,13 @@ it.each([
   {
     name: "a quarter of the limit",
     usage: { storedBytes: 6_710_886, limitBytes: 26_214_400, state: "ok" },
-    text: "6.4 of 25 MiB used",
+    text: "6.4 MiB of 25 MiB used",
     fill: 0.256,
   },
   {
     name: "an empty archive",
     usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
-    text: "0 of 25 MiB used",
+    text: "0 KiB of 25 MiB used",
     fill: null,
   },
   {
