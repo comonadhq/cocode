@@ -293,6 +293,7 @@ The lists load only after the overview loads. When the overview fails, the page 
 
 [criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
 On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
+A revoked environment shows unknown, also after a Check.
 
 [criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because staged chunks also move the head and the user cannot see them.
 

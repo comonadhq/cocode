@@ -1532,6 +1532,16 @@ describe("shared context page model", () => {
         detail: relinkSteps,
       },
       {
+        name: "a check at the head of a revoked environment",
+        input: {
+          binding: { state: "revoked" },
+          check: activeCheck("current", 42),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail:
+          "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
+      },
+      {
         name: "a check of an environment with no account link",
         input: {
           check: checked(undefined, { availability: { kind: "signed-out" } }),

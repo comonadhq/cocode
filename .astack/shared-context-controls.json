@@ -839,7 +839,8 @@
       "controls": [
         "sc-synced-binding-rows",
         "sc-synced-binding-query",
-        "sc-synced-restore-snapshot"
+        "sc-synced-restore-snapshot",
+        "sc-sync-words"
       ]
     },
     {

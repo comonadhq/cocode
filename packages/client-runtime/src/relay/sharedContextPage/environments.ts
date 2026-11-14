@@ -683,6 +683,7 @@ function deriveEnvironmentSync(
   status: SharedContextStatusResult | undefined,
   times: PageContext["checkTimes"],
 ): EnvironmentSync {
+  if (binding.state === "revoked") return UNKNOWN_SYNC;
   const stored = storedSync(binding, overview);
   const checkedAt = times?.checkedAt.get(binding.environmentId);
   if (status === undefined || times === undefined || checkedAt === undefined)
