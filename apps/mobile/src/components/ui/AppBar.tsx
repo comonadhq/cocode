@@ -111,9 +111,6 @@ export function AppBar(props: AppBarProps) {
     !compactSearch &&
     NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED &&
     isDuoDevice(deviceType);
-  const actions = props.refresh
-    ? [...(props.actions ?? []), { ...props.refresh, icon: "arrow.clockwise" as const }]
-    : props.actions;
   if (props.embedded || props.sheet) return null;
   return (
     <>
@@ -213,13 +210,13 @@ export function AppBar(props: AppBarProps) {
           ) : null}
         </Toolbar>
       ) : null}
-      {actions?.length ||
+      {props.actions?.length ||
       visibleMenus.length ||
       props.trailing ||
       props.confirm ||
       closeInspector ? (
         <Toolbar placement="right">
-          {actions?.map(({ loading, ...action }) =>
+          {props.actions?.map(({ loading, ...action }) =>
             loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View

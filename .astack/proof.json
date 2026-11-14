@@ -328,11 +328,6 @@
       "modelRefs": ["ConsumerSync", "Pull"]
     },
     {
-      "path": "apps/mobile/src/components/ui/AppBar.tsx",
-      "obligation": "SCP-ROW-RELOAD",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
       "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
       "obligation": "SCP-FILTER-PENDING",
       "modelRefs": ["ConsumerSync", "Pull"]
