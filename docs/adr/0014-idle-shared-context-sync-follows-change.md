@@ -115,7 +115,7 @@ A held or rejected upload does not wake the cadence, and it does not stage its c
 A held upload and a held day dream publication try again after a delay.
 An upload or a publication that the relay refuses, or whose call fails, also waits for that delay. A call that cannot reach the relay sets no delay.
 The delay starts at 1 minute and doubles up to 60 minutes, as the failed claim retry of ADR 0013 does.
-`wakeProbe` stays the seam for a later push from the relay. It sets the `SyncCadence` state so that the next tick probes.
+`wakeProbe` computes a `ProbeCadence` that is due now. `syncTick` writes it to the `SyncCadence` state after a new connection stamp or a local capture. A later push from the relay can write it in the same way.
 
 With no change, the background sends approximately 12 relay calls each hour at the 300 s cap.
 The jitter can shorten a delay to 240 s, so an idle hour after warm-up sends at most 15 calls.
