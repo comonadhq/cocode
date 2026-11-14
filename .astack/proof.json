@@ -301,6 +301,41 @@
       "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
       "obligation": "SCP-CHECK-WINS",
       "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextDestinationChooser.tsx",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "SCP-ROW-RELOAD",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.tsx",
+      "obligation": "SCP-ROW-RELOAD",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-FILTER-PENDING",
+      "modelRefs": ["ConsumerSync", "Pull"]
     }
   ],
   "domain": {
@@ -370,7 +405,9 @@
         "SC-EXPOSED",
         "SCP-REVIEW-CURRENT",
         "SCP-METER",
-        "SCP-CONFIRM-ROLE"
+        "SCP-CONFIRM-ROLE",
+        "SCP-ROW-LOCK",
+        "SCP-ROW-RELOAD"
       ]
     }
   },

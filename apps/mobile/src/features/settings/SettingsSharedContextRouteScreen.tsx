@@ -330,7 +330,7 @@ function ReadyPage({
     records: (
       <RecordsSection
         records={page.records}
-        selected={requested ?? loaded}
+        requested={requested ?? loaded}
         loading={refreshing.title}
         failure={failure}
         pageLoading={view.refreshing}

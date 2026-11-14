@@ -718,7 +718,7 @@
     },
     {
       "criterion": "SCP-FILTER-PENDING",
-      "controls": ["sc-filter-pending", "sc-web-filter-label"]
+      "controls": ["sc-filter-pending", "sc-web-filter-label", "sc-ios-filter-label"]
     },
     {
       "criterion": "SCP-ACTION-REFRESH",

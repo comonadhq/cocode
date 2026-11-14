@@ -17,12 +17,13 @@ import { SettingsSection } from "../components/SettingsSection";
 import {
   DetailRow,
   IntentPill,
+  LiveNote,
   MoreMenu,
   PagingRow,
   StatusLabel,
   ToggleSwitch,
 } from "./SharedContextRows";
-import { rowControls, type Controls } from "./screenState";
+import { rowControls, shownRecords, type Controls } from "./screenState";
 
 function ActionRow(props: {
   readonly label: string;
@@ -155,7 +156,7 @@ export function AttentionSection({
 
 export function RecordsSection({
   records,
-  selected,
+  requested,
   loading,
   failure,
   pageLoading,
@@ -165,7 +166,7 @@ export function RecordsSection({
   ...controls
 }: Controls & {
   readonly records: SharedContextPage.Records;
-  readonly selected: SharedContextPage.RecordFilter;
+  readonly requested: SharedContextPage.RecordFilter;
   readonly loading: string;
   readonly failure: SharedContextPage.LoadFailure | null;
   readonly pageLoading: boolean;
@@ -173,76 +174,74 @@ export function RecordsSection({
   readonly onPage: (after: RecordId | null) => void;
   readonly onRetry: () => void;
 }) {
-  const settled = selected === records.filter;
+  const shown = shownRecords(records, requested, failure);
   const add = rowControls(controls, "records:add");
   return (
     <SettingsSection title={records.title}>
-      <View className="px-4 py-3">
+      <View className="gap-2 px-4 py-3">
         <SegmentedControl
           variant="card"
           options={records.filters.map((filter) => ({
             value: filter.value,
             label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
           }))}
-          selected={selected}
-          onSelect={onFilter}
+          selected={shown.filter}
+          onSelect={(next) => {
+            if (next !== requested) onFilter(next);
+          }}
         />
+        {shown.status.kind === "loading" ? <LiveNote text={loading} /> : null}
       </View>
-      {settled ? (
-        <>
-          {records.rows.map((row) => {
-            const rowState = rowControls(controls, `records:${row.key}`);
-            return (
-              <DetailRow
-                key={row.key}
-                separated
-                title={row.text}
-                status={{ label: row.kindLabel, tone: row.tone }}
-                notes={[
-                  row.scopeLabel,
-                  row.currentMemory === null
-                    ? null
-                    : `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory}`,
-                  row.provenance,
-                ]}
-                accessory={
-                  row.more.length === 0 ? null : (
-                    <MoreMenu name={row.moreName} actions={row.more} {...rowState} />
-                  )
-                }
-              >
-                {row.decisions.length === 0
-                  ? null
-                  : row.decisions.map((action, index) => (
-                      <IntentPill
-                        key={action.name}
-                        intent={action.intent}
-                        name={action.name}
-                        primary={index === 0}
-                        {...rowState}
-                      />
-                    ))}
-              </DetailRow>
-            );
-          })}
-          {records.empty === null ? null : <EmptyRow text={records.empty} separated />}
-          {records.paging === null ? null : (
-            <PagingRow
-              paging={records.paging}
-              disabled={pageLoading}
-              onFirst={() => onPage(null)}
-              onNext={() => {
-                if (records.paging?.next) onPage(records.paging.next.after);
-              }}
-            />
-          )}
-        </>
-      ) : failure === null || failure.retrying ? (
-        <DetailRow live separated title={loading} />
-      ) : (
+      {shown.status.kind === "failed" ? (
         <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
-          <Button label={failure.retry} onPress={onRetry} />
+          <Button label={shown.status.failure.retry} onPress={onRetry} />
         </DetailRow>
+      ) : null}
+      {shown.rows.map((row) => {
+        const rowState = rowControls(controls, `records:${row.key}`);
+        return (
+          <DetailRow
+            key={row.key}
+            separated
+            title={row.text}
+            status={{ label: row.kindLabel, tone: row.tone }}
+            notes={[
+              row.scopeLabel,
+              row.currentMemory === null
+                ? null
+                : `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory}`,
+              row.provenance,
+            ]}
+            accessory={
+              row.more.length === 0 ? null : (
+                <MoreMenu name={row.moreName} actions={row.more} {...rowState} />
+              )
+            }
+          >
+            {row.decisions.length === 0
+              ? null
+              : row.decisions.map((action, index) => (
+                  <IntentPill
+                    key={action.name}
+                    intent={action.intent}
+                    name={action.name}
+                    primary={index === 0}
+                    {...rowState}
+                  />
+                ))}
+          </DetailRow>
+        );
+      })}
+      {shown.empty === null ? null : <EmptyRow text={shown.empty} separated />}
+      {records.paging === null ? null : (
+        <PagingRow
+          paging={records.paging}
+          disabled={pageLoading || shown.status.kind !== "settled"}
+          onFirst={() => onPage(null)}
+          onNext={() => {
+            if (records.paging?.next) onPage(records.paging.next.after);
+          }}
+        />
       )}
       <ActionRow
         label={records.addMemory.label}

@@ -3,6 +3,7 @@ import {
   ManagedRelay,
   SharedContextAccount,
   SharedContextFlow,
+  SharedContextPage,
   SharedContextPanel,
   createManagedRelaySession,
   managedRelaySessionAtom,
@@ -20,7 +21,9 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { pageControls, rowControls, type ActiveRow } from "./screenState";
+import { pageControls, rowControls, shownRecords, type ActiveRow } from "./screenState";
+
+type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 
 const userToken = (sub: string) => {
   const encode = (value: unknown) =>
@@ -95,8 +98,15 @@ const applied = Schema.decodeSync(ControlReceipt)({
   outcome: { _tag: "applied", refs: [{ _tag: "record", recordId: "review-a" }] },
 });
 
+const unreachable = new ManagedRelay.ManagedRelaySharedContextError({
+  operation: "query",
+  failure: "relay-unreachable",
+  cause: "lost response",
+});
+
 const gate = () => {
   let held: PromiseWithResolvers<void> | null = null;
+  let failing = false;
   return {
     hold: () => {
       held = Promise.withResolvers<void>();
@@ -105,8 +115,12 @@ const gate = () => {
       held?.resolve();
       held = null;
     },
-    pass: () => {
+    fail: () => {
+      failing = true;
+    },
+    pass: (): Effect.Effect<void, ManagedRelay.ManagedRelaySharedContextError> => {
       const current = held;
+      if (failing) return Effect.fail(unreachable);
       return current === null ? Effect.void : Effect.promise(() => current.promise);
     },
   };
@@ -115,6 +129,7 @@ const gate = () => {
 const fakeRelay = () => {
   let reviews = ["review-a", "review-b"];
   const overviewGate = gate();
+  const recordsGate = gate();
   const controlGate = gate();
   const client = ManagedRelay.ManagedRelayClient.of({
     relayUrl: "https://relay.example.test",
@@ -123,7 +138,7 @@ const fakeRelay = () => {
         case "overview":
           return overviewGate.pass().pipe(Effect.map(() => overview(reviews.length)));
         case "records":
-          return Effect.sync(() => reviewItems(reviews));
+          return recordsGate.pass().pipe(Effect.map(() => reviewItems(reviews)));
         case "import-grants":
           return Effect.succeed(noGrants);
         default:
@@ -151,7 +166,7 @@ const fakeRelay = () => {
     getAgentActivitySnapshot: () => Effect.die("unused"),
     resetTokenCache: Effect.void,
   });
-  return { client, overview: overviewGate, control: controlGate };
+  return { client, overview: overviewGate, records: recordsGate, control: controlGate };
 };
 
 const openPage = Effect.gen(function* () {
@@ -181,10 +196,12 @@ const openPage = Effect.gen(function* () {
     if (current.kind !== "ready") throw new Error(`The page is ${current.kind}`);
     return current;
   };
-  const loaded = AtomRegistry.toStream(registry, manager.viewAtom).pipe(
-    Stream.filter((current) => current.kind === "ready" && !current.refreshing),
-    Stream.runHead,
-  );
+  const until = (done: (current: ReadyView) => boolean) =>
+    AtomRegistry.toStream(registry, manager.viewAtom).pipe(
+      Stream.filter((current) => current.kind === "ready" && done(current)),
+      Stream.runHead,
+    );
+  const loaded = until((current) => !current.refreshing);
   yield* loaded;
   const flow = SharedContextFlow.createFlow({
     isCurrent: () => true,
@@ -214,6 +231,9 @@ const openPage = Effect.gen(function* () {
   return {
     relay,
     loaded,
+    filterFailed: until((current) => !current.refreshing && current.refreshError !== null),
+    filter: (filter: SharedContextPage.RecordFilter) =>
+      manager.filterRecords(registry, session, SharedContextPage.RECORD_FILTERS[filter].kinds),
     flow,
     view,
     controls,
@@ -231,6 +251,17 @@ const shown = ({ busy, disabled }: { readonly busy: boolean; readonly disabled: 
   busy,
   disabled,
 });
+
+const pageContext: SharedContextPage.PageContext = {
+  environments: [],
+  projects: [],
+  destination: () => null,
+  checks: new Map(),
+  failed: new Map(),
+  formatTime: DateTime.formatIso,
+};
+
+type Page = Effect.Success<typeof openPage>;
 
 describe("shared context screen controls", () => {
   it.effect(
@@ -295,6 +326,53 @@ describe("shared context screen controls", () => {
           reloaded: null,
           laterRefresh: { refreshing: true, busyRow: null },
         });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    {
+      name: "while the other filter loads",
+      choose: (page: Page) =>
+        Effect.sync(() => {
+          page.relay.records.hold();
+          page.filter("review");
+        }),
+      status: "loading",
+    },
+    {
+      name: "after the other filter fails",
+      choose: (page: Page) =>
+        Effect.gen(function* () {
+          page.relay.records.fail();
+          page.filter("review");
+          yield* page.filterFailed;
+        }),
+      status: "failed",
+    },
+  ])(
+    "[control:sc-ios-filter-label] keeps the loaded rows under the filter they loaded with $name",
+    ({ choose, status }) =>
+      Effect.gen(function* () {
+        const page = yield* openPage;
+        yield* choose(page);
+        const view = page.view();
+        const records = SharedContextPage.buildPage(
+          view.data,
+          pageContext,
+          SharedContextPage.loadedFilter(view.recordKinds),
+          view,
+        ).records;
+        const result = shownRecords(
+          records,
+          "review",
+          SharedContextPage.refreshFailure(view, DateTime.formatIso),
+        );
+        page.relay.records.release();
+        expect({
+          filter: result.filter,
+          rows: result.rows.map((row) => row.key),
+          status: result.status.kind,
+        }).toEqual({ filter: "all", rows: ["review-a", "review-b"], status });
       }).pipe(Effect.scoped),
   );
 });

@@ -1,4 +1,4 @@
-import type { SharedContextFlow } from "@cocode/client-runtime/relay";
+import type { SharedContextFlow, SharedContextPage } from "@cocode/client-runtime/relay";
 
 export interface ActiveRow {
   readonly intent: SharedContextFlow.Intent;
@@ -38,4 +38,23 @@ export function rowControls(controls: Controls, row: string) {
     disabled: busy || controls.locked,
     onIntent: (intent: SharedContextFlow.Intent) => controls.onIntent(intent, row),
   };
+}
+
+type FilterStatus =
+  | { readonly kind: "settled" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly failure: SharedContextPage.LoadFailure };
+
+export function shownRecords(
+  records: SharedContextPage.Records,
+  requested: SharedContextPage.RecordFilter,
+  failure: SharedContextPage.LoadFailure | null,
+) {
+  const status: FilterStatus =
+    requested === records.filter
+      ? { kind: "settled" }
+      : failure === null || failure.retrying
+        ? { kind: "loading" }
+        : { kind: "failed", failure };
+  return { filter: records.filter, rows: records.rows, empty: records.empty, status };
 }
