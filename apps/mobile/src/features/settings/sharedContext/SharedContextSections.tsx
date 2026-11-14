@@ -23,7 +23,7 @@ import {
   StatusLabel,
   ToggleSwitch,
 } from "./SharedContextRows";
-import { rowControls, shownRecords, type Controls } from "./screenState";
+import { filterStatus, rowControls, type Controls } from "./screenState";
 
 function ActionRow(props: {
   readonly label: string;
@@ -174,7 +174,7 @@ export function RecordsSection({
   readonly onPage: (after: RecordId | null) => void;
   readonly onRetry: () => void;
 }) {
-  const shown = shownRecords(records, requested, failure);
+  const filterState = filterStatus(records.filter, requested, failure);
   const add = rowControls(controls, "records:add");
   return (
     <SettingsSection title={records.title}>
@@ -185,19 +185,19 @@ export function RecordsSection({
             value: filter.value,
             label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
           }))}
-          selected={shown.filter}
+          selected={records.filter}
           onSelect={(next) => {
             if (next !== requested) onFilter(next);
           }}
         />
-        {shown.status.kind === "loading" ? <LiveNote text={loading} /> : null}
+        {filterState.kind === "loading" ? <LiveNote text={loading} /> : null}
       </View>
-      {shown.status.kind === "failed" ? (
+      {filterState.kind === "failed" ? (
         <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
-          <Button label={shown.status.failure.retry} onPress={onRetry} />
+          <Button label={filterState.failure.retry} onPress={onRetry} />
         </DetailRow>
       ) : null}
-      {shown.rows.map((row) => {
+      {records.rows.map((row) => {
         const rowState = rowControls(controls, `records:${row.key}`);
         return (
           <DetailRow
@@ -232,11 +232,11 @@ export function RecordsSection({
           </DetailRow>
         );
       })}
-      {shown.empty === null ? null : <EmptyRow text={shown.empty} separated />}
+      {records.empty === null ? null : <EmptyRow text={records.empty} separated />}
       {records.paging === null ? null : (
         <PagingRow
           paging={records.paging}
-          disabled={pageLoading || shown.status.kind !== "settled"}
+          disabled={pageLoading || filterState.kind !== "settled"}
           onFirst={() => onPage(null)}
           onNext={() => {
             if (records.paging?.next) onPage(records.paging.next.after);

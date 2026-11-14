@@ -222,6 +222,7 @@ function readyView(
       overview: Schema.decodeSync(AccountOverview)({ ...baseOverview, ...patch.overview }),
       records: [memory, suggestion],
       nextRecords: null,
+      contestedRecords: { kind: "loaded", records: [] },
       importGrants: [],
       nextImportGrants: null,
     },

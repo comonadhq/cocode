@@ -160,7 +160,7 @@ export interface SharedContextAccountData {
   readonly overview: AccountOverview;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly nextRecords: RecordId | null;
-  readonly contestedRecords?: ContestedRecords;
+  readonly contestedRecords: ContestedRecords;
   readonly importGrants: ReadonlyArray<ImportGrant>;
   readonly nextImportGrants: ImportGrantId | null;
 }

@@ -701,9 +701,8 @@ function deriveEnvironmentSync(
 ): EnvironmentSync {
   if (binding.state === "revoked") return UNKNOWN_SYNC;
   const stored = storedSync(binding, overview);
-  const checkedAt = times?.checkedAt.get(binding.environmentId);
-  if (status === undefined || times === undefined || checkedAt === undefined)
-    return stored ?? UNKNOWN_SYNC;
+  const checkedAt = times.checkedAt.get(binding.environmentId);
+  if (status === undefined || checkedAt === undefined) return stored ?? UNKNOWN_SYNC;
   if (stored !== null) {
     const receivedOnClient = DateTime.addDuration(
       stored.receivedAt,
@@ -795,7 +794,7 @@ export function buildEnvironments(
     const access = reach(context.environments, id);
     const sync = deriveEnvironmentSync(binding, overview, status, context.checkTimes);
     const freshness = syncText(sync, context.formatTime);
-    const checkedAt = context.checkTimes?.checkedAt.get(id);
+    const checkedAt = context.checkTimes.checkedAt.get(id);
     const checkTime =
       checkedAt === undefined || "checkedAt" in sync
         ? null

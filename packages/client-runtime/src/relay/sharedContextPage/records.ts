@@ -189,10 +189,10 @@ function currentMemory(recordId: RecordId, data: SharedContextAccountData): Curr
   const offPage = data.contestedRecords;
   const current = (
     data.records.find(isContested) ??
-    (offPage?.kind === "loaded" ? offPage.records.find(isContested) : undefined)
+    (offPage.kind === "loaded" ? offPage.records.find(isContested) : undefined)
   )?.body;
   if (current === undefined)
-    return offPage?.kind === "failed" ? { kind: "failed", text: LABELS.currentMemoryFailed } : null;
+    return offPage.kind === "failed" ? { kind: "failed", text: LABELS.currentMemoryFailed } : null;
   return current._tag === "memory"
     ? { kind: "loaded", text: current.claim }
     : current._tag === "correction"

@@ -45,16 +45,14 @@ type FilterStatus =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly failure: SharedContextPage.LoadFailure };
 
-export function shownRecords(
-  records: SharedContextPage.Records,
+export function filterStatus(
+  loaded: SharedContextPage.RecordFilter,
   requested: SharedContextPage.RecordFilter,
   failure: SharedContextPage.LoadFailure | null,
-) {
-  const status: FilterStatus =
-    requested === records.filter
-      ? { kind: "settled" }
-      : failure === null || failure.retrying
-        ? { kind: "loading" }
-        : { kind: "failed", failure };
-  return { filter: records.filter, rows: records.rows, empty: records.empty, status };
+): FilterStatus {
+  return requested === loaded
+    ? { kind: "settled" }
+    : failure === null || failure.retrying
+      ? { kind: "loading" }
+      : { kind: "failed", failure };
 }

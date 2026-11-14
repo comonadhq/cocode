@@ -199,7 +199,6 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
           ? "History stays until you delete it."
           : `${formatBytes(limit)} archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
-      fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
       amount: usageAmount(overview.usage),
     },
     changeLimit,

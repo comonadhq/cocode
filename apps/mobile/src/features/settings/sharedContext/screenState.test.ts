@@ -21,7 +21,7 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { pageControls, rowControls, shownRecords, type ActiveRow } from "./screenState";
+import { filterStatus, pageControls, rowControls, type ActiveRow } from "./screenState";
 
 type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 
@@ -257,6 +257,10 @@ const pageContext: SharedContextPage.PageContext = {
   projects: [],
   destination: () => null,
   checks: new Map(),
+  checkTimes: {
+    overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T10:00:00.000Z"),
+    checkedAt: new Map(),
+  },
   failed: new Map(),
   formatTime: DateTime.formatIso,
 };
@@ -362,16 +366,16 @@ describe("shared context screen controls", () => {
           SharedContextPage.loadedFilter(view.recordKinds),
           view,
         ).records;
-        const result = shownRecords(
-          records,
+        const result = filterStatus(
+          records.filter,
           "review",
           SharedContextPage.refreshFailure(view, DateTime.formatIso),
         );
         page.relay.records.release();
         expect({
-          filter: result.filter,
-          rows: result.rows.map((row) => row.key),
-          status: result.status.kind,
+          filter: records.filter,
+          rows: records.rows.map((row) => row.key),
+          status: result.kind,
         }).toEqual({ filter: "all", rows: ["review-a", "review-b"], status });
       }).pipe(Effect.scoped),
   );

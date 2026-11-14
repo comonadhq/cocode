@@ -95,6 +95,7 @@ const account = (
   overview: decodeOverview({ ...baseOverview, ...overview }),
   records,
   nextRecords: null,
+  contestedRecords: { kind: "loaded", records: [] },
   importGrants: [],
   nextImportGrants: null,
 });
@@ -133,6 +134,10 @@ const context = (patch: Partial<Page.PageContext> = {}): Page.PageContext => ({
       ? { target, title: "Fix relay 1102", localProjectId: checkout }
       : null,
   checks: new Map(),
+  checkTimes: {
+    overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T10:00:00.000Z"),
+    checkedAt: new Map(),
+  },
   failed: new Map(),
   formatTime: DateTime.formatIso,
   ...patch,

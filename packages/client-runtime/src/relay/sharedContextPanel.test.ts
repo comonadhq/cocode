@@ -42,6 +42,7 @@ const data: SharedContextAccountData = {
   records: [],
   importGrants: [],
   nextRecords: null,
+  contestedRecords: { kind: "loaded", records: [] },
   nextImportGrants: null,
 };
 const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
@@ -59,6 +60,10 @@ const context: PageContext = {
   projects: [],
   destination: () => null,
   checks: new Map(),
+  checkTimes: {
+    overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T10:00:00.000Z"),
+    checkedAt: new Map(),
+  },
   failed: new Map(),
   formatTime: DateTime.formatIso,
 };
