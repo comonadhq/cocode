@@ -556,7 +556,9 @@ function accountPreview(
             ? [`Applies to: ${recordScopeName(memory.scope, project, (id) => taskLabel(data, id))}`]
             : []),
           "",
-          `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
+          result.preview.units.length === 0
+            ? "This memory stops being used in briefs and day dream."
+            : `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
           ...result.preview.collateral.map(
             (item) =>
               `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "Kept, has other evidence" : "Stays, with no evidence left"}`,

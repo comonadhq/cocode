@@ -210,6 +210,23 @@ describe("shared context account controls", () => {
         "Work snapshot · CoCode: Stays, with no evidence left",
       ].join("\n"),
     );
+    const withoutEvidence = decodeResult({
+      _tag: "forget-preview",
+      preview: {
+        record: { recordId: "memory-a", revision: 1 },
+        units: [],
+        collateral: [],
+        digest: "a".repeat(64),
+      },
+    });
+    expect(Panel.previewResult(withoutEvidence, loaded).text).toBe(
+      [
+        "Use pnpm.",
+        "Applies to: Personal",
+        "",
+        "This memory stops being used in briefs and day dream.",
+      ].join("\n"),
+    );
   });
 
   it("states in the deletion preview of a shared project that the project goes and its checkouts unlink", () => {

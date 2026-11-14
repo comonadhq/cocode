@@ -343,6 +343,11 @@
       "modelRefs": ["Pull"]
     },
     {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "SCP-DESTROY",
+      "modelRefs": ["Pull"]
+    },
+    {
       "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
       "obligation": "SCP-ROW-RELOAD",
       "modelRefs": ["ConsumerSync", "Pull"]
@@ -417,7 +422,8 @@
         "SCP-METER",
         "SCP-CONFIRM-ROLE",
         "SCP-ROW-LOCK",
-        "SCP-ROW-RELOAD"
+        "SCP-ROW-RELOAD",
+        "SCP-DESTROY"
       ]
     }
   },
