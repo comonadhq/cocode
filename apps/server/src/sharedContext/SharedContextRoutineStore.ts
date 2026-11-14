@@ -13,6 +13,7 @@ import {
   PublicationEnvelope,
   AccountControlState,
   type DayDreamRun,
+  type SharedProjectId,
   HydratedEntity,
 } from "@cocode/contracts/sharedContext";
 import { entityKey } from "./sync.ts";
@@ -40,10 +41,10 @@ export class SharedContextRoutineStore extends Context.Service<
     readonly runs: (
       accountId: AccountId,
     ) => Effect.Effect<ReadonlyArray<DayDreamRun>, SharedContextStoreError>;
-    readonly hasActiveLink: (
+    readonly linkedProjects: (
       accountId: AccountId,
       environmentId: EnvironmentId,
-    ) => Effect.Effect<boolean, SharedContextStoreError>;
+    ) => Effect.Effect<ReadonlyArray<SharedProjectId>, SharedContextStoreError>;
     readonly begin: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly complete: (journal: RoutineJournal) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly clear: (journal: RoutineJournal) => Effect.Effect<void, SharedContextStoreError>;
@@ -110,17 +111,20 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineRuns", cause })),
     ),
-    hasActiveLink: Effect.fn("SharedContextRoutineStore.hasActiveLink")(
+    linkedProjects: Effect.fn("SharedContextRoutineStore.linkedProjects")(
       function* (accountId, environmentId) {
         const rows = yield* decodeEntities(
           yield* sql`SELECT entity_json FROM shared_context_cache WHERE account_id = ${accountId} AND entity_key LIKE ${linkKeyPrefix(environmentId)}`,
         );
-        return rows.some(
-          ({ entity_json }) =>
+        return rows
+          .flatMap(({ entity_json }) =>
             entity_json._tag === "link" &&
             entity_json.link.environmentId === environmentId &&
-            entity_json.link.state === "active",
-        );
+            entity_json.link.state === "active"
+              ? [entity_json.link.sharedProjectId]
+              : [],
+          )
+          .toSorted();
       },
       Effect.mapError((cause) => new SharedContextStoreError({ operation: "routineLinks", cause })),
     ),

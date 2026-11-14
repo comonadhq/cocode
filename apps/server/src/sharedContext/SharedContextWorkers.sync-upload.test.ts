@@ -114,7 +114,7 @@ const workerLayer = (
     Client.layer,
     RoutineStore.layer,
     Workers.layerReconciliation,
-    Workers.layerDueClaims,
+    Workers.layerClaimGates,
   ).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(Layer.merge(ServerSecretStore.layer, ServerEnvironment.layerIdentity)),
@@ -871,7 +871,7 @@ it.effect(
           ],
         });
       });
-    const runState = (changedAt: number, state: unknown) =>
+    const runState = (changedAt: number, state: unknown, inputCount = 1) =>
       sync(
         changedAt,
         {
@@ -881,8 +881,9 @@ it.effect(
             purpose: "day-dream",
             dueKey: "manual:3",
             state,
-            inputCount: 1,
+            inputCount,
             joinedRequests: 1,
+            changedAt,
           },
         },
         { _tag: "run", runId: DayDreamRunId.make("run-waiting") },
@@ -914,29 +915,133 @@ it.effect(
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(claims).toHaveLength(3);
-      yield* runState(3, { _tag: "pending", reason: "no-eligible-environment" });
+      const self = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
+      const waiting = { _tag: "pending", reason: "no-eligible-environment" };
+      yield* runState(3, waiting);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
       expect(claims).toHaveLength(4);
-      const self = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
+      yield* runState(4, waiting, 2);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(4);
+      yield* TestClock.adjust(Workers.CLAIM_RECHECK_MS);
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      yield* sync(
+        5,
+        {
+          _tag: "link",
+          link: {
+            environmentId: self,
+            localProjectId: "second-project",
+            sharedProjectId: "project-two",
+            generation: 1,
+            state: "active",
+            captureEnabled: true,
+            captureChangedAt: 1,
+          },
+        },
+        { _tag: "link", environmentId: self, localProjectId: localProjectId("second-project") },
+      );
+      expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(6);
       const claimed = (environmentId: string, leaseExpiresAt: string) => ({
         _tag: "claimed",
         environmentId,
         claimEpoch: 1,
         leaseExpiresAt,
       });
-      yield* runState(4, claimed(self, "2099-01-01T00:00:00.000Z"));
+      yield* runState(6, claimed(self, "2099-01-01T00:00:00.000Z"));
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
-      expect(claims).toHaveLength(5);
-      yield* runState(5, claimed("environment-other", "2099-01-01T00:00:00.000Z"));
+      expect(claims).toHaveLength(7);
+      yield* runState(7, claimed("environment-other", "2099-01-01T00:00:00.000Z"));
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
-      expect(claims).toHaveLength(5);
-      yield* runState(6, claimed("environment-other", "1970-01-01T00:00:00.000Z"));
+      expect(claims).toHaveLength(7);
+      yield* runState(8, claimed("environment-other", "1970-01-01T00:00:00.000Z"));
       expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
-      expect(claims).toHaveLength(6);
+      expect(claims).toHaveLength(8);
     }).pipe(
       Effect.provideService(DistillRunner.DistillRunner, {
         status: modelReady,
         distill: () => Effect.die("Nothing is due, so nothing generates"),
+      }),
+      Effect.provide(layer),
+    );
+  },
+);
+
+it.effect(
+  "asks the relay for a claim again after a failed claim only once its retry delay passes, doubles the delay, and asks a minute after another environment holds the run [control:sc-routine-claim-retry]",
+  () => {
+    const claims: unknown[] = [];
+    const relay = { holder: false };
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding"))
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/changes"))
+        return Promise.resolve(
+          Response.json({
+            _tag: "changes",
+            epoch: 1,
+            entries: [],
+            through: 1,
+            throughChangeId: "change-one",
+            head: 1,
+            headChangeId: "change-one",
+          }),
+        );
+      if (request.path.endsWith("/claims")) {
+        claims.push(request.body);
+        return relay.holder
+          ? Promise.resolve(Response.json({ _tag: "held-by-other", runId: "run-other" }))
+          : Promise.reject(new Error("The claim outlived its deadline"));
+      }
+      return Promise.reject(new Error(`Unexpected retry endpoint ${request.path}`));
+    });
+    const tick = Workers.syncOnce.pipe(Effect.andThen(Workers.routineOnce));
+    const failed = { kind: "ineligible", reason: "relay-unreachable" };
+    return Effect.gen(function* () {
+      yield* initializeRoutine;
+      expect(yield* tick).toEqual(failed);
+      expect(yield* tick).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(1);
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual(failed);
+      expect(claims).toHaveLength(2);
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(2);
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual(failed);
+      expect(claims).toHaveLength(3);
+      relay.holder = true;
+      yield* TestClock.adjust(4 * Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual({ kind: "idle" });
+      expect(yield* tick).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(4);
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual({ kind: "idle" });
+      expect(claims).toHaveLength(5);
+      relay.holder = false;
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual(failed);
+      yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+      expect(yield* tick).toEqual(failed);
+      expect(claims).toHaveLength(7);
+    }).pipe(
+      Effect.provideService(DistillRunner.DistillRunner, {
+        status: modelReady,
+        distill: () => Effect.die("A failed claim never generates"),
       }),
       Effect.provide(layer),
     );
