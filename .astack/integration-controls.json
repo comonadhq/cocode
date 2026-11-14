@@ -831,7 +831,7 @@
     },
     {
       "criterion": "SCP-METER",
-      "controls": ["sc-web-usage-text"]
+      "controls": ["sc-web-usage-text", "sc-usage-null-limit-once"]
     },
     {
       "criterion": "SCP-CONFIRM-ROLE",

@@ -271,6 +271,36 @@
       "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
       "obligation": "SCP-REVIEW-CURRENT",
       "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/ui/meter.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/cloud/TunnelUsage.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
+      "obligation": "SCP-CONFIRM-ROLE",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
+      "obligation": "SCP-CHECK-WINS",
+      "modelRefs": ["ConsumerSync", "Pull"]
     }
   ],
   "domain": {
@@ -338,7 +368,9 @@
         "SCP-CAP-REACH",
         "SC-ROLLOUT-NEWCLIENT",
         "SC-EXPOSED",
-        "SCP-REVIEW-CURRENT"
+        "SCP-REVIEW-CURRENT",
+        "SCP-METER",
+        "SCP-CONFIRM-ROLE"
       ]
     }
   },

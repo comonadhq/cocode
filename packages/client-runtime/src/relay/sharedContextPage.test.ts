@@ -1901,6 +1901,19 @@ describe("shared context page model", () => {
     },
   );
 
+  it("[control:sc-usage-null-limit-once] SCP-METER states a missing archive limit once in the usage row", () => {
+    const usage = Page.buildPage(
+      account({ usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" } }),
+      context(),
+      "memories",
+      firstPages,
+    ).summary.usage;
+    expect({ detail: usage.detail, amount: usage.amount.text }).toEqual({
+      detail: "History stays until you delete it.",
+      amount: "1 MiB used. No archive limit is set.",
+    });
+  });
+
   it("[control:sc-sync-time-skew] SCP-SYNC-TIME counts a received time back from the relay read time, not from a client clock 10 minutes ahead", () => {
     using _clock = vi
       .spyOn(Date, "now")

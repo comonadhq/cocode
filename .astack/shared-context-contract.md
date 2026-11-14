@@ -321,7 +321,7 @@ A non-empty amount never reads as zero.
 
 [criterion:SCP-METER] The web page draws archive usage and tunnel usage with one `Meter` from `components/ui`.
 The meter states its amount as text, and its fill is as wide as the used share, with no fill at zero.
-Archive usage with no limit shows its sentence and no meter.
+Archive usage with no limit shows its sentence once and no meter.
 
 [criterion:SCP-CONFIRM-ROLE] On the web page, a destructive confirm or preview step opens as an alert dialog with a destructive confirm button.
 
