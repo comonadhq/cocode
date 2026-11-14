@@ -168,10 +168,13 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
                   next: full ? changeLimit : null,
                 };
   const usageStatus = {
-    ok: { label: "Below the limit", tone: "success" },
-    "near-limit": { label: "Near the limit", tone: "warning" },
-    "uploads-paused": { label: "Uploads paused at the limit", tone: "error" },
-  } satisfies Record<UsageView["state"], Status>;
+    ok: limit === null ? null : { label: "Below the limit", tone: "success" },
+    "near-limit": limit === null ? null : { label: "Near the limit", tone: "warning" },
+    "uploads-paused": {
+      label: limit === null ? "Uploads paused" : "Uploads paused at the limit",
+      tone: "error",
+    },
+  } satisfies Record<UsageView["state"], Status | null>;
   return {
     title: SECTION_TITLES.summary,
     meaning: SHARED_CONTEXT_MEANING,

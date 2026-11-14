@@ -142,7 +142,7 @@ export interface Usage {
   readonly title: string;
   readonly name: string;
   readonly detail: string;
-  readonly status: Status;
+  readonly status: Status | null;
   readonly fraction: number | null;
   readonly amount: UsageAmount;
 }

@@ -354,7 +354,7 @@ export function SummarySection({
         title={
           <span className="flex flex-wrap items-center gap-1.5">
             {summary.usage.name}
-            <StatusBadge status={summary.usage.status} />
+            {summary.usage.status === null ? null : <StatusBadge status={summary.usage.status} />}
           </span>
         }
         description={summary.usage.detail}

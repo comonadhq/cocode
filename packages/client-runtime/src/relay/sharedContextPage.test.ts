@@ -86,6 +86,7 @@ const baseOverview = {
   usage: { storedBytes: 1_048_576, limitBytes: 26_214_400, state: "ok" },
 } satisfies typeof AccountOverview.Encoded;
 type OverviewInput = typeof AccountOverview.Encoded;
+type UsageState = OverviewInput["usage"]["state"];
 
 const account = (
   overview: Partial<OverviewInput> = {},
@@ -1916,17 +1917,28 @@ describe("shared context page model", () => {
     },
   );
 
-  it("[control:sc-usage-null-limit-once] SCP-METER states a missing archive limit once in the usage row", () => {
-    const usage = Page.buildPage(
-      account({ usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" } }),
-      context(),
-      "memories",
-      firstPages,
-    ).summary.usage;
-    expect({ detail: usage.detail, amount: usage.amount.text }).toEqual({
+  it("[control:sc-usage-null-limit-once] SCP-METER states a missing archive limit once in the usage row, and its badge claims no limit", () => {
+    const usage = (state: UsageState, limitBytes: number | null) =>
+      Page.buildPage(
+        account({ usage: { storedBytes: 1_048_576, limitBytes, state } }),
+        context(),
+        "memories",
+        firstPages,
+      ).summary.usage;
+    const unlimited = usage("ok", null);
+    expect({ detail: unlimited.detail, amount: unlimited.amount.text }).toEqual({
       detail: "History stays until you delete it.",
       amount: "1 MB used. No archive limit is set.",
     });
+    expect(
+      [usage("ok", null), usage("uploads-paused", null), usage("ok", 26_214_400)].map(
+        (shown) => shown.status,
+      ),
+    ).toEqual([
+      null,
+      { label: "Uploads paused", tone: "error" },
+      { label: "Below the limit", tone: "success" },
+    ]);
   });
 
   it("[control:sc-sync-time-skew] SCP-SYNC-TIME counts a received time back from the relay read time, not from a client clock 10 minutes ahead", () => {
