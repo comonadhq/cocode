@@ -81,26 +81,36 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
       method: "POST",
       timeoutMs: 10_000,
     } as const;
+    const loadApproval = Effect.fn("clientRuntime.state.connectMcpApproval.load")(
+      (payload: AuthMcpAuthorizationRequest) =>
+        executeAuthenticatedEnvironmentHttpRequest({
+          ...common,
+          url: (urls) => urls.approval(),
+          request: ({ client, headers }) =>
+            client
+              .approval({ headers, payload })
+              .pipe(Effect.map(answerFrom), Effect.catchTags({ AuthMcpApprovalError: refused })),
+          isUnauthorizedResponse: (answer) =>
+            answer.kind === "details" && answer.details.csrfToken === undefined,
+        }),
+    );
     const { call } = input;
     const answer =
       call.kind === "approval"
-        ? yield* executeAuthenticatedEnvironmentHttpRequest({
-            ...common,
-            url: (urls) => urls.approval(),
-            request: ({ client, headers }) =>
-              client
-                .approval({ headers, payload: call.payload })
-                .pipe(Effect.map(answerFrom), Effect.catchTags({ AuthMcpApprovalError: refused })),
-            isUnauthorizedResponse: (answer) =>
-              answer.kind === "details" && answer.details.csrfToken === undefined,
-          })
+        ? yield* loadApproval(call.payload)
         : yield* executeAuthenticatedEnvironmentHttpRequest({
             ...common,
             url: (urls) => urls.decision(),
             request: ({ client, headers }) =>
-              client
-                .decision({ headers, payload: call.payload })
-                .pipe(Effect.map(answerFrom), Effect.catchTags({ AuthMcpApprovalError: refused })),
+              client.decision({ headers, payload: call.payload }).pipe(
+                Effect.map(answerFrom),
+                Effect.catchTags({
+                  AuthMcpApprovalError: (error) =>
+                    call.payload.decision._tag === "browser-session"
+                      ? loadApproval(call.payload.authorization)
+                      : refused(error),
+                }),
+              ),
           });
     return { answer, environmentUrl: authorized.httpBaseUrl, environmentLabel: authorized.label };
   },

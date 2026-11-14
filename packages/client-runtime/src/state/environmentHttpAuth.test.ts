@@ -7,6 +7,7 @@ import {
   ThreadId,
   type AuthSessionState,
   type AuthMcpApprovalDetails,
+  AuthMcpApprovalDecisionRequest,
   type OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadBoundedSnapshot,
@@ -261,6 +262,160 @@ it.effect(
             url: `${RENEWED_ORIGIN}/oauth/mcp/approval`,
             method: "POST",
           },
+        ]);
+      } finally {
+        registry.dispose();
+      }
+    }),
+);
+
+it.effect.each(["proactive", "rejected"] as const)(
+  "[control:int-mcp-session-recovery] refreshes consent after a %s session renewal and waits for another decision",
+  (renewal) =>
+    Effect.gen(function* () {
+      const approval = {
+        clientName: "Agent",
+        clientId: "client-1",
+        redirectHost: "localhost:5000",
+        environmentHost: "new.test",
+        grantDays: 90,
+        csrfToken: "old-session-proof",
+        oneClickAccess: ["read-only"],
+      } satisfies AuthMcpApprovalDetails;
+      const refreshed = { ...approval, csrfToken: "new-session-proof" };
+      const replies = [
+        Response.json(approval),
+        Response.json(
+          { _tag: "AuthMcpApprovalError", message: "The session cannot approve this proof." },
+          { status: 400 },
+        ),
+        ...(renewal === "rejected" ? [Response.json({ ...refreshed, csrfToken: undefined })] : []),
+        Response.json(refreshed),
+        Response.json({ redirectTo: "http://localhost:5000/callback?code=approved" }),
+      ];
+      const harness = makeHarness((n) => {
+        const reply = replies[n - 1];
+        if (!reply) throw new Error("Unexpected approval request");
+        return reply;
+      });
+      let renewed = false;
+      const remote = {
+        ...harness.remoteAuthorization,
+        authorizeDpopHttp: (
+          input: Parameters<typeof harness.remoteAuthorization.authorizeDpopHttp>[0],
+        ) =>
+          harness.remoteAuthorization.authorizeDpopHttp(input).pipe(
+            Effect.map((authorized) => {
+              if (input.rejectedAccessToken !== undefined) renewed = true;
+              return renewed
+                ? {
+                    ...authorized,
+                    httpBaseUrl: RENEWED_ORIGIN,
+                    httpAuthorization: {
+                      ...authorized.httpAuthorization,
+                      accessToken: "renewed-token",
+                    },
+                  }
+                : authorized;
+            }),
+          ),
+      } satisfies RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"];
+      const runtime = Atom.runtime(
+        Layer.mergeAll(
+          harness.httpLayer,
+          Layer.succeed(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
+          Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, harness.signer),
+        ),
+      );
+      const registry = AtomRegistry.make();
+      try {
+        const command = createConnectMcpApprovalCommand(runtime);
+        const authorization = {
+          client_id: "client-1",
+          response_type: "code",
+          redirect_uri: "http://localhost:5000/callback",
+          code_challenge: "a".repeat(43),
+          code_challenge_method: "S256",
+          resource: `${CURRENT_ORIGIN}/mcp`,
+        };
+        const loaded = yield* Effect.promise(() =>
+          command.run(registry, {
+            environmentId: TARGET.environmentId,
+            call: { kind: "approval", payload: authorization },
+          }),
+        );
+        expect(loaded).toMatchObject({
+          _tag: "Success",
+          value: { answer: { kind: "details", details: approval } },
+        });
+        renewed = renewal === "proactive";
+        const decision = {
+          _tag: "browser-session",
+          access: "read-only",
+          csrfToken: approval.csrfToken,
+        } as const;
+        const recovered = yield* Effect.promise(() =>
+          command.run(registry, {
+            environmentId: TARGET.environmentId,
+            call: { kind: "decision", payload: { authorization, decision } },
+          }),
+        );
+        expect(recovered).toMatchObject({
+          _tag: "Success",
+          value: {
+            answer: { kind: "details", details: refreshed },
+            environmentUrl: RENEWED_ORIGIN,
+          },
+        });
+        expect(harness.calls).toHaveLength(replies.length - 1);
+        const approved = yield* Effect.promise(() =>
+          command.run(registry, {
+            environmentId: TARGET.environmentId,
+            call: {
+              kind: "decision",
+              payload: {
+                authorization,
+                decision: { ...decision, csrfToken: refreshed.csrfToken },
+              },
+            },
+          }),
+        );
+        expect(approved).toMatchObject({
+          _tag: "Success",
+          value: {
+            answer: { kind: "redirect", url: "http://localhost:5000/callback?code=approved" },
+          },
+        });
+        const expectedRequests = [
+          [`${CURRENT_ORIGIN}/oauth/mcp/approval`, "current-token"],
+          renewal === "rejected"
+            ? [`${CURRENT_ORIGIN}/oauth/mcp/decision`, "current-token"]
+            : [`${RENEWED_ORIGIN}/oauth/mcp/decision`, "renewed-token"],
+          ...(renewal === "rejected"
+            ? [[`${CURRENT_ORIGIN}/oauth/mcp/approval`, "current-token"]]
+            : []),
+          [`${RENEWED_ORIGIN}/oauth/mcp/approval`, "renewed-token"],
+          [`${RENEWED_ORIGIN}/oauth/mcp/decision`, "renewed-token"],
+        ];
+        expect(
+          harness.calls.map(({ url, init }) => [
+            url,
+            new Headers(init.headers).get("authorization"),
+          ]),
+        ).toEqual(expectedRequests.map(([url, token]) => [url, `DPoP ${token}`]));
+        expect(
+          harness.proofs.map(({ url, accessToken, method }) => [url, accessToken, method]),
+        ).toEqual(expectedRequests.map(([url, token]) => [url, token, "POST"]));
+        const decisions = yield* Effect.forEach(
+          harness.calls.filter(({ url }) => url.endsWith("/decision")),
+          ({ init }) =>
+            Effect.promise(() => new Response(init.body).json()).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(AuthMcpApprovalDecisionRequest)),
+            ),
+        );
+        expect(decisions).toEqual([
+          { authorization, decision },
+          { authorization, decision: { ...decision, csrfToken: refreshed.csrfToken } },
         ]);
       } finally {
         registry.dispose();

@@ -808,7 +808,9 @@
         "int-mcp-relay-proof",
         "int-mcp-consent-choice",
         "int-mcp-consent-account",
-        "int-mcp-consent-recovery"
+        "int-mcp-consent-recovery",
+        "int-mcp-session-recovery",
+        "int-mcp-consent-refresh"
       ]
     },
     {

@@ -178,7 +178,14 @@ export function McpConsent({
       return;
     }
     setPending(null);
-    setErrorMessage(answer.kind === "error" ? answer.message : "The sign-in could not continue.");
+    if (answer.kind === "ok") {
+      setLoaded({ status: "ready", details: answer.value });
+      setAccess(null);
+      setPairingCode("");
+      setErrorMessage("Review the current access and approve again.");
+      return;
+    }
+    setErrorMessage(answer.message);
   };
 
   if (loaded.status === "loading") {

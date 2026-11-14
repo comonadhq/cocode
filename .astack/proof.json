@@ -4,6 +4,11 @@
   "base": "935923385ff796c6b909397c62a3518f3c43e4cd",
   "scope": [
     {
+      "path": ".astack/models/IntegrationMcpApproval.tla",
+      "obligation": "INT-MCP-APPROVAL",
+      "modelRefs": ["ApprovalSessionBound", "ApprovalNeedsChoice"]
+    },
+    {
       "path": "apps/web/src/components/files/NotebookPreview.tsx",
       "obligation": "INT-NOTEBOOK-RESERVE",
       "modelRefs": ["NotebookPendingReserve", "NotebookMeasuredNaturalHeight"]
@@ -1229,6 +1234,20 @@
           "symbol": "NotebookPreview"
         },
         "modelAction": "Unmount"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/state/connectMcpApproval.ts",
+          "symbol": "loadApproval"
+        },
+        "modelAction": "Load"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/auth/ConnectAgentSurface.tsx",
+          "symbol": "McpConsent"
+        },
+        "modelAction": "Load"
       }
     ],
     "omitted": [
@@ -1244,7 +1263,8 @@
       "The size branch abstracts parsed record contributions and successful child completion. It does not prove OS memory limits, pathspec correctness, Git output, or workflow activation on the default branch.",
       "The project-schema relation represents an accepted artifact import only. It makes no runtime or terminal-lifecycle claim. The full-object control checks generated-artifact parity.",
       "The notebook model contains one output. It does not establish scrolling, iframe limits, browser scheduling, CSS pixels, or multi-output intersections.",
-      "The browser setup adapts Chromium document retention through a typed Playwright command after each file. Artifact selection covers this test infrastructure. Full browser runs verify it; the model makes no garbage-collection or socket-lifetime claim."
+      "The browser setup adapts Chromium document retention through a typed Playwright command after each file. Artifact selection covers this test infrastructure. Full browser runs verify it; the model makes no garbage-collection or socket-lifetime claim.",
+      "The MCP model permits detail refresh after session renewal and resets the access choice. HTTP failure recognition and eventual user completion remain outside the model."
     ]
   },
   "model": {
@@ -1402,6 +1422,7 @@
     "MCP models abstract cryptographic validation and external apps. OAuth HTTP controls and browser checks cover the selected implementation paths.",
     "The dependency model covers the pinned preset and two observed candidates. The release smoke script validates the actual fresh graph against package metadata.",
     "The notebook model checks one output's reserve handoff and measured height replacement. It does not prove scrolling, iframe counts, or asynchronous DOM timing. The existing AttachmentFilePreview browser case checks scrolling and its sixteen-frame limit.",
-    "The browser setup adapts Chromium document retention through a typed Playwright command after each file. Artifact selection covers this test infrastructure. Full browser runs verify it; the model makes no garbage-collection or socket-lifetime claim."
+    "The browser setup adapts Chromium document retention through a typed Playwright command after each file. Artifact selection covers this test infrastructure. Full browser runs verify it; the model makes no garbage-collection or socket-lifetime claim.",
+    "The MCP model permits detail refresh after session renewal and resets the access choice. HTTP failure recognition and eventual user completion remain outside the model."
   ]
 }

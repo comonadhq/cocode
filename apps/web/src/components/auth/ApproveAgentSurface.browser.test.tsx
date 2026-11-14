@@ -73,6 +73,7 @@ function setup({ signedIn = true, relayAccountId = "owner" } = {}) {
       : null,
   );
   return {
+    details,
     ui: (
       <RegistryContext value={registry}>
         <ApproveAgentSurface />
@@ -120,6 +121,48 @@ it("[control:int-mcp-consent-choice] requires a deliberate access choice and kee
     payload: {
       authorization: expect.objectContaining({ client_id: "client-1" }),
       decision: { _tag: "browser-session", access: "read-only", csrfToken: "csrf-proof" },
+    },
+  });
+});
+
+it("[control:int-mcp-consent-refresh] requires another access choice after refreshed consent and uses its new proof", async () => {
+  using fixture = setup();
+  await using screen = await render(fixture.ui);
+  await screen.getByRole("radio", { name: "Read only", exact: false }).click();
+  fake.run.mockResolvedValueOnce(
+    Result.succeed({
+      answer: {
+        kind: "details",
+        details: { ...fixture.details, csrfToken: "renewed-proof" },
+      },
+      environmentUrl: "https://box.relay.example.com",
+      environmentLabel: "Work computer",
+    }),
+  );
+  await screen.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Review the current access and approve again.");
+  await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+  expect(fake.run).toHaveBeenCalledTimes(2);
+  await screen.getByRole("radio", { name: "Read only", exact: false }).click();
+  await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  fake.run.mockResolvedValueOnce(
+    Result.succeed({
+      answer: { kind: "refused", message: "The environment refused approval." },
+      environmentUrl: "https://box.relay.example.com",
+      environmentLabel: "Work computer",
+    }),
+  );
+  await screen.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The environment refused approval.");
+  expect(fake.run).toHaveBeenLastCalledWith("desk", {
+    kind: "decision",
+    payload: {
+      authorization: expect.objectContaining({ client_id: "client-1" }),
+      decision: { _tag: "browser-session", access: "read-only", csrfToken: "renewed-proof" },
     },
   });
 });

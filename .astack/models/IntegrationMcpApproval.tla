@@ -20,7 +20,7 @@ Route == /\ state.phase = "route"
 Load == /\ state.phase = "consent"
         /\ state.selected = state.credential
         /\ {"manage", "read"} \subseteq state.held
-        /\ state' = [state EXCEPT !.detailsSession = state.session]
+        /\ state' = [state EXCEPT !.detailsSession = state.session, !.choice = "none"]
 Choose == /\ state.phase = "consent"
           /\ \E a \in Access \ {"none"}: state' = [state EXCEPT !.choice = a]
 SwitchSession == /\ state.phase = "consent" /\ state.session = 1

@@ -328,6 +328,8 @@ It authorizes that environment, signs the exact HTTP request, and decodes the re
 
 It renews a rejected credential through the existing authorization service.
 Its result names the renewed destination.
+A refused browser-session decision reloads consent under the current credential without another decision request.
+The client clears its access choice and pairing text before the next user decision.
 `approvingSession` and `approve` enforce the environment's grant limits.
 
 These arrows add network, credential-store reads, and client state effects at existing service edges.
@@ -336,6 +338,9 @@ This change declares no custom composite, functor, or monad. Their laws remain n
 
 `Route`, `Load`, `Choose`, `SwitchSession`, and `Approve` represent the consent protocol.
 The model compares held scopes, selected environment, session epoch, and explicit choice before approval.
+`Load` replaces the session-bound details and clears the choice after renewal.
+Focused transport and browser controls exercise refusal, detail refresh, and a new explicit choice.
+The model does not establish HTTP failure detection or eventual user approval.
 `Begin`, `Copy`, and `Open` represent app setup. `SwitchEnvironment` cannot retarget a pending handoff.
 The implementation controls exercise real OAuth HTTP routes, signed relay request fixtures, and browser interactions.
 The model abstracts cryptographic proof validation and third-party app behavior.
