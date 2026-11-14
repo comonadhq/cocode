@@ -209,6 +209,8 @@ The wire keys of ADR 0014 only expand, and each one is optional.
 `GET binding` takes `BindingQuery`. Its optional query key `cursor` holds the JSON text of the machine's `SyncCursor`.
 `ClaimRequest.claimGate` marks a server with the claim gate. `EnvironmentBindingView.sync` holds the stored cursor revision and its received time.
 `AccountOverview.omitted` counts the rows of each capped overview list.
+The `record-ids` account query is a new variant that only new clients send, and its answer is the existing `records` result.
+When an old relay rejects it, the page keeps its review items and shows no current memory.
 
 [criterion:SC-SYNCED-MONO] For one binding and one epoch, the stored sync cursor revision never goes down, in either commit order of two writes.
 
@@ -291,6 +293,10 @@ The page drops a late answer for an older filter.
 The page shows each review count beside the list that the relay read with it, so the count equals the list length.
 The lists load only after the overview loads. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
 
+[criterion:SCP-REVIEW-CURRENT] A review item that contests a memory shows that memory, also under To review, where the page holds no memories.
+A records page sends one `records` query and at most one `record-ids` query, for the distinct contested records that are not on the page.
+The records page size equals the `record-ids` cap, so one query covers each page.
+
 [criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
 On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
 A revoked environment shows unknown, also after a Check.
@@ -303,16 +309,19 @@ A revoked environment shows unknown, also after a Check.
 An earlier Check, a Check at that time, or a Check with no time leaves the stored state.
 The page moves the received time to the client clock with the overview load time before it compares the two times.
 
-[criterion:SCP-USAGE] Archive usage states the used and limit MiB as text, and its tone comes only from `usage.state`.
+[criterion:SCP-USAGE] Archive usage states the used and limit amounts as text, and its tone comes only from `usage.state`.
 A missing limit has its own sentence, and an empty archive gives zero used bytes.
+Each byte amount on the page, also the import review volume, shows KiB below 1 MiB and MiB above it.
+Each number has its unit.
+A non-empty amount never reads as zero.
 
 [criterion:SCP-COPY-RECEIVE] The Environments section states that each environment on the account keeps a local copy of all shared context.
 It also states that agents there read only the projects linked on that environment.
 
 [criterion:SCP-CAP-REACH] Every item that a control acts on stays reachable on the page. Control lists stay uncapped until paging exists.
 
-[criterion:SCP-PERF] The page mounts with three relay queries and no status call.
-After the overview loads, a filter or a records page sends one query, and an imports page sends one query. The page never polls.
+[criterion:SCP-PERF] The page mounts with three relay queries and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
+After the overview loads, a filter or a records page sends one `records` query and that `record-ids` query, and an imports page sends one query. The page never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
 
 [criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
@@ -325,3 +334,4 @@ It reads the same number of rows for 50 and 500 records, deletions, runs, delete
 It lists the 50 newest deletions, and `omitted.deletions` counts the others. Control lists stay uncapped.
 
 [criterion:SC-RELAY-READS] Each bounded relay read has a data row control at two account sizes.
+A `record-ids` query reads only the asked active records of the account, at most one row for each id and at most 50 ids.

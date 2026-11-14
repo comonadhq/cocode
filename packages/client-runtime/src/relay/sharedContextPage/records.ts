@@ -348,10 +348,9 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         resolution: "accept-candidate" | "keep-current" | "dismiss",
       ): UserControlCommand => ({ _tag: "resolve-review", reviewItem: ref(record), resolution });
       const contests = body.contests;
-      const current =
-        contests === null
-          ? undefined
-          : data.records.find((item) => item.recordId === contests.recordId)?.body;
+      const isContested = (item: SharedRecord) => item.recordId === contests?.recordId;
+      const current = (data.records.find(isContested) ?? data.contestedRecords?.find(isContested))
+        ?.body;
       const currentText =
         current?._tag === "memory"
           ? current.claim

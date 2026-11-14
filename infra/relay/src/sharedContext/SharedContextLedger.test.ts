@@ -1377,6 +1377,67 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const recordIdsRows = Effect.fn("SharedContextLedgerTest.recordIdsRows")(function* (count: number) {
+  const f = yield* setupCapture(`record-ids-rows-${count}`);
+  const other = yield* setupCapture(`record-ids-other-${count}`);
+  const states: ReadonlyArray<SeedState> = ["active", "superseded", "deleted"];
+  yield* seedRecords(
+    f.actor.accountId,
+    Array.from({ length: count }, (_, index) =>
+      seedRecord(
+        uuidAt(index),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        states[index] ?? "active",
+      ),
+    ),
+  );
+  yield* seedRecords(other.actor.accountId, [
+    seedRecord(uuidAt(count), scopedBody("memory", null, "other account"), null, "active"),
+  ]);
+  const read = (recordIds: ReadonlyArray<string>) =>
+    dataRowsOf(
+      f.ledger.query(f.actor, {
+        _tag: "record-ids",
+        recordIds: recordIds.map((recordId) => Sc.RecordId.make(recordId)),
+      }),
+    );
+  const missing = yield* read([uuidAt(count + 1)]);
+  const asked = [0, 1, 2, 3, count, count + 1].map(uuidAt);
+  const { result, rows } = yield* read([...asked, ...asked]);
+  const capped = yield* read(
+    Array.from({ length: Sc.RECORD_IDS_LIMIT }, (_, index) => uuidAt(index)),
+  );
+  if (result._tag !== "records" || capped.result._tag !== "records")
+    throw new Error(`Expected records, received ${result._tag}`);
+  return {
+    count,
+    recordRows: rows - missing.rows,
+    records: result.records.map((record) => record.recordId),
+    next: result.next,
+    cappedRecordRows: capped.rows - missing.rows,
+  };
+});
+
+it.effect(
+  "[control:sc-record-ids-reads-bounded] a record-ids query reads only the asked active records of the account, at most one row for each id",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* recordIdsRows(50);
+      const large = yield* recordIdsRows(500);
+      const expected = {
+        recordRows: 2,
+        records: [uuidAt(0), uuidAt(3)],
+        next: null,
+        cappedRecordRows: Sc.RECORD_IDS_LIMIT - 2,
+      };
+      expect([small, large]).toEqual([
+        { count: 50, ...expected },
+        { count: 500, ...expected },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
 const OVERVIEW_TABLES = [
   "records",
   "deletions",

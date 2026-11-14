@@ -4599,6 +4599,35 @@ const make = Effect.gen(function* () {
           next: rows.length > pageSize ? (records.at(-1)?.recordId ?? null) : null,
         };
       }
+      if (query._tag === "record-ids") {
+        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
+        const rows = yield* db
+          .select()
+          .from(Tables.relayScRecords)
+          .where(
+            and(
+              eq(Tables.relayScRecords.accountId, actor.accountId),
+              eq(Tables.relayScRecords.state, "active"),
+              inArray(Tables.relayScRecords.recordId, [...query.recordIds]),
+            ),
+          )
+          .orderBy(Tables.relayScRecords.recordId)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "query-record-ids", cause }),
+            ),
+          );
+        const records = yield* Effect.forEach(rows, (row) =>
+          decodeUnknownScSharedRecord(row).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+            ),
+          ),
+        );
+        return { _tag: "records", records, next: null };
+      }
       if (query._tag === "deletion-preview") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
         return {

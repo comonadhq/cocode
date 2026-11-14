@@ -799,6 +799,8 @@ export const SourceBody = Schema.Struct({
 });
 export type SourceBody = typeof SourceBody.Type;
 
+export const RECORD_IDS_LIMIT = 50;
+
 export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("overview", {}),
   Schema.TaggedStruct("record", { recordId: RecordId }),
@@ -814,6 +816,12 @@ export const AccountQuery = Schema.Union([
     kinds: Schema.Array(SharedRecordKind),
     after: Schema.NullOr(RecordId),
     limit: PositiveInt,
+  }),
+  Schema.TaggedStruct("record-ids", {
+    recordIds: Schema.Array(RecordId).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(RECORD_IDS_LIMIT),
+    ),
   }),
   Schema.TaggedStruct("work-scopes", {
     environmentId: EnvironmentId,

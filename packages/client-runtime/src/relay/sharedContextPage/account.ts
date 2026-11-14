@@ -7,8 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { formatAttachmentSize } from "../../state/attachments.ts";
-import { capacityForm, control, formatMib, mib, taskLabel } from "../sharedContextPanel.ts";
+import { capacityForm, control, taskLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -32,6 +31,7 @@ import {
   LIMIT_PROMISE,
   SECTION_TITLES,
   formAction,
+  formatBytes,
   importBlocker,
   moveLinkText,
   named,
@@ -84,22 +84,14 @@ const USAGE_TONES = {
   "uploads-paused": "error",
 } satisfies Record<UsageView["state"], UsageTone>;
 
-const kbBelowTenthMib = (bytes: number) =>
-  bytes > 0 && bytes < mib / 10 ? formatAttachmentSize(bytes) : null;
-
 function usageAmount(usage: UsageView): UsageAmount {
   const used = usage.storedBytes;
-  const kb = kbBelowTenthMib(used);
   const tone = USAGE_TONES[usage.state];
   return usage.limitBytes === null
-    ? {
-        kind: "no-limit",
-        text: `${kb ?? `${formatMib(used)} MiB`} used. No archive limit is set.`,
-        tone,
-      }
+    ? { kind: "no-limit", text: `${formatBytes(used)} used. No archive limit is set.`, tone }
     : {
         kind: "limited",
-        text: `${kb ?? formatMib(used)} of ${formatMib(usage.limitBytes)} MiB used`,
+        text: `${formatBytes(used)} of ${formatBytes(usage.limitBytes)} used`,
         usedBytes: used,
         limitBytes: usage.limitBytes,
         tone,
@@ -197,12 +189,12 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
     },
     usage: {
-      title: `${kbBelowTenthMib(overview.usage.storedBytes) ?? `${(overview.usage.storedBytes / mib).toFixed(1)} MiB`} stored`,
+      title: `${formatBytes(overview.usage.storedBytes)} stored`,
       name: "Archive usage",
       detail:
         limit === null
           ? "No archive limit is set. History stays until you delete it."
-          : `${formatMib(limit)} MiB archive limit. ${LIMIT_PROMISE}`,
+          : `${formatBytes(limit)} archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
       fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
       amount: usageAmount(overview.usage),
@@ -401,9 +393,9 @@ function describeCommand(
 ): string {
   switch (command._tag) {
     case "enable-shared-context":
-      return `Turn on a private account archive with a ${formatMib(command.limitBytes)} MiB limit.`;
+      return `Turn on a private account archive with a ${formatBytes(command.limitBytes)} limit.`;
     case "set-storage-limit":
-      return `Set the archive limit to ${formatMib(command.limitBytes)} MiB. Existing history stays.`;
+      return `Set the archive limit to ${formatBytes(command.limitBytes)}. Existing history stays.`;
     case "create-shared-project":
       return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
     case "confirm-project-link": {

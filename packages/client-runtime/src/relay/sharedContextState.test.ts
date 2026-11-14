@@ -17,6 +17,7 @@ import {
   SharedRecordKind,
   UserControlCommand,
   type AccountQuery,
+  type SharedRecord,
 } from "@cocode/contracts/sharedContext";
 import * as ManagedRelay from "./managedRelay.ts";
 import { createManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
@@ -161,6 +162,35 @@ const correctionsResult = (recordId: string) =>
     ],
     next: null,
   });
+const memoryRecord = (recordId: string): typeof SharedRecord.Encoded => ({
+  recordId,
+  revision: 1,
+  changedAt: 1,
+  author: { _tag: "user", accountId: "account-a" },
+  body: {
+    _tag: "memory",
+    scope: { _tag: "personal" },
+    claim: recordId,
+    basis: "owner-input",
+    evidence: [],
+  },
+});
+const contesting = (recordId: string, contested: string | null): typeof SharedRecord.Encoded => ({
+  recordId,
+  revision: 1,
+  changedAt: 1,
+  author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+  body: {
+    _tag: "review-item",
+    reason: "correction-dispute",
+    scope: { _tag: "personal" },
+    candidate: recordId,
+    sources: [],
+    contests: contested === null ? null : { recordId: contested, revision: 1 },
+  },
+});
+const recordsOf = (records: ReadonlyArray<typeof SharedRecord.Encoded>) =>
+  decodeResult({ _tag: "records", records, next: null });
 type RecordsQuery = Extract<AccountQuery, { readonly _tag: "records" }>;
 type ReadyView = Extract<SharedContextAccountView, { readonly kind: "ready" }>;
 const MEMORY_KINDS = ["memory", "correction"] as const satisfies ReadonlyArray<SharedRecordKind>;
@@ -762,6 +792,122 @@ describe("shared context account state", () => {
         const refreshed = yield* settledView(registry, manager);
         expect(queries.slice(5).toSorted()).toEqual(["import-grants", "overview", "records"]);
         expect(DateTime.toEpochMillis(refreshed.checkedAt)).toBe(3_600_000);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-review-current-queries] SCP-REVIEW-CURRENT loads the memories that a records page contests with one record-ids query for the distinct ids off the page",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const sent: Array<string> = [];
+        let page = recordsOf([
+          memoryRecord("memory-on-page"),
+          contesting("review-a", "memory-off-page"),
+          contesting("review-b", "memory-off-page"),
+          contesting("review-c", "memory-on-page"),
+          contesting("review-d", null),
+        ]);
+        const relay = client((input) =>
+          Effect.sync(() => {
+            const query = input.query;
+            switch (query._tag) {
+              case "overview":
+                sent.push(query._tag);
+                return overviewResult;
+              case "import-grants":
+                sent.push(query._tag);
+                return noGrants;
+              case "records":
+                sent.push(query._tag);
+                return page;
+              case "record-ids":
+                sent.push(`record-ids ${query.recordIds.join(" ")}`);
+                return recordsOf(query.recordIds.map(memoryRecord));
+              default:
+                sent.push(query._tag);
+                return notFound;
+            }
+          }),
+        );
+        const manager = accountManager(relay);
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const unmount = registry.mount(manager.viewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const mounted = yield* settledView(registry, manager);
+        const mountQueries = sent.splice(0);
+
+        page = recordsOf([
+          contesting("review-a", "memory-x"),
+          contesting("review-c", "memory-on-page"),
+          contesting("review-e", "memory-x"),
+        ]);
+        manager.filterRecords(registry, session, REVIEW_KINDS);
+        const review = yield* settledView(registry, manager);
+        const reviewQueries = sent.splice(0);
+
+        page = recordsOf([memoryRecord("memory-y"), contesting("review-f", null)]);
+        manager.filterRecords(registry, session, MEMORY_KINDS);
+        const memories = yield* settledView(registry, manager);
+
+        expect({
+          mountQueries: mountQueries.toSorted(),
+          reviewQueries,
+          memoriesQueries: sent,
+          contested: [mounted, review, memories].map((view) =>
+            (view.data.contestedRecords ?? []).map((record) => record.recordId),
+          ),
+        }).toEqual({
+          mountQueries: ["import-grants", "overview", "record-ids memory-off-page", "records"],
+          reviewQueries: ["records", "record-ids memory-x memory-on-page"],
+          memoriesQueries: ["records"],
+          contested: [["memory-off-page"], ["memory-x", "memory-on-page"], []],
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-rollout-record-ids] SC-ROLLOUT keeps the page and its review items with no current memory when an old relay rejects the record-ids query",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const rejected = new ManagedRelay.ManagedRelaySharedContextError({
+          operation: "query",
+          failure: "relay-failed",
+          cause: "400 Bad Request",
+        });
+        const relay = client((input) => {
+          switch (input.query._tag) {
+            case "overview":
+              return Effect.succeed(overviewResult);
+            case "import-grants":
+              return Effect.succeed(noGrants);
+            case "records":
+              return Effect.succeed(recordsOf([contesting("review-a", "memory-off-page")]));
+            default:
+              return Effect.fail(rejected);
+          }
+        });
+        const manager = accountManager(relay);
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const unmount = registry.mount(manager.viewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const settled = yield* viewWhere(
+          registry,
+          manager,
+          (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+            (view.kind === "ready" && !view.refreshing) ||
+            (view.kind === "failed" && !view.retrying),
+        );
+        expect(
+          settled.kind === "ready"
+            ? [settled.refreshError, shownIds(settled), settled.data.contestedRecords]
+            : [settled.kind, settled.message],
+        ).toEqual([null, ["review-a"], []]);
       }).pipe(Effect.scoped),
   );
 });

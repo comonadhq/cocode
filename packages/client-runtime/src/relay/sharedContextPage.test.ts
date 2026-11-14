@@ -754,10 +754,10 @@ describe("shared context page model", () => {
     {
       name: "an empty archive",
       usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
-      title: "0.0 MiB stored",
+      title: "0 KiB stored",
       amount: {
         kind: "limited",
-        text: "0 of 25 MiB used",
+        text: "0 KiB of 25 MiB used",
         usedBytes: 0,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -766,35 +766,35 @@ describe("shared context page model", () => {
     {
       name: "an archive of one byte",
       usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
-      title: "1 KB stored",
+      title: "1 KiB stored",
       amount: {
         kind: "limited",
-        text: "1 KB of 25 MiB used",
+        text: "1 KiB of 25 MiB used",
         usedBytes: 1,
         limitBytes: 26_214_400,
         tone: "neutral",
       },
     },
     {
-      name: "an archive just below a tenth of a MiB",
-      usage: { storedBytes: 104_857, limitBytes: 26_214_400, state: "ok" },
-      title: "103 KB stored",
+      name: "an archive of 1023 KiB",
+      usage: { storedBytes: 1_047_552, limitBytes: 26_214_400, state: "ok" },
+      title: "1023 KiB stored",
       amount: {
         kind: "limited",
-        text: "103 KB of 25 MiB used",
-        usedBytes: 104_857,
+        text: "1023 KiB of 25 MiB used",
+        usedBytes: 1_047_552,
         limitBytes: 26_214_400,
         tone: "neutral",
       },
     },
     {
-      name: "an archive of a tenth of a MiB",
-      usage: { storedBytes: 104_858, limitBytes: 26_214_400, state: "ok" },
-      title: "0.1 MiB stored",
+      name: "an archive one byte above 1023 KiB",
+      usage: { storedBytes: 1_047_553, limitBytes: 26_214_400, state: "ok" },
+      title: "1 MiB stored",
       amount: {
         kind: "limited",
-        text: "0.1 of 25 MiB used",
-        usedBytes: 104_858,
+        text: "1 MiB of 25 MiB used",
+        usedBytes: 1_047_553,
         limitBytes: 26_214_400,
         tone: "neutral",
       },
@@ -805,7 +805,7 @@ describe("shared context page model", () => {
       title: "19.8 MiB stored",
       amount: {
         kind: "limited",
-        text: "19.8 of 25 MiB used",
+        text: "19.8 MiB of 25 MiB used",
         usedBytes: 20_709_376,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -814,10 +814,10 @@ describe("shared context page model", () => {
     {
       name: "80 percent of the limit",
       usage: { storedBytes: 20_971_520, limitBytes: 26_214_400, state: "near-limit" },
-      title: "20.0 MiB stored",
+      title: "20 MiB stored",
       amount: {
         kind: "limited",
-        text: "20 of 25 MiB used",
+        text: "20 MiB of 25 MiB used",
         usedBytes: 20_971_520,
         limitBytes: 26_214_400,
         tone: "warning",
@@ -826,10 +826,10 @@ describe("shared context page model", () => {
     {
       name: "a full archive",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "uploads-paused" },
-      title: "25.0 MiB stored",
+      title: "25 MiB stored",
       amount: {
         kind: "limited",
-        text: "25 of 25 MiB used",
+        text: "25 MiB of 25 MiB used",
         usedBytes: 26_214_400,
         limitBytes: 26_214_400,
         tone: "error",
@@ -838,10 +838,10 @@ describe("shared context page model", () => {
     {
       name: "a full archive that the relay still reports as below the limit",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "ok" },
-      title: "25.0 MiB stored",
+      title: "25 MiB stored",
       amount: {
         kind: "limited",
-        text: "25 of 25 MiB used",
+        text: "25 MiB of 25 MiB used",
         usedBytes: 26_214_400,
         limitBytes: 26_214_400,
         tone: "neutral",
@@ -850,7 +850,7 @@ describe("shared context page model", () => {
     {
       name: "no limit",
       usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
-      title: "1.0 MiB stored",
+      title: "1 MiB stored",
       amount: {
         kind: "no-limit",
         text: "1 MiB used. No archive limit is set.",
@@ -860,10 +860,10 @@ describe("shared context page model", () => {
     {
       name: "a small archive with no limit",
       usage: { storedBytes: 40_960, limitBytes: null, state: "ok" },
-      title: "40 KB stored",
+      title: "40 KiB stored",
       amount: {
         kind: "no-limit",
-        text: "40 KB used. No archive limit is set.",
+        text: "40 KiB used. No archive limit is set.",
         tone: "neutral",
       },
     },
@@ -875,6 +875,25 @@ describe("shared context page model", () => {
       expect({ title: shown.title, amount: shown.amount }).toEqual({ title, amount });
     },
   );
+
+  it("[control:sc-import-volume-unit] SCP-USAGE states the import review volume in the archive usage units, so a small preview never reads 0.0 MiB", () => {
+    expect(
+      [8, 3_145_728].map((reviewedBytes) =>
+        Page.LABELS.importReview.volume({
+          coverage: "complete",
+          volume: {
+            visitedEntries: 1,
+            contentFilesRead: 1,
+            contentBytesRead: reviewedBytes,
+            reviewedBytes,
+          },
+        }),
+      ),
+    ).toEqual([
+      "1 file read for review · 1 KiB · Scan complete",
+      "1 file read for review · 3 MiB · Scan complete",
+    ]);
+  });
 
   it("[control:sc-req-full-text] SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
     const target = {
@@ -1025,6 +1044,17 @@ describe("shared context page model", () => {
       "Accept",
       "Keep current",
       "Dismiss",
+    ]);
+    const underReview = (contestedRecords: ReadonlyArray<SharedRecord>) =>
+      Page.buildPage(
+        { ...account({ reviewItems: 1 }, [contested]), contestedRecords },
+        context(),
+        "review",
+        firstPages,
+      ).records.rows[0]?.currentMemory;
+    expect([underReview([memory]), underReview([])]).toEqual([
+      "Run vp run check:changed before every push.",
+      null,
     ]);
     expect(
       Page.buildPage(data, context(), "memories", firstPages).records.rows.map((row) => row.key),

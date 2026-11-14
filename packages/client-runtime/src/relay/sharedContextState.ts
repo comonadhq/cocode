@@ -1,5 +1,6 @@
 import {
   IdempotencyKey,
+  RECORD_IDS_LIMIT,
   SharedRecordKind,
   UserControlCommand,
   type AccountOverview,
@@ -85,6 +86,42 @@ export const querySharedContextAccount = Effect.fn("SharedContextAccount.query")
   return result;
 });
 
+const contestedOffPage = (page: ReadonlyArray<SharedRecord>): ReadonlyArray<RecordId> => {
+  const onPage = new Set(page.map((record) => record.recordId));
+  return [
+    ...new Set(
+      page.flatMap(({ body }) =>
+        body._tag === "review-item" && body.contests !== null && !onPage.has(body.contests.recordId)
+          ? [body.contests.recordId]
+          : [],
+      ),
+    ),
+  ];
+};
+
+const queryContestedRecords = Effect.fn("SharedContextAccount.contestedRecords")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  session: ManagedRelaySession,
+  page: ReadonlyArray<SharedRecord>,
+) {
+  const recordIds = contestedOffPage(page);
+  if (recordIds.length === 0) return [];
+  const result = yield* querySharedContextAccount(registry, session, {
+    _tag: "record-ids",
+    recordIds,
+  }).pipe(
+    Effect.catchIf(
+      (error) =>
+        error._tag === "ManagedRelaySharedContextError" && error.failure === "relay-failed",
+      () => Effect.succeed(null),
+    ),
+  );
+  if (result === null) return [];
+  if (result._tag !== "records")
+    return yield* new SharedContextSessionError({ reason: "unexpected-response" });
+  return result.records;
+});
+
 const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(function* (
   registry: AtomRegistry.AtomRegistry,
   input: {
@@ -110,6 +147,7 @@ export interface SharedContextAccountData {
   readonly overview: AccountOverview;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly nextRecords: RecordId | null;
+  readonly contestedRecords?: ReadonlyArray<SharedRecord>;
   readonly importGrants: ReadonlyArray<ImportGrant>;
   readonly nextImportGrants: ImportGrantId | null;
 }
@@ -135,6 +173,7 @@ interface LoadedRecords {
   readonly request: RecordsRequest;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly next: RecordId | null;
+  readonly contested: ReadonlyArray<SharedRecord>;
 }
 
 interface LoadedImports {
@@ -157,6 +196,7 @@ const loadedPage = ([, records, imports]: readonly [
     overview: records.account.overview,
     records: records.records,
     nextRecords: records.next,
+    contestedRecords: records.contested,
     importGrants: imports.grants,
     nextImportGrants: imports.next,
   },
@@ -244,7 +284,7 @@ export function createSharedContextAccountManager(
             sharedProjectId: null,
             kinds: request.kinds,
             after: request.after,
-            limit: 50,
+            limit: RECORD_IDS_LIMIT,
           });
           if (result._tag !== "records")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
@@ -253,6 +293,7 @@ export function createSharedContextAccountManager(
             request,
             records: result.records,
             next: result.next,
+            contested: yield* queryContestedRecords(get.registry, session, result.records),
           } satisfies LoadedRecords;
         });
       })

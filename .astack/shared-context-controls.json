@@ -612,7 +612,8 @@
         "sc-rollout-retired-profile",
         "sc-rollout-old-controls",
         "sc-rollout-retired-pending-reason",
-        "sc-rollout-retired-profile-rows"
+        "sc-rollout-retired-profile-rows",
+        "sc-rollout-record-ids"
       ]
     },
     {
@@ -723,6 +724,10 @@
       "controls": ["sc-action-refresh"]
     },
     {
+      "criterion": "SCP-REVIEW-CURRENT",
+      "controls": ["sc-review-current-queries", "sc-review-to-review"]
+    },
+    {
       "criterion": "SCP-SYNC-WORDS",
       "controls": ["sc-sync-words"]
     },
@@ -740,7 +745,7 @@
     },
     {
       "criterion": "SCP-USAGE",
-      "controls": ["sc-usage-amount"]
+      "controls": ["sc-usage-amount", "sc-import-volume-unit"]
     },
     {
       "criterion": "SCP-COPY-RECEIVE",
@@ -816,7 +821,11 @@
     },
     {
       "criterion": "SC-RELAY-READS",
-      "controls": ["sc-records-reads-bounded", "sc-overview-reads-bounded"]
+      "controls": [
+        "sc-records-reads-bounded",
+        "sc-overview-reads-bounded",
+        "sc-record-ids-reads-bounded"
+      ]
     },
     {
       "criterion": "SC-DAYDREAM-GATE",
