@@ -905,6 +905,7 @@ function LocalStatus({
         <StatusBadge status={local.status} />
         {local.detail}
       </span>
+      {local.time}
       {local.notes.map((item) => (
         <span key={item.key}>{item.text}</span>
       ))}

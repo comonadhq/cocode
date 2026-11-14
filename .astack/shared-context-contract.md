@@ -301,6 +301,8 @@ The records page size equals the `record-ids` cap, so one query covers each page
 [criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
 On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
 A revoked environment shows unknown, also after a Check.
+The Check badge on a row uses the same predicate as a sync line from that Check.
+When the sync line does not come from that Check, the badge shows the time of its Check.
 
 [criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because staged chunks also move the head and the user cannot see them.
 

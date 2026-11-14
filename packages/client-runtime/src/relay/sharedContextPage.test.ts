@@ -223,14 +223,14 @@ interface SyncInput {
   readonly checkedAt?: string;
 }
 
-const environmentSync = ({
+const environmentRow = ({
   binding,
   readAt = relayReadAt,
   loadedAt = relayReadAt,
   check,
   checkedAt,
-}: SyncInput) => {
-  const row = Page.buildPage(
+}: SyncInput) =>
+  Page.buildPage(
     account({
       ...(readAt === null ? {} : { readAt }),
       environments: [
@@ -251,6 +251,9 @@ const environmentSync = ({
     "memories",
     firstPages,
   ).environments.rows[0];
+
+const environmentSync = (input: SyncInput) => {
+  const row = environmentRow(input);
   return {
     kind: row?.sync.kind,
     reason: row?.sync.kind === "held" ? row.sync.reason : null,
@@ -1842,6 +1845,59 @@ describe("shared context page model", () => {
           ...(checkedAt === undefined ? {} : { checkedAt }),
         }),
       ).toMatchObject(expected);
+    },
+  );
+
+  it.each([
+    {
+      name: "a Check at the head",
+      input: { check: activeCheck("current", 42), checkedAt: checkedAfterReceipt },
+      expected: {
+        detail: "In sync with your account. Checked 2026-11-14T10:28:00.000Z.",
+        badge: "In sync",
+        time: null,
+      },
+    },
+    {
+      name: "a Check at the head followed by a newer overview revision",
+      input: { check: activeCheck("current", 41), checkedAt: checkedAfterReceipt },
+      expected: {
+        detail: "Behind your account. Checked 2026-11-14T10:28:00.000Z.",
+        badge: "Behind your account",
+        time: null,
+      },
+    },
+    {
+      name: "a held Check before a newer relay receipt",
+      input: {
+        binding: { sync: receivedAtHead },
+        check: checked(undefined, {
+          availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+        }),
+        checkedAt: "2026-11-14T10:20:00.000Z",
+      },
+      expected: {
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+        badge: "Sharing paused",
+        time: "Checked 2026-11-14T10:20:00.000Z.",
+      },
+    },
+  ] satisfies ReadonlyArray<{
+    readonly name: string;
+    readonly input: SyncInput;
+    readonly expected: {
+      readonly detail: string;
+      readonly badge: string;
+      readonly time: string | null;
+    };
+  }>)(
+    "[control:sc-sync-one-verdict] SCP-SYNC-WORDS gives the Check badge the sync line predicate, and the Check time when the line has none: $name",
+    ({ input, expected }) => {
+      const row = environmentRow(input);
+      const local = row?.local.kind === "checked" ? row.local : null;
+      expect({ detail: row?.detail, badge: local?.status.label, time: local?.time }).toEqual(
+        expected,
+      );
     },
   );
 

@@ -428,6 +428,7 @@ export type LocalCheck =
       readonly kind: "checked";
       readonly status: Status;
       readonly detail: string;
+      readonly time: string | null;
       readonly notes: ReadonlyArray<{
         readonly key: PublicationHold | PublicationRejection;
         readonly text: string;

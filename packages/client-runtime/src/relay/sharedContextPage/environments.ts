@@ -519,16 +519,35 @@ const NOT_SHARED = {
   "integrity-mismatch": "the uploaded data did not match",
 } satisfies Record<PublicationRejection, string>;
 
+type ActiveAvailability = Extract<
+  SharedContextStatusResult["availability"],
+  { readonly kind: "active" }
+>;
+
+function activeSync(
+  status: SharedContextStatusResult,
+  availability: ActiveAvailability,
+  revision: number,
+): "current" | "behind" | "unreachable" {
+  if (status.relayUnreachable === true || availability.mode === "relay-unreachable")
+    return "unreachable";
+  const applied = availability.lastSyncedRevision;
+  return availability.mode === "current" && applied !== null && applied >= revision
+    ? "current"
+    : "behind";
+}
+
 function localCheck(
   status: SharedContextStatusResult | undefined,
   failed: string | undefined,
-  accountId: AccountId,
+  overview: AccountOverview,
   name: string,
   blocked: string | null,
-  capturePaused: boolean,
+  time: string | null,
 ): LocalCheck {
   if (status === undefined)
     return failed === undefined ? { kind: "unchecked" } : { kind: "failed", text: failed };
+  const accountId = overview.accountId;
   const uploads = status.uploads;
   const notes = [
     ...uploads.held.map((item) => ({
@@ -545,7 +564,7 @@ function localCheck(
     tone: Tone,
     detail: string,
     clearHeld: ClearHeld | null = null,
-  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, notes, clearHeld });
+  ): LocalCheck => ({ kind: "checked", status: { label, tone }, detail, time, notes, clearHeld });
   const availability = status.availability;
   switch (availability.kind) {
     case "signed-out":
@@ -588,14 +607,18 @@ function localCheck(
           "warning",
           "This environment shares with a different account.",
         );
-      const mode = {
+      const notCurrent = {
         "snapshot-needed": { label: "Preparing account history", tone: "info" },
         reconciling: { label: "Checking account settings", tone: "info" },
-        current: { label: "In sync", tone: "success" },
+        current: { label: "Behind your account", tone: "info" },
         "relay-unreachable": { label: "Cannot reach your CoCode account", tone: "warning" },
       } satisfies Record<typeof availability.mode, Status>;
+      const sync = activeSync(status, availability, overview.revision);
+      const shown: Status =
+        sync === "current"
+          ? { label: "In sync", tone: "success" }
+          : notCurrent[sync === "unreachable" ? "relay-unreachable" : availability.mode];
       const unreachable = status.relayUnreachable === true;
-      const shown = mode[unreachable ? "relay-unreachable" : availability.mode];
       const held = uploads.held.reduce((sum, item) => sum + item.count, 0);
       return checked(
         shown.label,
@@ -605,7 +628,7 @@ function localCheck(
           ...(unreachable && uploads.pending + held > 0
             ? ["Changes wait on this environment until it reaches your account."]
             : []),
-          ...(capturePaused && uploads.pending > 0
+          ...(overview.controls.capturePaused && uploads.pending > 0
             ? ["Capture is paused, so captured uploads wait until it resumes."]
             : []),
         ].join(" "),
@@ -658,17 +681,10 @@ function checkedSync(
       return { kind: "held", reason: availability.reason, checkedAt };
     case "active": {
       if (availability.accountId !== overview.accountId) return UNKNOWN_SYNC;
-      if (status.relayUnreachable === true || availability.mode === "relay-unreachable")
-        return { kind: "unreachable", checkedAt };
-      const applied = availability.lastSyncedRevision;
-      return {
-        kind:
-          availability.mode === "current" && applied !== null && applied >= overview.revision
-            ? "current"
-            : "behind",
-        source: "check",
-        checkedAt,
-      };
+      const sync = activeSync(status, availability, overview.revision);
+      return sync === "unreachable"
+        ? { kind: "unreachable", checkedAt }
+        : { kind: sync, source: "check", checkedAt };
     }
     default: {
       const unhandled: never = availability;
@@ -779,6 +795,11 @@ export function buildEnvironments(
     const access = reach(context.environments, id);
     const sync = deriveEnvironmentSync(binding, overview, status, context.checkTimes);
     const freshness = syncText(sync, context.formatTime);
+    const checkedAt = context.checkTimes?.checkedAt.get(id);
+    const checkTime =
+      checkedAt === undefined || "checkedAt" in sync
+        ? null
+        : `${LABELS.checked(context.formatTime(checkedAt))}.`;
     const active = overview.links.filter(
       (link) => link.environmentId === id && link.state === "active",
     );
@@ -804,14 +825,7 @@ export function buildEnvironments(
       sync,
       check,
       local: olderThanConnection(
-        localCheck(
-          status,
-          context.failed.get(id),
-          overview.accountId,
-          name,
-          blocked,
-          overview.controls.capturePaused,
-        ),
+        localCheck(status, context.failed.get(id), overview, name, blocked, checkTime),
         access === "not-connected",
       ),
       unlink:

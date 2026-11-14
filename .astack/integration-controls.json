@@ -811,7 +811,7 @@
     },
     {
       "criterion": "SCP-SYNC-WORDS",
-      "controls": ["sc-sync-words"]
+      "controls": ["sc-sync-words", "sc-sync-one-verdict"]
     },
     {
       "criterion": "SCP-SYNC-COUNT",
