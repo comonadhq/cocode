@@ -796,7 +796,11 @@
     },
     {
       "criterion": "SC-SYNCED-BINDING",
-      "controls": ["sc-synced-binding-rows", "sc-synced-binding-query"]
+      "controls": [
+        "sc-synced-binding-rows",
+        "sc-synced-binding-query",
+        "sc-synced-restore-snapshot"
+      ]
     },
     {
       "criterion": "SC-SYNCED-SNAPSHOT",

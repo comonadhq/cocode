@@ -1729,6 +1729,7 @@ const pauseCapture = (idempotencyKey: string) =>
   });
 
 const unknownChangeId = Schema.decodeSync(Sc.ChangeId)(uuidAt(999));
+const decodeAccountRevision = Schema.decodeSync(Sc.AccountRevision);
 
 const decodeSyncWrites = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ op: Schema.String, statements: Schema.Number })),
@@ -1793,8 +1794,13 @@ it.effect(
       const f = yield* setupCapture("synced-binding");
       const db = yield* RelayDb.RelayDb;
       const head = cursorOf(yield* f.ledger.binding(f.env, null));
-      yield* f.ledger.binding(f.env, { ...head, changeId: unknownChangeId });
-      const otherChange = yield* environmentsOf(f);
+      for (const cursor of [
+        { ...head, changeId: unknownChangeId },
+        { ...head, revision: decodeAccountRevision(head.revision + 1) },
+        { ...head, revision: decodeAccountRevision(head.revision - 1) },
+      ])
+        yield* f.ledger.binding(f.env, cursor);
+      const offHead = yield* environmentsOf(f);
       const fromMs = yield* relayClockMs;
       yield* f.ledger.binding(f.env, head);
       const toMs = yield* relayClockMs;
@@ -1832,7 +1838,7 @@ it.effect(
         .where(eq(relayEnvironmentCredentials.credentialId, relinked.credentialId));
       const relinkRequired = yield* environmentsOf(f);
       expect({
-        otherChange,
+        offHead,
         stored,
         receivedDuringBinding: receivedAt >= fromMs && receivedAt <= toMs,
         afterRelink,
@@ -1840,9 +1846,7 @@ it.effect(
         revoked,
         relinkRequired,
       }).toEqual({
-        otherChange: [
-          { environmentId: f.env.environmentId, state: "bound", lastSyncedRevision: null },
-        ],
+        offHead: [{ environmentId: f.env.environmentId, state: "bound", lastSyncedRevision: null }],
         stored: [
           {
             environmentId: f.env.environmentId,
@@ -1869,7 +1873,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-synced-restore-snapshot] after a restore the old epoch cursor reads as unknown, a completed snapshot stores none, and the next binding at the snapshot replaces it",
+  "[control:sc-synced-restore-snapshot] after a restore the old epoch cursor reads as unknown, a completed snapshot stores none, the next binding at the snapshot replaces it, and an old epoch binding at the same head keeps it",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("synced-restore");
@@ -1896,13 +1900,16 @@ it.effect(
         revision: page.revision,
         changeId: page.changeId,
       });
+      const afterBinding = yield* syncedRevisions(f);
+      yield* f.ledger.binding(f.env, earlier);
       expect({
         beforeRestore,
         afterRestore,
         reset,
         snapshot: [page.epoch, page.revision, page.nextAfter],
         afterSnapshot,
-        afterBinding: yield* syncedRevisions(f),
+        afterBinding,
+        afterOldEpochBinding: yield* syncedRevisions(f),
       }).toEqual({
         beforeRestore: [latest.revision],
         afterRestore: ["unknown"],
@@ -1910,6 +1917,7 @@ it.effect(
         snapshot: [latest.epoch + 1, earlier.revision, null],
         afterSnapshot: ["unknown"],
         afterBinding: [earlier.revision],
+        afterOldEpochBinding: [earlier.revision],
       });
     }).pipe(Effect.provide(testLayer)),
 );
