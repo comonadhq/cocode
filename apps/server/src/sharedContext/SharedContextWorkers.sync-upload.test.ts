@@ -1,7 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProjectId, type EnvironmentId } from "@cocode/contracts";
+import {
+  OrchestrationV2DomainEventJson,
+  ProjectId,
+  ThreadId,
+  type EnvironmentId,
+  type OrchestrationV2StoredEvent,
+} from "@cocode/contracts";
 import {
   AccountId,
   SharedProjectId,
@@ -19,8 +25,13 @@ import {
   ContentDigest,
   BindingView,
   ImportGrant,
+  PullResult,
+  HydrateResult,
+  ClaimResult,
+  PublicationReceipt,
   type DayDreamReadiness,
   type InputOutcome,
+  type SyncCursor,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
@@ -36,10 +47,15 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Deferred from "effect/Deferred";
+import * as Clock from "effect/Clock";
+import * as Random from "effect/Random";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { RELAY_URL_SECRET, RELAY_ENVIRONMENT_CREDENTIAL_SECRET } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -49,6 +65,8 @@ import * as Store from "./SharedContextStore.ts";
 import * as Workers from "./SharedContextWorkers.ts";
 import * as DistillRunner from "./DistillRunner.ts";
 import * as RoutineStore from "./SharedContextRoutineStore.ts";
+import * as SharedContextRuntime from "./runtimeLayer.ts";
+import { stampCaptureHeader } from "./SharedContextCapturePolicy.ts";
 
 const accountId = Schema.decodeSync(AccountId);
 const projectId = Schema.decodeSync(SharedProjectId);
@@ -751,7 +769,7 @@ it.effect(
     return Effect.gen(function* () {
       relay.state.unit = yield* initializeRoutine;
       expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-one" });
-      expect(relay.state.claims).toEqual([{ purpose: "day-dream" }]);
+      expect(relay.state.claims).toEqual([{ purpose: "day-dream", claimGate: true }]);
       expect(relay.state.published.map((envelope) => envelope.batch)).toEqual([
         {
           _tag: "run-result",
@@ -1542,22 +1560,23 @@ it.effect.each(["sync", "upload"] as const)(
       const unexpected = Effect.die(new Error("Unexpected relay operation"));
       const remote = Client.SharedContextRelayClient.of({
         connection: Effect.succeed(stamp),
-        binding: Effect.gen(function* () {
-          const head = ++bindingReads === 1 ? 1 : 2;
-          if (head === 1) {
-            yield* Deferred.succeed(started, undefined);
-            yield* Deferred.await(release);
-          }
-          return yield* Schema.decodeEffect(BindingView)({
-            accountId: "account-one",
-            environmentId,
-            bindingId: "binding-one",
-            enabled: true,
-            epoch: 1,
-            head,
-            headChangeId: head === 1 ? "change-one" : "change-two",
-          }).pipe(Effect.orDie);
-        }),
+        binding: () =>
+          Effect.gen(function* () {
+            const head = ++bindingReads === 1 ? 1 : 2;
+            if (head === 1) {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+            }
+            return yield* Schema.decodeEffect(BindingView)({
+              accountId: "account-one",
+              environmentId,
+              bindingId: "binding-one",
+              enabled: true,
+              epoch: 1,
+              head,
+              headChangeId: head === 1 ? "change-one" : "change-two",
+            }).pipe(Effect.orDie);
+          }),
         pull: () => {
           const head = bindingReads === 1 ? 1 : 2;
           const identity = changeId(head === 1 ? "change-one" : "change-two");
@@ -1597,6 +1616,12 @@ it.effect.each(["sync", "upload"] as const)(
       });
       yield* Effect.gen(function* () {
         yield* seedCache;
+        if (firstCaller === "upload")
+          yield* (yield* Store.SharedContextStore).commitCapture({
+            throughSequence: 1,
+            units: [yield* captured],
+            gaps: [],
+          });
         const first = yield* Effect.forkChild(
           firstCaller === "sync" ? Workers.syncOnce : Workers.uploadOnce,
         );
@@ -1605,9 +1630,7 @@ it.effect.each(["sync", "upload"] as const)(
         if (bindingReads === 2) yield* Fiber.join(second);
         yield* Deferred.succeed(release, undefined);
         expect(yield* Fiber.join(first)).toEqual(
-          firstCaller === "sync"
-            ? { kind: "applied", through: 1, caughtUp: true }
-            : { kind: "idle" },
+          firstCaller === "sync" ? { kind: "idle" } : { kind: "held", reason: "link-inactive" },
         );
         expect(yield* Fiber.join(second)).toEqual({ kind: "applied", through: 2, caughtUp: true });
         expect(yield* (yield* Store.SharedContextStore).readPartitions).toEqual([
@@ -2070,7 +2093,7 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
         expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
       } else {
         const rejected = yield* Workers.uploadOnce;
-        expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 2, caughtUp: true });
+        expect(yield* Workers.syncOnce).toEqual({ kind: "idle" });
         const published = yield* Workers.uploadOnce;
         expect({ rejected, published }).toEqual({
           rejected: { kind: "held", reason: "grant-mismatch" },
@@ -2098,9 +2121,8 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
 
 it.effect.each([
   { failureAt: "binding", head: 1, change: "change-one", mode: "relay-unreachable" },
-  { failureAt: "changes", head: 1, change: "change-one", mode: "relay-unreachable" },
   { failureAt: "changes", head: 2, change: "change-two", mode: "reconciling" },
-  { failureAt: "hydrate", head: 1, change: "change-one", mode: "reconciling" },
+  { failureAt: "hydrate", head: 2, change: "change-two", mode: "reconciling" },
 ])(
   "keeps offline cache safe after $failureAt at head $head [control:sc-switch-offline-vs-revoked]",
   ({ failureAt, head, change, mode }) => {
@@ -2517,4 +2539,549 @@ it.effect.each([
       ).toEqual(["current"]);
     }).pipe(Effect.provide(layer));
   },
+);
+
+interface BackgroundCall {
+  readonly operation: string;
+  readonly atSeconds: number;
+}
+const pullResult = Schema.decodeUnknownSync(PullResult);
+const hydrateResult = Schema.decodeUnknownSync(HydrateResult);
+const claimResult = Schema.decodeUnknownSync(ClaimResult);
+const publicationReceipt = Schema.decodeUnknownSync(PublicationReceipt);
+const bindingView = Schema.decodeUnknownSync(BindingView);
+const connectionStamp = Schema.decodeSync(Client.RelayConnectionStamp);
+const changeAt = (head: number) => (head === 1 ? "change-one" : `change-${head}`);
+const countCalls = (calls: ReadonlyArray<BackgroundCall>) => ({
+  total: calls.length,
+  operations: Object.fromEntries(
+    [...new Set(calls.map((call) => call.operation))].map((operation) => [
+      operation,
+      calls.filter((call) => call.operation === operation).length,
+    ]),
+  ),
+});
+const callTimes = (calls: ReadonlyArray<BackgroundCall>, operation: string) =>
+  calls.filter((call) => call.operation === operation).map((call) => call.atSeconds);
+const domainEvent = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
+const ownerMessage = (sequence: number): OrchestrationV2StoredEvent => ({
+  sequence,
+  commandId: null,
+  event: domainEvent({
+    id: `event-${sequence}`,
+    type: "message.updated",
+    threadId: "thread-one",
+    occurredAt: "2026-11-14T00:00:00.000Z",
+    payload: {
+      id: `message-${sequence}`,
+      threadId: "thread-one",
+      runId: null,
+      nodeId: null,
+      role: "user",
+      createdBy: "user",
+      creationSource: "web",
+      text: "Keep the probe quiet while nothing changes",
+      attachments: [],
+      streaming: false,
+      createdAt: "2026-11-14T00:00:00.000Z",
+      updatedAt: "2026-11-14T00:00:00.000Z",
+    },
+  }),
+});
+
+const backgroundRelay = Effect.gen(function* () {
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+    .getEnvironmentId;
+  const state: {
+    head: number;
+    stamp: Client.RelayConnectionStamp | null;
+    failure: Client.RelayCallFailure | null;
+    readonly failOn: Map<string, Client.RelayCallFailure>;
+    claim: "nothing-due" | "claimed";
+    heldPublications: boolean;
+    unit: Store.CapturedUnit | undefined;
+    readonly calls: BackgroundCall[];
+    readonly cursors: Array<SyncCursor | null>;
+  } = {
+    head: 1,
+    stamp: connectionStamp("a".repeat(64)),
+    failure: null,
+    failOn: new Map(),
+    claim: "nothing-due",
+    heldPublications: false,
+    unit: undefined,
+    calls: [],
+    cursors: [],
+  };
+  const call = Effect.fn("test.backgroundRelayCall")(function* (operation: string) {
+    state.calls.push({ operation, atSeconds: (yield* Clock.currentTimeMillis) / 1000 });
+    const failure = state.failure ?? state.failOn.get(operation);
+    if (failure !== undefined)
+      return yield* new Client.SharedContextRelayCallError({ operation, failure });
+  });
+  const answerBinding = (cursor: SyncCursor | null) =>
+    call("binding").pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          state.cursors.push(cursor);
+          return bindingView({
+            accountId: "account-one",
+            environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: 1,
+            head: state.head,
+            headChangeId: changeAt(state.head),
+          });
+        }),
+      ),
+    );
+  const service = Client.SharedContextRelayClient.of({
+    connection: Effect.sync(() => state.stamp),
+    binding: answerBinding,
+    pull: (request) =>
+      call("pull").pipe(
+        Effect.andThen(
+          Effect.sync(() =>
+            pullResult({
+              _tag: "changes",
+              epoch: 1,
+              through: state.head,
+              throughChangeId: changeAt(state.head),
+              head: state.head,
+              headChangeId: changeAt(state.head),
+              entries:
+                state.head > (request.cursor?.revision ?? 0)
+                  ? [
+                      {
+                        revision: state.head,
+                        changeId: changeAt(state.head),
+                        ref: { _tag: "record", recordId: "memory-one" },
+                      },
+                    ]
+                  : [],
+            }),
+          ),
+        ),
+      ),
+    hydrate: (request) =>
+      call("hydrate").pipe(
+        Effect.andThen(
+          Effect.sync(() =>
+            hydrateResult({
+              epoch: 1,
+              revision: state.head,
+              changeId: changeAt(state.head),
+              entities: request.refs.flatMap((ref): ReadonlyArray<unknown> =>
+                ref._tag === "record"
+                  ? [{ changedAt: state.head, entity: memory }]
+                  : ref._tag === "source" && state.unit !== undefined
+                    ? [
+                        {
+                          changedAt: 1,
+                          entity: {
+                            _tag: "source",
+                            manifest: state.unit.manifest,
+                            maskedText: state.unit.body.text,
+                          },
+                        },
+                      ]
+                    : [],
+              ),
+            }),
+          ),
+        ),
+      ),
+    stageChunk: () => call("stageChunk").pipe(Effect.as(true)),
+    publish: ({ batch }) =>
+      call("publish").pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            const uploaded =
+              batch._tag === "captured" || batch._tag === "imported" ? batch.items : null;
+            if (uploaded !== null) state.head += 1;
+            return publicationReceipt({
+              accountRevision: state.head,
+              replayed: false,
+              items:
+                uploaded !== null
+                  ? uploaded.map((item, index) => ({
+                      index,
+                      result: {
+                        _tag: "published",
+                        ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+                      },
+                    }))
+                  : state.heldPublications
+                    ? [{ index: 0, result: { _tag: "held", reason: "capacity" } }]
+                    : [],
+            });
+          }),
+        ),
+      ),
+    claim: () =>
+      call("claim").pipe(
+        Effect.andThen(
+          Effect.sync(() =>
+            claimResult(
+              state.claim === "claimed"
+                ? {
+                    _tag: "claimed",
+                    run: {
+                      runId: "run-one",
+                      purpose: "day-dream",
+                      dueKey: "manual:1",
+                      state: {
+                        _tag: "claimed",
+                        environmentId,
+                        claimEpoch: 1,
+                        leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+                      },
+                      inputCount: 1,
+                      joinedRequests: 1,
+                    },
+                    claimEpoch: 1,
+                    leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+                    inputs: [{ sourceUnitId: "source-one" }],
+                    contextRecords: [],
+                  }
+                : { _tag: "nothing-due", nextDueAt: "2099-01-01T00:00:00.000Z" },
+            ),
+          ),
+        ),
+      ),
+    renewClaim: () =>
+      call("renewClaim").pipe(
+        Effect.as({ _tag: "renewed" as const, leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+      ),
+    snapshot: () => Effect.die(new Error("A current partition never asks for a snapshot")),
+  });
+  return { state, service };
+});
+
+const backgroundWorker = () => {
+  const sources: Array<Effect.Effect<void>> = [];
+  const events: OrchestrationV2StoredEvent[] = [];
+  const layer = SharedContextRuntime.layerWorker.pipe(
+    Layer.provide(
+      Layer.succeed(
+        Scheduler.Scheduler,
+        Scheduler.Scheduler.of({
+          register: <E, R>(_name: string, runDueWork: Effect.Effect<void, E, R>) =>
+            Effect.gen(function* () {
+              const context = yield* Effect.context<R>();
+              const run = runDueWork.pipe(Effect.provideContext(context), Effect.orDie);
+              sources.push(run);
+              yield* run;
+            }),
+        }),
+      ),
+    ),
+    Layer.provide(
+      Layer.mock(EventStore.EventStoreV2)({
+        read: (input) =>
+          Stream.fromIterable(
+            events.filter((stored) => stored.sequence > (input?.afterSequence ?? 0)),
+          ),
+      }),
+    ),
+  );
+  const runFor = Effect.fn("test.runBackgroundTicks")(function* (seconds: number) {
+    for (let elapsed = 0; elapsed < seconds; elapsed += 5) {
+      yield* TestClock.adjust("5 seconds");
+      yield* Effect.forEach(sources, (run) => run, { discard: true });
+    }
+  });
+  return { layer, runFor, events };
+};
+
+const inBackground = <A, E, R>(
+  jitter: -1 | 1,
+  body: (input: {
+    readonly relay: Effect.Success<typeof backgroundRelay>;
+    readonly runFor: (seconds: number) => Effect.Effect<void>;
+    readonly unit: Store.CapturedUnit;
+    readonly events: OrchestrationV2StoredEvent[];
+  }) => Effect.Effect<A, E, R>,
+  prepare: (state: Effect.Success<typeof backgroundRelay>["state"]) => void = () => {},
+) =>
+  Effect.gen(function* () {
+    const unit = yield* initializeRoutine;
+    const relay = yield* backgroundRelay;
+    relay.state.unit = unit;
+    prepare(relay.state);
+    const worker = backgroundWorker();
+    return yield* body({ relay, runFor: worker.runFor, unit, events: worker.events }).pipe(
+      Effect.provide(worker.layer),
+      Effect.provideService(Client.SharedContextRelayClient, relay.service),
+    );
+  }).pipe(
+    Effect.provideService(Random.Random, {
+      nextDoubleUnsafe: () => (jitter + 1) / 2,
+      nextIntUnsafe: () => 0,
+    }),
+    Effect.provideService(DistillRunner.DistillRunner, processingRunner({ count: 0 })),
+    Effect.provide(workerLayer(() => Promise.reject(new Error("Background tests use no HTTP")))),
+  );
+
+it.effect.each([
+  { jitter: -1, calls: 15 },
+  { jitter: 1, calls: 10 },
+] as const)(
+  "sends $calls relay calls in an idle hour after warm-up with day dream on at jitter $jitter [control:sc-sync-idle]",
+  ({ jitter, calls }) =>
+    inBackground(jitter, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        yield* runFor(3600);
+        expect(countCalls(relay.state.calls.slice(warm))).toEqual({
+          total: calls,
+          operations: { binding: calls },
+        });
+      }),
+    ),
+);
+
+it.effect(
+  "applies a revision from another machine within 365 s with no turn and sends the applied cursor on binding [control:sc-sync-live]",
+  () =>
+    inBackground(1, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        yield* runFor(745);
+        expect(relay.state.calls.at(-1)).toEqual({ operation: "binding", atSeconds: 745 });
+        const quiet = relay.state.calls.length;
+        relay.state.head = 2;
+        yield* runFor(370);
+        expect(relay.state.calls.slice(quiet)).toEqual([
+          { operation: "binding", atSeconds: 1105 },
+          { operation: "pull", atSeconds: 1105 },
+          { operation: "hydrate", atSeconds: 1105 },
+          { operation: "binding", atSeconds: 1115 },
+        ]);
+        expect(relay.state.cursors.slice(-2)).toEqual([
+          { epoch: 1, revision: 1, changeId: "change-one" },
+          { epoch: 1, revision: 2, changeId: "change-2" },
+        ]);
+        expect(yield* (yield* Store.SharedContextStore).readPartitions).toEqual([
+          {
+            kind: "active",
+            accountId: "account-one",
+            bindingId: "binding-one",
+            epoch: 1,
+            cursor: 2,
+            lastChangeId: "change-2",
+            mode: "current",
+          },
+        ]);
+      }),
+    ),
+);
+
+it.effect.each([
+  {
+    commit: "queued",
+    headMoved: false,
+    calls: [
+      { operation: "binding", atSeconds: 605 },
+      { operation: "stageChunk", atSeconds: 605 },
+      { operation: "publish", atSeconds: 605 },
+    ],
+  },
+  {
+    commit: "queued",
+    headMoved: true,
+    calls: [
+      { operation: "binding", atSeconds: 605 },
+      { operation: "binding", atSeconds: 605 },
+      { operation: "pull", atSeconds: 605 },
+      { operation: "hydrate", atSeconds: 605 },
+      { operation: "binding", atSeconds: 605 },
+      { operation: "stageChunk", atSeconds: 605 },
+      { operation: "publish", atSeconds: 605 },
+      { operation: "binding", atSeconds: 610 },
+      { operation: "pull", atSeconds: 610 },
+      { operation: "hydrate", atSeconds: 610 },
+      { operation: "binding", atSeconds: 615 },
+      { operation: "binding", atSeconds: 625 },
+      { operation: "binding", atSeconds: 645 },
+      { operation: "binding", atSeconds: 680 },
+    ],
+  },
+  {
+    commit: "captured",
+    headMoved: false,
+    calls: [
+      { operation: "binding", atSeconds: 605 },
+      { operation: "stageChunk", atSeconds: 605 },
+      { operation: "publish", atSeconds: 605 },
+      { operation: "binding", atSeconds: 610 },
+      { operation: "pull", atSeconds: 610 },
+      { operation: "hydrate", atSeconds: 610 },
+      { operation: "binding", atSeconds: 615 },
+      { operation: "binding", atSeconds: 625 },
+      { operation: "binding", atSeconds: 645 },
+      { operation: "binding", atSeconds: 680 },
+    ],
+  },
+] as const)(
+  "uploads a $commit unit by the next tick at the maximum probe delay (head moved by another machine: $headMoved) [control:sc-sync-wake]",
+  ({ commit, headMoved, calls }) =>
+    inBackground(-1, ({ relay, runFor, unit, events }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        if (headMoved) relay.state.head = 2;
+        if (commit === "queued")
+          yield* (yield* Store.SharedContextStore).commitCapture({
+            throughSequence: 1,
+            units: [unit],
+            gaps: [],
+          });
+        else {
+          yield* stampCaptureHeader({
+            sequence: 1,
+            projectId: localProjectId("local-project"),
+            threadId: ThreadId.make("thread-one"),
+            sourceClass: "owner-input",
+          });
+          events.push(ownerMessage(1));
+        }
+        yield* runFor(85);
+        expect(relay.state.calls.slice(warm)).toEqual(calls);
+      }),
+    ),
+);
+
+it.effect.each([
+  {
+    outcome: "applied",
+    step: { kind: "applied", through: 2, caughtUp: true },
+    probes: [605, 615, 635, 670, 735],
+  },
+  { outcome: "unchanged", step: { kind: "idle" }, probes: [740] },
+  { outcome: "failed", step: { kind: "relay-unreachable" }, probes: [740] },
+] as const)(
+  "resets the background probe delay only when an on-demand sync applied changes, here $outcome [control:sc-sync-turn]",
+  ({ outcome, step, probes }) =>
+    inBackground(-1, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        if (outcome === "applied") relay.state.head = 2;
+        if (outcome === "failed") relay.state.failure = "relay-unreachable";
+        expect(yield* Workers.syncOnce).toEqual(step);
+        relay.state.failure = null;
+        const onDemand = relay.state.calls.length;
+        yield* runFor(140);
+        expect(callTimes(relay.state.calls.slice(onDemand), "binding")).toEqual(probes);
+      }),
+    ),
+);
+
+it.effect.each([
+  "relay-unreachable",
+  "snapshot-changed",
+  "protocol-error",
+  "authority-revoked",
+  "relink-required",
+] as const)(
+  "backs off the background probe after %s like a quiet probe [control:sc-sync-backoff]",
+  (failure) =>
+    inBackground(-1, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        relay.state.failure = failure;
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        yield* runFor(3600);
+        expect(countCalls(relay.state.calls.slice(warm))).toEqual({
+          total: 15,
+          operations: { binding: 15 },
+        });
+      }),
+    ),
+);
+
+it.effect(
+  "keeps backing off after the empty pull that reconciles a transient protocol-error [control:sc-sync-backoff-reconcile]",
+  () =>
+    inBackground(-1, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        relay.state.failure = "protocol-error";
+        yield* runFor(240);
+        relay.state.failure = null;
+        yield* runFor(3360);
+        const hour = relay.state.calls.slice(warm);
+        expect(callTimes(hour, "binding")).toEqual(
+          Array.from({ length: 15 }, (_, probe) => 740 + 240 * probe),
+        );
+        expect(countCalls(hour)).toEqual({ total: 16, operations: { binding: 15, pull: 1 } });
+      }),
+    ),
+);
+
+it.effect.each([
+  {
+    failure: "capacity",
+    stages: [605, 665, 785, 1025, 1505, 2465],
+    calls: { total: 27, operations: { binding: 21, stageChunk: 6 } },
+  },
+  {
+    failure: "policy",
+    stages: [605, 740, 980, 1220, 1700, 2660],
+    calls: { total: 33, operations: { binding: 21, stageChunk: 6, pull: 6 } },
+  },
+] as const)(
+  "retries an upload that the relay holds or rejects for $failure only after a doubling delay, without waking the probe [control:sc-sync-held]",
+  ({ failure, stages, calls }) =>
+    inBackground(-1, ({ relay, runFor, unit }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        relay.state.failOn.set("stageChunk", failure);
+        yield* (yield* Store.SharedContextStore).commitCapture({
+          throughSequence: 1,
+          units: [unit],
+          gaps: [],
+        });
+        yield* runFor(3600);
+        const hour = relay.state.calls.slice(warm);
+        expect(callTimes(hour, "stageChunk")).toEqual(stages);
+        expect(countCalls(hour)).toEqual(calls);
+      }),
+    ),
+);
+
+it.effect.each(["held", "protocol-error"] as const)(
+  "retries a day dream publication that the relay answers with %s after a doubling delay, not on each tick [control:sc-routine-held]",
+  (answer) =>
+    inBackground(
+      -1,
+      ({ relay, runFor }) =>
+        Effect.gen(function* () {
+          yield* runFor(3600);
+          expect(callTimes(relay.state.calls, "claim")).toEqual([0]);
+          expect(callTimes(relay.state.calls, "publish")).toEqual([0, 60, 180, 420, 900, 1860]);
+        }),
+      (state) => {
+        state.claim = "claimed";
+        if (answer === "held") state.heldPublications = true;
+        else state.failOn.set("publish", answer);
+      },
+    ),
+);
+
+it.effect(
+  "probes on the next tick after a new connection stamp at the maximum delay [control:sc-sync-relink]",
+  () =>
+    inBackground(-1, ({ relay, runFor }) =>
+      Effect.gen(function* () {
+        yield* runFor(600);
+        const warm = relay.state.calls.length;
+        relay.state.stamp = connectionStamp("b".repeat(64));
+        yield* runFor(5);
+        expect(relay.state.calls.slice(warm)).toEqual([{ operation: "binding", atSeconds: 605 }]);
+      }),
+    ),
 );

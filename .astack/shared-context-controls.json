@@ -728,6 +728,38 @@
     {
       "criterion": "SC-ROUTINE-CLAIM-RETRY",
       "controls": ["sc-routine-claim-retry", "sc-routine-claim-gating"]
+    },
+    {
+      "criterion": "SC-SYNC-IDLE",
+      "controls": ["sc-sync-idle"]
+    },
+    {
+      "criterion": "SC-SYNC-LIVE",
+      "controls": ["sc-sync-live"]
+    },
+    {
+      "criterion": "SC-SYNC-WAKE",
+      "controls": ["sc-sync-wake"]
+    },
+    {
+      "criterion": "SC-SYNC-TURN",
+      "controls": ["sc-sync-turn"]
+    },
+    {
+      "criterion": "SC-SYNC-BACKOFF",
+      "controls": ["sc-sync-backoff", "sc-sync-backoff-reconcile"]
+    },
+    {
+      "criterion": "SC-SYNC-HELD",
+      "controls": ["sc-sync-held"]
+    },
+    {
+      "criterion": "SC-ROUTINE-HELD",
+      "controls": ["sc-routine-held"]
+    },
+    {
+      "criterion": "SC-SYNC-RELINK",
+      "controls": ["sc-sync-relink"]
     }
   ],
   "exemptions": [

@@ -108,7 +108,7 @@ describe("shared context partition authority", () => {
       planSync(initial),
       planSync({ kind: "held", accountId, reason: "revoked" }),
     ]).toEqual([
-      { kind: "pull", cursor: { epoch: 1, revision: 8, changeId: "change-8" } },
+      { kind: "idle" },
       { kind: "idle" },
       { kind: "pull", cursor: { epoch: 1, revision: 8, changeId: "change-8" } },
       { kind: "snapshot" },

@@ -54,6 +54,138 @@
       "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
       "obligation": "SCP-ENV",
       "modelRefs": ["Pull", "EventuallyCurrent"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/sync.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/sync.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/runtimeLayer.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRelayClient.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRelayClient.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "packages/contracts/src/sharedContextRelay.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
     }
   ],
   "domain": {
@@ -98,7 +230,7 @@
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
-      "criteria": ["SC-CURSOR", "SC-ROLLOUT", "SC-CLAIM", "SCP-ENV"]
+      "criteria": ["SC-CURSOR", "SC-ROLLOUT", "SC-CLAIM", "SCP-ENV", "SC-SYNC-IDLE"]
     }
   },
   "category": {

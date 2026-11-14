@@ -37,6 +37,7 @@ import type {
   SnapshotPage,
   SnapshotRequest,
   StagedChunk,
+  SyncCursor,
 } from "@cocode/contracts/sharedContext";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -85,7 +86,9 @@ export class SharedContextRelayClient extends Context.Service<
   SharedContextRelayClient,
   {
     readonly connection: Effect.Effect<RelayConnectionStamp | null, SharedContextRelayCallError>;
-    readonly binding: Effect.Effect<BindingView, SharedContextRelayCallError>;
+    readonly binding: (
+      cursor: SyncCursor | null,
+    ) => Effect.Effect<BindingView, SharedContextRelayCallError>;
     readonly stageChunk: (
       chunk: StagedChunk,
       expected?: RelayConnectionStamp,
@@ -300,18 +303,22 @@ const make = Effect.gen(function* () {
     connection: readConnection("connection").pipe(
       Effect.map((connection) => connection?.stamp ?? null),
     ),
-    binding: invoke("binding", undefined, (api) => api.binding()).pipe(
-      Effect.flatMap((binding) =>
-        environment.getEnvironmentId.pipe(
-          Effect.flatMap((id) =>
-            binding.environmentId === id
-              ? Effect.succeed(binding)
-              : Effect.fail(
-                  new SharedContextRelayCallError({
-                    operation: "binding",
-                    failure: "protocol-error",
-                  }),
-                ),
+    binding: Effect.fn("SharedContextRelayClient.binding")((cursor) =>
+      invoke("binding", undefined, (api) =>
+        api.binding({ query: cursor === null ? {} : { cursor } }),
+      ).pipe(
+        Effect.flatMap((binding) =>
+          environment.getEnvironmentId.pipe(
+            Effect.flatMap((id) =>
+              binding.environmentId === id
+                ? Effect.succeed(binding)
+                : Effect.fail(
+                    new SharedContextRelayCallError({
+                      operation: "binding",
+                      failure: "protocol-error",
+                    }),
+                  ),
+            ),
           ),
         ),
       ),

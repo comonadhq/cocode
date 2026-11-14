@@ -28,14 +28,7 @@ export const layer = SharedContext.layer.pipe(
 export const layerWorker = Layer.effectDiscard(
   Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
-    yield* scheduler.register(
-      "shared-context-sync",
-      Effect.gen(function* () {
-        yield* SharedContextWorkers.syncOnce;
-        yield* SharedContextWorkers.captureOnce;
-        yield* SharedContextWorkers.uploadOnce;
-      }),
-    );
+    yield* scheduler.register("shared-context-sync", SharedContextWorkers.syncTick);
     yield* scheduler.register(
       "shared-context-routine",
       SharedContextWorkers.routineOnce.pipe(Effect.asVoid),

@@ -138,6 +138,24 @@ The implementation declares its log-retention policy before release.
 [criterion:SC-RESTORE] Restore changes the sync epoch and requires reconciliation.
 Automatic use stays held until deletion and control recovery is established.
 
+[criterion:SC-SYNC-IDLE] An idle environment with day dream on and no waiting run sends at most 15 relay calls each hour.
+This starts 10 minutes after the server starts, and both scheduler sources count.
+
+[criterion:SC-SYNC-LIVE] A revision that another machine publishes reaches this machine within 365 s with no turn on this machine.
+
+[criterion:SC-SYNC-WAKE] A committed capture uploads by the next scheduler tick, at any probe delay.
+It also uploads by that tick when another machine moved the head first.
+
+[criterion:SC-SYNC-TURN] An on-demand sync that applied changes resets the probe delay. An unchanged or failed on-demand sync leaves it.
+
+[criterion:SC-SYNC-BACKOFF] Only an applied change resets the probe delay.
+A transport error, a 5xx answer, `snapshot-changed`, `protocol-error`, a revoked binding and a relink back off.
+A pull that reconciles with no new revision is not a change.
+
+[criterion:SC-SYNC-HELD] A held or rejected upload does not wake the probe, and it does not stage its chunks again on each tick.
+
+[criterion:SC-SYNC-RELINK] A new connection stamp makes the next tick probe.
+
 [criterion:SC-SCHEDULE] Explicitly configured day dream becomes due nightly in the persistent account timezone and supports Run now.
 Missing eligible environments leave a visible pending reason.
 A nightly run that is due before any environment starts it shows its due time.
@@ -145,6 +163,8 @@ A nightly run that is due before any environment starts it shows its due time.
 [criterion:SC-CLAIM] Shared authority controls claim expiry and rejects stale generations. Recovery can repeat computation.
 An environment asks for a claim only when its model is ready and a run can be due.
 A whole batch that publication rejects for a reason other than a stale claim or disablement fails every selected input once. It calls the model no second time under that claim.
+
+[criterion:SC-ROUTINE-HELD] A held or failed day dream publication tries again after a doubling delay, not on each tick.
 
 [criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
 

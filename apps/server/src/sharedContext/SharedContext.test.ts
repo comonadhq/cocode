@@ -165,7 +165,7 @@ const serviceLayer = (
     Layer.provideMerge(
       Layer.mock(Relay.SharedContextRelayClient)({
         connection: Effect.succeed(stamp),
-        binding: lookup,
+        binding: () => lookup,
         ...(publish === undefined ? {} : { publish }),
         pull: (request) =>
           Effect.succeed({
