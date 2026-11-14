@@ -230,6 +230,9 @@ A stored cursor from another binding, or for a revoked or relink-required enviro
 
 [criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
 
+[criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
+It shows the count of deletions that a new overview leaves out.
+
 [criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
 It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
 It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
@@ -287,6 +290,24 @@ The page drops a late answer for an older filter.
 [criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records.
 The page shows each review count beside the list that the relay read with it, so the count equals the list length.
 The lists load only after the overview loads. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
+
+[criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
+On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
+
+[criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because staged chunks also move the head and the user cannot see them.
+
+[criterion:SCP-SYNC-TIME] A received time counts back from `overview.readAt`, never from the client clock, and the row names that read time.
+
+[criterion:SCP-CHECK-WINS] A Check that reads after the stored received time wins at any revision.
+An earlier Check, a Check at that time, or a Check with no time leaves the stored state.
+
+[criterion:SCP-USAGE] Archive usage states the used and limit MiB as text, and its tone comes only from `usage.state`.
+A missing limit has its own sentence, and an empty archive gives zero used bytes.
+
+[criterion:SCP-COPY-RECEIVE] The Environments section states that each environment on the account keeps a local copy of all shared context.
+It also states that agents there read only the projects linked on that environment.
+
+[criterion:SCP-CAP-REACH] Every item that a control acts on stays reachable on the page. Control lists stay uncapped until paging exists.
 
 [criterion:SCP-PERF] The page mounts with three relay queries and no status call.
 After the overview loads, a filter or a records page sends one query, and an imports page sends one query. The page never polls.

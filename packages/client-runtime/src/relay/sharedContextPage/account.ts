@@ -23,6 +23,8 @@ import type {
   RowAction,
   Status,
   Summary,
+  UsageAmount,
+  UsageTone,
 } from "./model.ts";
 import {
   CAPTURE_UPLOADS,
@@ -74,6 +76,26 @@ type DirectCommand = Exclude<
       | "decide-control-request";
   }
 >;
+
+const USAGE_TONES = {
+  ok: "neutral",
+  "near-limit": "warning",
+  "uploads-paused": "error",
+} satisfies Record<UsageView["state"], UsageTone>;
+
+function usageAmount(usage: UsageView): UsageAmount {
+  const used = usage.storedBytes;
+  const tone = USAGE_TONES[usage.state];
+  return usage.limitBytes === null
+    ? { kind: "no-limit", text: `${formatMib(used)} MiB used. No archive limit is set.`, tone }
+    : {
+        kind: "limited",
+        text: `${formatMib(used)} of ${formatMib(usage.limitBytes)} MiB used`,
+        usedBytes: used,
+        limitBytes: usage.limitBytes,
+        tone,
+      };
+}
 
 export function buildSummary(data: SharedContextAccountData, projects: Projects): Summary {
   const overview = data.overview;
@@ -174,6 +196,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
           : `${formatMib(limit)} MiB archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
       fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
+      amount: usageAmount(overview.usage),
     },
     changeLimit,
   };
@@ -456,6 +479,7 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   const inProgress = overview.deletions.filter(
     (item) => item.state === "accepted" || item.state === "cleanup-pending",
   ).length;
+  const omitted = overview.omitted?.deletions ?? 0;
   const parts = [
     forgotten === 0 ? null : plural(forgotten, "forgotten memory", "forgotten memories"),
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
@@ -508,6 +532,10 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         state: deletion.state,
         status: deletionStatus[deletion.state],
       })),
+    moreDeletions:
+      omitted === 0
+        ? null
+        : `${plural(omitted, "older deletion is", "older deletions are")} not shown.`,
     deleteArchive: {
       kind: "delete",
       label: "Delete account archive",

@@ -363,7 +363,10 @@ function defaultSharing(target: ExposureTarget, project: ProjectLinkState): Shar
   return target._tag === "thread" && project === "linked"
     ? {
         enabled: true,
-        status: { label: "On by default for your own turns", tone: "success" },
+        status: {
+          label: "On by default for your own turns, off in guest-shared threads",
+          tone: "success",
+        },
         project,
       }
     : { enabled: false, status: { label: "Not shared", tone: "neutral" }, project };

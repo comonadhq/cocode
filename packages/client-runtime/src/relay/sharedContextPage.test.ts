@@ -12,10 +12,14 @@ import {
   SharedRecordKind,
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
-import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  SharedContextStatusResult,
+  type PartitionHoldReason,
+} from "@cocode/contracts/sharedContextRpc";
+import { describe, expect, it, vi } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import { scheduleTimeZoneLabel } from "../scheduledTaskTimeZone.ts";
 import { createManagedRelaySession } from "./managedRelayState.ts";
 import type { EnvironmentAccess } from "./sharedContextFlow.ts";
 import { buildControl, previewResult } from "./sharedContextPanel.ts";
@@ -196,6 +200,51 @@ const session = createManagedRelaySession({
   accountId: "account-a",
   readClerkToken: async () => null,
 });
+
+const relinkSteps =
+  'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.';
+
+const relayReadAt = "2026-11-14T10:30:00.000Z";
+const receivedAtHead = { revision: 42, receivedAt: "2026-11-14T10:26:00.000Z" };
+const activeCheck = (
+  mode: "snapshot-needed" | "reconciling" | "current" | "relay-unreachable",
+  lastSyncedRevision: number | null,
+  accountId = "account-a",
+) =>
+  checked(undefined, {
+    availability: { kind: "active", accountId, mode, lastSyncedRevision },
+  });
+
+interface SyncInput {
+  readonly binding?: Partial<OverviewInput["environments"][number]>;
+  readonly readAt?: string | null;
+  readonly check?: SharedContextStatusResult;
+  readonly checkedAt?: string;
+}
+
+const environmentSync = ({ binding, readAt = relayReadAt, check, checkedAt }: SyncInput) => {
+  const row = Page.buildPage(
+    account({
+      ...(readAt === null ? {} : { readAt }),
+      environments: [
+        { environmentId: "env-a", state: "bound", lastSyncedRevision: null, ...binding },
+      ],
+    }),
+    context({
+      checks: check === undefined ? new Map() : new Map([[macbook, check]]),
+      ...(checkedAt === undefined
+        ? {}
+        : { checkedAt: new Map([[macbook, DateTime.makeUnsafe(checkedAt)]]) }),
+    }),
+    "memories",
+    firstPages,
+  ).environments.rows[0];
+  return {
+    kind: row?.sync.kind,
+    reason: row?.sync.kind === "held" ? row.sync.reason : null,
+    detail: row?.detail,
+  };
+};
 
 describe("shared context page model", () => {
   it("D5 gives both clients one job order of titled sections", () => {
@@ -689,6 +738,80 @@ describe("shared context page model", () => {
     );
   });
 
+  it.each([
+    {
+      name: "an empty archive",
+      usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
+      amount: {
+        kind: "limited",
+        text: "0 of 25 MiB used",
+        usedBytes: 0,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
+      name: "79 percent of the limit",
+      usage: { storedBytes: 20_709_376, limitBytes: 26_214_400, state: "ok" },
+      amount: {
+        kind: "limited",
+        text: "19.8 of 25 MiB used",
+        usedBytes: 20_709_376,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
+      name: "80 percent of the limit",
+      usage: { storedBytes: 20_971_520, limitBytes: 26_214_400, state: "near-limit" },
+      amount: {
+        kind: "limited",
+        text: "20 of 25 MiB used",
+        usedBytes: 20_971_520,
+        limitBytes: 26_214_400,
+        tone: "warning",
+      },
+    },
+    {
+      name: "a full archive",
+      usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "uploads-paused" },
+      amount: {
+        kind: "limited",
+        text: "25 of 25 MiB used",
+        usedBytes: 26_214_400,
+        limitBytes: 26_214_400,
+        tone: "error",
+      },
+    },
+    {
+      name: "a full archive that the relay still reports as below the limit",
+      usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "ok" },
+      amount: {
+        kind: "limited",
+        text: "25 of 25 MiB used",
+        usedBytes: 26_214_400,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
+      name: "no limit",
+      usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
+      amount: {
+        kind: "no-limit",
+        text: "1 MiB used. No archive limit is set.",
+        tone: "neutral",
+      },
+    },
+  ] as const)(
+    "[control:sc-usage-amount] SCP-USAGE states the archive usage as text with a tone from the relay state for $name",
+    ({ usage, amount }) => {
+      expect(
+        Page.buildPage(account({ usage }), context(), "memories", firstPages).summary.usage.amount,
+      ).toEqual(amount);
+    },
+  );
+
   it("[control:sc-req-full-text] SCP-REQ-1 shows the full text of any other request before it can be approved", () => {
     const target = {
       _tag: "thread",
@@ -1020,7 +1143,11 @@ describe("shared context page model", () => {
       },
     });
     if (dayDream.edit.kind !== "form") throw new Error("Schedule is not a form");
-    expect(dayDream.edit.form.fields.map((item) => item.name)).toEqual(["time", "zone"]);
+    expect(dayDream.edit.form.fields.map((item) => [item.name, item.value])).toEqual([
+      ["time", "03:00"],
+      ["zone", "Europe/London"],
+    ]);
+    expect(dayDream.schedule).toBe(`Daily at 03:00 ${scheduleTimeZoneLabel("Europe/London")}`);
     expect(
       buildControl(dayDream.edit.form, { time: "04:30", zone: "Europe/London" }),
     ).toMatchObject({
@@ -1307,48 +1434,34 @@ describe("shared context page model", () => {
   });
 
   it("[control:sc-env-relink-unlink] SCP-ENV-1 says how to link again in CoCode Connect, offers Unlink and shows sync freshness", () => {
-    const synced = (lastSyncedRevision: number) =>
-      decodeStatus({
-        ...checked(),
-        availability: {
-          kind: "active",
-          accountId: "account-a",
-          mode: "current",
-          lastSyncedRevision,
-        },
-      });
-    const held = decodeStatus({
-      ...checked(),
-      availability: { kind: "held", accountId: "account-a", reason: "account-switched" },
-    });
-    const bound = account({
-      environments: [{ environmentId: "env-a", state: "bound", lastSyncedRevision: 1 }],
-    });
-    expect(
-      [synced(40), synced(42), held, undefined].map(
-        (status) =>
-          Page.buildPage(
-            bound,
-            context({ checks: status === undefined ? new Map() : new Map([[macbook, status]]) }),
-            "memories",
-            firstPages,
-          ).environments.rows[0]?.detail,
-      ),
-    ).toEqual([
-      "2 account changes behind.",
-      "In sync with your account.",
-      null,
-      "Check it to see its sync state.",
-    ]);
     const data = account({
       environments: [{ environmentId: "env-a", state: "relink-required", lastSyncedRevision: 40 }],
       links: [link("checkout-a", "active")],
     });
-    const row = Page.buildPage(data, context(), "memories", firstPages).environments.rows[0];
+    const row = Page.buildPage(
+      data,
+      context({
+        checks: new Map([
+          [
+            macbook,
+            checked(undefined, {
+              availability: {
+                kind: "active",
+                accountId: "account-a",
+                mode: "current",
+                lastSyncedRevision: 40,
+              },
+            }),
+          ],
+        ]),
+        checkedAt: new Map([[macbook, DateTime.makeUnsafe("2026-11-14T10:45:00.000Z")]]),
+      }),
+      "memories",
+      firstPages,
+    ).environments.rows[0];
     expect(row).toMatchObject({
       status: { label: "Needs relink" },
-      detail:
-        'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host. Unlink its projects to stop new capture.',
+      detail: `${relinkSteps} Unlink its projects to stop new capture. Behind your account. Checked 2026-11-14T10:45:00.000Z.`,
     });
     expect(row?.unlink).toMatchObject([
       {
@@ -1374,10 +1487,7 @@ describe("shared context page model", () => {
       Page.buildPage(unreported, context(), "memories", firstPages).environments.rows.map(
         (environment) => environment.detail,
       ),
-    ).toEqual([
-      'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.',
-      null,
-    ]);
+    ).toEqual([relinkSteps, null]);
     const revoked = account({
       environments: [{ environmentId: "env-a", state: "revoked", lastSyncedRevision: null }],
     });
@@ -1385,6 +1495,226 @@ describe("shared context page model", () => {
       Page.buildPage(revoked, context(), "memories", firstPages).environments.rows[0]?.detail,
     ).toBe(
       "This environment no longer shares with your account. Link it again in CoCode Connect to share from it.",
+    );
+  });
+
+  const checkedAfterReceipt = "2026-11-14T10:28:00.000Z";
+  const syncWords = {
+    unknown: [
+      {
+        name: "an overview with no sync key",
+        input: {},
+        detail: "Check it to see its sync state.",
+      },
+      {
+        name: "a sync key with no relay read time",
+        input: { binding: { sync: receivedAtHead }, readAt: null },
+        detail: "Check it to see its sync state.",
+      },
+      {
+        name: "a sync key on an environment that needs a relink",
+        input: { binding: { state: "relink-required", sync: receivedAtHead } },
+        detail: relinkSteps,
+      },
+      {
+        name: "a check of an environment with no account link",
+        input: {
+          check: checked(undefined, { availability: { kind: "signed-out" } }),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail: null,
+      },
+      {
+        name: "a check of an environment that shares with another account",
+        input: { check: activeCheck("current", 42, "account-b"), checkedAt: checkedAfterReceipt },
+        detail: null,
+      },
+    ],
+    current: [
+      {
+        name: "a received revision at the head",
+        input: { binding: { sync: receivedAtHead } },
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+      {
+        name: "a check at the head",
+        input: { check: activeCheck("current", 42), checkedAt: checkedAfterReceipt },
+        detail: "In sync with your account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+    ],
+    behind: [
+      {
+        name: "a received revision 12 changes below the head",
+        input: { binding: { sync: { ...receivedAtHead, revision: 30 } } },
+        detail: "Behind your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+      {
+        name: "a check that still reconciles at the head",
+        input: { check: activeCheck("reconciling", 42), checkedAt: checkedAfterReceipt },
+        detail: "Behind your account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+    ],
+    held: [
+      {
+        name: "a check of held local data",
+        input: {
+          check: checked(undefined, {
+            availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+          }),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail: "Sync held. Checked 2026-11-14T10:28:00.000Z.",
+        reason: "recovery-hold",
+      },
+      {
+        name: "a check of an environment that needs a relink",
+        input: {
+          check: checked(undefined, { availability: { kind: "relink-required" } }),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail: "Sync held. Checked 2026-11-14T10:28:00.000Z.",
+        reason: "relink-required",
+      },
+    ],
+    unreachable: [
+      {
+        name: "a check at the head that cannot reach CoCode Connect",
+        input: {
+          check: checked(undefined, {
+            availability: {
+              kind: "active",
+              accountId: "account-a",
+              mode: "current",
+              lastSyncedRevision: 42,
+            },
+            relayUnreachable: true,
+          }),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail: "Cannot reach your CoCode account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+      {
+        name: "a check of an unlinked environment that cannot reach CoCode Connect",
+        input: {
+          check: checked(undefined, {
+            availability: { kind: "signed-out" },
+            relayUnreachable: true,
+          }),
+          checkedAt: checkedAfterReceipt,
+        },
+        detail: "Cannot reach your CoCode account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+    ],
+  } satisfies Record<
+    Page.EnvironmentSync["kind"],
+    ReadonlyArray<{
+      readonly name: string;
+      readonly input: SyncInput;
+      readonly detail: string | null;
+      readonly reason?: PartitionHoldReason;
+    }>
+  >;
+
+  it.each(
+    Object.entries(syncWords).flatMap(([kind, rows]) =>
+      rows.map((row) => ({ kind, reason: null, ...row })),
+    ),
+  )(
+    "[control:sc-sync-words] SCP-SYNC-WORDS and SCP-SYNC-COUNT show $kind with no change count for $name",
+    ({ kind, input, detail, reason }) => {
+      expect(environmentSync(input)).toEqual({ kind, detail, reason });
+    },
+  );
+
+  it.each([
+    {
+      name: "a held check after the receipt beats a stored head",
+      binding: { sync: receivedAtHead },
+      check: checked(undefined, {
+        availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+      }),
+      checkedAt: checkedAfterReceipt,
+      expected: { kind: "held", detail: "Sync held. Checked 2026-11-14T10:28:00.000Z." },
+    },
+    {
+      name: "a lower checked revision after the receipt beats a stored head",
+      binding: { sync: receivedAtHead },
+      check: activeCheck("current", 40),
+      checkedAt: checkedAfterReceipt,
+      expected: {
+        kind: "behind",
+        detail: "Behind your account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+    },
+    {
+      name: "a checked head after the receipt beats a stored lower revision",
+      binding: { sync: { ...receivedAtHead, revision: 30 } },
+      check: activeCheck("current", 42),
+      checkedAt: checkedAfterReceipt,
+      expected: {
+        kind: "current",
+        detail: "In sync with your account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+    },
+    {
+      name: "a held check before the receipt loses to the stored head",
+      binding: { sync: receivedAtHead },
+      check: checked(undefined, {
+        availability: { kind: "held", accountId: "account-a", reason: "recovery-hold" },
+      }),
+      checkedAt: "2026-11-14T10:20:00.000Z",
+      expected: {
+        kind: "current",
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+    },
+    {
+      name: "a lower checked revision at the receipt time loses to the stored head",
+      binding: { sync: receivedAtHead },
+      check: activeCheck("current", 40),
+      checkedAt: receivedAtHead.receivedAt,
+      expected: {
+        kind: "current",
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+    },
+    {
+      name: "a lower checked revision with no check time loses to the stored head",
+      binding: { sync: receivedAtHead },
+      check: activeCheck("current", 40),
+      checkedAt: undefined,
+      expected: {
+        kind: "current",
+        detail: "In sync with your account. Received 4 min ago, as of 2026-11-14T10:30:00.000Z.",
+      },
+    },
+  ])(
+    "[control:sc-sync-check-wins] SCP-CHECK-WINS uses a Check only when it reads after the stored time: $name",
+    ({ binding, check, checkedAt, expected }) => {
+      expect(
+        environmentSync({ binding, check, ...(checkedAt === undefined ? {} : { checkedAt }) }),
+      ).toMatchObject(expected);
+    },
+  );
+
+  it("[control:sc-sync-time-skew] SCP-SYNC-TIME counts a received time back from the relay read time, not from a client clock 10 minutes ahead", () => {
+    using _clock = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-14T10:40:00.000Z")));
+    expect(
+      [
+        "2026-11-14T10:29:30.000Z",
+        "2026-11-14T10:26:00.000Z",
+        "2026-11-14T09:30:00.000Z",
+        "2026-11-14T07:30:00.000Z",
+        "2026-11-13T10:30:00.000Z",
+      ].map(
+        (receivedAt) => environmentSync({ binding: { sync: { revision: 42, receivedAt } } }).detail,
+      ),
+    ).toEqual(
+      ["just now", "4 min ago", "1 hour ago", "3 hours ago", "1 day ago"].map(
+        (ago) => `In sync with your account. Received ${ago}, as of 2026-11-14T10:30:00.000Z.`,
+      ),
     );
   });
 
@@ -1412,10 +1742,6 @@ describe("shared context page model", () => {
       const row = environment(result)?.local;
       return row?.kind === "checked" ? { status: row.status, detail: row.detail } : null;
     };
-    expect([
-      environment(status("current", true, 0, 42))?.detail,
-      environment(status("current", false, 0, 42))?.detail,
-    ]).toEqual([null, "In sync with your account."]);
     expect(
       (["snapshot-needed", "reconciling", "current"] as const).map(
         (mode) => local(status(mode, true))?.status,
@@ -1807,6 +2133,98 @@ describe("shared context page model", () => {
     expect(history.deletions.map((row) => row.key)).toEqual(["deletion-9", "deletion-3"]);
   });
 
+  it("[control:sc-rollout-new-client] SC-ROLLOUT-NEWCLIENT shows unknown sync state and every deletion for an old overview, and counts the deletions that a new overview leaves out", () => {
+    const deletions = Array.from({ length: 51 }, (_, index) => ({
+      deletionId: `deletion-${index}`,
+      scope: { _tag: "account-archive" },
+      state: "active-store-removed",
+      changedAt: index,
+    })) satisfies OverviewInput["deletions"];
+    const environments = [
+      { environmentId: "env-a", state: "bound", lastSyncedRevision: 42 },
+      { environmentId: "env-b", state: "bound", lastSyncedRevision: 40 },
+    ] satisfies OverviewInput["environments"];
+    const old = Page.buildPage(
+      account({ environments, deletions }),
+      context({
+        environments: [place(macbook, "MacBook Pro"), place(meulyn, "meulyn")],
+        projects: [macbook, meulyn].map((environmentId) => ({
+          environmentId,
+          localProjectId: checkout,
+          name: "cocode",
+        })),
+      }),
+      "memories",
+      firstPages,
+    );
+    expect(old.environments.rows.map((row) => [row.sync.kind, row.detail])).toEqual([
+      ["unknown", "Check it to see its sync state."],
+      ["unknown", "Check it to see its sync state."],
+    ]);
+    expect([old.history.deletions.length, old.history.moreDeletions]).toEqual([51, null]);
+    const capped = Page.buildPage(
+      account({ deletions: deletions.slice(0, 50), omitted: { deletions: 7 } }),
+      context(),
+      "memories",
+      firstPages,
+    ).history;
+    expect([capped.deletions.length, capped.moreDeletions]).toEqual([
+      50,
+      "7 older deletions are not shown.",
+    ]);
+  });
+
+  it("[control:sc-cap-reach] SCP-CAP-REACH keeps every control list item reachable past the overview cap of 50", () => {
+    const count = 51;
+    const ids = Array.from({ length: count }, (_, index) => index);
+    const page = Page.buildPage(
+      account({
+        links: ids.map((index) => link(`checkout-${index}`, "active")),
+        pendingRequests: ids.map((index) =>
+          request(
+            {
+              _tag: "set-capture",
+              target: { _tag: "account" },
+              enabled: index % 2 === 0,
+            },
+            `request-${index}`,
+          ),
+        ),
+        suppressions: ids.map((index) => ({
+          suppressionId: `suppression-${index}`,
+          record: { recordId: `memory-${index}`, revision: 1 },
+          units: [],
+          claimFingerprint: "a".repeat(64),
+          state: "active",
+          changedAt: index,
+        })),
+        controls: {
+          ...baseOverview.controls,
+          exposures: ids.map((index) => ({
+            target: { _tag: "thread", environmentId: "env-a", threadId: `thread-${index}` },
+            enabled: true,
+            changedAt: index,
+          })),
+          providerRoots: ids.map((index) => ({
+            ...activeRoot,
+            rootId: `root-${index}`,
+            canonicalPath: `/Users/alex/root-${index}`,
+          })),
+        },
+      }),
+      context(),
+      "memories",
+      firstPages,
+    );
+    expect([
+      page.projects.rows[0]?.links.filter((row) => row.state === "active").length,
+      page.attention.requests.filter((row) => row.approve !== null).length,
+      page.history.suppressions.filter((row) => row.undo !== null).length,
+      page.destinations.rows.length,
+      page.imports.folders.filter((row) => row.revoke !== null).length,
+    ]).toEqual([count, count, count, count, count]);
+  });
+
   it("shows an agent request that replaces a memory as a replacement with a review of that memory", () => {
     const row = Page.buildPage(
       account({
@@ -2096,7 +2514,7 @@ describe("shared context page model", () => {
     expect(all.groups[1]?.options.slice(0, 4)).toMatchObject([
       {
         label: "Thread 0",
-        status: { label: "On by default for your own turns" },
+        status: { label: "On by default for your own turns, off in guest-shared threads" },
         sharing: {
           checked: true,
           intent: { label: "Turn sharing off", command: { _tag: "set-exposure", enabled: false } },

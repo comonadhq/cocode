@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@cocode/contracts";
 import {
   InputOutcome,
   type AccountId,
+  type AccountOverview,
   type DayDreamReadiness,
   type DayDreamRun,
   type EnvironmentBindingView,
@@ -27,6 +28,7 @@ import {
   type PanelChoice,
   type PanelContext,
 } from "../sharedContextPanel.ts";
+import { scheduleTimeZoneLabel } from "../../scheduledTaskTimeZone.ts";
 import { HELD_DATA_MEANING } from "../sharedContextFlow.ts";
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import type {
@@ -34,6 +36,7 @@ import type {
   DayDream,
   EnvironmentCheck,
   EnvironmentRow,
+  EnvironmentSync,
   Environments,
   FolderRow,
   Imports,
@@ -43,6 +46,7 @@ import type {
   Tone,
 } from "./model.ts";
 import {
+  LABELS,
   NO_ACCOUNT_ENVIRONMENT,
   SECTION_TITLES,
   accessBlocker,
@@ -391,7 +395,7 @@ export function buildDayDream(
     title: SECTION_TITLES.dayDream,
     meaning: DAY_DREAM_MEANING,
     status,
-    schedule: `${routine.schedule.localTime} · ${routine.schedule.timeZone}`,
+    schedule: `Daily at ${routine.schedule.localTime} ${scheduleTimeZoneLabel(routine.schedule.timeZone) ?? routine.schedule.timeZone}`,
     due: Option.match(
       overview.dueNow === undefined ? Option.none() : DateTime.make(overview.dueNow.dueAt),
       {
@@ -622,6 +626,109 @@ const olderThanConnection = (local: LocalCheck, away: boolean): LocalCheck =>
       }
     : local;
 
+const UNKNOWN_SYNC: EnvironmentSync = { kind: "unknown" };
+
+function storedSync(binding: EnvironmentBindingView, overview: AccountOverview) {
+  const stored = binding.sync;
+  if (binding.state !== "bound" || stored === undefined || overview.readAt === undefined)
+    return null;
+  const receivedAt = DateTime.make(stored.receivedAt);
+  const asOf = DateTime.make(overview.readAt);
+  if (Option.isNone(receivedAt) || Option.isNone(asOf)) return null;
+  return {
+    kind: stored.revision >= overview.revision ? "current" : "behind",
+    source: "relay",
+    receivedAt: receivedAt.value,
+    asOf: asOf.value,
+  } as const;
+}
+
+function checkedSync(
+  status: SharedContextStatusResult,
+  checkedAt: DateTime.Utc,
+  overview: AccountOverview,
+): EnvironmentSync {
+  const availability = status.availability;
+  switch (availability.kind) {
+    case "signed-out":
+      return status.relayUnreachable === true ? { kind: "unreachable", checkedAt } : UNKNOWN_SYNC;
+    case "relink-required":
+      return { kind: "held", reason: "relink-required", checkedAt };
+    case "held":
+      return { kind: "held", reason: availability.reason, checkedAt };
+    case "active": {
+      if (availability.accountId !== overview.accountId) return UNKNOWN_SYNC;
+      if (status.relayUnreachable === true || availability.mode === "relay-unreachable")
+        return { kind: "unreachable", checkedAt };
+      const applied = availability.lastSyncedRevision;
+      return {
+        kind:
+          availability.mode === "current" && applied !== null && applied >= overview.revision
+            ? "current"
+            : "behind",
+        source: "check",
+        checkedAt,
+      };
+    }
+    default: {
+      const unhandled: never = availability;
+      return unhandled;
+    }
+  }
+}
+
+function deriveEnvironmentSync(
+  binding: EnvironmentBindingView,
+  overview: AccountOverview,
+  status: SharedContextStatusResult | undefined,
+  checkedAt: DateTime.Utc | undefined,
+): EnvironmentSync {
+  const stored = storedSync(binding, overview);
+  if (
+    status === undefined ||
+    checkedAt === undefined ||
+    (stored !== null && !DateTime.isGreaterThan(checkedAt, stored.receivedAt))
+  )
+    return stored ?? UNKNOWN_SYNC;
+  return checkedSync(status, checkedAt, overview);
+}
+
+function receivedAgo(receivedAt: DateTime.Utc, asOf: DateTime.Utc): string {
+  const minutes = Math.floor(
+    (DateTime.toEpochMillis(asOf) - DateTime.toEpochMillis(receivedAt)) / 60_000,
+  );
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? `${plural(hours, "hour", "hours")} ago`
+    : `${plural(Math.floor(hours / 24), "day", "days")} ago`;
+}
+
+function syncText(sync: EnvironmentSync, formatTime: PageContext["formatTime"]): string | null {
+  const checked = (at: DateTime.Utc) => `${LABELS.checked(formatTime(at))}.`;
+  const seen = (state: Extract<EnvironmentSync, { readonly kind: "current" | "behind" }>) =>
+    state.source === "relay"
+      ? `Received ${receivedAgo(state.receivedAt, state.asOf)}, as of ${formatTime(state.asOf)}.`
+      : checked(state.checkedAt);
+  switch (sync.kind) {
+    case "unknown":
+      return null;
+    case "current":
+      return `In sync with your account. ${seen(sync)}`;
+    case "behind":
+      return `Behind your account. ${seen(sync)}`;
+    case "held":
+      return `Sync held. ${checked(sync.checkedAt)}`;
+    case "unreachable":
+      return `Cannot reach your CoCode account. ${checked(sync.checkedAt)}`;
+    default: {
+      const unhandled: never = sync;
+      return unhandled;
+    }
+  }
+}
+
 export function buildEnvironments(
   data: SharedContextAccountData,
   context: PageContext,
@@ -665,19 +772,8 @@ export function buildEnvironments(
           };
     const status = context.checks.get(id);
     const access = reach(context.environments, id);
-    const last =
-      status?.availability.kind === "active" &&
-      status.availability.accountId === overview.accountId &&
-      status.relayUnreachable !== true &&
-      status.availability.mode !== "relay-unreachable"
-        ? status.availability.lastSyncedRevision
-        : null;
-    const freshness =
-      last === null
-        ? null
-        : last >= overview.revision
-          ? "In sync with your account."
-          : `${plural(overview.revision - last, "account change", "account changes")} behind.`;
+    const sync = deriveEnvironmentSync(binding, overview, status, context.checkedAt?.get(id));
+    const freshness = syncText(sync, context.formatTime);
     const active = overview.links.filter(
       (link) => link.environmentId === id && link.state === "active",
     );
@@ -700,6 +796,7 @@ export function buildEnvironments(
       status: bindingStatus[binding.state],
       connection: connection[access],
       detail: detail[binding.state],
+      sync,
       check,
       local: olderThanConnection(
         localCheck(
@@ -723,7 +820,7 @@ export function buildEnvironments(
   return {
     title: SECTION_TITLES.environments,
     meaning:
-      "Account controls work while your environments are offline. Check an environment to see its uploads and held data.",
+      "Each environment on your account keeps a local copy of all your shared context. Agents there read only the projects that are linked on that environment. Account controls work while your environments are offline. Check an environment to see its uploads and held data.",
     rows,
     empty: rows.length === 0 ? "No environment is linked to your account yet." : null,
   };

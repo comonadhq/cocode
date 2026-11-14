@@ -74,6 +74,7 @@ export interface PageContext {
   readonly projects: PanelContext["projects"];
   readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly checkedAt?: ReadonlyMap<EnvironmentId, DateTime.Utc>;
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
 }
@@ -140,6 +141,7 @@ export interface Usage {
   readonly detail: string;
   readonly status: Status;
   readonly fraction: number | null;
+  readonly amount: UsageAmount;
 }
 
 export type UsageTone = Extract<Tone, "neutral" | "warning" | "error">;
@@ -410,6 +412,7 @@ export interface EnvironmentRow {
   readonly status: Status;
   readonly connection: Status;
   readonly detail: string | null;
+  readonly sync: EnvironmentSync;
   readonly check: EnvironmentCheck;
   readonly local: LocalCheck;
   readonly unlink: ReadonlyArray<RowAction>;
@@ -440,6 +443,7 @@ export interface History {
   readonly summary: string;
   readonly suppressions: ReadonlyArray<SuppressionRow>;
   readonly deletions: ReadonlyArray<DeletionRow>;
+  readonly moreDeletions: string | null;
   readonly deleteArchive: PanelAction;
   readonly deleteArchiveDetail: string;
 }

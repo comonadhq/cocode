@@ -805,6 +805,38 @@
       "controls": ["sc-action-refresh"]
     },
     {
+      "criterion": "SCP-SYNC-WORDS",
+      "controls": ["sc-sync-words"]
+    },
+    {
+      "criterion": "SCP-SYNC-COUNT",
+      "controls": ["sc-sync-words"]
+    },
+    {
+      "criterion": "SCP-SYNC-TIME",
+      "controls": ["sc-sync-time-skew"]
+    },
+    {
+      "criterion": "SCP-CHECK-WINS",
+      "controls": ["sc-sync-check-wins"]
+    },
+    {
+      "criterion": "SCP-USAGE",
+      "controls": ["sc-usage-amount"]
+    },
+    {
+      "criterion": "SCP-COPY-RECEIVE",
+      "controls": ["sc-scope-visible-ids"]
+    },
+    {
+      "criterion": "SCP-CAP-REACH",
+      "controls": ["sc-cap-reach"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-NEWCLIENT",
+      "controls": ["sc-rollout-new-client"]
+    },
+    {
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     },

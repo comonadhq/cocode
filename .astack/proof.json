@@ -241,6 +241,26 @@
       "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
       "obligation": "SCP-ACTION-REFRESH",
       "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
+      "obligation": "SCP-SYNC-WORDS",
+      "modelRefs": ["Pull", "EventuallyCurrent"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/projects.ts",
+      "obligation": "SC-EXPOSED",
+      "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "SCP-CHECK-WINS",
+      "modelRefs": ["Pull", "ConsumerSync", "EventuallyCurrent"]
     }
   ],
   "domain": {
@@ -298,7 +318,16 @@
         "SC-MIGRATION-ADDITIVE",
         "SC-SYNCED-MONO",
         "SCP-ACTION-REFRESH",
-        "SCP-FILTER-PENDING"
+        "SCP-FILTER-PENDING",
+        "SCP-SYNC-WORDS",
+        "SCP-SYNC-COUNT",
+        "SCP-SYNC-TIME",
+        "SCP-CHECK-WINS",
+        "SCP-USAGE",
+        "SCP-COPY-RECEIVE",
+        "SCP-CAP-REACH",
+        "SC-ROLLOUT-NEWCLIENT",
+        "SC-EXPOSED"
       ]
     }
   },
