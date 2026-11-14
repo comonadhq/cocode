@@ -2,7 +2,8 @@
   "version": 1,
   "specs": [
     ".astack/shared-context-contract.md",
-    "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md"
+    "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md"
   ],
   "tests": [
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
@@ -715,6 +716,18 @@
     {
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
+    },
+    {
+      "criterion": "SC-PULL-READS-BOUNDED",
+      "controls": ["sc-pull-reads-bounded"]
+    },
+    {
+      "criterion": "SC-CLAIM-WRITES-BOUNDED",
+      "controls": ["sc-claim-writes-bounded"]
+    },
+    {
+      "criterion": "SC-ROUTINE-CLAIM-RETRY",
+      "controls": ["sc-routine-claim-retry", "sc-routine-claim-gating"]
     }
   ],
   "exemptions": [
