@@ -269,6 +269,8 @@ Hosted consent requires an explicit access choice.
 
 Every approval keeps the destination environment's scope limits and session-bound CSRF proof.
 The local page remains available as the code fallback.
+A failed request keeps account recovery.
+When the environment address is known, it also keeps the code fallback.
 
 [criterion:INT-MCP-APPROVAL] Hosted routing requires the current managed origin. Approval requires a matching environment, fresh session proof, and all granted scopes.
 

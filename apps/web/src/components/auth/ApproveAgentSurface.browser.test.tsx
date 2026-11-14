@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { setManagedRelaySession } from "@cocode/client-runtime/relay";
+import { ConnectMcpApprovalUnavailableError } from "@cocode/client-runtime/state/connectMcpApproval";
 import type { AuthMcpApprovalDetails } from "@cocode/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import * as Result from "effect/Result";
@@ -139,3 +140,33 @@ it("[control:int-mcp-consent-account] waits for the relay session to match the s
     .toBeVisible();
   expect(fake.run).not.toHaveBeenCalled();
 });
+
+it.each(["unavailable", "refused"] as const)(
+  "[control:int-mcp-consent-recovery] keeps account recovery after an initial %s approval request",
+  async (failure) => {
+    using fixture = setup();
+    fake.run.mockResolvedValue(
+      failure === "unavailable"
+        ? Result.fail(new ConnectMcpApprovalUnavailableError({ cause: new Error("Wrong account") }))
+        : Result.succeed({
+            answer: { kind: "refused", message: "This account cannot approve this request." },
+            environmentUrl: "https://box.relay.example.com",
+            environmentLabel: "Work computer",
+          }),
+    );
+    await using screen = await render(fixture.ui);
+    await expect
+      .element(screen.getByRole("heading", { name: "This sign-in cannot continue" }))
+      .toBeVisible();
+    if (failure === "refused") {
+      await expect
+        .element(screen.getByRole("link", { name: "Use a sign-in code instead" }))
+        .toHaveAttribute(
+          "href",
+          expect.stringContaining("https://box.relay.example.com/connect-agent?"),
+        );
+    }
+    await screen.getByRole("button", { name: "Use another account" }).click();
+    expect(fake.signOut).toHaveBeenCalledWith({ scope: "local" });
+  },
+);

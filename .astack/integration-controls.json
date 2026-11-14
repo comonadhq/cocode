@@ -805,7 +805,8 @@
         "int-mcp-owned-origin",
         "int-mcp-relay-proof",
         "int-mcp-consent-choice",
-        "int-mcp-consent-account"
+        "int-mcp-consent-account",
+        "int-mcp-consent-recovery"
       ]
     }
   ],

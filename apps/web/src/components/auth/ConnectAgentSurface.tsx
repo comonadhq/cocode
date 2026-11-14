@@ -200,6 +200,7 @@ export function McpConsent({
         <p className="mt-4 text-sm text-muted-foreground">
           Close this page and start the sign-in again from your agent.
         </p>
+        {footer}
       </StandalonePage>
     );
   }
