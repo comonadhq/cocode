@@ -3,7 +3,7 @@
 This contract records the accepted shared-context behavior for executable traceability.
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
 [ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
-[ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor and the claim gate marker.
+[ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor, the claim gate marker, the bounded page reads and the whole-account copy.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority

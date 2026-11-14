@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "change": "Record idle shared context sync, the relay sync cursor, the received time on the page and the claim gate marker in ADR 0014 and the expand-only contract keys",
+  "change": "Make idle shared context sync follow change, store each machine sync cursor, bound the shared context page reads, and match the page on web, desktop and iOS to the sibling settings pages",
   "base": "e657378423ff34a04b7fa6aa546bf9d036ff03b4",
   "scope": [
     {
@@ -20,6 +20,16 @@
       "path": "docs/adr/README.md",
       "obligation": "SC-CURSOR",
       "modelRefs": ["Probe"]
+    },
+    {
+      "path": "docs/user/portable-handoffs.md",
+      "obligation": "SCP-COPY-RECEIVE",
+      "modelRefs": ["Probe", "ConsumerSync", "EventuallyCurrent"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "SCP-SYNC-WORDS",
+      "modelRefs": ["Pull", "EventuallyCurrent"]
     },
     {
       "path": ".astack/models/SharedContextIdleSync.*",
@@ -360,7 +370,15 @@
       "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
       "symbol": "SharedContextLedger"
     },
-    "terms": ["Shared context binding", "Day dream", "Publication claim"],
+    "terms": [
+      "Shared context binding",
+      "Shared project",
+      "Memory record",
+      "Day dream",
+      "Publication claim",
+      "Sync state",
+      "Archive usage"
+    ],
     "invariants": [
       {
         "name": "With no applied change, the background sends at most a warm-up allowance plus one relay call for each shortest jittered probe delay",
@@ -391,6 +409,14 @@
       {
         "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
         "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D5"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D6"
       }
     ],
     "controls": {
@@ -423,14 +449,30 @@
         "SCP-CONFIRM-ROLE",
         "SCP-ROW-LOCK",
         "SCP-ROW-RELOAD",
-        "SCP-DESTROY"
+        "SCP-DESTROY",
+        "SC-SYNC-LIVE",
+        "SC-SYNC-WAKE",
+        "SC-SYNC-TURN",
+        "SC-SYNC-BACKOFF",
+        "SC-SYNC-HELD",
+        "SC-SYNC-RELINK",
+        "SC-ROUTINE-HELD",
+        "SC-SYNCED-NONBLOCKING",
+        "SC-SYNCED-EPOCH",
+        "SC-SYNCED-SNAPSHOT",
+        "SC-MIGRATION-ORDER",
+        "SC-ROLLOUT-OLDCLIENT",
+        "SC-RECORDS-EQUIV",
+        "SC-OVERVIEW-READS",
+        "SC-RELAY-READS",
+        "SCP-PERF"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "pull maps the SyncCursor that a machine sends to a PullResult and stores that cursor only after its witness check passes, at most once for each new revision. binding maps a BindingQuery with an optional SyncCursor to a BindingView and stores the cursor only when it equals the head epoch, revision and headChangeId that binding read. A snapshot stores no cursor. A failed store changes neither result. claim maps a ClaimRequest without the claim gate marker to nothing-due before any account read, and maps a marked request as ADR 0013 states. syncOnce maps the local partition to a SyncStep with no cadence gate, and pulls only when the binding shows the cursor behind the head."
+      "contract": "pull maps the SyncCursor that a machine sends to a PullResult and stores that cursor only after its witness check passes, at most once for each new revision. binding maps a BindingQuery with an optional SyncCursor to a BindingView and stores the cursor only when it equals the head epoch, revision and headChangeId that binding read. A completed snapshot stores no cursor. A failed or dropped store changes neither result, and no store lowers the stored revision. claim maps a ClaimRequest without the claim gate marker to nothing-due before any account read, logs it, and maps a marked request as ADR 0013 states. syncTick maps a ProbeCadence to the next ProbeCadence and calls syncOnce only when the probe is due. syncOnce maps the local partition to a SyncStep with no cadence gate, and pulls only when the binding shows the cursor behind the head."
     },
     "objects": [
       {
@@ -478,7 +520,7 @@
       {
         "name": "ProbeCadence",
         "link": {
-          "path": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+          "path": "apps/server/src/sharedContext/sync.ts",
           "symbol": "ProbeCadence"
         }
       },
@@ -544,6 +586,16 @@
           "symbol": "syncOnce"
         },
         "effects": ["clock", "network"]
+      },
+      {
+        "name": "syncTick",
+        "from": "ProbeCadence",
+        "to": "ProbeCadence",
+        "link": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "syncTick"
+        },
+        "effects": ["clock", "network"]
       }
     ],
     "composites": [],
@@ -552,55 +604,58 @@
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       }
     ],
-    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts"
+    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.ts"
   },
   "abstraction": {
-    "hides": "SharedContextWorkers hides when an environment probes the relay behind one probe cadence, and pulls only when the binding shows change. SharedContextLedger hides how the relay stores the cursor that each machine sends and which rows read as unknown.",
+    "hides": "SharedContextWorkers hides when an environment probes the relay behind one probe cadence, pulls only when the binding shows change, and retries held work after a doubling delay. SharedContextLedger hides how the relay stores the cursor that each machine sends, which rows read as unknown, and how each page read stays bounded.",
     "callersKnow": [
       "Turns, retrieve, propose, status and imports sync on demand before they read the cache, so the background cadence does not make a brief stale.",
       "syncOnce holds no cadence gate, so an on-demand sync reaches the relay at once. Only the background syncTick waits for the probe cadence.",
       "The relay stores a cursor from binding only at the head, and from pull only after the witness check. A snapshot stores none.",
       "The overview returns EnvironmentBindingView.sync only for a bound environment whose live binding and epoch match the stored row, and lastSyncedRevision stays null.",
       "A claim without claimGate gets nothing-due with a due time one day after the relay time.",
-      "Every new wire key is optional, so old relays, servers and clients keep decoding."
+      "Every new wire key is optional, so old relays, servers and clients keep decoding.",
+      "A records page sends one records query and at most one record-ids query of 1 to 50 ids. An old relay answers record-ids with an empty 400, and the page then shows no current memory.",
+      "The overview lists the 20 newest runs with their input outcomes and the 50 newest deletions, and omitted.deletions counts the rest. Control lists stay uncapped.",
+      "Each environment caches the whole account, and authorizeView gives a brief, retrieve and propose only personal records and the linked shared projects."
     ],
     "deletionTest": "Deleting the probe cadence brings back a binding call on each 5 second tick. Deleting the pull skip brings back a pull on each probe. Deleting the stored cursor brings back a page that shows sync state only after a Check.",
     "alternatives": [
@@ -615,6 +670,14 @@
       {
         "name": "Keep the 5 second probe and only skip the pull",
         "rejectedBecause": "It still sends 720 binding calls each hour when idle."
+      },
+      {
+        "name": "Check the account revision before each page read",
+        "rejectedBecause": "The first read of each page open still reads every record with its body."
+      },
+      {
+        "name": "Send each environment only its linked shared projects",
+        "rejectedBecause": "A project that links later needs a backfill protocol."
       }
     ],
     "relation": [
@@ -629,6 +692,13 @@
         "concrete": {
           "path": "apps/server/src/sharedContext/sync.ts",
           "symbol": "planSync"
+        },
+        "modelAction": "Probe"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "syncTick"
         },
         "modelAction": "Probe"
       },
@@ -672,7 +742,7 @@
       "The model has one machine and treats each probe, pull and on-demand sync as one atomic step.",
       "The model leaves out capture, upload, held uploads, held publications and the day dream claim. ADR 0013 bounds the claim.",
       "The model leaves out relay failures and relinks. Worker tests cover each failure kind and the connection stamp.",
-      "The model does not represent the stored sync cursor or the page. Ledger and page model tests cover them.",
+      "The model does not represent the stored sync cursor, the page reads, the record-ids query, the page or the brief view. Ledger, real Postgres, client-runtime, browser and brief tests cover them.",
       "The config scales the 300 second cap to five ticks of 5 seconds, so the bound shape holds but not the real hourly count."
     ]
   },
@@ -703,8 +773,11 @@
   "limits": [
     "This finite model describes the idle call bound, on-demand freshness and eventual catch-up for one machine. It does not establish relay rows, bytes or the Hyperdrive cost.",
     "The second mutation, a Probe that skips Pull while the cursor is behind, violates EventuallyCurrent. The checker runs one negative, so TLC ran that mutation separately.",
-    "syncTick, the background arrow from ProbeCadence to ProbeCadence that ADR 0014 D2 names, has no code yet. A proof arrow must link a real function, so a later proof record adds that arrow and maps Probe to it. Until then Probe maps to planSync and binding.",
-    "This change adds no criterion and no control. The S2 worker, ledger, Postgres and page model tests supply the controls for the spec rows that ADR 0014 names.",
-    "Other shared context models and controls stay unchanged. Their archived proof records stay separate from this change."
+    "The typed witness is the worker module, where syncTick calls syncOnce under the compiler. The worker tests reach syncTick through layerWorker, so they do not name it.",
+    "The sync cursor, the bounded page reads, the record-ids query and the page wording rest on the controls that the shared context matrix links to each criterion, not on the model.",
+    "The proof arrows cover the sync path. The query arrow of ADR 0014 D5 and the pure authorizeView of D6 have no typed witness in one file with the sync arrows, so their matrix controls carry them.",
+    "The iOS screen has no render test. Its row lock and row reload rules have screen state tests, and the signed-in simulator walk of the plan covers the rest.",
+    "The Hyperdrive bytes before day dream goes back on and the 24 hour canary are measurements after the deploy. This record does not establish them.",
+    "Other shared context models stay unchanged. Their archived proof records stay separate from this change."
   ]
 }

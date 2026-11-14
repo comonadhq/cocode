@@ -115,6 +115,10 @@ Clients create one with "Add memory" or "Correct" and label it "Your memory".
 
 **Publication receipt**: The durable result that binds one logical publication to its effects and per-input outcomes.
 
+**Sync state**: What a page shows for one environment from the data that it has, such as in sync, behind, or unknown.
+
+**Archive usage**: The bytes that the account archive keeps, against its storage limit.
+
 ## Release delivery
 
 **Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
