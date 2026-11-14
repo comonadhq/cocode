@@ -7,9 +7,12 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { Meter } from "../../ui/meter";
 import { RefreshIcon } from "../../ui/refresh-icon";
+import { Spinner } from "../../ui/spinner";
 import { Switch } from "../../ui/switch";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { FoldedSettingsSection } from "../FoldedSettingsSection";
 import { SettingsRow, SettingsSection, scrollToSettingsTarget } from "../settingsLayout";
 
@@ -47,11 +50,10 @@ function StatusBadge({ status }: { readonly status: SharedContextPage.Status }) 
   return <Badge variant={BADGE_VARIANT[status.tone]}>{status.label}</Badge>;
 }
 
-function Note({ children, detail }: { readonly children: ReactNode; readonly detail?: ReactNode }) {
+function Note({ children }: { readonly children: ReactNode }) {
   return (
-    <div role="status" className="space-y-1 px-3 py-3 sm:px-4">
+    <div role="status" className="px-3 py-3 sm:px-4">
       <p className="text-pretty text-sm text-muted-foreground">{children}</p>
-      {detail ? <p className="text-pretty text-xs text-muted-foreground">{detail}</p> : null}
     </div>
   );
 }
@@ -233,36 +235,26 @@ function PageButton({
   );
 }
 
-function Meter({
-  name,
-  fraction,
-  tone,
-}: {
-  readonly name: string;
-  readonly fraction: number;
-  readonly tone: string;
-}) {
-  return (
-    <div
-      role="meter"
-      aria-label={name}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(fraction * 100)}
-      className="mt-2 h-1.5 w-full max-w-72 overflow-hidden rounded-full bg-input/60"
-    >
-      <div
-        className={
-          tone === "error"
-            ? "h-full bg-destructive"
-            : tone === "warning"
-              ? "h-full bg-warning"
-              : "h-full bg-primary"
-        }
-        style={{ width: `${Math.max(fraction * 100, 1)}%` }}
-      />
-    </div>
-  );
+function UsageAmount({ usage }: { readonly usage: SharedContextPage.Usage }) {
+  const amount = usage.amount;
+  switch (amount.kind) {
+    case "limited":
+      return (
+        <Meter
+          label={usage.name}
+          value={amount.usedBytes}
+          max={amount.limitBytes}
+          text={amount.text}
+          tone={amount.tone}
+        />
+      );
+    case "no-limit":
+      return amount.text;
+    default: {
+      const unhandled: never = amount;
+      return unhandled;
+    }
+  }
 }
 
 export function RetryButton({
@@ -311,18 +303,25 @@ export function SummarySection({
           <span role="status" className="text-xs text-muted-foreground max-sm:sr-only">
             {checked}
           </span>
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={SharedContextPage.LABELS.refresh}
-            aria-disabled={refreshing}
-            aria-busy={refreshing}
-            onClick={() => {
-              if (!refreshing) onRefresh();
-            }}
-          >
-            <RefreshIcon size="xs" refreshing={refreshing} />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={SharedContextPage.LABELS.refresh}
+                  aria-disabled={refreshing}
+                  aria-busy={refreshing}
+                  onClick={() => {
+                    if (!refreshing) onRefresh();
+                  }}
+                >
+                  <RefreshIcon size="xs" refreshing={refreshing} />
+                </Button>
+              }
+            />
+            <TooltipPopup side="top">{SharedContextPage.LABELS.refresh}</TooltipPopup>
+          </Tooltip>
         </div>
       }
     >
@@ -352,20 +351,14 @@ export function SummarySection({
         }
       />
       <SettingsRow
-        title={summary.usage.title}
-        description={summary.usage.detail}
-        status={
-          <>
+        title={
+          <span className="flex flex-wrap items-center gap-1.5">
+            {summary.usage.name}
             <StatusBadge status={summary.usage.status} />
-            {summary.usage.fraction === null ? null : (
-              <Meter
-                name={summary.usage.name}
-                fraction={summary.usage.fraction}
-                tone={summary.usage.status.tone}
-              />
-            )}
-          </>
+          </span>
         }
+        description={summary.usage.detail}
+        status={<UsageAmount usage={summary.usage} />}
         control={<IntentButton intent={summary.changeLimit} {...controls} />}
       />
       <Note>{summary.meaning}</Note>
@@ -438,7 +431,7 @@ export function AttentionSection({
           }
         />
       )}
-      {attention.empty === null ? null : <Note>{attention.empty}</Note>}
+      {attention.empty === null ? null : <SettingsRow title={attention.empty} />}
     </SettingsSection>
   );
 }
@@ -491,7 +484,6 @@ function RecordRowView({
 export function RecordsSection({
   records,
   selected,
-  loading,
   failure,
   onRetry,
   onFilter,
@@ -500,13 +492,14 @@ export function RecordsSection({
 }: Controls & {
   readonly records: SharedContextPage.Records;
   readonly selected: SharedContextPage.RecordFilter;
-  readonly loading: string;
   readonly failure: SharedContextPage.LoadFailure | null;
   readonly onRetry: () => void;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly cursor: PageCursor<RecordId>;
 }) {
-  const settled = selected === records.filter;
+  const pending = selected !== records.filter;
+  const failed = pending && failure !== null && !failure.retrying ? failure : null;
+  const loading = pending && failed === null;
   return (
     <SettingsSection
       id={SECTION_IDS.records}
@@ -523,10 +516,13 @@ export function RecordsSection({
       <div className="px-3 py-2.5 sm:px-4">
         <ToggleGroup
           aria-label={records.filterName}
-          value={[selected]}
+          aria-busy={loading}
+          value={[records.filter]}
           onValueChange={(value) => {
-            const next = records.filters.find((filter) => value.includes(filter.value));
-            if (next !== undefined && next.value !== selected) onFilter(next.value);
+            const next =
+              records.filters.find((filter) => value.includes(filter.value))?.value ??
+              records.filter;
+            if (next !== selected) onFilter(next);
           }}
         >
           {records.filters.map((filter) => (
@@ -537,25 +533,25 @@ export function RecordsSection({
                   {filter.count}
                 </Badge>
               )}
+              {loading && filter.value === selected ? (
+                <Spinner size="xs" tone="muted" aria-hidden />
+              ) : null}
             </Toggle>
           ))}
         </ToggleGroup>
       </div>
-      {!settled ? (
-        failure === null || failure.retrying ? (
-          <Note>{loading}</Note>
-        ) : (
-          <SettingsRow
-            title={SharedContextPage.LABELS.filterFailed}
-            control={<RetryButton failure={failure} onRetry={onRetry} />}
-          />
-        )
-      ) : records.empty !== null ? (
-        <Note>{records.empty}</Note>
+      {failed === null ? null : (
+        <SettingsRow
+          title={SharedContextPage.LABELS.filterFailed}
+          control={<RetryButton failure={failed} onRetry={onRetry} />}
+        />
+      )}
+      {records.empty !== null ? (
+        <SettingsRow title={records.empty} />
       ) : (
         records.rows.map((row) => <RecordRowView key={row.key} row={row} {...controls} />)
       )}
-      {settled ? <Paging paging={records.paging} busy={controls.busy} cursor={cursor} /> : null}
+      <Paging paging={records.paging} busy={controls.busy || pending} cursor={cursor} />
     </SettingsSection>
   );
 }
@@ -631,7 +627,9 @@ export function ProjectsSection({
         </div>
       }
     >
-      {projects.empty === null ? null : <Note detail={projects.meaning}>{projects.empty}</Note>}
+      {projects.empty === null ? null : (
+        <SettingsRow title={projects.empty} description={projects.meaning} />
+      )}
       {projects.rows.map((project) => (
         <div key={project.key}>
           <SettingsRow
@@ -682,7 +680,7 @@ export function DestinationsSection({
       }
     >
       {destinations.empty === null ? null : (
-        <Note detail={destinations.meaning}>{destinations.empty}</Note>
+        <SettingsRow title={destinations.empty} description={destinations.meaning} />
       )}
       {destinations.rows.map((row) => (
         <SettingsRow
@@ -742,7 +740,9 @@ export function ImportsSection({
       title={imports.title}
       headerAction={<FolderMenu actions={imports.addFolder} {...controls} />}
     >
-      {imports.empty === null ? null : <Note detail={imports.meaning}>{imports.empty}</Note>}
+      {imports.empty === null ? null : (
+        <SettingsRow title={imports.empty} description={imports.meaning} />
+      )}
       {imports.addFolderHint === null ? null : <Note>{imports.addFolderHint}</Note>}
       {imports.folders.map((folder) => (
         <SettingsRow
@@ -896,10 +896,8 @@ export function DayDreamSection({
 
 function LocalStatus({
   local,
-  checked,
 }: {
   readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
-  readonly checked: string | null;
 }) {
   return (
     <span className="flex flex-col gap-1">
@@ -907,7 +905,6 @@ function LocalStatus({
         <StatusBadge status={local.status} />
         {local.detail}
       </span>
-      {checked}
       {local.notes.map((item) => (
         <span key={item.key}>{item.text}</span>
       ))}
@@ -918,28 +915,24 @@ function LocalStatus({
 export function EnvironmentsSection({
   environments,
   checking,
-  checked,
   onCheck,
   onClearHeld,
   ...controls
 }: Controls & {
   readonly environments: SharedContextPage.Environments;
   readonly checking: ReadonlySet<EnvironmentId>;
-  readonly checked: ReadonlyMap<EnvironmentId, string>;
   readonly onCheck: (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => void;
   readonly onClearHeld: (environmentId: EnvironmentId, opener: HTMLElement) => void;
 }) {
   return (
     <SettingsSection id={SECTION_IDS.environments} title={environments.title}>
-      {environments.empty === null ? null : (
-        <Note detail={environments.meaning}>{environments.empty}</Note>
-      )}
+      {environments.empty === null ? null : <SettingsRow title={environments.empty} />}
       {environments.rows.map((row) => {
         const check = row.check;
         const clear = row.local.kind === "checked" ? row.local.clearHeld : null;
         const local =
           row.local.kind === "checked" ? (
-            <LocalStatus local={row.local} checked={checked.get(row.key) ?? null} />
+            <LocalStatus local={row.local} />
           ) : row.local.kind === "failed" ? (
             <span role="alert">{row.local.text}</span>
           ) : null;
@@ -998,6 +991,7 @@ export function EnvironmentsSection({
           />
         );
       })}
+      <Note>{environments.meaning}</Note>
     </SettingsSection>
   );
 }
@@ -1025,6 +1019,7 @@ export function HistorySection({
       {history.deletions.map((row) => (
         <SettingsRow key={row.key} title={row.scope} status={<StatusBadge status={row.status} />} />
       ))}
+      {history.moreDeletions === null ? null : <Note>{history.moreDeletions}</Note>}
       <SettingsRow
         title={history.deleteArchive.label}
         description={history.deleteArchiveDetail}

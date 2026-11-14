@@ -316,6 +316,12 @@ Each byte amount on the page, also the import review volume, shows KiB below 1 M
 Each number has its unit.
 A non-empty amount never reads as zero.
 
+[criterion:SCP-METER] The web page draws archive usage and tunnel usage with one `Meter` from `components/ui`.
+The meter states its amount as text, and its fill is as wide as the used share, with no fill at zero.
+Archive usage with no limit shows its sentence and no meter.
+
+[criterion:SCP-CONFIRM-ROLE] On the web page, a destructive confirm or preview step opens as an alert dialog with a destructive confirm button.
+
 [criterion:SCP-COPY-RECEIVE] The Environments section states that each environment on the account keeps a local copy of all shared context.
 It also states that agents there read only the projects linked on that environment.
 

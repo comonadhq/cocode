@@ -799,7 +799,7 @@
     },
     {
       "criterion": "SCP-FILTER-PENDING",
-      "controls": ["sc-filter-pending"]
+      "controls": ["sc-filter-pending", "sc-web-filter-label"]
     },
     {
       "criterion": "SCP-ACTION-REFRESH",
@@ -823,11 +823,19 @@
     },
     {
       "criterion": "SCP-CHECK-WINS",
-      "controls": ["sc-sync-check-wins"]
+      "controls": ["sc-sync-check-wins", "sc-web-check-wins"]
     },
     {
       "criterion": "SCP-USAGE",
       "controls": ["sc-usage-amount", "sc-import-volume-unit"]
+    },
+    {
+      "criterion": "SCP-METER",
+      "controls": ["sc-web-usage-text"]
+    },
+    {
+      "criterion": "SCP-CONFIRM-ROLE",
+      "controls": ["sc-web-confirm-role"]
     },
     {
       "criterion": "SCP-COPY-RECEIVE",

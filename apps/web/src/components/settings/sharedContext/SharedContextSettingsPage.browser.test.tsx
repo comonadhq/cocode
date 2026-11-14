@@ -1,5 +1,6 @@
 import {
   SharedContextAccount,
+  SharedContextPage,
   createManagedRelaySession,
   managedRelaySessionAtom,
   type SharedContextFlow,
@@ -18,6 +19,7 @@ import {
 import {
   SharedContextEnvironmentError,
   SharedContextPreviewResult,
+  SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
@@ -270,7 +272,14 @@ const renderPage = (outerClosed?: () => void) =>
 
 const dialogParts = () =>
   Array.from(
-    document.querySelectorAll('[data-slot="dialog-backdrop"], [data-slot="dialog-popup"]'),
+    document.querySelectorAll(
+      [
+        '[data-slot="dialog-backdrop"]',
+        '[data-slot="dialog-popup"]',
+        '[data-slot="alert-dialog-backdrop"]',
+        '[data-slot="alert-dialog-popup"]',
+      ].join(", "),
+    ),
     (element) => element.getAttribute("data-slot"),
   );
 const limitDialog = () => page.getByRole("dialog", { name: "Archive limit" });
@@ -356,7 +365,7 @@ it.each([
       await userEvent.click(page.getByRole("button", { name: `More actions: ${claim}` }));
       await userEvent.click(page.getByRole("menuitem", { name: `Forget: ${claim}` }));
     },
-    dialog: () => page.getByRole("dialog", { name: "Forget this memory?" }),
+    dialog: () => page.getByRole("alertdialog", { name: "Forget this memory?" }),
   },
 ])(
   "[control:sc-flow-focus-opener] SCP-FLOW-4 returns focus to $opener",
@@ -722,4 +731,152 @@ it("[control:sc-perm-request-review] SCP-PERM holds Review files on an import re
       }),
     )
     .toBeVisible();
+});
+
+const heldStatus = Schema.decodeSync(SharedContextStatusResult)({
+  projectId: checkout.id,
+  localProjects: [],
+  distillOffers: [],
+  availability: { kind: "held", accountId: "account-a", reason: "account-switched" },
+  link: { kind: "unlinked" },
+  uploads: { pending: 0, rejected: 0, held: [] },
+});
+
+it("[control:sc-web-filter-label] SCP-FILTER-PENDING keeps the loaded rows under their pressed filter while a new filter loads", async () => {
+  setup();
+  await using _screen = await renderPage();
+  const filters = page.getByRole("group", { name: "Memories and plans filter" });
+  const all = filters.getByRole("button", { name: "All", exact: true });
+  const memories = filters.getByRole("button", { name: "Memories", exact: true });
+
+  await userEvent.click(memories);
+  show(readyView({ view: { refreshing: true } }));
+
+  await expect.element(page.getByText(candidate)).toBeVisible();
+  await expect.element(all).toHaveAttribute("aria-pressed", "true");
+  await expect.element(memories).toHaveAttribute("aria-pressed", "false");
+  await expect.element(filters).toHaveAttribute("aria-busy", "true");
+
+  const loaded = readyView();
+  show({
+    ...loaded,
+    recordKinds: SharedContextPage.RECORD_FILTERS.memories.kinds,
+    data: { ...loaded.data, records: [memory] },
+  });
+
+  await expect.element(memories).toHaveAttribute("aria-pressed", "true");
+  await expect.element(filters).toHaveAttribute("aria-busy", "false");
+  await expect.element(page.getByText(claim)).toBeVisible();
+  await expect.element(page.getByText(candidate)).not.toBeInTheDocument();
+});
+
+const fillShare = (meter: Element) => {
+  const fill = meter.querySelector('[data-slot="meter-fill"]');
+  return fill === null
+    ? null
+    : fill.getBoundingClientRect().width / meter.getBoundingClientRect().width;
+};
+
+it.each([
+  {
+    name: "a quarter of the limit",
+    usage: { storedBytes: 6_710_886, limitBytes: 26_214_400, state: "ok" },
+    text: "6.4 of 25 MiB used",
+    fill: 0.256,
+  },
+  {
+    name: "an empty archive",
+    usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
+    text: "0 of 25 MiB used",
+    fill: null,
+  },
+  {
+    name: "no limit",
+    usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
+    text: "1 MiB used. No archive limit is set.",
+    fill: undefined,
+  },
+] satisfies ReadonlyArray<{
+  readonly name: string;
+  readonly usage: OverviewInput["usage"];
+  readonly text: string;
+  readonly fill: number | null | undefined;
+}>)(
+  "[control:sc-web-usage-text] SCP-METER states archive usage as text and draws a fill only for stored bytes: $name",
+  async ({ usage, text, fill }) => {
+    setup({ overview: { usage } });
+    await using _screen = await renderPage();
+    const meter = page.getByRole("meter", { name: "Archive usage" });
+
+    await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+    if (fill === undefined) {
+      await expect.element(meter).not.toBeInTheDocument();
+      return;
+    }
+    await expect.element(meter).toHaveAttribute("aria-valuetext", text);
+    const share = fillShare(meter.element());
+    if (fill === null) expect(share).toBeNull();
+    else expect(share).toBeCloseTo(fill, 2);
+  },
+);
+
+it.each([
+  {
+    step: "a forget preview",
+    open: async () => {
+      await userEvent.click(page.getByRole("button", { name: `More actions: ${claim}` }));
+      await userEvent.click(page.getByRole("menuitem", { name: `Forget: ${claim}` }));
+    },
+    title: "Forget this memory?",
+    confirm: "Forget memory",
+  },
+  {
+    step: "a clear held data confirm",
+    open: async () => {
+      await userEvent.click(page.getByRole("button", { name: "Check MacBook Pro" }));
+      await userEvent.click(page.getByRole("button", { name: "Clear held data on MacBook Pro" }));
+    },
+    title: "Clear held data",
+    confirm: "Clear held data",
+  },
+])(
+  "[control:sc-web-confirm-role] SCP-CONFIRM-ROLE opens $step as an alert dialog",
+  async ({ open, title, confirm }) => {
+    setup(checkable);
+    relay.status = () => Promise.resolve(AsyncResult.success(heldStatus));
+    await using _screen = await renderPage();
+
+    await open();
+
+    const dialog = page.getByRole("alertdialog", { name: title });
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: confirm })).toBeEnabled();
+    expect(dialogParts()).toEqual(["alert-dialog-backdrop", "alert-dialog-popup"]);
+  },
+);
+
+it("[control:sc-web-check-wins] SCP-CHECK-WINS shows the relay received time on open and a later held Check on the environment row", async () => {
+  setup({
+    ...checkable,
+    overview: {
+      readAt: "2026-11-07T09:30:00.000Z",
+      environments: [
+        {
+          environmentId: macbook,
+          state: "bound",
+          lastSyncedRevision: null,
+          sync: { revision: 4, receivedAt: "2026-11-07T09:26:00.000Z" },
+        },
+      ],
+    },
+  });
+  relay.status = () => Promise.resolve(AsyncResult.success(heldStatus));
+  await using _screen = await renderPage();
+
+  await expect
+    .element(page.getByText(/^In sync with your account\. Received 4 min ago, as of .+\.$/))
+    .toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Check MacBook Pro" }));
+
+  await expect.element(page.getByText(/^Sync held\. Checked .+\.$/)).toBeVisible();
 });
