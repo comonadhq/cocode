@@ -42,6 +42,7 @@ const data: SharedContextAccountData = {
   records: [],
   importGrants: [],
   nextRecords: null,
+  contestedRecords: { kind: "loaded", records: [] },
   nextImportGrants: null,
 };
 const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
@@ -59,6 +60,10 @@ const context: PageContext = {
   projects: [],
   destination: () => null,
   checks: new Map(),
+  checkTimes: {
+    overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T10:00:00.000Z"),
+    checkedAt: new Map(),
+  },
   failed: new Map(),
   formatTime: DateTime.formatIso,
 };
@@ -208,6 +213,23 @@ describe("shared context account controls", () => {
         "",
         "This memory and 1 evidence item stop being used in briefs and day dream.",
         "Work snapshot · CoCode: Stays, with no evidence left",
+      ].join("\n"),
+    );
+    const withoutEvidence = decodeResult({
+      _tag: "forget-preview",
+      preview: {
+        record: { recordId: "memory-a", revision: 1 },
+        units: [],
+        collateral: [],
+        digest: "a".repeat(64),
+      },
+    });
+    expect(Panel.previewResult(withoutEvidence, loaded).text).toBe(
+      [
+        "Use pnpm.",
+        "Applies to: Personal",
+        "",
+        "This memory stops being used in briefs and day dream.",
       ].join("\n"),
     );
   });

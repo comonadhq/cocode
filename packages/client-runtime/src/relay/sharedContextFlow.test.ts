@@ -83,6 +83,7 @@ const data: SharedContextAccountData = {
   records: [],
   importGrants: [],
   nextRecords: null,
+  contestedRecords: { kind: "loaded", records: [] },
   nextImportGrants: null,
 };
 const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
@@ -489,6 +490,7 @@ describe("shared context flow", () => {
         projects: [projectOnA],
         destination: () => null,
         checks: new Map(),
+        checkTimes: { overviewLoadedAt: checkedAt, checkedAt: new Map() },
         failed: new Map(),
         formatTime: DateTime.formatIso,
       },
@@ -532,7 +534,7 @@ describe("shared context flow", () => {
     expect(sent.controls).toEqual([]);
     expect(flow.getSnapshot()).toMatchObject({
       step,
-      notice: { tone: "error", text: "Archive limit in MiB is required." },
+      notice: { tone: "error", text: "Archive limit in MB is required." },
     });
 
     await flow.submit({ limit: "30" });
@@ -659,6 +661,7 @@ describe("shared context flow", () => {
         projects,
         destination: () => null,
         checks: new Map(),
+        checkTimes: { overviewLoadedAt: checkedAt, checkedAt: new Map() },
         failed: new Map(),
         formatTime: DateTime.formatIso,
       },

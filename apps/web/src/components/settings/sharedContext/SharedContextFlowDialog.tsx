@@ -11,6 +11,15 @@ import { type RefObject, useEffect, useState } from "react";
 
 import { filesystemEnvironment } from "../../../state/filesystem";
 import { useEnvironmentQuery } from "../../../state/query";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import {
   Dialog,
@@ -24,6 +33,7 @@ import {
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
+import { ScrollArea } from "../../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Textarea } from "../../ui/textarea";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
@@ -58,21 +68,71 @@ interface FlowDialogProps {
 }
 
 export function SharedContextFlowDialog(props: FlowDialogProps) {
-  const { origin, onClose } = props;
+  const { origin, onClose, step } = props;
   const [reviewing, setReviewing] = useState(false);
   const locked = props.pending || reviewing;
   useReturnFocus(origin);
+  const onOpenChange = (open: boolean) => {
+    if (!open && !locked) onClose();
+  };
+  if ((step.kind === "confirm" || step.kind === "review") && step.destructive)
+    return (
+      <AlertDialog open onOpenChange={onOpenChange}>
+        <AlertDialogPopup finalFocus={false}>
+          <DestructiveStep
+            step={step}
+            notice={props.notice}
+            pending={props.pending}
+            onRun={props.onRun}
+          />
+        </AlertDialogPopup>
+      </AlertDialog>
+    );
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !locked) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogPopup finalFocus={false} showCloseButton={!locked}>
         <FlowStep {...props} locked={locked} onReviewing={setReviewing} />
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function DestructiveStep({
+  step,
+  notice,
+  pending,
+  onRun,
+}: Pick<FlowDialogProps, "notice" | "pending" | "onRun"> & {
+  readonly step: Extract<SharedContextFlow.Step, { readonly kind: "confirm" | "review" }>;
+}) {
+  const confirm = step.confirm;
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{step.title}</AlertDialogTitle>
+        {step.kind === "confirm" ? (
+          <AlertDialogDescription>{step.text}</AlertDialogDescription>
+        ) : null}
+      </AlertDialogHeader>
+      {step.kind === "review" || notice !== null ? (
+        <ScrollArea scrollFade>
+          <div className="space-y-4 px-6 pb-4">
+            {step.kind === "review" ? <PagedText key={step.text} text={step.text} /> : null}
+            <NoticeLine notice={notice} />
+          </div>
+        </ScrollArea>
+      ) : null}
+      <AlertDialogFooter>
+        <AlertDialogClose disabled={pending} render={<Button size="sm" variant="outline" />}>
+          {SharedContextPage.LABELS.cancel}
+        </AlertDialogClose>
+        {confirm === null ? null : (
+          <Button size="sm" variant="destructive" disabled={pending} onClick={() => onRun(confirm)}>
+            {confirm.label}
+          </Button>
+        )}
+      </AlertDialogFooter>
+    </>
   );
 }
 
@@ -119,7 +179,6 @@ function FlowStep(props: StepProps) {
             {step.confirm === null ? null : (
               <Button
                 size="sm"
-                variant={step.destructive ? "destructive" : "default"}
                 disabled={props.pending}
                 onClick={() => {
                   if (step.confirm !== null) props.onRun(step.confirm);

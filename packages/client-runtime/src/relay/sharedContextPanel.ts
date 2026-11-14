@@ -163,7 +163,7 @@ export const capacityForm = (
   description:
     "History stays until you delete it. Reaching the limit pauses uploads without removing existing history.",
   submitLabel: enabled ? "Save limit" : "Turn on with this limit",
-  fields: [field("limit", "Archive limit in MiB", formatMib(limitBytes), "number")],
+  fields: [field("limit", "Archive limit in MB", formatMib(limitBytes), "number")],
   command: (values) => ({
     _tag: enabled ? "set-storage-limit" : "enable-shared-context",
     limitBytes: Math.round(Number(values.limit?.replace(",", ".")) * mib),
@@ -556,7 +556,9 @@ function accountPreview(
             ? [`Applies to: ${recordScopeName(memory.scope, project, (id) => taskLabel(data, id))}`]
             : []),
           "",
-          `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
+          result.preview.units.length === 0
+            ? "This memory stops being used in briefs and day dream."
+            : `This memory and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
           ...result.preview.collateral.map(
             (item) =>
               `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "Kept, has other evidence" : "Stays, with no evidence left"}`,

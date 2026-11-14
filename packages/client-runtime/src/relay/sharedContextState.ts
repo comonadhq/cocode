@@ -1,5 +1,6 @@
 import {
   IdempotencyKey,
+  RECORD_IDS_LIMIT,
   SharedRecordKind,
   UserControlCommand,
   type AccountOverview,
@@ -14,6 +15,7 @@ import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
@@ -85,6 +87,54 @@ export const querySharedContextAccount = Effect.fn("SharedContextAccount.query")
   return result;
 });
 
+const contestedOffPage = (page: ReadonlyArray<SharedRecord>): ReadonlyArray<RecordId> => {
+  const onPage = new Set(page.map((record) => record.recordId));
+  return [
+    ...new Set(
+      page.flatMap(({ body }) =>
+        body._tag === "review-item" && body.contests !== null && !onPage.has(body.contests.recordId)
+          ? [body.contests.recordId]
+          : [],
+      ),
+    ),
+  ];
+};
+
+const RELAY_UNDECODABLE_PAYLOAD_STATUS = 400;
+
+export type ContestedRecords =
+  | { readonly kind: "loaded"; readonly records: ReadonlyArray<SharedRecord> }
+  | { readonly kind: "failed" };
+
+const NO_CONTESTED_RECORDS: ContestedRecords = { kind: "loaded", records: [] };
+
+const queryContestedRecords = Effect.fn("SharedContextAccount.contestedRecords")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  session: ManagedRelaySession,
+  page: ReadonlyArray<SharedRecord>,
+) {
+  const recordIds = contestedOffPage(page);
+  if (recordIds.length === 0) return NO_CONTESTED_RECORDS;
+  return yield* querySharedContextAccount(registry, session, {
+    _tag: "record-ids",
+    recordIds,
+  }).pipe(
+    Effect.flatMap((result) =>
+      result._tag === "records"
+        ? Effect.succeed<ContestedRecords>({ kind: "loaded", records: result.records })
+        : Effect.fail(new SharedContextSessionError({ reason: "unexpected-response" })),
+    ),
+    Effect.catchIf(
+      (error) =>
+        error._tag === "ManagedRelaySharedContextError" &&
+        HttpClientError.isHttpClientError(error.cause) &&
+        error.cause.response?.status === RELAY_UNDECODABLE_PAYLOAD_STATUS,
+      () => Effect.succeed(NO_CONTESTED_RECORDS),
+    ),
+    Effect.orElseSucceed((): ContestedRecords => ({ kind: "failed" })),
+  );
+});
+
 const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(function* (
   registry: AtomRegistry.AtomRegistry,
   input: {
@@ -110,6 +160,7 @@ export interface SharedContextAccountData {
   readonly overview: AccountOverview;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly nextRecords: RecordId | null;
+  readonly contestedRecords: ContestedRecords;
   readonly importGrants: ReadonlyArray<ImportGrant>;
   readonly nextImportGrants: ImportGrantId | null;
 }
@@ -124,6 +175,49 @@ interface RecordsRequest {
   readonly kinds: ReadonlyArray<SharedRecordKind>;
   readonly after: RecordId | null;
 }
+
+interface LoadedOverview {
+  readonly overview: AccountOverview;
+  readonly checkedAt: DateTime.Utc;
+}
+
+interface LoadedRecords {
+  readonly account: LoadedOverview;
+  readonly request: RecordsRequest;
+  readonly records: ReadonlyArray<SharedRecord>;
+  readonly next: RecordId | null;
+  readonly contested: ContestedRecords;
+}
+
+interface LoadedImports {
+  readonly after: ImportGrantId | null;
+  readonly grants: ReadonlyArray<ImportGrant>;
+  readonly next: ImportGrantId | null;
+}
+
+const settledAccount = (
+  result: AsyncResult.AsyncResult<LoadedOverview | null, unknown>,
+): LoadedOverview | null =>
+  AsyncResult.isSuccess(result) && !result.waiting ? result.value : null;
+
+const loadedPage = ([, records, imports]: readonly [
+  LoadedOverview | null,
+  LoadedRecords,
+  LoadedImports,
+]): LoadedAccount => ({
+  data: {
+    overview: records.account.overview,
+    records: records.records,
+    nextRecords: records.next,
+    contestedRecords: records.contested,
+    importGrants: imports.grants,
+    nextImportGrants: imports.next,
+  },
+  recordKinds: records.request.kinds,
+  recordsAfter: records.request.after,
+  importsAfter: imports.after,
+  checkedAt: records.account.checkedAt,
+});
 
 interface LoadedAccount {
   readonly data: SharedContextAccountData;
@@ -166,58 +260,74 @@ export function createSharedContextAccountManager(
     return key;
   };
   const pendingAtom = Atom.family((_session: ManagedRelaySession) => Atom.make(0));
-  const recordsAtom = Atom.family((_session: ManagedRelaySession) =>
+  const recordsRequestAtom = Atom.family((_session: ManagedRelaySession) =>
     Atom.make<RecordsRequest>({ kinds: SharedRecordKind.literals, after: null }),
   );
-  const importPageAtom = Atom.family((_session: ManagedRelaySession) =>
+  const importsAfterAtom = Atom.family((_session: ManagedRelaySession) =>
     Atom.make<ImportGrantId | null>(null),
   );
-  const dataAtom = Atom.family((session: ManagedRelaySession) =>
+  const overviewAtom = Atom.family((session: ManagedRelaySession) =>
     runtime
       .atom((get) => {
         get(managedRelaySessionAtom);
-        const recordsRequest = get(recordsAtom(session));
-        const importAfter = get(importPageAtom(session));
         return Effect.gen(function* () {
-          const overview = yield* querySharedContextAccount(get.registry, session, {
+          const result = yield* querySharedContextAccount(get.registry, session, {
             _tag: "overview",
           });
-          if (overview._tag === "not-enabled") return null;
-          if (overview._tag !== "overview")
-            return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-          const [records, imports] = yield* Effect.all(
-            [
-              querySharedContextAccount(get.registry, session, {
-                _tag: "records",
-                sharedProjectId: null,
-                kinds: recordsRequest.kinds,
-                after: recordsRequest.after,
-                limit: 50,
-              }),
-              querySharedContextAccount(get.registry, session, {
-                _tag: "import-grants",
-                environmentId: null,
-                after: importAfter,
-                limit: 50,
-              }),
-            ],
-            { concurrency: "unbounded" },
-          );
-          if (records._tag !== "records" || imports._tag !== "import-grants")
+          if (result._tag === "not-enabled") return null;
+          if (result._tag !== "overview")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
           return {
-            data: {
-              overview: overview.overview,
-              records: records.records,
-              nextRecords: records.next,
-              importGrants: imports.grants,
-              nextImportGrants: imports.next,
-            },
-            recordKinds: recordsRequest.kinds,
-            recordsAfter: recordsRequest.after,
-            importsAfter: importAfter,
+            overview: result.overview,
             checkedAt: yield* DateTime.now,
-          } satisfies LoadedAccount;
+          } satisfies LoadedOverview;
+        });
+      })
+      .pipe(Atom.setIdleTTL(0)),
+  );
+  const recordsAtom = Atom.family((session: ManagedRelaySession) =>
+    runtime
+      .atom((get) => {
+        const account = settledAccount(get(overviewAtom(session)));
+        const request = get(recordsRequestAtom(session));
+        return Effect.gen(function* () {
+          if (account === null) return yield* Effect.never;
+          const result = yield* querySharedContextAccount(get.registry, session, {
+            _tag: "records",
+            sharedProjectId: null,
+            kinds: request.kinds,
+            after: request.after,
+            limit: RECORD_IDS_LIMIT,
+          });
+          if (result._tag !== "records")
+            return yield* new SharedContextSessionError({ reason: "unexpected-response" });
+          return {
+            account,
+            request,
+            records: result.records,
+            next: result.next,
+            contested: yield* queryContestedRecords(get.registry, session, result.records),
+          } satisfies LoadedRecords;
+        });
+      })
+      .pipe(Atom.setIdleTTL(0)),
+  );
+  const importsAtom = Atom.family((session: ManagedRelaySession) =>
+    runtime
+      .atom((get) => {
+        const account = settledAccount(get(overviewAtom(session)));
+        const after = get(importsAfterAtom(session));
+        return Effect.gen(function* () {
+          if (account === null) return yield* Effect.never;
+          const result = yield* querySharedContextAccount(get.registry, session, {
+            _tag: "import-grants",
+            environmentId: null,
+            after,
+            limit: 50,
+          });
+          if (result._tag !== "import-grants")
+            return yield* new SharedContextSessionError({ reason: "unexpected-response" });
+          return { after, grants: result.grants, next: result.next } satisfies LoadedImports;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
@@ -230,7 +340,13 @@ export function createSharedContextAccountManager(
       sessionKey: sessionKey(session),
       pending: get(pendingAtom(session)) > 0,
     };
-    const result = get(dataAtom(session));
+    const account = get(overviewAtom(session));
+    if (account._tag === "Success" && account.value === null) return { ...base, kind: "disabled" };
+    const result = AsyncResult.all([
+      account,
+      get(recordsAtom(session)),
+      get(importsAtom(session)),
+    ] as const);
     switch (result._tag) {
       case "Initial":
         return { ...base, kind: "loading" };
@@ -243,22 +359,20 @@ export function createSharedContextAccountManager(
           ? { ...base, kind: "failed", message, retrying: result.waiting }
           : {
               ...base,
-              ...loaded,
+              ...loadedPage(loaded),
               kind: "ready",
               refreshing: result.waiting,
               refreshError: message,
             };
       }
       case "Success":
-        return result.value === null
-          ? { ...base, kind: "disabled" }
-          : {
-              ...base,
-              ...result.value,
-              kind: "ready",
-              refreshing: result.waiting,
-              refreshError: null,
-            };
+        return {
+          ...base,
+          ...loadedPage(result.value),
+          kind: "ready",
+          refreshing: result.waiting,
+          refreshError: null,
+        };
       default: {
         const unhandled: never = result;
         return unhandled;
@@ -291,7 +405,7 @@ export function createSharedContextAccountManager(
         Effect.tap(() =>
           Effect.sync(() => {
             requests.delete(key);
-            registry.refresh(dataAtom(input.session));
+            registry.refresh(overviewAtom(input.session));
           }),
         ),
         Effect.onExit(() =>
@@ -307,37 +421,47 @@ export function createSharedContextAccountManager(
       registry,
     ) => querySharedContextAccount(registry, input.session, input.query),
   });
+  const reloadFailedOverview = (
+    registry: AtomRegistry.AtomRegistry,
+    session: ManagedRelaySession,
+  ) => {
+    const account = registry.get(overviewAtom(session));
+    if (AsyncResult.isFailure(account) && !account.waiting) registry.refresh(overviewAtom(session));
+  };
   return {
     viewAtom,
     control,
     query,
     refresh(registry: AtomRegistry.AtomRegistry) {
       const session = registry.get(managedRelaySessionAtom);
-      if (session !== null) registry.refresh(dataAtom(session));
+      if (session !== null) registry.refresh(overviewAtom(session));
     },
     importsPage(
       registry: AtomRegistry.AtomRegistry,
       session: ManagedRelaySession,
       after: ImportGrantId | null,
     ) {
-      if (registry.get(managedRelaySessionAtom) === session)
-        registry.set(importPageAtom(session), after);
+      if (registry.get(managedRelaySessionAtom) !== session) return;
+      reloadFailedOverview(registry, session);
+      registry.set(importsAfterAtom(session), after);
     },
     recordsPage(
       registry: AtomRegistry.AtomRegistry,
       session: ManagedRelaySession,
       after: RecordId | null,
     ) {
-      if (registry.get(managedRelaySessionAtom) === session)
-        registry.update(recordsAtom(session), (request) => ({ ...request, after }));
+      if (registry.get(managedRelaySessionAtom) !== session) return;
+      reloadFailedOverview(registry, session);
+      registry.update(recordsRequestAtom(session), (request) => ({ ...request, after }));
     },
     filterRecords(
       registry: AtomRegistry.AtomRegistry,
       session: ManagedRelaySession,
       kinds: ReadonlyArray<SharedRecordKind>,
     ) {
-      if (registry.get(managedRelaySessionAtom) === session)
-        registry.set(recordsAtom(session), { kinds, after: null });
+      if (registry.get(managedRelaySessionAtom) !== session) return;
+      reloadFailedOverview(registry, session);
+      registry.set(recordsRequestAtom(session), { kinds, after: null });
     },
   };
 }

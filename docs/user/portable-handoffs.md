@@ -52,6 +52,7 @@ native context can differ, so the provider may still reject an input.
 Shared context keeps selected memories and plans in a private account archive, so agents on each of your machines can start from them.
 Open **Settings → Shared context** on web, desktop, or mobile, and sign in to your CoCode account.
 Turn on shared context and choose your archive limit.
+**Archive usage** shows how much your archive keeps against that limit, such as "12.5 MB of 500 MB used".
 Capture, imports, and day dream each need their own approval.
 
 Create a shared project under **Shared projects**, then use **Link project** for each local project you want to share.
@@ -63,6 +64,7 @@ Pausing stops new history uploads and keeps existing history.
 Eligible providers receive a bounded brief when you start an ordinary turn in a linked project.
 The brief includes current memories, accepted plans, and relevant work with source references.
 Each machine uses its own checkout and provider credentials.
+Each environment keeps a local copy of all shared context in your account. Agents there read only the projects that you link on that environment.
 Use **Choose task** on a linked checkout to pick a saved task.
 Clear the task to match by branch again.
 Missing or ambiguous branch matches keep the brief at project scope.
@@ -93,7 +95,9 @@ Account controls work while your environments are offline.
 An action on one environment, such as checking its uploads, needs that environment connected with settings access.
 Returning environments reconcile current controls before they use shared context.
 A disconnected environment can show a stale cached brief.
-**Environments** shows the account link and sync state of each environment.
+**Environments** shows the account link of each environment and when it last received changes from your account, such as "Received 4 min ago".
+When an environment has no new work, it asks your account for changes less often, about every 5 minutes.
+So a change can take a few minutes to show on another machine that runs no turn. A new turn in a linked project gets the latest changes first.
 
 At its scheduled time, day dream turns captured work into memories, progress, work snapshots, and plan proposals.
 Memories with clear support from your messages or repository files publish directly, and so do progress and work snapshots.
@@ -125,7 +129,9 @@ Content already sent to a provider remains in that provider conversation.
 
 ### Fix sync problems
 
-Press **Check** on an environment under **Environments** to see its uploads and held data.
+Press **Check** on an environment under **Environments** to see its uploads, its held data, and if it can reach your account.
+After a Check, the environment can show **Sync held** or **Cannot reach your CoCode account** with the time of that Check.
+**Sync held** comes with one of the states below.
 
 - **Uploads paused at the limit**: the archive reached its limit. New work waits on your environments. CoCode removes nothing. Press **Change limit**, or delete history.
 - **Needs relink**: link the environment to your account again before it can share new work. Link it in CoCode Connect with **Settings → Sharing & access** in its desktop app, or `cocode connect link` on a command-line host. Then press **Check**. Unlink its projects if you want capture to stop instead.

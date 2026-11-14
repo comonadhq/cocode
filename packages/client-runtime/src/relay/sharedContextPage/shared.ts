@@ -13,6 +13,7 @@ import type {
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
 import { UNAVAILABLE_REASONS, type ImportPreview } from "../sharedContextLocal.ts";
 import {
+  formatMib,
   json,
   mib,
   recordScopeName,
@@ -65,6 +66,7 @@ export const LABELS = {
   checkingModels: "Checking models…",
   checkedModels: "Models on checked environments",
   currentMemory: "Current memory",
+  currentMemoryFailed: "Current memory could not load.",
   filterFailed: "This filter could not load. Try again or choose another filter.",
   cancel: "Cancel",
   close: "Close",
@@ -89,8 +91,8 @@ export const LABELS = {
     unavailable: (reason: SharedContextUnavailableReason) =>
       `Review is unavailable. ${UNAVAILABLE_REASONS[reason]}`,
     readFailed: "Reviewed content could not be loaded. Try again.",
-    volume: (preview: ImportPreview) =>
-      `${plural(preview.volume.contentFilesRead, "file", "files")} read for review · ${(preview.volume.reviewedBytes / mib).toFixed(1)} MiB · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
+    volume: (preview: Pick<ImportPreview, "volume" | "coverage">) =>
+      `${plural(preview.volume.contentFilesRead, "file", "files")} read for review · ${formatBytes(preview.volume.reviewedBytes)} · ${preview.coverage === "partial" ? "Partial coverage" : "Scan complete"}`,
     omitted: (preview: ImportPreview) =>
       `${preview.omittedEntries} preview entries and ${preview.omittedOutcomes} outcomes could not fit. Use a smaller folder for a fuller review.`,
     skipped: (path: string, kind: SkippedOutcome) => `${path}: ${SKIPPED_OUTCOMES[kind]}`,
@@ -138,6 +140,11 @@ export const LIMIT_PROMISE =
 export const shorten = (text: string) => {
   const line = text.split("\n")[0] ?? text;
   return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
+
+export const formatBytes = (bytes: number) => {
+  const kib = Math.ceil(bytes / 1024);
+  return kib * 1024 < mib ? `${kib} KB` : `${formatMib(bytes)} MB`;
 };
 
 export const plural = (count: number, one: string, many: string) =>

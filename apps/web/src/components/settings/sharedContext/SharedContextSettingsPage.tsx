@@ -215,6 +215,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       environments,
       projects,
       checks: flowState.checks.statuses,
+      checkTimes: { overviewLoadedAt: view.checkedAt, checkedAt: flowState.checks.checkedAt },
       failed: flowState.checks.failed,
       formatTime,
       destination: (target) => {
@@ -238,15 +239,10 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     loaded,
     view,
   );
-  const busy = flowState.pending;
+  const busy = flowState.pending || shared.acting;
   const onIntent = (intent: SharedContextFlow.Intent, opener: HTMLElement | null) =>
     shared.act(intent, opener, data);
   const controls = { busy, onIntent };
-  const configured = hasCloudPublicConfig();
-  const refreshingTitle = SharedContextPage.describeView(
-    { ...view, refreshing: true },
-    configured,
-  ).title;
   const checked = SharedContextPage.checkedStatus(view, formatTime);
   const failure = SharedContextPage.refreshFailure(view, formatTime);
   const refresh = () => sharedContextAccount.refresh(registry);
@@ -275,7 +271,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <RecordsSection
         records={page.records}
         selected={selected}
-        loading={refreshingTitle}
         failure={failure}
         onRetry={refresh}
         onFilter={showRecords}
@@ -317,14 +312,6 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       <EnvironmentsSection
         environments={page.environments}
         checking={flowState.checks.checking}
-        checked={
-          new Map(
-            [...flowState.checks.checkedAt].map(([id, at]) => [
-              id,
-              SharedContextPage.LABELS.checked(formatTime(at)),
-            ]),
-          )
-        }
         onCheck={(target, opener) => void shared.check([target], opener)}
         onClearHeld={(environmentId, opener) => {
           const environment = environments.find((item) => item.environmentId === environmentId);

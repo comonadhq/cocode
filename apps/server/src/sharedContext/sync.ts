@@ -131,6 +131,7 @@ export const planSync = (partition: PartitionState): SyncPlan => {
   ) {
     return { kind: "snapshot" };
   }
+  if (partition.mode === "current") return { kind: "idle" };
   return {
     kind: "pull",
     cursor: {
@@ -140,6 +141,33 @@ export const planSync = (partition: PartitionState): SyncPlan => {
     },
   };
 };
+
+export const appliedCursor = (partition: PartitionState | undefined): SyncCursor | null =>
+  partition?.kind === "active" && partition.epoch !== null && partition.cursor !== null
+    ? { epoch: partition.epoch, revision: partition.cursor, changeId: partition.lastChangeId }
+    : null;
+
+export interface ProbeCadence {
+  readonly dueAtMs: number;
+  readonly quietProbes: number;
+}
+
+const PROBE_MIN_MS = 5_000;
+const PROBE_MAX_MS = 300_000;
+const PROBE_JITTER = 0.2;
+
+export const nextProbe = (
+  cadence: ProbeCadence,
+  outcome: "changed" | "quiet",
+  nowMs: number,
+  jitter: number,
+): ProbeCadence => {
+  const quietProbes = outcome === "changed" ? 0 : cadence.quietProbes + 1;
+  const delayMs = Math.min(PROBE_MAX_MS, PROBE_MIN_MS * 2 ** quietProbes);
+  return { dueAtMs: nowMs + delayMs * (1 + PROBE_JITTER * jitter), quietProbes };
+};
+
+export const wakeProbe = (nowMs: number): ProbeCadence => ({ dueAtMs: nowMs, quietProbes: 0 });
 
 export const entityKey = (ref: EntityRef): string => {
   switch (ref._tag) {

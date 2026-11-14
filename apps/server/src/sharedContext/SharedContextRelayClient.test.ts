@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { EnvironmentId } from "@cocode/contracts";
+import { AccountRevision, ChangeId, SyncEpoch } from "@cocode/contracts/sharedContext";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
@@ -64,7 +65,7 @@ const layerFor = (
 };
 
 it.effect(
-  "reads the current relay credential for each call and trusts the verified binding account [control:sc-binding-request-credential]",
+  "reads the current relay credential for each call, sends the applied cursor, and trusts the verified binding account [control:sc-binding-request-credential]",
   () => {
     const calls: { readonly url: string; readonly authorization: string | null }[] = [];
     const testLayer = layerFor(({ url, authorization, environmentId }) => {
@@ -90,10 +91,14 @@ it.effect(
       yield* secrets.set(CLOUD_LINKED_USER_ID, bytes("unverified-local-user"));
       yield* secrets.set(RELAY_URL_SECRET, bytes("https://relay-one.example.test"));
       yield* secrets.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, bytes("fixture-credential-one"));
-      const first = yield* relay.binding;
+      const first = yield* relay.binding(null);
       yield* secrets.set(RELAY_URL_SECRET, bytes("https://relay-two.example.test"));
       yield* secrets.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, bytes("fixture-credential-two"));
-      const second = yield* relay.binding;
+      const second = yield* relay.binding({
+        epoch: SyncEpoch.make(1),
+        revision: AccountRevision.make(3),
+        changeId: ChangeId.make("change-three"),
+      });
       expect([first.accountId, second.accountId]).toEqual(["verified-one", "verified-two"]);
       expect(calls).toEqual([
         {
@@ -101,7 +106,7 @@ it.effect(
           authorization: "Bearer fixture-credential-one",
         },
         {
-          url: "https://relay-two.example.test/v1/shared-context/environment/binding",
+          url: "https://relay-two.example.test/v1/shared-context/environment/binding?cursor=%7B%22epoch%22%3A1%2C%22revision%22%3A3%2C%22changeId%22%3A%22change-three%22%7D",
           authorization: "Bearer fixture-credential-two",
         },
       ]);
@@ -209,7 +214,7 @@ it.effect(
       );
       const results: { readonly failure: string; readonly causePresent: boolean }[] = [];
       for (let item = 0; item <= cases.length; item += 1) {
-        const error = yield* relay.binding.pipe(Effect.flip);
+        const error = yield* relay.binding(null).pipe(Effect.flip);
         results.push({ failure: error.failure, causePresent: Object.hasOwn(error, "cause") });
         expect(error.message).not.toContain("fixture-secret");
         if (item === 0)
@@ -256,7 +261,7 @@ it.effect(
           RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
           new TextEncoder().encode("fixture-credential"),
         );
-        const pending = yield* relay.binding.pipe(
+        const pending = yield* relay.binding(null).pipe(
           Effect.match({
             onSuccess: (binding) => ({ kind: "binding", accountId: binding.accountId }),
             onFailure: (error) => ({ kind: "error", failure: error.failure }),
@@ -305,7 +310,7 @@ it.effect(
           RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
           new TextEncoder().encode("fixture-old-credential"),
         );
-        const pending = yield* relay.binding.pipe(
+        const pending = yield* relay.binding(null).pipe(
           Effect.match({
             onSuccess: (binding) => ({ kind: "binding", accountId: binding.accountId }),
             onFailure: (error) => ({ kind: "error", failure: error.failure }),

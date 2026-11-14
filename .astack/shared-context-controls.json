@@ -32,6 +32,7 @@
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
     "infra/relay/src/persistence/migrations.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+    "infra/relay/src/sharedContext/http.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
     "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
@@ -43,7 +44,8 @@
     "packages/shared/src/sharedContext/authority.test.ts",
     "packages/shared/src/sharedContext/capture.test.ts",
     "packages/shared/src/sharedContext/importArtifacts.test.ts",
-    "packages/shared/src/sharedContext/routine.test.ts"
+    "packages/shared/src/sharedContext/routine.test.ts",
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
   ],
   "links": [
     {
@@ -611,7 +613,8 @@
         "sc-rollout-retired-profile",
         "sc-rollout-old-controls",
         "sc-rollout-retired-pending-reason",
-        "sc-rollout-retired-profile-rows"
+        "sc-rollout-retired-profile-rows",
+        "sc-rollout-record-ids"
       ]
     },
     {
@@ -714,6 +717,62 @@
       "controls": ["sc-filter-record-fence"]
     },
     {
+      "criterion": "SCP-FILTER-PENDING",
+      "controls": ["sc-filter-pending", "sc-web-filter-label", "sc-ios-filter-label"]
+    },
+    {
+      "criterion": "SCP-ACTION-REFRESH",
+      "controls": ["sc-action-refresh"]
+    },
+    {
+      "criterion": "SCP-REVIEW-CURRENT",
+      "controls": ["sc-review-current-queries", "sc-review-to-review"]
+    },
+    {
+      "criterion": "SCP-ROW-RELOAD",
+      "controls": ["sc-ios-row-reload", "sc-web-row-reload"]
+    },
+    {
+      "criterion": "SCP-SYNC-WORDS",
+      "controls": ["sc-sync-words", "sc-sync-one-verdict"]
+    },
+    {
+      "criterion": "SCP-SYNC-COUNT",
+      "controls": ["sc-sync-words"]
+    },
+    {
+      "criterion": "SCP-SYNC-TIME",
+      "controls": ["sc-sync-time-skew"]
+    },
+    {
+      "criterion": "SCP-CHECK-WINS",
+      "controls": ["sc-sync-check-wins", "sc-web-check-wins"]
+    },
+    {
+      "criterion": "SCP-USAGE",
+      "controls": ["sc-usage-amount", "sc-import-volume-unit"]
+    },
+    {
+      "criterion": "SCP-METER",
+      "controls": ["sc-web-usage-text", "sc-usage-null-limit-once"]
+    },
+    {
+      "criterion": "SCP-CONFIRM-ROLE",
+      "controls": ["sc-web-confirm-role"]
+    },
+    {
+      "criterion": "SCP-COPY-RECEIVE",
+      "controls": ["sc-scope-visible-ids"]
+    },
+    {
+      "criterion": "SCP-CAP-REACH",
+      "controls": ["sc-cap-reach"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-NEWCLIENT",
+      "controls": ["sc-rollout-new-client"]
+    },
+    {
       "criterion": "SCP-PERF",
       "controls": ["sc-perf-mount-queries", "sc-perf-capped-chooser"]
     },
@@ -728,6 +787,107 @@
     {
       "criterion": "SC-ROUTINE-CLAIM-RETRY",
       "controls": ["sc-routine-claim-retry", "sc-routine-claim-gating"]
+    },
+    {
+      "criterion": "SC-SYNC-IDLE",
+      "controls": ["sc-sync-idle"]
+    },
+    {
+      "criterion": "SC-SYNC-LIVE",
+      "controls": ["sc-sync-live"]
+    },
+    {
+      "criterion": "SC-SYNC-WAKE",
+      "controls": ["sc-sync-wake"]
+    },
+    {
+      "criterion": "SC-SYNC-TURN",
+      "controls": ["sc-sync-turn"]
+    },
+    {
+      "criterion": "SC-SYNC-BACKOFF",
+      "controls": ["sc-sync-backoff", "sc-sync-backoff-reconcile", "sc-sync-behind-held"]
+    },
+    {
+      "criterion": "SC-SYNC-HELD",
+      "controls": ["sc-sync-held"]
+    },
+    {
+      "criterion": "SC-ROUTINE-HELD",
+      "controls": ["sc-routine-held"]
+    },
+    {
+      "criterion": "SC-SYNC-RELINK",
+      "controls": ["sc-sync-relink"]
+    },
+    {
+      "criterion": "SC-RECORDS-BOUNDED",
+      "controls": ["sc-records-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RECORDS-EQUIV",
+      "controls": ["sc-records-keyset-equivalent"]
+    },
+    {
+      "criterion": "SC-OVERVIEW-READS",
+      "controls": ["sc-overview-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RELAY-READS",
+      "controls": [
+        "sc-records-reads-bounded",
+        "sc-overview-reads-bounded",
+        "sc-record-ids-reads-bounded"
+      ]
+    },
+    {
+      "criterion": "SC-DAYDREAM-GATE",
+      "controls": ["sc-claim-unmarked-nothing-due"]
+    },
+    {
+      "criterion": "SC-SYNCED-MONO",
+      "controls": ["sc-synced-write-rate", "sc-synced-commit-order"]
+    },
+    {
+      "criterion": "SC-SYNCED-NONBLOCKING",
+      "controls": ["sc-synced-table-missing", "sc-synced-commit-order"]
+    },
+    {
+      "criterion": "SC-SYNCED-EPOCH",
+      "controls": ["sc-synced-restore-snapshot"]
+    },
+    {
+      "criterion": "SC-SYNCED-BINDING",
+      "controls": [
+        "sc-synced-binding-rows",
+        "sc-synced-binding-query",
+        "sc-synced-restore-snapshot",
+        "sc-sync-words"
+      ]
+    },
+    {
+      "criterion": "SC-SYNCED-SNAPSHOT",
+      "controls": ["sc-synced-restore-snapshot"]
+    },
+    {
+      "criterion": "SC-SYNCED-RATE",
+      "controls": ["sc-synced-write-rate"]
+    },
+    {
+      "criterion": "SC-MIGRATION-ORDER",
+      "controls": ["sc-synced-table-missing"]
+    },
+    {
+      "criterion": "SC-MIGRATION-ADDITIVE",
+      "controls": ["sc-migration-additive"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-OLDCLIENT",
+      "controls": ["sc-synced-binding-rows"]
+    },
+    {
+      "criterion": "SCP-ROW-LOCK",
+      "controls": ["sc-ios-row-lock"]
     }
   ],
   "exemptions": [

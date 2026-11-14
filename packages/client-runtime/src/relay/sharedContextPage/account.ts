@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm, control, formatMib, mib, taskLabel } from "../sharedContextPanel.ts";
+import { capacityForm, control, taskLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -23,12 +23,15 @@ import type {
   RowAction,
   Status,
   Summary,
+  UsageAmount,
+  UsageTone,
 } from "./model.ts";
 import {
   CAPTURE_UPLOADS,
   LIMIT_PROMISE,
   SECTION_TITLES,
   formAction,
+  formatBytes,
   importBlocker,
   moveLinkText,
   named,
@@ -74,6 +77,26 @@ type DirectCommand = Exclude<
       | "decide-control-request";
   }
 >;
+
+const USAGE_TONES = {
+  ok: "neutral",
+  "near-limit": "warning",
+  "uploads-paused": "error",
+} satisfies Record<UsageView["state"], UsageTone>;
+
+function usageAmount(usage: UsageView): UsageAmount {
+  const used = usage.storedBytes;
+  const tone = USAGE_TONES[usage.state];
+  return usage.limitBytes === null
+    ? { kind: "no-limit", text: `${formatBytes(used)} used. No archive limit is set.`, tone }
+    : {
+        kind: "limited",
+        text: `${formatBytes(used)} of ${formatBytes(usage.limitBytes)} used`,
+        usedBytes: used,
+        limitBytes: usage.limitBytes,
+        tone,
+      };
+}
 
 export function buildSummary(data: SharedContextAccountData, projects: Projects): Summary {
   const overview = data.overview;
@@ -145,10 +168,13 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
                   next: full ? changeLimit : null,
                 };
   const usageStatus = {
-    ok: { label: "Below the limit", tone: "success" },
-    "near-limit": { label: "Near the limit", tone: "warning" },
-    "uploads-paused": { label: "Uploads paused at the limit", tone: "error" },
-  } satisfies Record<UsageView["state"], Status>;
+    ok: limit === null ? null : { label: "Below the limit", tone: "success" },
+    "near-limit": limit === null ? null : { label: "Near the limit", tone: "warning" },
+    "uploads-paused": {
+      label: limit === null ? "Uploads paused" : "Uploads paused at the limit",
+      tone: "error",
+    },
+  } satisfies Record<UsageView["state"], Status | null>;
   return {
     title: SECTION_TITLES.summary,
     meaning: SHARED_CONTEXT_MEANING,
@@ -166,14 +192,14 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
     },
     usage: {
-      title: `${(overview.usage.storedBytes / mib).toFixed(1)} MiB stored`,
+      title: `${formatBytes(overview.usage.storedBytes)} stored`,
       name: "Archive usage",
       detail:
         limit === null
-          ? "No archive limit is set. History stays until you delete it."
-          : `${formatMib(limit)} MiB archive limit. ${LIMIT_PROMISE}`,
+          ? "History stays until you delete it."
+          : `${formatBytes(limit)} archive limit. ${LIMIT_PROMISE}`,
       status: usageStatus[overview.usage.state],
-      fraction: limit === null ? null : Math.min(1, overview.usage.storedBytes / limit),
+      amount: usageAmount(overview.usage),
     },
     changeLimit,
   };
@@ -369,9 +395,9 @@ function describeCommand(
 ): string {
   switch (command._tag) {
     case "enable-shared-context":
-      return `Turn on a private account archive with a ${formatMib(command.limitBytes)} MiB limit.`;
+      return `Turn on a private account archive with a ${formatBytes(command.limitBytes)} limit.`;
     case "set-storage-limit":
-      return `Set the archive limit to ${formatMib(command.limitBytes)} MiB. Existing history stays.`;
+      return `Set the archive limit to ${formatBytes(command.limitBytes)}. Existing history stays.`;
     case "create-shared-project":
       return `Create the shared project “${command.name}”. It stays until Delete project history removes it and unlinks its checkouts.`;
     case "confirm-project-link": {
@@ -456,6 +482,7 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
   const inProgress = overview.deletions.filter(
     (item) => item.state === "accepted" || item.state === "cleanup-pending",
   ).length;
+  const omitted = overview.omitted?.deletions ?? 0;
   const parts = [
     forgotten === 0 ? null : plural(forgotten, "forgotten memory", "forgotten memories"),
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
@@ -473,7 +500,9 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         key: suppression.suppressionId,
         title,
         detail: active
-          ? `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
+          ? suppression.units.length === 0
+            ? "It is not used in briefs or day dream."
+            : `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
           : "Back in automatic use.",
         state: suppression.state,
         status: active
@@ -508,6 +537,10 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         state: deletion.state,
         status: deletionStatus[deletion.state],
       })),
+    moreDeletions:
+      omitted === 0
+        ? null
+        : `${plural(omitted, "older deletion is", "older deletions are")} not shown.`,
     deleteArchive: {
       kind: "delete",
       label: "Delete account archive",

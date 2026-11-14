@@ -19,7 +19,10 @@ import {
   type Suppression,
   type SuppressionId,
 } from "@cocode/contracts/sharedContext";
-import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
+import type {
+  PartitionHoldReason,
+  SharedContextStatusResult,
+} from "@cocode/contracts/sharedContextRpc";
 import type { CheckTarget, EnvironmentAccess } from "../sharedContextFlow.ts";
 import type { PanelAction, PanelContext } from "../sharedContextPanel.ts";
 import type { SharedContextAccountView } from "../sharedContextState.ts";
@@ -71,6 +74,10 @@ export interface PageContext {
   readonly projects: PanelContext["projects"];
   readonly destination: (target: ExposureTarget) => DestinationCandidate | null;
   readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly checkTimes: {
+    readonly overviewLoadedAt: DateTime.Utc;
+    readonly checkedAt: ReadonlyMap<EnvironmentId, DateTime.Utc>;
+  };
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
 }
@@ -135,9 +142,36 @@ export interface Usage {
   readonly title: string;
   readonly name: string;
   readonly detail: string;
-  readonly status: Status;
-  readonly fraction: number | null;
+  readonly status: Status | null;
+  readonly amount: UsageAmount;
 }
+
+export type UsageTone = Extract<Tone, "neutral" | "warning" | "error">;
+
+export type UsageAmount =
+  | {
+      readonly kind: "limited";
+      readonly text: string;
+      readonly usedBytes: number;
+      readonly limitBytes: number;
+      readonly tone: UsageTone;
+    }
+  | { readonly kind: "no-limit"; readonly text: string; readonly tone: UsageTone };
+
+type SyncSeen =
+  | { readonly source: "relay"; readonly receivedAt: DateTime.Utc; readonly asOf: DateTime.Utc }
+  | { readonly source: "check"; readonly checkedAt: DateTime.Utc };
+
+export type EnvironmentSync =
+  | { readonly kind: "unknown" }
+  | ({ readonly kind: "current" } & SyncSeen)
+  | ({ readonly kind: "behind" } & SyncSeen)
+  | {
+      readonly kind: "held";
+      readonly reason: PartitionHoldReason;
+      readonly checkedAt: DateTime.Utc;
+    }
+  | { readonly kind: "unreachable"; readonly checkedAt: DateTime.Utc };
 
 export interface Attention {
   readonly title: string;
@@ -185,13 +219,17 @@ export interface Records {
   readonly paging: Paging<RecordId> | null;
 }
 
+export type CurrentMemory =
+  | { readonly kind: "loaded"; readonly text: string }
+  | { readonly kind: "failed"; readonly text: string };
+
 export interface RecordRow {
   readonly key: RecordId;
   readonly kind: SharedRecordKind;
   readonly kindLabel: string;
   readonly scopeLabel: string;
   readonly text: string;
-  readonly currentMemory: string | null;
+  readonly currentMemory: CurrentMemory | null;
   readonly provenance: string;
   readonly tone: Tone;
   readonly decisions: ReadonlyArray<RowAction>;
@@ -380,6 +418,7 @@ export interface EnvironmentRow {
   readonly status: Status;
   readonly connection: Status;
   readonly detail: string | null;
+  readonly sync: EnvironmentSync;
   readonly check: EnvironmentCheck;
   readonly local: LocalCheck;
   readonly unlink: ReadonlyArray<RowAction>;
@@ -392,6 +431,7 @@ export type LocalCheck =
       readonly kind: "checked";
       readonly status: Status;
       readonly detail: string;
+      readonly time: string | null;
       readonly notes: ReadonlyArray<{
         readonly key: PublicationHold | PublicationRejection;
         readonly text: string;
@@ -410,6 +450,7 @@ export interface History {
   readonly summary: string;
   readonly suppressions: ReadonlyArray<SuppressionRow>;
   readonly deletions: ReadonlyArray<DeletionRow>;
+  readonly moreDeletions: string | null;
   readonly deleteArchive: PanelAction;
   readonly deleteArchiveDetail: string;
 }

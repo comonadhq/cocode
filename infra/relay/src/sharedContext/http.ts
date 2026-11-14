@@ -149,8 +149,8 @@ export const layerSharedContextEnvironmentApi = HttpApiBuilder.group(
     const ledger = yield* SharedContextLedger.SharedContextLedger;
     const env = SharedContextEnvironmentPrincipal;
     return handlers
-      .handle("binding", () =>
-        Effect.flatMap(env, (principal) => ledger.binding(principal)).pipe(
+      .handle("binding", ({ query }) =>
+        Effect.flatMap(env, (principal) => ledger.binding(principal, query.cursor ?? null)).pipe(
           Effect.catch(toEnvironmentHttpError),
         ),
       )

@@ -14,6 +14,9 @@ const decodeTables = Schema.decodeUnknownEffect(
 const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
+const decodeTableNames = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ relname: Schema.String })),
+);
 const decodeRetiredRows = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({ accountId: Schema.String, profile: Schema.Unknown, state: Schema.Unknown }),
@@ -48,6 +51,42 @@ describe("relay migrations", () => {
       );
       expect(policies).toEqual([{ count: 0 }]);
     }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect(
+    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor table and rewrite no table",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const tableNames = (statement: string) =>
+          db.$client.unsafe(statement).pipe(Effect.flatMap(decodeTableNames));
+        expect({
+          added: yield* tableNames(
+            `select c.relname from pg_class c
+             where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+               and c.relname <> 'sc_tables_before'
+               and not exists (select 1 from sc_tables_before b where b.relname = c.relname)
+             order by c.relname`,
+          ),
+          rewritten: yield* tableNames(
+            `select b.relname from sc_tables_before b
+             join pg_class c on c.relname = b.relname and c.relnamespace = 'public'::regnamespace
+             where c.relfilenode <> b.relfilenode
+             order by b.relname`,
+          ),
+        }).toEqual({ added: [{ relname: "relay_sc_environment_sync" }], rewritten: [] });
+      }).pipe(
+        Effect.provide(
+          PgliteRelayDb.layerMigratedWith({
+            migration: "20261109200100_day_dream_run_requested_at",
+            statements: [
+              `CREATE TABLE sc_tables_before AS
+               SELECT relname, relfilenode FROM pg_class
+               WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'`,
+            ],
+          }),
+        ),
+      ),
   );
 
   it.effect(

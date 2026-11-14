@@ -3,6 +3,7 @@
 This contract records the accepted shared-context behavior for executable traceability.
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
 [ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
+[ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor, the claim gate marker, the bounded page reads and the whole-account copy.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority
@@ -137,6 +138,24 @@ The implementation declares its log-retention policy before release.
 [criterion:SC-RESTORE] Restore changes the sync epoch and requires reconciliation.
 Automatic use stays held until deletion and control recovery is established.
 
+[criterion:SC-SYNC-IDLE] An idle environment with day dream on and no waiting run sends at most 15 relay calls each hour.
+This starts 10 minutes after the server starts, and both scheduler sources count.
+
+[criterion:SC-SYNC-LIVE] A revision that another machine publishes reaches this machine within 365 s with no turn on this machine.
+
+[criterion:SC-SYNC-WAKE] A committed capture uploads by the next scheduler tick, at any probe delay.
+It also uploads by that tick when another machine moved the head first.
+
+[criterion:SC-SYNC-TURN] An on-demand sync that applied changes resets the probe delay. An unchanged or failed on-demand sync leaves it.
+
+[criterion:SC-SYNC-BACKOFF] Only an applied change resets the probe delay.
+A transport error, a 5xx answer, `snapshot-changed`, `protocol-error`, a revoked binding and a relink back off.
+A pull that reconciles with no new revision is not a change.
+
+[criterion:SC-SYNC-HELD] A held or rejected upload does not wake the probe, and it does not stage its chunks again on each tick.
+
+[criterion:SC-SYNC-RELINK] A new connection stamp makes the next tick probe.
+
 [criterion:SC-SCHEDULE] Explicitly configured day dream becomes due nightly in the persistent account timezone and supports Run now.
 Missing eligible environments leave a visible pending reason.
 A nightly run that is due before any environment starts it shows its due time.
@@ -144,6 +163,8 @@ A nightly run that is due before any environment starts it shows its due time.
 [criterion:SC-CLAIM] Shared authority controls claim expiry and rejects stale generations. Recovery can repeat computation.
 An environment asks for a claim only when its model is ready and a run can be due.
 A whole batch that publication rejects for a reason other than a stale claim or disablement fails every selected input once. It calls the model no second time under that claim.
+
+[criterion:SC-ROUTINE-HELD] A held or failed day dream publication tries again after a doubling delay, not on each tick.
 
 [criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
 
@@ -183,6 +204,42 @@ Local, relay, and tunnel paths retain those rules.
 [criterion:SC-ROLLOUT] Release requires opt-in, compatibility, recovery, capacity, runner isolation, adapter verification, and current change-specific proof.
 Existing histories stay untouched until selected import. Paid evaluations and hosted mutations require their separate owner grants.
 Old clients and servers keep decoding the routine controls, the status result, and stored pending reasons.
+
+The wire keys of ADR 0014 only expand, and each one is optional.
+`GET binding` takes `BindingQuery`. Its optional query key `cursor` holds the JSON text of the machine's `SyncCursor`.
+`ClaimRequest.claimGate` marks a server with the claim gate. `EnvironmentBindingView.sync` holds the stored cursor revision and its received time.
+`AccountOverview.omitted` counts the rows of each capped overview list.
+The `record-ids` account query is a new variant that only new clients send, and its answer is the existing `records` result.
+When an old relay rejects it, the page keeps its review items and shows no current memory.
+An old relay rejects it with an empty 400. After any other failure of that query, the records list still loads.
+Then a review item whose current memory did not load says "Current memory could not load."
+
+[criterion:SC-SYNCED-MONO] For one binding and one epoch, the stored sync cursor revision never goes down, in either commit order of two writes.
+
+[criterion:SC-SYNCED-NONBLOCKING] A failed or conflicting sync cursor write changes no `pull` result and no `binding` result. The relay logs it.
+A write that waits on a sync cursor row that another transaction holds gives up after 100 ms.
+
+[criterion:SC-SYNCED-EPOCH] A stored sync cursor from another epoch reads as unknown. A write in the head epoch replaces it.
+
+[criterion:SC-SYNCED-BINDING] `binding` stores the `cursor` query key only when it equals the head epoch, revision and `headChangeId` that it read.
+A stored cursor from another binding, or for a revoked or relink-required environment, reads as unknown.
+
+[criterion:SC-SYNCED-SNAPSHOT] A completed snapshot stores no sync cursor. The next `binding` at the snapshot position stores it.
+
+[criterion:SC-SYNCED-RATE] Each binding stores its sync cursor at most once for each new revision. Ten caught-up pulls send one write.
+
+[criterion:SC-MIGRATION-ORDER] `pull` and `binding` succeed whether the sync cursor table exists or not.
+
+[criterion:SC-MIGRATION-ADDITIVE] The sync cursor migration adds one table and rewrites no table. The previous ledger runs on the migrated schema.
+
+[criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
+
+[criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
+It shows the count of deletions that a new overview leaves out.
+
+[criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
+It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
+It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
 
 ## Shared context page
 
@@ -231,5 +288,72 @@ A model check calls each eligible environment once per press and names each skip
 
 [criterion:SCP-FILTER] Records of an older filter never show under a newer filter.
 
-[criterion:SCP-PERF] The page mounts with three relay queries and no status call, and it never polls.
+[criterion:SCP-FILTER-PENDING] While a filter loads, the loaded rows keep the filter label that they loaded with.
+The page drops a late answer for an older filter.
+When the new filter fails to load, that filter shows as pressed and the failure row replaces the older rows.
+
+[criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records.
+The page shows each review count beside the list that the relay read with it, so the count equals the list length.
+The lists load only after the overview loads. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
+
+[criterion:SCP-REVIEW-CURRENT] A review item that contests a memory shows that memory, also under To review, where the page holds no memories.
+A records page sends one `records` query and at most one `record-ids` query, for the distinct contested records that are not on the page.
+The records page size equals the `record-ids` cap, so one query covers each page.
+
+[criterion:SCP-ROW-LOCK] On iOS, while a flow call runs, the flow controls of every row are disabled, so the page drops no press without feedback.
+The row that started the call is the busy row.
+
+[criterion:SCP-ROW-RELOAD] On iOS, the row that started a control stays busy until the reload after that control lands.
+This also applies when the user accepts the control in a sheet.
+A refresh alone leaves every row enabled, and a later refresh does not mark that row busy again.
+On web, the controls stay disabled after a control until the reload after it lands, also after a dialog saves it.
+The page then returns focus to the control, and a refresh alone leaves the controls enabled.
+
+[criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
+On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.
+A revoked environment shows unknown, also after a Check.
+The Check badge on a row uses the same predicate as a sync line from that Check.
+When the sync line does not come from that Check, the badge shows the time of its Check.
+
+[criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because staged chunks also move the head and the user cannot see them.
+
+[criterion:SCP-SYNC-TIME] A received time counts back from `overview.readAt`, never from the client clock, and the row names that read time.
+
+[criterion:SCP-CHECK-WINS] A Check that reads after the stored received time wins at any revision.
+An earlier Check, a Check at that time, or a Check with no time leaves the stored state.
+The page moves the received time to the client clock with the overview load time before it compares the two times.
+Web and iOS show the Check time of an environment once, as the page model writes it in the sync detail or in `LocalCheck.time`.
+
+[criterion:SCP-USAGE] Archive usage states the used and limit amounts as text, and its tone comes only from `usage.state`.
+A missing limit has its own sentence, and an empty archive gives zero used bytes.
+With a missing limit, the usage badge names no limit. It shows only when uploads are paused.
+Each byte amount on the page, also the import review volume and the archive limit field, uses the 1024-based KB and MB of the sibling settings pages, with KB below 1 MB and MB above it.
+Each number has its unit.
+A non-empty amount never reads as zero.
+
+[criterion:SCP-METER] The web page draws archive usage and tunnel usage with one `Meter` from `components/ui`.
+The meter states its amount as text, and its fill is as wide as the used share, with no fill at zero.
+Archive usage with no limit shows its sentence once and no meter.
+
+[criterion:SCP-CONFIRM-ROLE] On the web page, a destructive confirm or preview step opens as an alert dialog with a destructive confirm button.
+
+[criterion:SCP-COPY-RECEIVE] The Environments section states that each environment on the account keeps a local copy of all shared context.
+It also states that agents there read only the projects linked on that environment.
+
+[criterion:SCP-CAP-REACH] Every item that a control acts on stays reachable on the page. Control lists stay uncapped until paging exists.
+
+[criterion:SCP-PERF] The page mounts with three relay queries and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
+After the overview loads, a filter or a records page sends one `records` query and that `record-ids` query, and an imports page sends one query. The page never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
+
+[criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
+
+[criterion:SC-RECORDS-EQUIV] A keyset page on `record_id` returns the same records and `next` as the old filter.
+A project filter keeps the account-scope records.
+
+[criterion:SC-OVERVIEW-READS] `overview` reads no record body, and it counts the inputs of each listed run in SQL.
+It reads the same number of rows for 50 and 500 records, deletions, runs, deleted shared projects or run inputs with no outcome.
+It lists the 50 newest deletions, and `omitted.deletions` counts the others. Control lists stay uncapped.
+
+[criterion:SC-RELAY-READS] Each bounded relay read has a data row control at two account sizes.
+A `record-ids` query reads only the asked active records of the account, at most one row for each id and at most 50 ids.

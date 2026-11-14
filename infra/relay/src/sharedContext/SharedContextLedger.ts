@@ -37,12 +37,26 @@ import {
   type SnapshotPage,
   type SnapshotRequest,
   type StagedChunk,
+  type SyncCursor,
   type SyncEpoch,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  getColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import * as Legacy from "../persistence/schema.ts";
 import * as Capture from "@cocode/shared/sharedContext/capture";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
@@ -206,7 +220,10 @@ export class SharedContextLedger extends Context.Service<
       actor: ControlActor,
       query: AccountQuery,
     ) => Effect.Effect<AccountQueryResult, AccountLedgerError>;
-    readonly binding: (env: BoundEnvironment) => Effect.Effect<BindingView, LedgerError>;
+    readonly binding: (
+      env: BoundEnvironment,
+      cursor: SyncCursor | null,
+    ) => Effect.Effect<BindingView, LedgerError>;
     readonly stageChunk: (
       env: BoundEnvironment,
       chunk: StagedChunk,
@@ -260,6 +277,20 @@ type WithAccountWrite = <A, E, R>(
 ) => Effect.Effect<A, E | AccountLedgerError, R>;
 
 const OVERVIEW_RUN_LIMIT = 20;
+const OVERVIEW_DELETION_LIMIT = 50;
+const RELAY_NOW_ISO = `to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+interface SyncPosition {
+  readonly bindingId: string;
+  readonly epoch: number;
+  readonly revision: number;
+}
+
+const advancesSyncPosition = (stored: SyncPosition | undefined, next: SyncPosition) =>
+  stored === undefined ||
+  stored.bindingId !== next.bindingId ||
+  stored.epoch !== next.epoch ||
+  stored.revision < next.revision;
 
 const STATEMENT_BATCH_SIZE = 1000;
 const statementBatches = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>
@@ -268,13 +299,6 @@ const statementBatches = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArr
   );
 const fragmentGroupKey = (manifest: Sc.SourceUnitManifest) =>
   stableStringify([manifest.sharedProjectId, manifest.streamKey, manifest.fragment?.group ?? null]);
-
-const newestRunFirst = (left: typeof PersistedRun.Type, right: typeof PersistedRun.Type) => {
-  if (left.requestedAt === right.requestedAt) return right.changedAt - left.changedAt;
-  if (left.requestedAt === null) return 1;
-  if (right.requestedAt === null) return -1;
-  return left.requestedAt > right.requestedAt ? -1 : 1;
-};
 
 const withCurrentPendingReason = (
   run: Sc.DayDreamRun,
@@ -336,15 +360,11 @@ const make = Effect.gen(function* () {
     Schema.Tuple([Schema.Struct({ now: Schema.String })]),
   );
   const readClock = (operation: string) =>
-    db.$client
-      .unsafe(
-        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
-      )
-      .pipe(
-        Effect.flatMap(clockRows),
-        Effect.map(([row]) => row.now),
-        Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
-      );
+    db.$client.unsafe(`SELECT ${RELAY_NOW_ISO} AS now`).pipe(
+      Effect.flatMap(clockRows),
+      Effect.map(([row]) => row.now),
+      Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
+    );
 
   const withAccountWrite: WithAccountWrite = (input, body) =>
     transactions
@@ -631,6 +651,55 @@ const make = Effect.gen(function* () {
       ),
     );
     return { controls, head, bindingId };
+  });
+  const storeSyncCursor = Effect.fn("relay.shared_context.store_sync_cursor")(function* (
+    env: BoundEnvironment,
+    bindingId: Sc.BindingId,
+    cursor: SyncCursor,
+  ) {
+    const next = { bindingId, epoch: cursor.epoch, revision: cursor.revision };
+    const write = Effect.gen(function* () {
+      const [stored] = yield* db
+        .select({
+          bindingId: Tables.relayScEnvironmentSync.bindingId,
+          epoch: Tables.relayScEnvironmentSync.epoch,
+          revision: Tables.relayScEnvironmentSync.revision,
+        })
+        .from(Tables.relayScEnvironmentSync)
+        .where(
+          and(
+            eq(Tables.relayScEnvironmentSync.accountId, env.accountId),
+            eq(Tables.relayScEnvironmentSync.environmentId, env.environmentId),
+          ),
+        )
+        .limit(1);
+      if (!advancesSyncPosition(stored, next)) return;
+      const receivedAt = sql.raw(RELAY_NOW_ISO);
+      yield* db.$client.unsafe("SET LOCAL lock_timeout = '100ms'");
+      yield* db
+        .insert(Tables.relayScEnvironmentSync)
+        .values({
+          accountId: env.accountId,
+          environmentId: env.environmentId,
+          ...next,
+          receivedAt,
+        })
+        .onConflictDoUpdate({
+          target: [
+            Tables.relayScEnvironmentSync.accountId,
+            Tables.relayScEnvironmentSync.environmentId,
+          ],
+          set: { ...next, receivedAt },
+        });
+      yield* db.$client.unsafe("SET LOCAL lock_timeout TO DEFAULT");
+    });
+    yield* transactions
+      .withTransaction(write)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("relay shared context sync cursor not stored", cause),
+        ),
+      );
   });
   const allSources = Effect.fn("relay.shared_context.sources")(function* (accountId: AccountId) {
     const rows = yield* db
@@ -4488,24 +4557,76 @@ const make = Effect.gen(function* () {
       }
       if (query._tag === "records") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
-        const records = (yield* allRecords(actor.accountId))
-          .filter(
-            (item) =>
-              item.state === "active" &&
-              (query.sharedProjectId === null ||
-                recordProject(item.record.body) === null ||
-                recordProject(item.record.body) === query.sharedProjectId) &&
-              (query.kinds.length === 0 || query.kinds.includes(item.record.body._tag)) &&
-              (query.after === null || item.record.recordId > query.after),
+        const pageSize = Math.min(query.limit, 500);
+        const rows = yield* db
+          .select()
+          .from(Tables.relayScRecords)
+          .where(
+            and(
+              eq(Tables.relayScRecords.accountId, actor.accountId),
+              eq(Tables.relayScRecords.state, "active"),
+              query.sharedProjectId === null
+                ? undefined
+                : or(
+                    isNull(Tables.relayScRecords.sharedProjectId),
+                    eq(Tables.relayScRecords.sharedProjectId, query.sharedProjectId),
+                  ),
+              query.kinds.length === 0
+                ? undefined
+                : inArray(Tables.relayScRecords.kind, [...query.kinds]),
+              query.after === null ? undefined : gt(Tables.relayScRecords.recordId, query.after),
+            ),
           )
-          .map((item) => item.record)
-          .sort((a, b) => (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0));
-        const page = records.slice(0, Math.min(query.limit, 500));
+          .orderBy(Tables.relayScRecords.recordId)
+          .limit(pageSize + 1)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "query-records", cause }),
+            ),
+          );
+        const records = yield* Effect.forEach(rows.slice(0, pageSize), (row) =>
+          decodeUnknownScSharedRecord(row).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+            ),
+          ),
+        );
         return {
           _tag: "records",
-          records: page,
-          next: records.length > page.length ? (page.at(-1)?.recordId ?? null) : null,
+          records,
+          next: rows.length > pageSize ? (records.at(-1)?.recordId ?? null) : null,
         };
+      }
+      if (query._tag === "record-ids") {
+        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
+        const rows = yield* db
+          .select()
+          .from(Tables.relayScRecords)
+          .where(
+            and(
+              eq(Tables.relayScRecords.accountId, actor.accountId),
+              eq(Tables.relayScRecords.state, "active"),
+              inArray(Tables.relayScRecords.recordId, [...query.recordIds]),
+            ),
+          )
+          .orderBy(Tables.relayScRecords.recordId)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "query-record-ids", cause }),
+            ),
+          );
+        const records = yield* Effect.forEach(rows, (row) =>
+          decodeUnknownScSharedRecord(row).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+            ),
+          ),
+        );
+        return { _tag: "records", records, next: null };
       }
       if (query._tag === "deletion-preview") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
@@ -4594,15 +4715,19 @@ const make = Effect.gen(function* () {
       const projectRows = yield* db
         .select()
         .from(Tables.relayScSharedProjects)
-        .where(eq(Tables.relayScSharedProjects.accountId, actor.accountId))
+        .where(
+          and(
+            eq(Tables.relayScSharedProjects.accountId, actor.accountId),
+            isNull(Tables.relayScSharedProjects.deletedAt),
+          ),
+        )
         .pipe(
           Effect.mapError(
             (cause) =>
               new SharedContextLedgerPersistenceError({ operation: "read-projects", cause }),
           ),
         );
-      const storedProjects = projectRows.filter((row) => row.deletedAt === null);
-      const sharedProjects = yield* decodeScSharedProjectArray(storedProjects).pipe(
+      const sharedProjects = yield* decodeScSharedProjectArray(projectRows).pipe(
         Effect.mapError(
           (cause) =>
             new SharedContextLedgerPersistenceError({ operation: "parse-projects", cause }),
@@ -4635,10 +4760,17 @@ const make = Effect.gen(function* () {
       );
       const suppressions = yield* suppressionsFor(actor.accountId);
       const deletionRows = yield* db
-        .select()
+        .select({
+          deletionId: Tables.relayScDeletions.deletionId,
+          scope: Tables.relayScDeletions.scope,
+          state: Tables.relayScDeletions.state,
+          changedAt: Tables.relayScDeletions.changedAt,
+          total: sql<number>`count(*) over ()`.mapWith(Number),
+        })
         .from(Tables.relayScDeletions)
         .where(eq(Tables.relayScDeletions.accountId, actor.accountId))
-        .orderBy(Tables.relayScDeletions.deletionId)
+        .orderBy(desc(Tables.relayScDeletions.changedAt), Tables.relayScDeletions.deletionId)
+        .limit(OVERVIEW_DELETION_LIMIT)
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -4651,13 +4783,129 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "parse-deletions", cause }),
         ),
       );
-      const runRows = yield* runsFor(actor.accountId);
-      const runs = yield* Effect.forEach(
-        runRows.toSorted(newestRunFirst).slice(0, OVERVIEW_RUN_LIMIT),
-        (row) =>
-          runView(actor.accountId, row).pipe(
-            Effect.map((run) => withCurrentPendingReason(run, controls)),
+      const deletionProjectIds = deletions.flatMap((deletion) =>
+        deletion.scope._tag === "shared-project" ? [deletion.scope.sharedProjectId] : [],
+      );
+      const deletionProjectNames =
+        deletionProjectIds.length === 0
+          ? []
+          : yield* db
+              .select({
+                sharedProjectId: Tables.relayScSharedProjects.sharedProjectId,
+                name: Tables.relayScSharedProjects.name,
+              })
+              .from(Tables.relayScSharedProjects)
+              .where(
+                and(
+                  eq(Tables.relayScSharedProjects.accountId, actor.accountId),
+                  inArray(Tables.relayScSharedProjects.sharedProjectId, deletionProjectIds),
+                ),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "read-deletion-project-names",
+                      cause,
+                    }),
+                ),
+              );
+      const runRows = yield* db
+        .select({
+          ...getColumns(Tables.relayScRuns),
+          total: sql<number>`count(*) over ()`.mapWith(Number),
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.accountId, actor.accountId))
+        .orderBy(
+          sql`${Tables.relayScRuns.requestedAt} desc nulls last`,
+          desc(Tables.relayScRuns.changedAt),
+          Tables.relayScRuns.runId,
+        )
+        .limit(OVERVIEW_RUN_LIMIT)
+        .pipe(
+          Effect.mapError(
+            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-runs", cause }),
           ),
+        );
+      const runIds = runRows.map((row) => row.runId);
+      const runInputCounts =
+        runIds.length === 0
+          ? []
+          : yield* db
+              .select({ runId: Tables.relayScRunInputs.runId, total: count() })
+              .from(Tables.relayScRunInputs)
+              .where(
+                and(
+                  eq(Tables.relayScRunInputs.accountId, actor.accountId),
+                  inArray(Tables.relayScRunInputs.runId, runIds),
+                ),
+              )
+              .groupBy(Tables.relayScRunInputs.runId)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "count-run-inputs",
+                      cause,
+                    }),
+                ),
+              );
+      const resolvedRunInputs =
+        runIds.length === 0
+          ? []
+          : yield* db
+              .select({
+                runId: Tables.relayScRunInputs.runId,
+                sourceUnitId: Tables.relayScRunInputs.sourceUnitId,
+                outcome: Tables.relayScRunInputs.outcome,
+                outcomeReason: Tables.relayScRunInputs.outcomeReason,
+              })
+              .from(Tables.relayScRunInputs)
+              .where(
+                and(
+                  eq(Tables.relayScRunInputs.accountId, actor.accountId),
+                  inArray(Tables.relayScRunInputs.runId, runIds),
+                  isNotNull(Tables.relayScRunInputs.outcome),
+                ),
+              )
+              .orderBy(Tables.relayScRunInputs.sourceUnitId)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "read-run-outcomes",
+                      cause,
+                    }),
+                ),
+              );
+      const runs = yield* Effect.forEach(runRows, (row) =>
+        parseStoredRun(row).pipe(
+          Effect.flatMap(({ requestedAt, ...stored }) =>
+            decodeScDayDreamRun({
+              ...stored,
+              ...(requestedAt === null ? {} : { requestedAt }),
+              inputCount: runInputCounts.find((entry) => entry.runId === stored.runId)?.total ?? 0,
+              inputOutcomes: resolvedRunInputs.flatMap((input) =>
+                input.runId !== stored.runId || input.outcome === null
+                  ? []
+                  : [
+                      {
+                        input: { sourceUnitId: input.sourceUnitId },
+                        outcome: input.outcome,
+                        ...(input.outcomeReason === null ? {} : { reason: input.outcomeReason }),
+                      },
+                    ],
+              ),
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({ operation: "parse-run", cause }),
+              ),
+            ),
+          ),
+          Effect.map((run) => withCurrentPendingReason(run, controls)),
+        ),
       );
       const readAt = yield* readClock("read-overview-clock");
       const due = controls.routine.enabled
@@ -4666,8 +4914,27 @@ const make = Effect.gen(function* () {
             lastDueKey: storedControls.lastNightlyDueKey,
           })
         : null;
+      const dueRuns =
+        due?.kind === "due"
+          ? yield* db
+              .select({ runId: Tables.relayScRuns.runId })
+              .from(Tables.relayScRuns)
+              .where(
+                and(
+                  eq(Tables.relayScRuns.accountId, actor.accountId),
+                  eq(Tables.relayScRuns.dueKey, due.dueKey),
+                ),
+              )
+              .limit(1)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "read-due-run", cause }),
+                ),
+              )
+          : [];
       const dueNow =
-        due?.kind === "due" && !runRows.some((row) => row.dueKey === due.dueKey)
+        due?.kind === "due" && dueRuns.length === 0
           ? {
               dueNow: {
                 dueKey: due.dueKey,
@@ -4702,22 +4969,50 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
+      const syncRows = yield* db
+        .select()
+        .from(Tables.relayScEnvironmentSync)
+        .where(eq(Tables.relayScEnvironmentSync.accountId, actor.accountId))
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "read-environment-sync",
+                cause,
+              }),
+          ),
+        );
       const environments = yield* decodeUnknownScEnvironmentBindingViewArray(
-        environmentRows.map((row) => ({
-          environmentId: row.environmentId,
-          state:
-            row.revokedAt !== null
-              ? "revoked"
-              : credentialRows.some(
-                    (credential) =>
-                      credential.environmentId === row.environmentId &&
-                      credential.environmentPublicKey === row.environmentPublicKey &&
-                      credential.revokedAt === null,
-                  )
-                ? "bound"
-                : "relink-required",
-          lastSyncedRevision: null,
-        })),
+        environmentRows.map((row) => {
+          const liveBindings = credentialRows.filter(
+            (credential) =>
+              credential.environmentId === row.environmentId &&
+              credential.environmentPublicKey === row.environmentPublicKey &&
+              credential.revokedAt === null,
+          );
+          const synced =
+            row.revokedAt === null
+              ? syncRows.find(
+                  (sync) =>
+                    sync.environmentId === row.environmentId &&
+                    sync.epoch === head.epoch &&
+                    liveBindings.some((credential) => credential.credentialId === sync.bindingId),
+                )
+              : undefined;
+          return {
+            environmentId: row.environmentId,
+            state:
+              row.revokedAt !== null
+                ? "revoked"
+                : liveBindings.length > 0
+                  ? "bound"
+                  : "relink-required",
+            lastSyncedRevision: null,
+            ...(synced === undefined
+              ? {}
+              : { sync: { revision: synced.revision, receivedAt: synced.receivedAt } }),
+          };
+        }),
       ).pipe(
         Effect.mapError(
           (cause) =>
@@ -4727,9 +5022,25 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const activeRecords = (yield* allRecords(actor.accountId)).filter(
-        (item) => item.state === "active",
-      );
+      const kindCounts = yield* db
+        .select({ kind: Tables.relayScRecords.kind, total: count() })
+        .from(Tables.relayScRecords)
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, actor.accountId),
+            eq(Tables.relayScRecords.state, "active"),
+            inArray(Tables.relayScRecords.kind, ["review-item", "plan-proposal"]),
+          ),
+        )
+        .groupBy(Tables.relayScRecords.kind)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "count-records", cause }),
+          ),
+        );
+      const activeCount = (kind: Sc.SharedRecordKind) =>
+        kindCounts.find((row) => row.kind === kind)?.total ?? 0;
       const overview = yield* decodeScAccountOverview({
         accountId: actor.accountId,
         revision: head.revision,
@@ -4738,22 +5049,23 @@ const make = Effect.gen(function* () {
         links,
         environments,
         runs,
-        olderRunCount: Math.max(0, runRows.length - OVERVIEW_RUN_LIMIT),
+        olderRunCount: (runRows[0]?.total ?? 0) - runRows.length,
         ...dueNow,
         readAt,
         deletions: deletions.map((deletion) => {
           const scope = deletion.scope;
           const name =
             scope._tag === "shared-project"
-              ? projectRows.find((row) => row.sharedProjectId === scope.sharedProjectId)?.name
+              ? deletionProjectNames.find((row) => row.sharedProjectId === scope.sharedProjectId)
+                  ?.name
               : undefined;
           return name === undefined ? deletion : { ...deletion, label: name };
         }),
+        omitted: { deletions: (deletionRows[0]?.total ?? 0) - deletionRows.length },
         suppressions,
         pendingRequests,
-        reviewItems: activeRecords.filter((item) => item.record.body._tag === "review-item").length,
-        planProposals: activeRecords.filter((item) => item.record.body._tag === "plan-proposal")
-          .length,
+        reviewItems: activeCount("review-item"),
+        planProposals: activeCount("plan-proposal"),
         usage: {
           storedBytes: measured.storedBytes + measured.stagedBytes,
           limitBytes: measured.limitBytes,
@@ -4773,11 +5085,19 @@ const make = Effect.gen(function* () {
       );
       return { _tag: "overview", overview };
     }),
-    binding: Effect.fn("relay.shared_context.binding")(function* (env) {
+    binding: Effect.fn("relay.shared_context.binding")(function* (env, cursor) {
       return yield* transactions
         .withTransaction(
           Effect.gen(function* () {
+            yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             const { head, bindingId } = yield* liveEnvironment(env);
+            if (
+              cursor !== null &&
+              cursor.epoch === head.epoch &&
+              cursor.revision === head.revision &&
+              cursor.changeId === head.headChangeId
+            )
+              yield* storeSyncCursor(env, bindingId, cursor);
             return {
               accountId: env.accountId,
               environmentId: env.environmentId,
@@ -5227,7 +5547,7 @@ const make = Effect.gen(function* () {
             LedgerError | import("effect/sql/SqlError").SqlError
           > {
             yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-            const { head } = yield* liveEnvironment(env);
+            const { head, bindingId } = yield* liveEnvironment(env);
             const cursor = request.cursor;
             if (cursor === null || (cursor.revision > 0 && cursor.changeId === null))
               return { _tag: "snapshot-required", epoch: head.epoch, reason: "no-cursor" };
@@ -5262,6 +5582,7 @@ const make = Effect.gen(function* () {
                 accountId: env.accountId,
                 reason: "restore-epoch-unverified",
               });
+            yield* storeSyncCursor(env, bindingId, cursor);
             const limit = Math.min(request.limit, 500);
             const later = yield* db
               .select()
@@ -5427,6 +5748,14 @@ const make = Effect.gen(function* () {
         );
     }),
     claim: Effect.fn("relay.shared_context.claim")(function* (env, request) {
+      if (request.claimGate === undefined) {
+        yield* Effect.logInfo("relay shared context claim without claim gate");
+        const relayNow = DateTime.makeUnsafe(yield* readClock("read-ungated-claim-clock"));
+        return {
+          _tag: "nothing-due",
+          nextDueAt: DateTime.formatIso(DateTime.add(relayNow, { days: 1 })),
+        } satisfies Sc.ClaimResult;
+      }
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* (): Effect.fn.Return<Sc.ClaimResult, LedgerError> {
           const live = yield* liveEnvironment(env);

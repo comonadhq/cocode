@@ -1,102 +1,366 @@
 {
   "version": 1,
-  "change": "Shared context relay calls read and write bounded rows, and each environment asks for a day dream claim only after new information or a retry delay",
-  "base": "f4dbd01bad3384729484966b1cd8fbe2dbe926bf",
+  "change": "Make idle shared context sync follow change, store each machine sync cursor, bound the shared context page reads, and match the page on web, desktop and iOS to the sibling settings pages",
+  "base": "e657378423ff34a04b7fa6aa546bf9d036ff03b4",
   "scope": [
     {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "obligation": "SC-PULL-READS-BOUNDED",
-      "modelRefs": ["Pull", "FailedClaim", "PullReadsBounded", "ClaimWritesBounded"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
-      "obligation": "SC-CLAIM-WRITES-BOUNDED",
-      "modelRefs": ["Pull", "FailedClaim", "PullReadsBounded", "ClaimWritesBounded"]
-    },
-    {
-      "path": "infra/relay/src/persistence/pgliteRelayDb.testkit.ts",
-      "obligation": "SC-PULL-READS-BOUNDED",
-      "modelRefs": ["Pull", "PullReadsBounded"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
-      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
-      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
-    },
-    {
-      "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "path": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+      "obligation": "SC-CURSOR",
       "modelRefs": [
+        "Tick",
+        "Probe",
         "Pull",
-        "FailedClaim",
-        "PullReadsBounded",
-        "ClaimWritesBounded",
-        "ClaimsWithinRetrySchedule"
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "NoStaleDelivery",
+        "EventuallyCurrent"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
-      "modelRefs": ["Pull"]
+      "obligation": "SC-CURSOR",
+      "modelRefs": ["Probe"]
     },
     {
-      "path": ".astack/models/SharedContextRelayLoad.*",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "path": "docs/user/portable-handoffs.md",
+      "obligation": "SCP-COPY-RECEIVE",
+      "modelRefs": ["Probe", "ConsumerSync", "EventuallyCurrent"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "SCP-SYNC-WORDS",
+      "modelRefs": ["Pull", "EventuallyCurrent"]
+    },
+    {
+      "path": ".astack/models/SharedContextIdleSync.*",
+      "obligation": "SC-CURSOR",
       "modelRefs": [
+        "Publish",
+        "Tick",
+        "Probe",
         "Pull",
-        "FailedClaim",
-        "PullReadsBounded",
-        "ClaimWritesBounded",
-        "ClaimsWithinRetrySchedule"
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "NoStaleDelivery",
+        "EventuallyCurrent"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "obligation": "SC-CURSOR",
+      "modelRefs": ["Tick", "Probe", "IdleCallsBounded", "EventuallyCurrent"]
+    },
+    {
+      "path": ".astack/shared-context-contract.md",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.ts",
+      "obligation": "SC-ROLLOUT",
+      "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
+      "obligation": "SCP-ENV",
+      "modelRefs": ["Pull", "EventuallyCurrent"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/sync.ts",
+      "obligation": "SC-SYNC-IDLE",
       "modelRefs": [
+        "Tick",
+        "Probe",
         "Pull",
-        "FailedClaim",
-        "PullReadsBounded",
-        "ClaimWritesBounded",
-        "ClaimsWithinRetrySchedule"
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
       ]
     },
     {
-      "path": ".astack/shared-context-controls.json",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "path": "apps/server/src/sharedContext/sync.test.ts",
+      "obligation": "SC-SYNC-IDLE",
       "modelRefs": [
+        "Tick",
+        "Probe",
         "Pull",
-        "FailedClaim",
-        "PullReadsBounded",
-        "ClaimWritesBounded",
-        "ClaimsWithinRetrySchedule"
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/runtimeLayer.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRelayClient.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRelayClient.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
+    },
+    {
+      "path": "packages/contracts/src/sharedContextRelay.ts",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
       ]
     },
     {
       "path": ".astack/integration-controls.json",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "obligation": "SC-SYNC-IDLE",
       "modelRefs": [
+        "Tick",
+        "Probe",
         "Pull",
-        "FailedClaim",
-        "PullReadsBounded",
-        "ClaimWritesBounded",
-        "ClaimsWithinRetrySchedule"
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
       ]
     },
     {
-      "path": "apps/server/src/sharedContext/SharedContextRoutineStore.ts",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
-      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "SC-SYNC-IDLE",
+      "modelRefs": [
+        "Tick",
+        "Probe",
+        "Pull",
+        "ConsumerSync",
+        "IdleCallsBounded",
+        "EventuallyCurrent"
+      ]
     },
     {
-      "path": "apps/server/src/sharedContext/SharedContext.ts",
-      "obligation": "SC-ROUTINE-CLAIM-RETRY",
-      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "SC-RECORDS-BOUNDED",
+      "modelRefs": ["Pull", "ConsumerSync"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "SC-RECORDS-BOUNDED",
+      "modelRefs": ["Pull", "ConsumerSync"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "SC-DAYDREAM-GATE",
+      "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.ts",
+      "obligation": "SC-SYNCED-BINDING",
+      "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.test.ts",
+      "obligation": "SC-SYNCED-BINDING",
+      "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/schema.ts",
+      "obligation": "SC-SYNCED-RATE",
+      "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261114160000_shared_context_environment_sync/*",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
+      "obligation": "SC-SYNCED-MONO",
+      "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "SCP-ACTION-REFRESH",
+      "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "SCP-ACTION-REFRESH",
+      "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
+      "obligation": "SCP-SYNC-WORDS",
+      "modelRefs": ["Pull", "EventuallyCurrent"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/projects.ts",
+      "obligation": "SC-EXPOSED",
+      "modelRefs": ["ConsumerSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "SCP-CHECK-WINS",
+      "modelRefs": ["Pull", "ConsumerSync", "EventuallyCurrent"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "SCP-REVIEW-CURRENT",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
+      "obligation": "SCP-REVIEW-CURRENT",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/ui/meter.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/cloud/TunnelUsage.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "SCP-METER",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
+      "obligation": "SCP-CONFIRM-ROLE",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
+      "obligation": "SCP-CHECK-WINS",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextDestinationChooser.tsx",
+      "obligation": "SCP-ROW-LOCK",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "SCP-ROW-RELOAD",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-FILTER-PENDING",
+      "modelRefs": ["ConsumerSync", "Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "SCP-USAGE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "SCP-DESTROY",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "SCP-ROW-RELOAD",
+      "modelRefs": ["ConsumerSync", "Pull"]
     }
   ],
   "domain": {
@@ -106,79 +370,187 @@
       "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
       "symbol": "SharedContextLedger"
     },
-    "terms": ["Day dream", "Publication claim", "Shared context binding"],
+    "terms": [
+      "Shared context binding",
+      "Shared project",
+      "Memory record",
+      "Day dream",
+      "Publication claim",
+      "Sync state",
+      "Archive usage"
+    ],
     "invariants": [
       {
-        "name": "A pull reads the witness row and at most limit + 1 change rows after its cursor",
-        "modelRef": "PullReadsBounded"
+        "name": "With no applied change, the background sends at most a warm-up allowance plus one relay call for each shortest jittered probe delay",
+        "modelRef": "IdleCallsBounded"
       },
       {
-        "name": "A claim sends a number of run input statements that depends on the backlog only through batches of 1,000 ids",
-        "modelRef": "ClaimWritesBounded"
+        "name": "An on-demand sync delivers no revision behind the head that it observed",
+        "modelRef": "NoStaleDelivery"
       },
       {
-        "name": "With no new information, an environment sends claims no faster than its doubling retry schedule",
-        "modelRef": "ClaimsWithinRetrySchedule"
+        "name": "Under weak fairness of the scheduler tick, the cursor of a machine reaches the account head and stays there",
+        "modelRef": "EventuallyCurrent"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
         "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D5"
+      },
+      {
+        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "decision": "D6"
       }
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
-      "criteria": ["SC-PULL-READS-BOUNDED", "SC-CLAIM-WRITES-BOUNDED", "SC-ROUTINE-CLAIM-RETRY"]
+      "criteria": [
+        "SC-CURSOR",
+        "SC-ROLLOUT",
+        "SC-CLAIM",
+        "SCP-ENV",
+        "SC-SYNC-IDLE",
+        "SC-RECORDS-BOUNDED",
+        "SC-DAYDREAM-GATE",
+        "SC-SYNCED-BINDING",
+        "SC-SYNCED-RATE",
+        "SC-MIGRATION-ADDITIVE",
+        "SC-SYNCED-MONO",
+        "SCP-ACTION-REFRESH",
+        "SCP-FILTER-PENDING",
+        "SCP-SYNC-WORDS",
+        "SCP-SYNC-COUNT",
+        "SCP-SYNC-TIME",
+        "SCP-CHECK-WINS",
+        "SCP-USAGE",
+        "SCP-COPY-RECEIVE",
+        "SCP-CAP-REACH",
+        "SC-ROLLOUT-NEWCLIENT",
+        "SC-EXPOSED",
+        "SCP-REVIEW-CURRENT",
+        "SCP-METER",
+        "SCP-CONFIRM-ROLE",
+        "SCP-ROW-LOCK",
+        "SCP-ROW-RELOAD",
+        "SCP-DESTROY",
+        "SC-SYNC-LIVE",
+        "SC-SYNC-WAKE",
+        "SC-SYNC-TURN",
+        "SC-SYNC-BACKOFF",
+        "SC-SYNC-HELD",
+        "SC-SYNC-RELINK",
+        "SC-ROUTINE-HELD",
+        "SC-SYNCED-NONBLOCKING",
+        "SC-SYNCED-EPOCH",
+        "SC-SYNCED-SNAPSHOT",
+        "SC-MIGRATION-ORDER",
+        "SC-ROLLOUT-OLDCLIENT",
+        "SC-RECORDS-EQUIV",
+        "SC-OVERVIEW-READS",
+        "SC-RELAY-READS",
+        "SCP-PERF"
+      ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "pull maps the change log rows of one account and a cursor to a page of whole revisions after the cursor, and reads at most limit + 2 rows. claim maps the run input rows of the selected run to a claimed run and a follow-up run, and sends its skipped, over budget and deferred writes as statements of at most 1,000 ids. routineOnce maps the claim gate and the cached runs to one claim request or to no request. pull and claim can fail with SharedContextLedgerPersistenceError and then change no row."
+      "contract": "pull maps the SyncCursor that a machine sends to a PullResult and stores that cursor only after its witness check passes, at most once for each new revision. binding maps a BindingQuery with an optional SyncCursor to a BindingView and stores the cursor only when it equals the head epoch, revision and headChangeId that binding read. A completed snapshot stores no cursor. A failed or dropped store changes neither result, and no store lowers the stored revision. claim maps a ClaimRequest without the claim gate marker to nothing-due before any account read, logs it, and maps a marked request as ADR 0013 states. syncTick maps a ProbeCadence to the next ProbeCadence and calls syncOnce only when the probe is due. syncOnce maps the local partition to a SyncStep with no cadence gate, and pulls only when the binding shows the cursor behind the head."
     },
     "objects": [
       {
-        "name": "ChangeLog",
+        "name": "SyncCursor",
         "link": {
-          "path": "infra/relay/src/sharedContext/schema.ts",
-          "symbol": "relayScChanges"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "SyncCursor"
         }
       },
       {
-        "name": "PullPage",
+        "name": "PullResult",
         "link": {
-          "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
-          "symbol": "PullPage"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "PullResult"
         }
       },
       {
-        "name": "RunBacklog",
+        "name": "BindingQuery",
         "link": {
-          "path": "infra/relay/src/sharedContext/schema.ts",
-          "symbol": "relayScRunInputs"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "BindingQuery"
         }
       },
       {
-        "name": "ClaimedRun",
+        "name": "BindingView",
         "link": {
-          "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
-          "symbol": "ClaimedRun"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "BindingView"
         }
       },
       {
-        "name": "ClaimGate",
+        "name": "ClaimRequest",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ClaimRequest"
+        }
+      },
+      {
+        "name": "ClaimResult",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ClaimResult"
+        }
+      },
+      {
+        "name": "ProbeCadence",
+        "link": {
+          "path": "apps/server/src/sharedContext/sync.ts",
+          "symbol": "ProbeCadence"
+        }
+      },
+      {
+        "name": "PartitionState",
+        "link": {
+          "path": "apps/server/src/sharedContext/sync.ts",
+          "symbol": "PartitionState"
+        }
+      },
+      {
+        "name": "SyncStep",
         "link": {
           "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "ClaimGate"
+          "symbol": "SyncStep"
+        }
+      },
+      {
+        "name": "EnvironmentSync",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
+          "symbol": "EnvironmentSync"
         }
       }
     ],
     "arrows": [
       {
         "name": "pull",
-        "from": "ChangeLog",
-        "to": "PullPage",
+        "from": "SyncCursor",
+        "to": "PullResult",
         "link": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
           "symbol": "pull"
@@ -186,9 +558,19 @@
         "effects": ["clock", "network"]
       },
       {
+        "name": "binding",
+        "from": "BindingQuery",
+        "to": "BindingView",
+        "link": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "binding"
+        },
+        "effects": ["clock", "network"]
+      },
+      {
         "name": "claim",
-        "from": "RunBacklog",
-        "to": "ClaimedRun",
+        "from": "ClaimRequest",
+        "to": "ClaimResult",
         "link": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
           "symbol": "claim"
@@ -196,85 +578,137 @@
         "effects": ["clock", "network"]
       },
       {
-        "name": "routineOnce",
-        "from": "ClaimGate",
-        "to": "ClaimGate",
+        "name": "syncOnce",
+        "from": "PartitionState",
+        "to": "SyncStep",
         "link": {
           "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "routineOnce"
+          "symbol": "syncOnce"
+        },
+        "effects": ["clock", "network"]
+      },
+      {
+        "name": "syncTick",
+        "from": "ProbeCadence",
+        "to": "ProbeCadence",
+        "link": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "syncTick"
         },
         "effects": ["clock", "network"]
       }
     ],
     "composites": [],
-    "equality": "Equality of the pull result and the rows it returns, equality of the claim result and the run and run input rows it leaves, and equality of the claim requests that an environment sends over time.",
+    "equality": "Equality of the pull, binding and claim results and of the sync cursor row that each call leaves, and equality of the relay calls that one environment sends over time.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
+        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
       }
     ],
-    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts"
+    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.ts"
   },
   "abstraction": {
-    "hides": "SharedContextLedger hides how a pull and a claim become bounded statements on the relay database. SharedContextWorkers hides when an environment asks for a claim behind one claim gate for each account.",
+    "hides": "SharedContextWorkers hides when an environment probes the relay behind one probe cadence, pulls only when the binding shows change, and retries held work after a doubling delay. SharedContextLedger hides how the relay stores the cursor that each machine sends, which rows read as unknown, and how each page read stays bounded.",
     "callersKnow": [
-      "pull returns whole revisions after the cursor, at most limit change entries, or snapshot-required when one revision is larger than the limit.",
-      "claim returns the same results and leaves the same rows as before the change.",
-      "After a claim that gives no claimed run, an environment asks again when the routine changes, when a waiting run or a linked project changes, or when the due or retry time passes."
+      "Turns, retrieve, propose, status and imports sync on demand before they read the cache, so the background cadence does not make a brief stale.",
+      "syncOnce holds no cadence gate, so an on-demand sync reaches the relay at once. Only the background syncTick waits for the probe cadence.",
+      "The relay stores a cursor from binding only at the head, and from pull only after the witness check. A snapshot stores none.",
+      "The overview returns EnvironmentBindingView.sync only for a bound environment whose live binding and epoch match the stored row, and lastSyncedRevision stays null.",
+      "A claim without claimGate gets nothing-due with a due time one day after the relay time.",
+      "Every new wire key is optional, so old relays, servers and clients keep decoding.",
+      "A records page sends one records query and at most one record-ids query of 1 to 50 ids. An old relay answers record-ids with an empty 400, and the page then shows no current memory.",
+      "The overview lists the 20 newest runs with their input outcomes and the 50 newest deletions, and omitted.deletions counts the rest. Control lists stay uncapped.",
+      "Each environment caches the whole account, and authorizeView gives a brief, retrieve and propose only personal records and the linked shared projects."
     ],
-    "deletionTest": "Deleting statementBatches brings back one statement for each deferred or skipped input, and the claim again outlives the 5 second deadline for a large backlog. Deleting the claim gate brings back a claim on each 5 second tick after a failure.",
+    "deletionTest": "Deleting the probe cadence brings back a binding call on each 5 second tick. Deleting the pull skip brings back a pull on each probe. Deleting the stored cursor brings back a page that shows sync state only after a Check.",
     "alternatives": [
       {
-        "name": "Raise the server deadline for claim",
-        "rejectedBecause": "A longer deadline keeps the per-row statements and the repeated full reads. Each attempt then costs more egress."
+        "name": "Store the revision that the relay served",
+        "rejectedBecause": "A served revision can be one that the machine never applied, so the page could show a machine in sync that is not."
       },
       {
-        "name": "Turn off shared context on the relay",
-        "rejectedBecause": "It stops the feature for all environments and needs a later deploy to turn it on again."
+        "name": "Poke each environment through the tunnel after each publication",
+        "rejectedBecause": "It reaches only managed tunnel links and adds a second change channel. Consumers already sync on demand."
       },
       {
-        "name": "Compact the change log",
-        "rejectedBecause": "A pull that reads only rows after its cursor makes the log length irrelevant to egress. Compaction is a separate storage change."
+        "name": "Keep the 5 second probe and only skip the pull",
+        "rejectedBecause": "It still sends 720 binding calls each hour when idle."
+      },
+      {
+        "name": "Check the account revision before each page read",
+        "rejectedBecause": "The first read of each page open still reads every record with its body."
+      },
+      {
+        "name": "Send each environment only its linked shared projects",
+        "rejectedBecause": "A project that links later needs a backfill protocol."
       }
     ],
     "relation": [
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/runtimeLayer.ts",
+          "symbol": "layerWorker"
+        },
+        "modelAction": "Tick"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/sync.ts",
+          "symbol": "planSync"
+        },
+        "modelAction": "Probe"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "syncTick"
+        },
+        "modelAction": "Probe"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "binding"
+        },
+        "modelAction": "Probe"
+      },
       {
         "concrete": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
@@ -285,74 +719,65 @@
       {
         "concrete": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "claim"
+          "symbol": "publish"
         },
-        "modelAction": "FailedClaim"
+        "modelAction": "Publish"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "statementBatches"
+          "path": "apps/server/src/sharedContext/SharedContext.ts",
+          "symbol": "synchronize"
         },
-        "modelAction": "FailedClaim"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "routineOnce"
-        },
-        "modelAction": "FailedClaim"
+        "modelAction": "ConsumerSync"
       },
       {
         "concrete": {
           "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "claimRetryDelayMs"
+          "symbol": "syncOnce"
         },
-        "modelAction": "FailedClaim"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "nextClaimAskMs"
-        },
-        "modelAction": "FailedClaim"
+        "modelAction": "ConsumerSync"
       }
     ],
     "omitted": [
-      "The model has one environment and no routine or run changes. Those changes open the gate by design.",
-      "The model does not represent eligibility, fragment groups or budgets. The ledger tests keep those results.",
-      "The model does not represent bytes. The data row control counts the rows that a pull returns.",
-      "claim still reads every source unit of the account once. The model does not bound that read."
+      "The model has one machine and treats each probe, pull and on-demand sync as one atomic step.",
+      "The model leaves out capture, upload, held uploads, held publications and the day dream claim. ADR 0013 bounds the claim.",
+      "The model leaves out relay failures and relinks. Worker tests cover each failure kind and the connection stamp.",
+      "The model does not represent the stored sync cursor, the page reads, the record-ids query, the page or the brief view. Ledger, real Postgres, client-runtime, browser and brief tests cover them.",
+      "The config scales the 300 second cap to five ticks of 5 seconds, so the bound shape holds but not the real hourly count."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextRelayLoad.tla",
-    "config": ".astack/models/SharedContextRelayLoad.cfg",
+    "module": ".astack/models/SharedContextIdleSync.tla",
+    "config": ".astack/models/SharedContextIdleSync.cfg",
     "dependencies": [],
     "bounds": [
-      "Seven change log rows with one row for each revision and a page limit of two.",
-      "A backlog of five run inputs and a batch size of five.",
-      "A retry delay that starts at one tick and stops at four ticks, over a horizon of eight ticks."
+      "An account head of at most two revisions, with publications only early enough for one capped probe before the horizon.",
+      "A probe delay that starts at one tick, doubles to a cap of five ticks, and has a jitter of 20 percent, which is one tick at the cap.",
+      "A horizon of 20 ticks and a warm-up allowance of two quiet calls."
     ],
-    "fairness": [],
-    "invariants": ["TypeOK", "PullReadsBounded", "ClaimWritesBounded", "ClaimsWithinRetrySchedule"],
-    "properties": []
+    "fairness": ["WF_vars(Tick)"],
+    "invariants": ["TypeOK", "IdleCallsBounded", "NoStaleDelivery"],
+    "properties": ["EventuallyCurrent"]
   },
   "negative": {
-    "file": ".astack/models/SharedContextRelayLoad.tla",
-    "action": "FailedClaim",
-    "original": "now >= askAfter",
+    "file": ".astack/models/SharedContextIdleSync.tla",
+    "action": "Tick",
+    "original": "now + 1 >= dueAt",
     "replacement": "TRUE",
-    "defect": "Without the gate, the environment asks for a claim on every tick after a failure, as the old server did on each 5 second scheduler tick.",
+    "defect": "Without the cadence, the background probes the relay on every 5 second tick, as the server before this change did.",
     "expect": {
       "kind": "invariant",
-      "name": "ClaimsWithinRetrySchedule"
+      "name": "IdleCallsBounded"
     }
   },
   "limits": [
-    "This finite safety model describes row and statement bounds and the retry schedule. It does not establish bytes, latency or the Hyperdrive cost.",
-    "The pull control counts data rows on the PGlite wire server. It does not run on Supabase.",
-    "Before the change, Hyperdrive analytics showed 360 to 491 GB of result bytes each day, and a Worker tail showed every claim canceled at approximately 5 seconds. The same measurement after the deploy is the production check.",
-    "Other shared context models and controls stay unchanged. Their archived proof records stay separate from this change."
+    "This finite model describes the idle call bound, on-demand freshness and eventual catch-up for one machine. It does not establish relay rows, bytes or the Hyperdrive cost.",
+    "The second mutation, a Probe that skips Pull while the cursor is behind, violates EventuallyCurrent. The checker runs one negative, so TLC ran that mutation separately.",
+    "The typed witness is the worker module, where syncTick calls syncOnce under the compiler. The worker tests reach syncTick through layerWorker, so they do not name it.",
+    "The sync cursor, the bounded page reads, the record-ids query and the page wording rest on the controls that the shared context matrix links to each criterion, not on the model.",
+    "The proof arrows cover the sync path. The query arrow of ADR 0014 D5 and the pure authorizeView of D6 have no typed witness in one file with the sync arrows, so their matrix controls carry them.",
+    "The iOS screen has no render test. Its row lock and row reload rules have screen state tests, and the signed-in simulator walk of the plan covers the rest.",
+    "The Hyperdrive bytes before day dream goes back on and the 24 hour canary are measurements after the deploy. This record does not establish them.",
+    "Other shared context models stay unchanged. Their archived proof records stay separate from this change."
   ]
 }

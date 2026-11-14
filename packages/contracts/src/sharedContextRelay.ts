@@ -18,6 +18,7 @@ import {
   AccountId,
   AccountQueryEnvelope,
   AccountQueryResult,
+  BindingQuery,
   BindingView,
   ClaimRequest,
   ClaimResult,
@@ -155,6 +156,7 @@ export const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount
 export const SharedContextEnvironmentGroup = HttpApiGroup.make("sharedContextEnvironment")
   .add(
     HttpApiEndpoint.get("binding", "/v1/shared-context/environment/binding", {
+      query: BindingQuery,
       success: BindingView,
       error: EnvironmentErrors,
     }),

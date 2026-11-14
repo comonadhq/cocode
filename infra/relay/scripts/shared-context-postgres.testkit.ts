@@ -29,7 +29,7 @@ export class PostgresHarnessFailure extends Schema.TaggedError<PostgresHarnessFa
 }
 
 export interface OwnedDatabase {
-  readonly name: "sc_cursor" | "sc_claim" | "sc_restore" | "sc_rls";
+  readonly name: "sc_cursor" | "sc_claim" | "sc_restore" | "sc_rls" | "sc_synced";
   readonly connectionString: string;
   readonly socketDirectory: string;
 }
@@ -172,6 +172,8 @@ export const makeOwnedPostgres = Effect.fn("SharedContextPostgres.makeOwnedPostg
         "log_min_messages=log",
         "-c",
         "log_line_prefix=scpg|%a|%p|",
+        "-c",
+        "log_lock_waits=on",
       ],
       { env: { LC_ALL: "C" }, detached: false, stdin: "ignore", stdout: "ignore" },
     ),

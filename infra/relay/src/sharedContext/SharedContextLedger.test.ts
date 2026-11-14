@@ -5,8 +5,10 @@ import {
   PublicationEnvelope,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -35,6 +37,7 @@ const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
 const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
 const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
+const decodeSharedProjectId = Schema.decodeEffect(Sc.SharedProjectId);
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
@@ -291,7 +294,7 @@ const setupCapture = Effect.fn("SharedContextLedgerTest.setupCapture")(function*
       },
     }),
   );
-  const binding = yield* ledger.binding(env);
+  const binding = yield* ledger.binding(env, null);
   const text = "Keep this source after network loss.";
   const bytes = new TextEncoder().encode(text);
   const digest = Hex.encode(sha256(bytes));
@@ -507,7 +510,7 @@ it.effect(
         yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
       ).toEqual({ _tag: "source", source: { manifest: f.manifest, maskedText: f.text } });
       if (f.manifest.origin._tag !== "capture") throw new Error("Expected capture provenance");
-      const freshBinding = yield* f.ledger.binding(f.env);
+      const freshBinding = yield* f.ledger.binding(f.env, null);
       const fresh = sourceManifest({
         ...f.manifest,
         sourceUnitId: "fresh",
@@ -584,7 +587,7 @@ it.effect(
       expect(
         yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: copyAgain.sourceUnitId }),
       ).toEqual({ _tag: "source", source: { manifest: copyAgain, maskedText: f.text } });
-      const bound = yield* f.ledger.binding(f.env);
+      const bound = yield* f.ledger.binding(f.env, null);
       expect(
         (yield* f.ledger.hydrate(f.env, {
           refs: [{ _tag: "source", sourceUnitId: f.manifest.sourceUnitId }],
@@ -733,7 +736,7 @@ it.effect(
         )).items,
       ).toEqual([{ index: 0, result: { _tag: "rejected", reason: "grant-mismatch" } }]);
       const unauthorized = yield* Effect.flip(
-        f.ledger.binding({ ...other.env, accountId: f.actor.accountId }),
+        f.ledger.binding({ ...other.env, accountId: f.actor.accountId }, null),
       );
       expect(unauthorized).toEqual(
         new SharedContextLedger.SharedContextBindingRevoked({ accountId: f.actor.accountId }),
@@ -885,11 +888,12 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({ purpose: "day-dream" });
+const claimRequest = Schema.decodeSync(Sc.ClaimRequest)({
+  purpose: "day-dream",
+  claimGate: true,
+});
 
-const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
-  name: string,
-) {
+const setupDueRun = Effect.fn("SharedContextLedgerTest.setupDueRun")(function* (name: string) {
   const fixture = yield* setupCapture(name);
   yield* fixture.ledger.stageChunk(fixture.env, fixture.chunk);
   yield* fixture.ledger.publish(
@@ -917,6 +921,13 @@ const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(fun
       command: { _tag: "request-run-now", purpose: "day-dream" },
     }),
   );
+  return fixture;
+});
+
+const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(function* (
+  name: string,
+) {
+  const fixture = yield* setupDueRun(name);
   const claim = yield* fixture.ledger.claim(fixture.env, claimRequest);
   if (claim._tag !== "claimed") throw new Error("Expected one qualified claimed input");
   return { ...fixture, claim };
@@ -927,7 +938,7 @@ const pullRowsForLog = Effect.fn("SharedContextLedgerTest.pullRowsForLog")(funct
 ) {
   const f = yield* setupCapture(`pull-rows-${changes}`);
   const db = yield* RelayDb.RelayDb;
-  const start = yield* f.ledger.binding(f.env);
+  const start = yield* f.ledger.binding(f.env, null);
   const changeIdAt = (index: number) =>
     `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
   yield* db.insert(Tables.relayScChanges).values(
@@ -944,21 +955,22 @@ const pullRowsForLog = Effect.fn("SharedContextLedgerTest.pullRowsForLog")(funct
     .update(Tables.relayScAccountHeads)
     .set({ revision: start.head + changes, headChangeId: changeIdAt(changes - 1) })
     .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
-  const head = yield* f.ledger.binding(f.env);
+  const head = yield* f.ledger.binding(f.env, null);
+  const cursor = { epoch: head.epoch, revision: head.head, changeId: head.headChangeId };
   const dataRows = yield* PgliteRelayDb.WireDataRows;
   const before = yield* Ref.get(dataRows);
-  const pulled = yield* f.ledger.pull(f.env, {
-    cursor: { epoch: head.epoch, revision: head.head, changeId: head.headChangeId },
-    limit: 100,
-  });
+  const pulled = yield* f.ledger.pull(f.env, { cursor, limit: 100 });
+  const afterPull = yield* Ref.get(dataRows);
+  yield* f.ledger.binding(f.env, cursor);
   return {
     pulled: pulled._tag === "changes" ? pulled.entries.length : pulled._tag,
-    rows: (yield* Ref.get(dataRows)) - before,
+    rows: afterPull - before,
+    bindingRows: (yield* Ref.get(dataRows)) - afterPull,
   };
 });
 
 it.effect(
-  "[control:sc-pull-reads-bounded] a caught-up pull reads the same rows for a change log of 50 or 500 entries",
+  "[control:sc-pull-reads-bounded] a caught-up pull and binding read the same rows for a change log of 50 or 500 entries",
   () =>
     Effect.gen(function* () {
       const short = yield* pullRowsForLog(50);
@@ -1039,6 +1051,981 @@ it.effect(
       expect(small.claimed).toBe(DAY_DREAM_BOUNDS.maxInputsPerRun);
       expect(large).toEqual(small);
     }).pipe(Effect.provide(testLayer)),
+);
+
+type RecordsQuery = Extract<Sc.AccountQuery, { readonly _tag: "records" }>;
+interface RecordsPage {
+  readonly records: ReadonlyArray<Sc.SharedRecord>;
+  readonly next: Sc.RecordId | null;
+}
+type SeedState = "active" | "superseded" | "deleted";
+interface SeedRecord {
+  readonly record: Sc.SharedRecord;
+  readonly project: Sc.SharedProjectId | null;
+  readonly state: SeedState;
+}
+
+const uuidAt = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+const SCOPED_KINDS = ["memory", "correction", "review-item"] as const;
+const PROJECT_KINDS = ["accepted-plan", "plan-proposal", "progress", "working-snapshot"] as const;
+
+const scopedBody = (
+  kind: (typeof SCOPED_KINDS)[number],
+  project: Sc.SharedProjectId | null,
+  text: string,
+): typeof Sc.SharedRecordBody.Encoded => {
+  const scope =
+    project === null
+      ? ({ _tag: "personal" } as const)
+      : ({ _tag: "project", sharedProjectId: project } as const);
+  switch (kind) {
+    case "memory":
+      return { _tag: kind, scope, claim: text, basis: "owner-input", evidence: [] };
+    case "correction":
+      return { _tag: kind, scope, statement: text, supersedes: null };
+    case "review-item":
+      return {
+        _tag: kind,
+        reason: "uncertain-scope",
+        scope,
+        candidate: text,
+        sources: [],
+        contests: null,
+      };
+  }
+};
+
+const projectBody = (
+  kind: (typeof PROJECT_KINDS)[number],
+  project: Sc.SharedProjectId,
+  text: string,
+): typeof Sc.SharedRecordBody.Encoded => {
+  switch (kind) {
+    case "accepted-plan":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        items: [{ key: "a", text }],
+        fromProposal: null,
+      };
+    case "plan-proposal":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        baseAccepted: null,
+        items: [{ key: "a", text }],
+        evidence: [],
+      };
+    case "progress":
+      return {
+        _tag: kind,
+        sharedProjectId: project,
+        planItemKey: "a",
+        state: "in-progress",
+        evidenceClass: "agent-self-report",
+        evidence: [],
+      };
+    case "working-snapshot":
+      return {
+        _tag: kind,
+        workScope: {
+          workScopeId: `work-${text}`,
+          sharedProjectId: project,
+          environmentId: "seed-env",
+          threadId: null,
+          branch: "main",
+          label: text,
+        },
+        summary: text,
+        covers: [],
+        gaps: [],
+        acceptedPlan: null,
+      };
+  }
+};
+
+const seedRecord = (
+  recordId: string,
+  body: typeof Sc.SharedRecordBody.Encoded,
+  project: Sc.SharedProjectId | null,
+  state: SeedState,
+): SeedRecord => ({
+  record: decodeRecord({
+    recordId,
+    revision: 1,
+    changedAt: 1,
+    author: { _tag: "routine", runId: "seed-run", claimEpoch: 1 },
+    body,
+  }),
+  project,
+  state,
+});
+
+const seedRecords = Effect.fn("SharedContextLedgerTest.seedRecords")(function* (
+  accountId: string,
+  seed: ReadonlyArray<SeedRecord>,
+) {
+  if (seed.length === 0) return;
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScRecords).values(
+    seed.map(({ record, project, state }) => ({
+      accountId,
+      recordId: record.recordId,
+      kind: record.body._tag,
+      revision: record.revision,
+      sharedProjectId: project,
+      body: state === "deleted" ? null : record.body,
+      author: record.author,
+      state,
+      changedAt: record.changedAt,
+    })),
+  );
+});
+
+const dataRowsOf = Effect.fn("SharedContextLedgerTest.dataRowsOf")(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+) {
+  const dataRows = yield* PgliteRelayDb.WireDataRows;
+  const before = yield* Ref.get(dataRows);
+  const result = yield* read;
+  return { result, rows: (yield* Ref.get(dataRows)) - before };
+});
+
+const recordsPageRows = Effect.fn("SharedContextLedgerTest.recordsPageRows")(function* (
+  count: number,
+  limit: number,
+) {
+  const f = yield* setupCapture(`records-rows-${count}-${limit}`);
+  yield* seedRecords(
+    f.actor.accountId,
+    Array.from({ length: count }, (_, index) =>
+      seedRecord(
+        uuidAt(index),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        "active",
+      ),
+    ),
+  );
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.query(f.actor, {
+      _tag: "records",
+      sharedProjectId: null,
+      kinds: [],
+      after: null,
+      limit,
+    }),
+  );
+  if (result._tag !== "records") throw new Error(`Expected records, received ${result._tag}`);
+  return { count, limit, rows, records: result.records.length, next: result.next };
+});
+
+it.effect(
+  "[control:sc-records-reads-bounded] a records page reads at most min(limit, 500) + 1 record rows",
+  () =>
+    Effect.gen(function* () {
+      const empty = yield* recordsPageRows(0, 50);
+      const pages = [];
+      for (const [count, limit] of [
+        [49, 50],
+        [50, 50],
+        [51, 50],
+        [500, 50],
+        [502, 1000],
+      ] as const) {
+        const page = yield* recordsPageRows(count, limit);
+        pages.push({ ...page, rows: page.rows - empty.rows });
+      }
+      expect({ empty: [empty.records, empty.next], pages }).toEqual({
+        empty: [0, null],
+        pages: [
+          { count: 49, limit: 50, rows: 49, records: 49, next: null },
+          { count: 50, limit: 50, rows: 50, records: 50, next: null },
+          { count: 51, limit: 50, rows: 51, records: 50, next: uuidAt(49) },
+          { count: 500, limit: 50, rows: 51, records: 50, next: uuidAt(49) },
+          { count: 502, limit: 1000, rows: 501, records: 500, next: uuidAt(499) },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const oldRecordsFilter = (seed: ReadonlyArray<SeedRecord>, query: RecordsQuery): RecordsPage => {
+  const records = seed
+    .filter(
+      (item) =>
+        item.state === "active" &&
+        (query.sharedProjectId === null ||
+          item.project === null ||
+          item.project === query.sharedProjectId) &&
+        (query.kinds.length === 0 || query.kinds.includes(item.record.body._tag)) &&
+        (query.after === null || item.record.recordId > query.after),
+    )
+    .map((item) => item.record)
+    .sort((a, b) => (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0));
+  const page = records.slice(0, Math.min(query.limit, 500));
+  return {
+    records: page,
+    next: records.length > page.length ? (page.at(-1)?.recordId ?? null) : null,
+  };
+};
+
+const walkRecords = <E>(
+  filter: Pick<RecordsQuery, "sharedProjectId" | "kinds">,
+  limit: number,
+  read: (query: RecordsQuery) => Effect.Effect<RecordsPage, E>,
+) =>
+  Effect.gen(function* () {
+    const pages: RecordsPage[] = [];
+    let after: Sc.RecordId | null = null;
+    do {
+      const page: RecordsPage = yield* read({ _tag: "records", ...filter, after, limit });
+      pages.push(page);
+      after = page.next;
+    } while (after !== null && pages.length <= 1000);
+    return pages;
+  });
+
+it.effect(
+  "[control:sc-records-keyset-equivalent] keyset pages match the old filter over both scopes, every kind and the limit edges",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("records-keyset");
+      const other = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "other-project",
+          command: { _tag: "create-shared-project", name: "Other project" },
+        }),
+      );
+      const otherRef = other.outcome._tag === "applied" ? other.outcome.refs[0] : undefined;
+      if (otherRef?._tag !== "shared-project") throw new Error("Expected the other project");
+      const projects = [f.projectId, otherRef.sharedProjectId];
+      const shapes = [
+        ...SCOPED_KINDS.flatMap((kind) =>
+          [null, ...projects].map((project) => ({
+            project,
+            body: (text: string) => scopedBody(kind, project, text),
+          })),
+        ),
+        ...PROJECT_KINDS.flatMap((kind) =>
+          projects.map((project) => ({
+            project,
+            body: (text: string) => projectBody(kind, project, text),
+          })),
+        ),
+      ];
+      const states = ["active", "superseded", "active", "deleted"] as const;
+      const total = shapes.length * states.length;
+      const seed = shapes.flatMap((shape, shapeIndex) =>
+        states.map((state, stateIndex) => {
+          const index = shapeIndex * states.length + stateIndex;
+          return seedRecord(
+            uuidAt((index * 37) % total),
+            shape.body(`record ${index}`),
+            shape.project,
+            state,
+          );
+        }),
+      );
+      yield* seedRecords(f.actor.accountId, seed);
+      const kindSets: ReadonlyArray<ReadonlyArray<Sc.SharedRecordKind>> = [
+        [],
+        ...[...SCOPED_KINDS, ...PROJECT_KINDS].map((kind) => [kind]),
+        ["memory", "plan-proposal"],
+      ];
+      const projectFilters = [
+        null,
+        ...projects,
+        yield* decodeSharedProjectId("project-without-records"),
+      ];
+      const readLedger = (query: RecordsQuery) =>
+        f.ledger.query(f.actor, query).pipe(
+          Effect.map((result): RecordsPage => {
+            if (result._tag !== "records") throw new Error(`Expected records, got ${result._tag}`);
+            return { records: result.records, next: result.next };
+          }),
+        );
+      const actual: Record<string, ReadonlyArray<RecordsPage>> = {};
+      const expected: Record<string, ReadonlyArray<RecordsPage>> = {};
+      for (const sharedProjectId of projectFilters) {
+        for (const kinds of kindSets) {
+          const filter = { sharedProjectId, kinds };
+          const all = oldRecordsFilter(seed, {
+            _tag: "records",
+            ...filter,
+            after: null,
+            limit: 500,
+          });
+          const matching = all.records.length;
+          const limits = new Set([1, matching - 1, matching, matching + 1, 501]);
+          for (const limit of [...limits].filter((value) => value > 0)) {
+            const key = `${sharedProjectId ?? "any"}/${kinds.join("+") || "all"}/${limit}`;
+            actual[key] = yield* walkRecords(filter, limit, readLedger);
+            expected[key] = yield* walkRecords(filter, limit, (query) =>
+              Effect.succeed(oldRecordsFilter(seed, query)),
+            );
+          }
+        }
+      }
+      const count = (key: string) => expected[key]?.flatMap((page) => page.records).length;
+      expect({
+        pagesAtLimitOne: expected["any/all/1"]?.length,
+        active: count("any/all/501"),
+        accountScopeUnderProjectFilter: count("project-without-records/all/501"),
+      }).toEqual({ pagesAtLimitOne: 34, active: 34, accountScopeUnderProjectFilter: 6 });
+      expect(actual).toEqual(expected);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const recordIdsRows = Effect.fn("SharedContextLedgerTest.recordIdsRows")(function* (count: number) {
+  const f = yield* setupCapture(`record-ids-rows-${count}`);
+  const other = yield* setupCapture(`record-ids-other-${count}`);
+  const states: ReadonlyArray<SeedState> = ["active", "superseded", "deleted"];
+  yield* seedRecords(
+    f.actor.accountId,
+    Array.from({ length: count }, (_, index) =>
+      seedRecord(
+        uuidAt(index),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        states[index] ?? "active",
+      ),
+    ),
+  );
+  yield* seedRecords(other.actor.accountId, [
+    seedRecord(uuidAt(count), scopedBody("memory", null, "other account"), null, "active"),
+  ]);
+  const read = (recordIds: ReadonlyArray<string>) =>
+    dataRowsOf(
+      f.ledger.query(f.actor, {
+        _tag: "record-ids",
+        recordIds: recordIds.map((recordId) => Sc.RecordId.make(recordId)),
+      }),
+    );
+  const missing = yield* read([uuidAt(count + 1)]);
+  const asked = [0, 1, 2, 3, count, count + 1].map(uuidAt);
+  const { result, rows } = yield* read([...asked, ...asked]);
+  const capped = yield* read(
+    Array.from({ length: Sc.RECORD_IDS_LIMIT }, (_, index) => uuidAt(index)),
+  );
+  if (result._tag !== "records" || capped.result._tag !== "records")
+    throw new Error(`Expected records, received ${result._tag}`);
+  return {
+    count,
+    recordRows: rows - missing.rows,
+    records: result.records.map((record) => record.recordId),
+    next: result.next,
+    cappedRecordRows: capped.rows - missing.rows,
+  };
+});
+
+it.effect(
+  "[control:sc-record-ids-reads-bounded] a record-ids query reads only the asked active records of the account, at most one row for each id",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* recordIdsRows(50);
+      const large = yield* recordIdsRows(500);
+      const expected = {
+        recordRows: 2,
+        records: [uuidAt(0), uuidAt(3)],
+        next: null,
+        cappedRecordRows: Sc.RECORD_IDS_LIMIT - 2,
+      };
+      expect([small, large]).toEqual([
+        { count: 50, ...expected },
+        { count: 500, ...expected },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const OVERVIEW_TABLES = [
+  "records",
+  "deletions",
+  "runs",
+  "deleted projects",
+  "unresolved run inputs",
+  "other accounts' sync cursors",
+] as const;
+
+const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function* (
+  table: (typeof OVERVIEW_TABLES)[number],
+  count: number,
+) {
+  const f = yield* setupCapture(`overview-${table.replaceAll(" ", "-")}-${count}`);
+  const db = yield* RelayDb.RelayDb;
+  const accountId = f.actor.accountId;
+  switch (table) {
+    case "records":
+      yield* seedRecords(accountId, [
+        ...Array.from({ length: count }, (_, index) =>
+          index % 2 === 0
+            ? seedRecord(
+                uuidAt(index),
+                scopedBody("review-item", f.projectId, `review ${index}`),
+                f.projectId,
+                "active",
+              )
+            : seedRecord(
+                uuidAt(index),
+                projectBody("plan-proposal", f.projectId, `proposal ${index}`),
+                f.projectId,
+                "active",
+              ),
+        ),
+        seedRecord(
+          uuidAt(count),
+          scopedBody("review-item", f.projectId, "resolved"),
+          f.projectId,
+          "superseded",
+        ),
+      ]);
+      break;
+    case "deletions":
+      yield* db.insert(Tables.relayScSharedProjects).values(
+        Array.from({ length: count / 2 }, (_, index) => ({
+          accountId,
+          sharedProjectId: `deleted-project-${index * 2 + 1}`,
+          name: `Deleted project ${index * 2 + 1}`,
+          deletedAt: 1,
+          changedAt: 1,
+        })),
+      );
+      yield* db.insert(Tables.relayScDeletions).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          deletionId: `deletion-${String(index).padStart(4, "0")}`,
+          scope:
+            index % 2 === 0
+              ? { _tag: "record" as const, recordId: uuidAt(index) }
+              : { _tag: "shared-project" as const, sharedProjectId: `deleted-project-${index}` },
+          state: "purged" as const,
+          changedAt: index + 1,
+        })),
+      );
+      break;
+    case "runs":
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          runId: `run-${String(index).padStart(4, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `manual:seed-${index}`,
+          state: { _tag: "cancelled", remainingInputs: 0 } as const,
+          changedAt: 1,
+          requestedAt: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 0, 1) + index * 1000)),
+        })),
+      );
+      break;
+    case "deleted projects":
+      yield* db.insert(Tables.relayScSharedProjects).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId,
+          sharedProjectId: `deleted-project-${index}`,
+          name: `Deleted project ${index}`,
+          deletedAt: 1,
+          changedAt: 1,
+        })),
+      );
+      break;
+    case "unresolved run inputs":
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId,
+        runId: "run-with-backlog",
+        purpose: "day-dream",
+        dueKey: "followup:seed",
+        state: { _tag: "pending", reason: "no-eligible-environment" },
+        changedAt: 1,
+        requestedAt: "2026-01-01T00:00:00.000Z",
+      });
+      yield* db.insert(Tables.relayScRunInputs).values(
+        Array.from({ length: count + 2 }, (_, index) => ({
+          accountId,
+          runId: "run-with-backlog",
+          sourceUnitId: `unit-${String(index).padStart(4, "0")}`,
+          ...(index < 2
+            ? { outcome: "ineligible" as const, outcomeReason: "echo-origin" as const }
+            : {}),
+        })),
+      );
+      break;
+    case "other accounts' sync cursors":
+      yield* db.insert(Tables.relayScEnvironmentSync).values(
+        Array.from({ length: count }, (_, index) => ({
+          accountId: `other-account-${index}`,
+          environmentId: f.env.environmentId,
+          bindingId: f.env.credentialId,
+          epoch: 1,
+          revision: index + 1,
+          receivedAt: "2026-01-01T00:00:00.000Z",
+        })),
+      );
+      yield* f.ledger.binding(f.env, cursorOf(yield* f.ledger.binding(f.env, null)));
+      break;
+  }
+  const { result, rows } = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview" }));
+  if (result._tag !== "overview") throw new Error(`Expected the overview, received ${result._tag}`);
+  const overview = result.overview;
+  return {
+    rows,
+    shape: {
+      records: { reviewItems: overview.reviewItems, planProposals: overview.planProposals },
+      deletions: {
+        shown: overview.deletions.length,
+        newest: [overview.deletions[0]?.deletionId, overview.deletions[0]?.label],
+        labelled: overview.deletions.filter((deletion) => deletion.label !== undefined).length,
+        omitted: overview.omitted?.deletions,
+      },
+      runs: {
+        shown: overview.runs.length,
+        newest: overview.runs[0]?.runId,
+        older: overview.olderRunCount,
+      },
+      "deleted projects": { projects: overview.sharedProjects.map((project) => project.name) },
+      "unresolved run inputs": {
+        inputCount: overview.runs[0]?.inputCount,
+        outcomes: overview.runs[0]?.inputOutcomes,
+      },
+      "other accounts' sync cursors": {
+        synced: overview.environments.map((environment) => environment.sync?.revision),
+      },
+    }[table],
+  };
+});
+
+it.effect(
+  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table for 50 and 500 rows",
+  () =>
+    Effect.gen(function* () {
+      const skippedOutcomes = ["unit-0000", "unit-0001"].map((sourceUnitId) => ({
+        input: { sourceUnitId },
+        outcome: "ineligible",
+        reason: "echo-origin",
+      }));
+      const results = [];
+      for (const table of OVERVIEW_TABLES) {
+        const small = yield* overviewWith(table, 50);
+        const large = yield* overviewWith(table, 500);
+        results.push({
+          table,
+          extraRowsAt500: large.rows - small.rows,
+          at50: small.shape,
+          at500: large.shape,
+        });
+      }
+      expect(results).toEqual([
+        {
+          table: "records",
+          extraRowsAt500: 0,
+          at50: { reviewItems: 25, planProposals: 25 },
+          at500: { reviewItems: 250, planProposals: 250 },
+        },
+        {
+          table: "deletions",
+          extraRowsAt500: 0,
+          at50: {
+            shown: 50,
+            newest: ["deletion-0049", "Deleted project 49"],
+            labelled: 25,
+            omitted: 0,
+          },
+          at500: {
+            shown: 50,
+            newest: ["deletion-0499", "Deleted project 499"],
+            labelled: 25,
+            omitted: 450,
+          },
+        },
+        {
+          table: "runs",
+          extraRowsAt500: 0,
+          at50: { shown: 20, newest: "run-0049", older: 30 },
+          at500: { shown: 20, newest: "run-0499", older: 480 },
+        },
+        {
+          table: "deleted projects",
+          extraRowsAt500: 0,
+          at50: { projects: ["overview-deleted-projects-50"] },
+          at500: { projects: ["overview-deleted-projects-500"] },
+        },
+        {
+          table: "unresolved run inputs",
+          extraRowsAt500: 0,
+          at50: { inputCount: 52, outcomes: skippedOutcomes },
+          at500: { inputCount: 502, outcomes: skippedOutcomes },
+        },
+        {
+          table: "other accounts' sync cursors",
+          extraRowsAt500: 0,
+          at50: { synced: [4] },
+          at500: { synced: [4] },
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const unmarkedClaimBodies = [
+  {
+    release: "v0.1.13",
+    body: {
+      purpose: "day-dream",
+      offer: {
+        driver: "codex",
+        model: "gpt-5.4-mini",
+        enforced: ["exact-model", "no-tools", "no-mcp", "no-shell", "no-hooks"],
+        bounds: {
+          maxInputBytes: 65536,
+          maxOutputBytes: 16384,
+          timeoutMs: 120000,
+          maxParallel: 1,
+          maxInputsPerRun: 20,
+        },
+        qualification: { catalogEntry: "codex:gpt-5.4-mini", evidenceDigest: "0".repeat(64) },
+      },
+    },
+  },
+  { release: "v0.1.14", body: { purpose: "day-dream" } },
+] as const;
+const decodeClaimBody = Schema.decodeEffect(Schema.fromJsonString(Sc.ClaimRequest));
+const decodeClockRows = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ ms: Schema.Number })]),
+);
+
+const relayClockMs = Effect.gen(function* () {
+  const db = yield* RelayDb.RelayDb;
+  const [row] = yield* decodeClockRows(
+    yield* db.$client.unsafe(
+      "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms",
+    ),
+  );
+  return row.ms;
+});
+
+it.effect(
+  "[control:sc-claim-unmarked-nothing-due] a claim without the claim gate marker gets nothing due one day after relay time, reads no account row and logs the missing gate for the canary",
+  () => {
+    const logs: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      logs.push(message);
+    });
+    return Effect.gen(function* () {
+      const f = yield* setupDueRun("claim-unmarked");
+      const dataRows = yield* PgliteRelayDb.WireDataRows;
+      const dayMs = 24 * 60 * 60 * 1000;
+      const head = yield* f.ledger.binding(f.env, null);
+      const answers = [];
+      for (const { release, body } of unmarkedClaimBodies) {
+        const request = yield* decodeClaimBody(JSON.stringify(body));
+        const relayBeforeMs = yield* relayClockMs;
+        const rowsBefore = yield* Ref.get(dataRows);
+        const logsBefore = logs.length;
+        const result = yield* f.ledger.claim(f.env, request);
+        const rowsRead = (yield* Ref.get(dataRows)) - rowsBefore;
+        const relayAfterMs = yield* relayClockMs;
+        const dueMs =
+          result._tag === "nothing-due" && result.nextDueAt !== undefined
+            ? Date.parse(result.nextDueAt) - dayMs
+            : Number.NaN;
+        answers.push({
+          release,
+          result: result._tag,
+          rowsRead,
+          dueOneDayAfterRelayTime: dueMs >= relayBeforeMs && dueMs <= relayAfterMs,
+          logs: logs.slice(logsBefore),
+        });
+      }
+      const headAfterUnmarked = (yield* f.ledger.binding(f.env, null)).head;
+      const logsBeforeMarked = logs.length;
+      const marked = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        answers,
+        headAfterUnmarked,
+        marked: marked._tag === "claimed" ? marked.inputs : marked._tag,
+        markedLogs: logs.slice(logsBeforeMarked),
+      }).toEqual({
+        answers: unmarkedClaimBodies.map(({ release }) => ({
+          release,
+          result: "nothing-due",
+          rowsRead: 1,
+          dueOneDayAfterRelayTime: true,
+          logs: [["relay shared context claim without claim gate"]],
+        })),
+        headAfterUnmarked: head.head,
+        marked: [{ sourceUnitId: f.manifest.sourceUnitId }],
+        markedLogs: [],
+      });
+    }).pipe(
+      Effect.provide(Layer.merge(testLayer, Logger.layer([logger], { mergeWithExisting: false }))),
+    );
+  },
+);
+
+const cursorOf = (view: Sc.BindingView): Sc.SyncCursor => ({
+  epoch: view.epoch,
+  revision: view.head,
+  changeId: view.headChangeId,
+});
+
+const environmentsOf = Effect.fn("SharedContextLedgerTest.environmentsOf")(function* (fixture: {
+  readonly ledger: SharedContextLedger.SharedContextLedger["Service"];
+  readonly actor: SharedContextLedger.ControlActor;
+}) {
+  const state = yield* fixture.ledger.query(fixture.actor, { _tag: "overview" });
+  if (state._tag !== "overview") throw new Error(`Expected the overview, received ${state._tag}`);
+  return state.overview.environments;
+});
+
+const syncedRevisions = Effect.fn("SharedContextLedgerTest.syncedRevisions")(function* (fixture: {
+  readonly ledger: SharedContextLedger.SharedContextLedger["Service"];
+  readonly actor: SharedContextLedger.ControlActor;
+}) {
+  return (yield* environmentsOf(fixture)).map((environment) =>
+    environment.sync === undefined ? "unknown" : environment.sync.revision,
+  );
+});
+
+const pauseCapture = (idempotencyKey: string) =>
+  control({
+    idempotencyKey,
+    command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+  });
+
+const unknownChangeId = Schema.decodeSync(Sc.ChangeId)(uuidAt(999));
+const decodeAccountRevision = Schema.decodeSync(Sc.AccountRevision);
+
+const decodeSyncWrites = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ op: Schema.String, statements: Schema.Number })),
+);
+
+it.effect(
+  "[control:sc-synced-write-rate] ten caught-up pulls store the sync cursor once, each applied revision stores it once more, and a stale lower cursor stores nothing",
+  () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.$client.unsafe("CREATE TABLE sc_environment_sync_writes (op text NOT NULL)");
+      yield* db.$client.unsafe(
+        "CREATE FUNCTION sc_log_environment_sync_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO sc_environment_sync_writes VALUES (TG_OP); RETURN NULL; END $$",
+      );
+      yield* db.$client.unsafe(
+        "CREATE TRIGGER sc_environment_sync_write_log AFTER INSERT OR UPDATE OR DELETE ON relay_sc_environment_sync FOR EACH STATEMENT EXECUTE FUNCTION sc_log_environment_sync_write()",
+      );
+      const writes = db.$client
+        .unsafe(
+          "SELECT op, count(*)::int AS statements FROM sc_environment_sync_writes GROUP BY op ORDER BY op",
+        )
+        .pipe(Effect.flatMap(decodeSyncWrites));
+      const f = yield* setupCapture("synced-rate");
+      const cursor = cursorOf(yield* f.ledger.binding(f.env, null));
+      for (let pull = 0; pull < 10; pull += 1) yield* f.ledger.pull(f.env, { cursor, limit: 100 });
+      yield* f.ledger.binding(f.env, cursor);
+      const caughtUp = yield* writes;
+      yield* f.ledger.control(f.actor, pauseCapture("rate-pause"));
+      const fetched = yield* f.ledger.pull(f.env, { cursor, limit: 100 });
+      if (fetched._tag !== "changes") throw new Error(`Expected changes, received ${fetched._tag}`);
+      const applied = {
+        epoch: fetched.epoch,
+        revision: fetched.through,
+        changeId: fetched.throughChangeId,
+      };
+      for (let pull = 0; pull < 3; pull += 1)
+        yield* f.ledger.pull(f.env, { cursor: applied, limit: 100 });
+      yield* f.ledger.binding(f.env, applied);
+      yield* f.ledger.pull(f.env, { cursor, limit: 100 });
+      expect({
+        caughtUp,
+        afterNextRevision: yield* writes,
+        synced: yield* syncedRevisions(f),
+      }).toEqual({
+        caughtUp: [
+          { op: "INSERT", statements: 1 },
+          { op: "UPDATE", statements: 1 },
+        ],
+        afterNextRevision: [
+          { op: "INSERT", statements: 2 },
+          { op: "UPDATE", statements: 2 },
+        ],
+        synced: [cursor.revision + 1],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-synced-binding-rows] the overview shows a stored cursor only for the live binding of a bound environment, and binding stores only the head it read",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("synced-binding");
+      const db = yield* RelayDb.RelayDb;
+      const head = cursorOf(yield* f.ledger.binding(f.env, null));
+      for (const cursor of [
+        { ...head, changeId: unknownChangeId },
+        { ...head, revision: decodeAccountRevision(head.revision + 1) },
+        { ...head, revision: decodeAccountRevision(head.revision - 1) },
+      ])
+        yield* f.ledger.binding(f.env, cursor);
+      const offHead = yield* environmentsOf(f);
+      const fromMs = yield* relayClockMs;
+      yield* f.ledger.binding(f.env, head);
+      const toMs = yield* relayClockMs;
+      const stored = yield* environmentsOf(f);
+      const receivedAt = Date.parse(stored[0]?.sync?.receivedAt ?? "");
+      const revokedAt = "2026-01-02T00:00:00.000Z";
+      const relinked = { ...f.env, credentialId: `${f.env.credentialId}-relinked` };
+      yield* db
+        .update(relayEnvironmentCredentials)
+        .set({ revokedAt })
+        .where(eq(relayEnvironmentCredentials.credentialId, f.env.credentialId));
+      yield* db.insert(relayEnvironmentCredentials).values({
+        credentialId: relinked.credentialId,
+        userId: f.actor.accountId,
+        environmentId: relinked.environmentId,
+        environmentPublicKey: relinked.environmentPublicKey,
+        credentialHash: relinked.credentialId,
+        createdAt: revokedAt,
+        updatedAt: revokedAt,
+      });
+      const afterRelink = yield* syncedRevisions(f);
+      yield* f.ledger.binding(relinked, head);
+      const rebound = yield* syncedRevisions(f);
+      const setLinkRevokedAt = (value: string | null) =>
+        db
+          .update(relayEnvironmentLinks)
+          .set({ revokedAt: value })
+          .where(eq(relayEnvironmentLinks.environmentId, f.env.environmentId));
+      yield* setLinkRevokedAt(revokedAt);
+      const revoked = yield* environmentsOf(f);
+      yield* setLinkRevokedAt(null);
+      yield* db
+        .update(relayEnvironmentCredentials)
+        .set({ revokedAt })
+        .where(eq(relayEnvironmentCredentials.credentialId, relinked.credentialId));
+      const relinkRequired = yield* environmentsOf(f);
+      expect({
+        offHead,
+        stored,
+        receivedDuringBinding: receivedAt >= fromMs && receivedAt <= toMs,
+        afterRelink,
+        rebound,
+        revoked,
+        relinkRequired,
+      }).toEqual({
+        offHead: [{ environmentId: f.env.environmentId, state: "bound", lastSyncedRevision: null }],
+        stored: [
+          {
+            environmentId: f.env.environmentId,
+            state: "bound",
+            lastSyncedRevision: null,
+            sync: { revision: head.revision, receivedAt: expect.any(String) },
+          },
+        ],
+        receivedDuringBinding: true,
+        afterRelink: ["unknown"],
+        rebound: [head.revision],
+        revoked: [
+          { environmentId: f.env.environmentId, state: "revoked", lastSyncedRevision: null },
+        ],
+        relinkRequired: [
+          {
+            environmentId: f.env.environmentId,
+            state: "relink-required",
+            lastSyncedRevision: null,
+          },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-synced-restore-snapshot] after a restore the old epoch cursor reads as unknown, a completed snapshot stores none, the next binding at the snapshot replaces it, and an old epoch binding at the same head keeps it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("synced-restore");
+      const db = yield* RelayDb.RelayDb;
+      const earlier = cursorOf(yield* f.ledger.binding(f.env, null));
+      yield* f.ledger.control(f.actor, pauseCapture("restore-pause"));
+      const latest = cursorOf(yield* f.ledger.binding(f.env, null));
+      yield* f.ledger.binding(f.env, latest);
+      const beforeRestore = yield* syncedRevisions(f);
+      yield* db
+        .update(Tables.relayScAccountHeads)
+        .set({
+          epoch: latest.epoch + 1,
+          revision: earlier.revision,
+          headChangeId: earlier.changeId,
+        })
+        .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
+      const afterRestore = yield* syncedRevisions(f);
+      const reset = yield* f.ledger.pull(f.env, { cursor: latest, limit: 100 });
+      const page = yield* f.ledger.snapshot(f.env, { after: null, limit: 100 });
+      const afterSnapshot = yield* syncedRevisions(f);
+      yield* f.ledger.binding(f.env, {
+        epoch: page.epoch,
+        revision: page.revision,
+        changeId: page.changeId,
+      });
+      const afterBinding = yield* syncedRevisions(f);
+      yield* f.ledger.binding(f.env, earlier);
+      expect({
+        beforeRestore,
+        afterRestore,
+        reset,
+        snapshot: [page.epoch, page.revision, page.nextAfter],
+        afterSnapshot,
+        afterBinding,
+        afterOldEpochBinding: yield* syncedRevisions(f),
+      }).toEqual({
+        beforeRestore: [latest.revision],
+        afterRestore: ["unknown"],
+        reset: { _tag: "snapshot-required", epoch: latest.epoch + 1, reason: "epoch-changed" },
+        snapshot: [latest.epoch + 1, earlier.revision, null],
+        afterSnapshot: ["unknown"],
+        afterBinding: [earlier.revision],
+        afterOldEpochBinding: [earlier.revision],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-synced-table-missing] pull and binding answer as before when the sync cursor table is missing, and log each failed store",
+  () => {
+    const logs: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      logs.push(Array.isArray(message) ? message[0] : message);
+    });
+    return Effect.gen(function* () {
+      const f = yield* setupCapture("synced-missing");
+      const db = yield* RelayDb.RelayDb;
+      const start = cursorOf(yield* f.ledger.binding(f.env, null));
+      yield* f.ledger.control(f.actor, pauseCapture("missing-pause"));
+      const head = yield* f.ledger.binding(f.env, null);
+      yield* db.$client.unsafe("DROP TABLE relay_sc_environment_sync");
+      const behind = yield* f.ledger.pull(f.env, { cursor: start, limit: 100 });
+      const caughtUp = yield* f.ledger.pull(f.env, { cursor: cursorOf(head), limit: 100 });
+      const probed = yield* f.ledger.binding(f.env, cursorOf(head));
+      expect({
+        behind:
+          behind._tag === "changes"
+            ? { through: behind.through, refs: behind.entries.map((entry) => entry.ref) }
+            : behind._tag,
+        caughtUp,
+        probed,
+        logs,
+      }).toEqual({
+        behind: { through: head.head, refs: [{ _tag: "controls" }] },
+        caughtUp: {
+          _tag: "changes",
+          epoch: head.epoch,
+          entries: [],
+          through: head.head,
+          throughChangeId: head.headChangeId,
+          head: head.head,
+          headChangeId: head.headChangeId,
+        },
+        probed: head,
+        logs: Array.from({ length: 3 }, () => "relay shared context sync cursor not stored"),
+      });
+    }).pipe(
+      Effect.provide(Layer.merge(testLayer, Logger.layer([logger], { mergeWithExisting: false }))),
+    );
+  },
 );
 
 it.effect.each([
@@ -1131,7 +2118,7 @@ it.effect(
       );
       if (requested.outcome._tag !== "run-joined") throw new Error("Expected a waiting run");
       const ref = { _tag: "run", runId: requested.outcome.runId } as const;
-      const before = yield* f.ledger.binding(f.env);
+      const before = yield* f.ledger.binding(f.env, null);
       yield* f.ledger.control(
         f.actor,
         control({
@@ -1427,7 +2414,7 @@ it.effect(
       yield* db.$client.unsafe(
         "CREATE FUNCTION sc_fail_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.account_id = current_setting('sc.test_account', true) THEN RAISE EXCEPTION 'sc-test-publication-fault'; END IF; RETURN NEW; END $$",
       );
-      const beforeBinding = yield* f.ledger.binding(f.env);
+      const beforeBinding = yield* f.ledger.binding(f.env, null);
       const beforeRun = yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId });
       const beforeOverview = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (beforeOverview._tag !== "overview")
@@ -1465,7 +2452,7 @@ it.effect(
         expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId })).toEqual(
           beforeRun,
         );
-        expect(yield* f.ledger.binding(f.env)).toEqual(beforeBinding);
+        expect(yield* f.ledger.binding(f.env, null)).toEqual(beforeBinding);
         const afterOverview = yield* f.ledger.query(f.actor, { _tag: "overview" });
         if (afterOverview._tag !== "overview")
           throw new Error("Expected publication capacity after rollback");
@@ -1665,7 +2652,7 @@ it.effect(
           },
         }),
       );
-      const current = yield* f.ledger.binding(f.env);
+      const current = yield* f.ledger.binding(f.env, null);
       if (f.manifest.origin._tag !== "capture") throw new Error("Expected capture provenance");
       const next = sourceManifest({
         ...f.manifest,

@@ -19,12 +19,14 @@ import {
 import type { SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
+  type CurrentMemory,
   type RecordFilter,
   type RecordRow,
   type Records,
   type Tone,
 } from "./model.ts";
 import {
+  LABELS,
   SECTION_TITLES,
   formAction,
   named,
@@ -180,6 +182,22 @@ export function buildRecords(
     addMemory: formAction("Add memory", memoryForm({ kind: "new" }, data)),
     paging: paging("memories and plans", after, data.nextRecords),
   };
+}
+
+function currentMemory(recordId: RecordId, data: SharedContextAccountData): CurrentMemory | null {
+  const isContested = (item: SharedRecord) => item.recordId === recordId;
+  const offPage = data.contestedRecords;
+  const current = (
+    data.records.find(isContested) ??
+    (offPage.kind === "loaded" ? offPage.records.find(isContested) : undefined)
+  )?.body;
+  if (current === undefined)
+    return offPage.kind === "failed" ? { kind: "failed", text: LABELS.currentMemoryFailed } : null;
+  return current._tag === "memory"
+    ? { kind: "loaded", text: current.claim }
+    : current._tag === "correction"
+      ? { kind: "loaded", text: current.statement }
+      : null;
 }
 
 function recordRow(record: SharedRecord, data: SharedContextAccountData, names: Names): RecordRow {
@@ -348,16 +366,6 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         resolution: "accept-candidate" | "keep-current" | "dismiss",
       ): UserControlCommand => ({ _tag: "resolve-review", reviewItem: ref(record), resolution });
       const contests = body.contests;
-      const current =
-        contests === null
-          ? undefined
-          : data.records.find((item) => item.recordId === contests.recordId)?.body;
-      const currentText =
-        current?._tag === "memory"
-          ? current.claim
-          : current?._tag === "correction"
-            ? current.statement
-            : null;
       const suggestion = row(
         "Suggestion",
         names.scope(body.scope),
@@ -374,7 +382,10 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         ],
         [],
       );
-      return { ...suggestion, currentMemory: currentText };
+      return {
+        ...suggestion,
+        currentMemory: contests === null ? null : currentMemory(contests.recordId, data),
+      };
     }
     default: {
       const unhandled: never = body;
