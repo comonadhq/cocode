@@ -2322,10 +2322,14 @@ describe("shared context page model", () => {
       suppressionId: string,
       recordId: string,
       state: "active" | "reversed",
+      units: ReadonlyArray<{ readonly sourceUnitId: string }> = [
+        { sourceUnitId: "unit-a" },
+        { sourceUnitId: "unit-b" },
+      ],
     ) => ({
       suppressionId,
       record: { recordId, revision: 3 },
-      units: [{ sourceUnitId: "unit-a" }, { sourceUnitId: "unit-b" }],
+      units,
       claimFingerprint: "a".repeat(64),
       state,
       changedAt: 7,
@@ -2336,6 +2340,7 @@ describe("shared context page model", () => {
           suppressions: [
             suppression("suppression-a", "memory-a", "reversed"),
             suppression("suppression-b", "memory-gone", "active"),
+            suppression("suppression-c", "memory-bare", "active", []),
           ],
           deletions: [3, 9].map((changedAt) => ({
             deletionId: `deletion-${changedAt}`,
@@ -2369,6 +2374,13 @@ describe("shared context page model", () => {
       {
         title: "Forgotten memory",
         detail: "It and 2 evidence items are not used in briefs or day dream.",
+        status: "Excluded from automatic use",
+        view: "View: Forgotten memory",
+        undo: "Undo: Forgotten memory",
+      },
+      {
+        title: "Forgotten memory",
+        detail: "It is not used in briefs or day dream.",
         status: "Excluded from automatic use",
         view: "View: Forgotten memory",
         undo: "Undo: Forgotten memory",

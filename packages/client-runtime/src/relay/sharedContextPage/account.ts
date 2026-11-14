@@ -501,7 +501,9 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
         key: suppression.suppressionId,
         title,
         detail: active
-          ? `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
+          ? suppression.units.length === 0
+            ? "It is not used in briefs or day dream."
+            : `It and ${plural(suppression.units.length, "evidence item", "evidence items")} are not used in briefs or day dream.`
           : "Back in automatic use.",
         state: suppression.state,
         status: active
