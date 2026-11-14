@@ -1619,6 +1619,11 @@ describe("shared context page model", () => {
         detail: "Cannot reach your CoCode account. Checked 2026-11-14T10:28:00.000Z.",
       },
       {
+        name: "a check that stored a failed relay step",
+        input: { check: activeCheck("relay-unreachable", 42), checkedAt: checkedAfterReceipt },
+        detail: "Cannot reach your CoCode account. Checked 2026-11-14T10:28:00.000Z.",
+      },
+      {
         name: "a check of an unlinked environment that cannot reach CoCode Connect",
         input: {
           check: checked(undefined, {
