@@ -754,6 +754,7 @@ describe("shared context page model", () => {
     {
       name: "an empty archive",
       usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
+      title: "0.0 MiB stored",
       amount: {
         kind: "limited",
         text: "0 of 25 MiB used",
@@ -763,8 +764,45 @@ describe("shared context page model", () => {
       },
     },
     {
+      name: "an archive of one byte",
+      usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+      title: "1 KB stored",
+      amount: {
+        kind: "limited",
+        text: "1 KB of 25 MiB used",
+        usedBytes: 1,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
+      name: "an archive just below a tenth of a MiB",
+      usage: { storedBytes: 104_857, limitBytes: 26_214_400, state: "ok" },
+      title: "103 KB stored",
+      amount: {
+        kind: "limited",
+        text: "103 KB of 25 MiB used",
+        usedBytes: 104_857,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
+      name: "an archive of a tenth of a MiB",
+      usage: { storedBytes: 104_858, limitBytes: 26_214_400, state: "ok" },
+      title: "0.1 MiB stored",
+      amount: {
+        kind: "limited",
+        text: "0.1 of 25 MiB used",
+        usedBytes: 104_858,
+        limitBytes: 26_214_400,
+        tone: "neutral",
+      },
+    },
+    {
       name: "79 percent of the limit",
       usage: { storedBytes: 20_709_376, limitBytes: 26_214_400, state: "ok" },
+      title: "19.8 MiB stored",
       amount: {
         kind: "limited",
         text: "19.8 of 25 MiB used",
@@ -776,6 +814,7 @@ describe("shared context page model", () => {
     {
       name: "80 percent of the limit",
       usage: { storedBytes: 20_971_520, limitBytes: 26_214_400, state: "near-limit" },
+      title: "20.0 MiB stored",
       amount: {
         kind: "limited",
         text: "20 of 25 MiB used",
@@ -787,6 +826,7 @@ describe("shared context page model", () => {
     {
       name: "a full archive",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "uploads-paused" },
+      title: "25.0 MiB stored",
       amount: {
         kind: "limited",
         text: "25 of 25 MiB used",
@@ -798,6 +838,7 @@ describe("shared context page model", () => {
     {
       name: "a full archive that the relay still reports as below the limit",
       usage: { storedBytes: 26_214_400, limitBytes: 26_214_400, state: "ok" },
+      title: "25.0 MiB stored",
       amount: {
         kind: "limited",
         text: "25 of 25 MiB used",
@@ -809,18 +850,29 @@ describe("shared context page model", () => {
     {
       name: "no limit",
       usage: { storedBytes: 1_048_576, limitBytes: null, state: "ok" },
+      title: "1.0 MiB stored",
       amount: {
         kind: "no-limit",
         text: "1 MiB used. No archive limit is set.",
         tone: "neutral",
       },
     },
+    {
+      name: "a small archive with no limit",
+      usage: { storedBytes: 40_960, limitBytes: null, state: "ok" },
+      title: "40 KB stored",
+      amount: {
+        kind: "no-limit",
+        text: "40 KB used. No archive limit is set.",
+        tone: "neutral",
+      },
+    },
   ] as const)(
     "[control:sc-usage-amount] SCP-USAGE states the archive usage as text with a tone from the relay state for $name",
-    ({ usage, amount }) => {
-      expect(
-        Page.buildPage(account({ usage }), context(), "memories", firstPages).summary.usage.amount,
-      ).toEqual(amount);
+    ({ usage, title, amount }) => {
+      const shown = Page.buildPage(account({ usage }), context(), "memories", firstPages).summary
+        .usage;
+      expect({ title: shown.title, amount: shown.amount }).toEqual({ title, amount });
     },
   );
 

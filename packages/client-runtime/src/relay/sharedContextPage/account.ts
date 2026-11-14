@@ -7,6 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
+import { formatAttachmentSize } from "../../state/attachments.ts";
 import { capacityForm, control, formatMib, mib, taskLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
@@ -83,14 +84,22 @@ const USAGE_TONES = {
   "uploads-paused": "error",
 } satisfies Record<UsageView["state"], UsageTone>;
 
+const kbBelowTenthMib = (bytes: number) =>
+  bytes > 0 && bytes < mib / 10 ? formatAttachmentSize(bytes) : null;
+
 function usageAmount(usage: UsageView): UsageAmount {
   const used = usage.storedBytes;
+  const kb = kbBelowTenthMib(used);
   const tone = USAGE_TONES[usage.state];
   return usage.limitBytes === null
-    ? { kind: "no-limit", text: `${formatMib(used)} MiB used. No archive limit is set.`, tone }
+    ? {
+        kind: "no-limit",
+        text: `${kb ?? `${formatMib(used)} MiB`} used. No archive limit is set.`,
+        tone,
+      }
     : {
         kind: "limited",
-        text: `${formatMib(used)} of ${formatMib(usage.limitBytes)} MiB used`,
+        text: `${kb ?? formatMib(used)} of ${formatMib(usage.limitBytes)} MiB used`,
         usedBytes: used,
         limitBytes: usage.limitBytes,
         tone,
@@ -188,7 +197,7 @@ export function buildSummary(data: SharedContextAccountData, projects: Projects)
       status: paused ? { label: "Paused", tone: "warning" } : { label: "Allowed", tone: "success" },
     },
     usage: {
-      title: `${(overview.usage.storedBytes / mib).toFixed(1)} MiB stored`,
+      title: `${kbBelowTenthMib(overview.usage.storedBytes) ?? `${(overview.usage.storedBytes / mib).toFixed(1)} MiB`} stored`,
       name: "Archive usage",
       detail:
         limit === null
