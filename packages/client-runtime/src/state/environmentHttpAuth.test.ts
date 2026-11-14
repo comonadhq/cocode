@@ -179,7 +179,6 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
   };
 }
 
-// Resolves "settled" instead of hanging when the load finishes without sending another request.
 it.effect(
   "[control:int-mcp-relay-proof] renews a stale approval credential and signs the new destination",
   () =>
