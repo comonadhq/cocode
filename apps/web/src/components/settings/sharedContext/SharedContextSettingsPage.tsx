@@ -239,7 +239,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     loaded,
     view,
   );
-  const busy = flowState.pending;
+  const busy = flowState.pending || shared.acting;
   const onIntent = (intent: SharedContextFlow.Intent, opener: HTMLElement | null) =>
     shared.act(intent, opener, data);
   const controls = { busy, onIntent };

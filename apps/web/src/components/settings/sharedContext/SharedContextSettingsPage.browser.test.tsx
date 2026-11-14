@@ -34,6 +34,7 @@ import { render } from "../../../../test/render";
 import type { sharedContextLocal } from "../../../cloud/sharedContextState";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { Dialog, DialogPopup } from "../../ui/dialog";
+import { toastManager } from "../../ui/toast";
 import { SharedContextDestinationControl } from "../SharedContextDestinationControl";
 import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
 
@@ -397,6 +398,31 @@ it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that save
   finishSave(AsyncResult.success(applied));
 
   await expect.element(dismiss).toHaveFocus();
+});
+
+it("[control:sc-web-row-reload] SCP-ROW-RELOAD keeps a control busy until the reload after it lands, and a refresh alone leaves it enabled", async () => {
+  setup();
+  let finishSave = (_result: ControlResult) => {};
+  relay.control = () =>
+    new Promise((resolve) => {
+      finishSave = resolve;
+    });
+  await using _screen = await renderPage();
+  using toast = vi.spyOn(toastManager, "add");
+  const dismiss = page.getByRole("button", { name: `Dismiss: ${candidate}` });
+  await userEvent.click(dismiss);
+  show(readyView({ view: { refreshing: true } }));
+
+  finishSave(AsyncResult.success(applied));
+  await vi.waitFor(() =>
+    expect(toast.mock.calls).toEqual([[{ type: "success", title: "Saved." }]]),
+  );
+  await expect.element(dismiss).toBeDisabled();
+
+  show(readyView());
+  await expect.element(dismiss).toHaveFocus();
+  show(readyView({ view: { refreshing: true } }));
+  await expect.element(dismiss).toBeEnabled();
 });
 
 const checkable = {

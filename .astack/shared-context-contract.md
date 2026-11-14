@@ -306,6 +306,8 @@ The row that started the call is the busy row.
 [criterion:SCP-ROW-RELOAD] On iOS, the row that started a control stays busy until the reload after that control lands.
 This also applies when the user accepts the control in a sheet.
 A refresh alone leaves every row enabled, and a later refresh does not mark that row busy again.
+On web, the controls stay disabled after a control until the reload after it lands, also after a dialog saves it.
+The page then returns focus to the control, and a refresh alone leaves the controls enabled.
 
 [criterion:SCP-SYNC-WORDS] Each environment row maps its sync state to one predicate on data that the client has.
 On open, only the relay-backed states unknown, current and behind show. Held and unreachable show only after a Check, with the time of that Check.

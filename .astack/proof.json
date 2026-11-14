@@ -346,6 +346,11 @@
       "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
       "obligation": "SCP-USAGE",
       "modelRefs": ["Pull"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "SCP-ROW-RELOAD",
+      "modelRefs": ["ConsumerSync", "Pull"]
     }
   ],
   "domain": {

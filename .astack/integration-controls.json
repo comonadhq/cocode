@@ -812,7 +812,7 @@
     },
     {
       "criterion": "SCP-ROW-RELOAD",
-      "controls": ["sc-ios-row-reload"]
+      "controls": ["sc-ios-row-reload", "sc-web-row-reload"]
     },
     {
       "criterion": "SCP-SYNC-WORDS",

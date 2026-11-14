@@ -1,7 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
-import { SharedContextFlow, type ManagedRelaySession } from "@cocode/client-runtime/relay";
+import {
+  SharedContextFlow,
+  type ManagedRelaySession,
+  type SharedContextAccount,
+} from "@cocode/client-runtime/relay";
 import * as DateTime from "effect/DateTime";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { sharedContextAccount, sharedContextLocal } from "../../../cloud/sharedContextState";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -30,6 +35,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     }),
   );
   const state = useSyncExternalStore(flow.subscribe, flow.getSnapshot);
+  const [actingCalls, setActingCalls] = useState(0);
   const origin = useRef<Origin | null>(null);
   const refocus = () => {
     if (document.activeElement === null || document.activeElement === document.body)
@@ -44,14 +50,33 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
   const remember = (opener: HTMLElement | null) => {
     origin.current = { opener, section: opener?.closest("section") ?? null };
   };
+  const reloaded = () =>
+    new Promise<void>((resolve) => {
+      const landed = (view: SharedContextAccount.SharedContextAccountView) =>
+        view.kind !== "ready" || !view.refreshing;
+      if (landed(registry.get(sharedContextAccount.viewAtom))) return resolve();
+      const stop = registry.subscribe(sharedContextAccount.viewAtom, (view) => {
+        if (!landed(view)) return;
+        stop();
+        resolve();
+      });
+    });
+  const untilReloaded = async (work: () => Promise<void>) => {
+    setActingCalls((calls) => calls + 1);
+    await work();
+    settle();
+    await reloaded();
+    flushSync(() => setActingCalls((calls) => calls - 1));
+    refocus();
+  };
   const run = async (intent: SharedContextFlow.Intent, data: SharedContextFlow.FlowData) => {
     if (flow.getSnapshot().pending) return;
-    await flow.run(intent, data);
-    settle();
+    await untilReloaded(() => flow.run(intent, data));
   };
   return {
     flow,
     state,
+    acting: actingCalls > 0,
     origin,
     remember,
     run,
@@ -64,10 +89,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
       remember(opener);
       void run(intent, data);
     },
-    async submit(values: Readonly<Record<string, string>>) {
-      await flow.submit(values);
-      settle();
-    },
+    submit: (values: Readonly<Record<string, string>>) => untilReloaded(() => flow.submit(values)),
     async check(targets: ReadonlyArray<SharedContextFlow.CheckTarget>, opener: HTMLElement) {
       remember(opener);
       await flow.checkEnvironments(targets);
