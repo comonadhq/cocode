@@ -29,7 +29,7 @@ export class PostgresHarnessFailure extends Schema.TaggedError<PostgresHarnessFa
 }
 
 export interface OwnedDatabase {
-  readonly name: "sc_cursor" | "sc_claim" | "sc_restore" | "sc_rls";
+  readonly name: "sc_cursor" | "sc_claim" | "sc_restore" | "sc_rls" | "sc_synced";
   readonly connectionString: string;
   readonly socketDirectory: string;
 }

@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   AccountControlState,
+  type BindingView,
   ClaimRequest,
   ControlEnvelope,
   type ControlReceipt,
@@ -45,7 +46,7 @@ const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
 const decodeProjectId = Schema.decodeSync(ProjectId);
 const decodeControls = Schema.decodeUnknownSync(AccountControlState);
 const decodeSelection = Schema.decodeUnknownEffect(
-  Schema.Literals(["all", "cursor", "claim", "restore", "rls"]),
+  Schema.Literals(["all", "cursor", "claim", "restore", "rls", "synced"]),
 );
 const decodeCounts = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ count: Schema.Number })),
@@ -174,7 +175,7 @@ const prepareSource = Effect.fn("SharedContextPostgres.prepareSource")(function*
   );
   if (link === undefined || link.state !== "active" || !link.captureEnabled)
     throw new Error("Expected active capture fixture");
-  const binding = yield* ledger.binding(env);
+  const binding = yield* ledger.binding(env, null);
   const digests = yield* Digest.Digest;
   const bytes = new TextEncoder().encode(text);
   const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
@@ -249,7 +250,7 @@ const runCursor = Effect.fn("SharedContextPostgres.cursorCommitOrder")(function*
     idempotencyKey: "cursor-publish-b",
     batch: { _tag: "captured", items: [source] },
   });
-  const head = yield* reader.ledger.binding(fixture.envA);
+  const head = yield* reader.ledger.binding(fixture.envA, null);
   const cursor = { epoch: head.epoch, revision: head.head, changeId: head.headChangeId };
   const admin = yield* Kit.makeAdminClient(database.connectionString);
   const marker = "sc-cursor-a-inside-change";
@@ -615,6 +616,115 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
   );
 });
 
+const decodeSyncRows = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ environment_id: Schema.String, revision: Schema.Number })),
+);
+
+const runSynced = Effect.fn("SharedContextPostgres.syncCursorCommitOrder")(function* (
+  postgres: OwnedPostgres,
+) {
+  const database = yield* postgres.makeDatabase("sc_synced");
+  const free = yield* Kit.makeLedgerSession(database, "sc-synced-free");
+  const heldSession = yield* Kit.makeLedgerSession(database, "sc-synced-held");
+  const fixture = yield* seedAccount(free, "synced");
+  const cursorAt = (view: BindingView) => ({
+    epoch: view.epoch,
+    revision: view.head,
+    changeId: view.headChangeId,
+  });
+  const setCapture = (key: string, enabled: boolean) =>
+    control(free.ledger, fixture.actor, key, {
+      _tag: "set-capture",
+      target: { _tag: "account" },
+      enabled,
+    });
+  const first = cursorAt(yield* free.ledger.binding(fixture.envA, null));
+  yield* setCapture("synced-pause", false);
+  const second = cursorAt(yield* free.ledger.binding(fixture.envA, null));
+  const admin = yield* Kit.makeAdminClient(database.connectionString);
+  const marker = "sc-synced-held-inside-write";
+  yield* Kit.query(
+    admin,
+    `CREATE FUNCTION sc_synced_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('application_name') = 'sc-synced-held' THEN RAISE LOG '${marker}'; PERFORM pg_advisory_xact_lock(71002, 1); END IF; RETURN NEW; END $$; CREATE TRIGGER sc_synced_barrier BEFORE INSERT ON ${Kit.quoteIdentifier(getTableName(Tables.relayScEnvironmentSync))} FOR EACH ROW EXECUTE FUNCTION sc_synced_barrier()`,
+  );
+  const storedRevisions = Kit.query(
+    admin,
+    `SELECT environment_id, revision::double precision AS revision FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScEnvironmentSync))} ORDER BY environment_id`,
+  ).pipe(Effect.map((result) => decodeSyncRows(result.rows)));
+  const raceHeldWrite = Effect.fn("SharedContextPostgres.raceHeldWrite")(function* <A>(
+    heldCall: Effect.Effect<A, Ledger.LedgerError>,
+    freeCall: Effect.Effect<unknown, Ledger.LedgerError | Kit.PostgresHarnessFailure>,
+  ) {
+    yield* Kit.query(admin, "SELECT pg_advisory_lock(71002, 1)");
+    const watch = yield* postgres.watchLog(marker);
+    const fiber = yield* heldCall.pipe(Effect.forkScoped);
+    yield* Effect.raceFirst(
+      watch.observed,
+      Fiber.join(fiber).pipe(
+        Effect.flatMap(() => Effect.die(new Error("The held call returned before its sync write"))),
+      ),
+    );
+    yield* freeCall;
+    yield* Kit.query(admin, "SELECT pg_advisory_unlock(71002, 1)");
+    return yield* Fiber.join(fiber);
+  });
+
+  const lowerLast = yield* raceHeldWrite(
+    heldSession.ledger.pull(fixture.envA, { cursor: first, limit: 100 }),
+    free.ledger.pull(fixture.envA, { cursor: second, limit: 100 }),
+  );
+  const afterLowerLast = yield* storedRevisions;
+  const higherLast = yield* raceHeldWrite(
+    heldSession.ledger.pull(fixture.envB, { cursor: second, limit: 100 }),
+    free.ledger.pull(fixture.envB, { cursor: first, limit: 100 }),
+  );
+  const afterHigherLast = yield* storedRevisions;
+  const bindingView = yield* raceHeldWrite(
+    heldSession.ledger.binding(fixture.envB, second),
+    Effect.gen(function* () {
+      yield* setCapture("synced-resume", true);
+      const third = cursorAt(yield* free.ledger.binding(fixture.envB, null));
+      return yield* free.ledger.binding(fixture.envB, third);
+    }),
+  );
+  const afterBindingRace = yield* storedRevisions;
+  NodeAssert.deepEqual(
+    {
+      lowerLast:
+        lowerLast._tag === "changes"
+          ? { through: lowerLast.through, refs: lowerLast.entries.map((entry) => entry.ref) }
+          : lowerLast._tag,
+      afterLowerLast,
+      higherLast,
+      afterHigherLast,
+      bindingHead: bindingView.head,
+      afterBindingRace,
+    },
+    {
+      lowerLast: { through: second.revision, refs: [{ _tag: "controls" }] },
+      afterLowerLast: [{ environment_id: fixture.envA.environmentId, revision: second.revision }],
+      higherLast: {
+        _tag: "changes",
+        epoch: second.epoch,
+        entries: [],
+        through: second.revision,
+        throughChangeId: second.changeId,
+        head: second.revision,
+        headChangeId: second.changeId,
+      },
+      afterHigherLast: [
+        { environment_id: fixture.envA.environmentId, revision: second.revision },
+        { environment_id: fixture.envB.environmentId, revision: first.revision },
+      ],
+      bindingHead: second.revision,
+      afterBindingRace: [
+        { environment_id: fixture.envA.environmentId, revision: second.revision },
+        { environment_id: fixture.envB.environmentId, revision: second.revision + 1 },
+      ],
+    },
+  );
+});
+
 const held = (error: Ledger.LedgerError) =>
   isRecoveryHold(error) ? { kind: "held", reason: error.reason } : { kind: "other-error", error };
 const heldSuccess = () => ({ kind: "unexpected-success" });
@@ -662,7 +772,7 @@ const runRestore = Effect.fn("SharedContextPostgres.restoreLineage")(function* (
   const overview = yield* session.ledger.query(fixture.actor, { _tag: "overview" });
   if (overview._tag !== "overview")
     throw new Error("Expected retained deletion and control evidence");
-  const retained = yield* session.ledger.binding(fixture.envA);
+  const retained = yield* session.ledger.binding(fixture.envA, null);
   const cursor = {
     epoch: retained.epoch,
     revision: retained.head,
@@ -677,7 +787,7 @@ const runRestore = Effect.fn("SharedContextPostgres.restoreLineage")(function* (
     enabled: false,
   });
   NodeAssert.equal(newLineage.accountRevision, cursor.revision);
-  const restoredHead = yield* session.ledger.binding(fixture.envA);
+  const restoredHead = yield* session.ledger.binding(fixture.envA, null);
   NodeAssert.deepEqual([restoredHead.epoch, restoredHead.head], [cursor.epoch, cursor.revision]);
   NodeAssert.notEqual(restoredHead.headChangeId, cursor.changeId);
   const mismatch = yield* session.ledger
@@ -854,6 +964,7 @@ const main = Effect.gen(function* () {
     { name: "claim", label: "[control:sc-claim-postgres-fence]", run: runClaim },
     { name: "restore", label: "[control:sc-restore-lineage]", run: runRestore },
     { name: "rls", label: "[control:sc-postgres-affected-roles]", run: runRls },
+    { name: "synced", label: "[control:sc-synced-commit-order]", run: runSynced },
   ].filter((test) => selection === "all" || selection === test.name);
   let passed = 0;
   for (const test of cases) {

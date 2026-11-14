@@ -201,6 +201,36 @@
       "path": "infra/relay/scripts/shared-context-postgres.ts",
       "obligation": "SC-DAYDREAM-GATE",
       "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.ts",
+      "obligation": "SC-SYNCED-BINDING",
+      "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.test.ts",
+      "obligation": "SC-SYNCED-BINDING",
+      "modelRefs": ["Probe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/schema.ts",
+      "obligation": "SC-SYNCED-RATE",
+      "modelRefs": ["Probe", "Pull"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261114160000_shared_context_environment_sync/*",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Pull"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
+      "obligation": "SC-SYNCED-MONO",
+      "modelRefs": ["Probe", "Pull"]
     }
   ],
   "domain": {
@@ -252,7 +282,11 @@
         "SCP-ENV",
         "SC-SYNC-IDLE",
         "SC-RECORDS-BOUNDED",
-        "SC-DAYDREAM-GATE"
+        "SC-DAYDREAM-GATE",
+        "SC-SYNCED-BINDING",
+        "SC-SYNCED-RATE",
+        "SC-MIGRATION-ADDITIVE",
+        "SC-SYNCED-MONO"
       ]
     }
   },

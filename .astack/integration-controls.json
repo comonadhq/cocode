@@ -43,6 +43,7 @@
     "infra/relay/src/environments/EnvironmentLinker.test.ts",
     "infra/relay/src/persistence/migrations.test.ts",
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+    "infra/relay/src/sharedContext/http.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
     "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
@@ -872,6 +873,42 @@
     {
       "criterion": "SC-RELAY-READS",
       "controls": ["sc-records-reads-bounded", "sc-overview-reads-bounded"]
+    },
+    {
+      "criterion": "SC-SYNCED-MONO",
+      "controls": ["sc-synced-write-rate", "sc-synced-commit-order"]
+    },
+    {
+      "criterion": "SC-SYNCED-NONBLOCKING",
+      "controls": ["sc-synced-table-missing", "sc-synced-commit-order"]
+    },
+    {
+      "criterion": "SC-SYNCED-EPOCH",
+      "controls": ["sc-synced-restore-snapshot"]
+    },
+    {
+      "criterion": "SC-SYNCED-BINDING",
+      "controls": ["sc-synced-binding-rows", "sc-synced-binding-query"]
+    },
+    {
+      "criterion": "SC-SYNCED-SNAPSHOT",
+      "controls": ["sc-synced-restore-snapshot"]
+    },
+    {
+      "criterion": "SC-SYNCED-RATE",
+      "controls": ["sc-synced-write-rate"]
+    },
+    {
+      "criterion": "SC-MIGRATION-ORDER",
+      "controls": ["sc-synced-table-missing"]
+    },
+    {
+      "criterion": "SC-MIGRATION-ADDITIVE",
+      "controls": ["sc-migration-additive"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-OLDCLIENT",
+      "controls": ["sc-synced-binding-rows"]
     }
   ],
   "exemptions": [

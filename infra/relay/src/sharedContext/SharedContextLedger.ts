@@ -37,6 +37,7 @@ import {
   type SnapshotPage,
   type SnapshotRequest,
   type StagedChunk,
+  type SyncCursor,
   type SyncEpoch,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
@@ -219,7 +220,10 @@ export class SharedContextLedger extends Context.Service<
       actor: ControlActor,
       query: AccountQuery,
     ) => Effect.Effect<AccountQueryResult, AccountLedgerError>;
-    readonly binding: (env: BoundEnvironment) => Effect.Effect<BindingView, LedgerError>;
+    readonly binding: (
+      env: BoundEnvironment,
+      cursor: SyncCursor | null,
+    ) => Effect.Effect<BindingView, LedgerError>;
     readonly stageChunk: (
       env: BoundEnvironment,
       chunk: StagedChunk,
@@ -274,6 +278,19 @@ type WithAccountWrite = <A, E, R>(
 
 const OVERVIEW_RUN_LIMIT = 20;
 const OVERVIEW_DELETION_LIMIT = 50;
+const RELAY_NOW_ISO = `to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+interface SyncPosition {
+  readonly bindingId: string;
+  readonly epoch: number;
+  readonly revision: number;
+}
+
+const advancesSyncPosition = (stored: SyncPosition | undefined, next: SyncPosition) =>
+  stored === undefined ||
+  stored.bindingId !== next.bindingId ||
+  stored.epoch !== next.epoch ||
+  stored.revision < next.revision;
 
 const STATEMENT_BATCH_SIZE = 1000;
 const statementBatches = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>
@@ -343,15 +360,11 @@ const make = Effect.gen(function* () {
     Schema.Tuple([Schema.Struct({ now: Schema.String })]),
   );
   const readClock = (operation: string) =>
-    db.$client
-      .unsafe(
-        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
-      )
-      .pipe(
-        Effect.flatMap(clockRows),
-        Effect.map(([row]) => row.now),
-        Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
-      );
+    db.$client.unsafe(`SELECT ${RELAY_NOW_ISO} AS now`).pipe(
+      Effect.flatMap(clockRows),
+      Effect.map(([row]) => row.now),
+      Effect.mapError((cause) => new SharedContextLedgerPersistenceError({ operation, cause })),
+    );
 
   const withAccountWrite: WithAccountWrite = (input, body) =>
     transactions
@@ -638,6 +651,53 @@ const make = Effect.gen(function* () {
       ),
     );
     return { controls, head, bindingId };
+  });
+  const storeSyncCursor = Effect.fn("relay.shared_context.store_sync_cursor")(function* (
+    env: BoundEnvironment,
+    bindingId: Sc.BindingId,
+    cursor: SyncCursor,
+  ) {
+    const next = { bindingId, epoch: cursor.epoch, revision: cursor.revision };
+    const write = Effect.gen(function* () {
+      const [stored] = yield* db
+        .select({
+          bindingId: Tables.relayScEnvironmentSync.bindingId,
+          epoch: Tables.relayScEnvironmentSync.epoch,
+          revision: Tables.relayScEnvironmentSync.revision,
+        })
+        .from(Tables.relayScEnvironmentSync)
+        .where(
+          and(
+            eq(Tables.relayScEnvironmentSync.accountId, env.accountId),
+            eq(Tables.relayScEnvironmentSync.environmentId, env.environmentId),
+          ),
+        )
+        .limit(1);
+      if (!advancesSyncPosition(stored, next)) return;
+      const receivedAt = sql.raw(RELAY_NOW_ISO);
+      yield* db
+        .insert(Tables.relayScEnvironmentSync)
+        .values({
+          accountId: env.accountId,
+          environmentId: env.environmentId,
+          ...next,
+          receivedAt,
+        })
+        .onConflictDoUpdate({
+          target: [
+            Tables.relayScEnvironmentSync.accountId,
+            Tables.relayScEnvironmentSync.environmentId,
+          ],
+          set: { ...next, receivedAt },
+        });
+    });
+    yield* transactions
+      .withTransaction(write)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("relay shared context sync cursor not stored", cause),
+        ),
+      );
   });
   const allSources = Effect.fn("relay.shared_context.sources")(function* (accountId: AccountId) {
     const rows = yield* db
@@ -4878,22 +4938,50 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
+      const syncRows = yield* db
+        .select()
+        .from(Tables.relayScEnvironmentSync)
+        .where(eq(Tables.relayScEnvironmentSync.accountId, actor.accountId))
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({
+                operation: "read-environment-sync",
+                cause,
+              }),
+          ),
+        );
       const environments = yield* decodeUnknownScEnvironmentBindingViewArray(
-        environmentRows.map((row) => ({
-          environmentId: row.environmentId,
-          state:
-            row.revokedAt !== null
-              ? "revoked"
-              : credentialRows.some(
-                    (credential) =>
-                      credential.environmentId === row.environmentId &&
-                      credential.environmentPublicKey === row.environmentPublicKey &&
-                      credential.revokedAt === null,
-                  )
-                ? "bound"
-                : "relink-required",
-          lastSyncedRevision: null,
-        })),
+        environmentRows.map((row) => {
+          const liveBindings = credentialRows.filter(
+            (credential) =>
+              credential.environmentId === row.environmentId &&
+              credential.environmentPublicKey === row.environmentPublicKey &&
+              credential.revokedAt === null,
+          );
+          const synced =
+            row.revokedAt === null
+              ? syncRows.find(
+                  (sync) =>
+                    sync.environmentId === row.environmentId &&
+                    sync.epoch === head.epoch &&
+                    liveBindings.some((credential) => credential.credentialId === sync.bindingId),
+                )
+              : undefined;
+          return {
+            environmentId: row.environmentId,
+            state:
+              row.revokedAt !== null
+                ? "revoked"
+                : liveBindings.length > 0
+                  ? "bound"
+                  : "relink-required",
+            lastSyncedRevision: null,
+            ...(synced === undefined
+              ? {}
+              : { sync: { revision: synced.revision, receivedAt: synced.receivedAt } }),
+          };
+        }),
       ).pipe(
         Effect.mapError(
           (cause) =>
@@ -4966,11 +5054,19 @@ const make = Effect.gen(function* () {
       );
       return { _tag: "overview", overview };
     }),
-    binding: Effect.fn("relay.shared_context.binding")(function* (env) {
+    binding: Effect.fn("relay.shared_context.binding")(function* (env, cursor) {
       return yield* transactions
         .withTransaction(
           Effect.gen(function* () {
+            yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             const { head, bindingId } = yield* liveEnvironment(env);
+            if (
+              cursor !== null &&
+              cursor.epoch === head.epoch &&
+              cursor.revision === head.revision &&
+              cursor.changeId === head.headChangeId
+            )
+              yield* storeSyncCursor(env, bindingId, cursor);
             return {
               accountId: env.accountId,
               environmentId: env.environmentId,
@@ -5420,7 +5516,7 @@ const make = Effect.gen(function* () {
             LedgerError | import("effect/sql/SqlError").SqlError
           > {
             yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-            const { head } = yield* liveEnvironment(env);
+            const { head, bindingId } = yield* liveEnvironment(env);
             const cursor = request.cursor;
             if (cursor === null || (cursor.revision > 0 && cursor.changeId === null))
               return { _tag: "snapshot-required", epoch: head.epoch, reason: "no-cursor" };
@@ -5455,6 +5551,7 @@ const make = Effect.gen(function* () {
                 accountId: env.accountId,
                 reason: "restore-epoch-unverified",
               });
+            yield* storeSyncCursor(env, bindingId, cursor);
             const limit = Math.min(request.limit, 500);
             const later = yield* db
               .select()

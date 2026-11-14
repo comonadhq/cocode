@@ -356,6 +356,19 @@ export const relayScImportGrants = pgTable.withRLS(
   (table) => [primaryKey({ columns: [table.accountId, table.importGrantId] })],
 );
 
+export const relayScEnvironmentSync = pgTable.withRLS(
+  "relay_sc_environment_sync",
+  {
+    accountId: varchar("account_id", { length: 191 }).notNull(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    bindingId: varchar("binding_id", { length: 64 }).notNull(),
+    epoch: integer("epoch").notNull(),
+    revision: revision("revision").notNull(),
+    receivedAt: varchar("received_at", { length: 64 }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.accountId, table.environmentId] })],
+);
+
 export const relayScUsage = pgTable.withRLS(
   "relay_sc_usage",
   {

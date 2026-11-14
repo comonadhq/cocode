@@ -210,6 +210,25 @@ The wire keys of ADR 0014 only expand, and each one is optional.
 `ClaimRequest.claimGate` marks a server with the claim gate. `EnvironmentBindingView.sync` holds the stored cursor revision and its received time.
 `AccountOverview.omitted` counts the rows of each capped overview list.
 
+[criterion:SC-SYNCED-MONO] For one binding and one epoch, the stored sync cursor revision never goes down, in either commit order of two writes.
+
+[criterion:SC-SYNCED-NONBLOCKING] A failed or conflicting sync cursor write changes no `pull` result and no `binding` result. The relay logs it.
+
+[criterion:SC-SYNCED-EPOCH] A stored sync cursor from another epoch reads as unknown. A write in the head epoch replaces it.
+
+[criterion:SC-SYNCED-BINDING] `binding` stores the `cursor` query key only when it equals the head epoch, revision and `headChangeId` that it read.
+A stored cursor from another binding, or for a revoked or relink-required environment, reads as unknown.
+
+[criterion:SC-SYNCED-SNAPSHOT] A completed snapshot stores no sync cursor. The next `binding` at the snapshot position stores it.
+
+[criterion:SC-SYNCED-RATE] Each binding stores its sync cursor at most once for each new revision. Ten caught-up pulls send one write.
+
+[criterion:SC-MIGRATION-ORDER] `pull` and `binding` succeed whether the sync cursor table exists or not.
+
+[criterion:SC-MIGRATION-ADDITIVE] The sync cursor migration adds one table and rewrites no table. The previous ledger runs on the migrated schema.
+
+[criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
+
 [criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
 It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
 It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
