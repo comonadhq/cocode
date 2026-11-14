@@ -10,7 +10,7 @@
     "build": "vp build",
     "i18n:generate": "gt generate",
     "preview": "vp preview",
-    "test": "vp test run --passWithNoTests --project unit --project browser",
+    "test": "cross-env DEBUG=pw:browser,vitest:browser:pool vp test run --passWithNoTests --project unit --project browser",
     "i18n:translate": "gt translate"
   },
   "dependencies": {
@@ -110,6 +110,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/browser-playwright": "5.0.5",
     "compression": "^1.8.2",
+    "cross-env": "10.1.0",
     "gt": "2.27.0",
     "micromark-util-types": "catalog:",
     "oxc-transform-react": "~0.152.0",

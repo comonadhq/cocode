@@ -871,7 +871,8 @@
       "The trusted-base PR-size workflow streams all numstat records and rejects process failures before any label write.",
       "The served project-file schema retains the accepted stopOnSettle field from the canonical project contract.",
       "MCP onboarding carries only reachable addresses in app handoffs. Hosted consent uses the existing account and destination environment grants.",
-      "Fresh release resolution pins the existing compatible unenv and Cloudflare preset pair at the Alchemy runtime consumer. Strict peer validation remains enabled."
+      "Fresh release resolution pins the existing compatible unenv and Cloudflare preset pair at the Alchemy runtime consumer. Strict peer validation remains enabled.",
+      "The web test task reports the Playwright process and test pool lifecycle. It preserves the selected projects, assertions, and retry policy."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths.",
     "alternatives": [
