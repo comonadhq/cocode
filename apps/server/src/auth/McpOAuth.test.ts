@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthMcpApprovalDetails,
+  AuthMcpAuthorizationRequest,
   AuthMcpClientAccess,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
@@ -498,6 +499,9 @@ const layerSlowSigning = Layer.effect(
 );
 
 const layerOAuthWithSlowSigning = McpOAuth.layer.pipe(
+  Layer.provide(
+    Layer.mock(CloudLink.CloudLink)({ ownsManagedOrigin: () => Effect.succeed(false) }),
+  ),
   Layer.provideMerge(McpClients.layer.pipe(Layer.provide(layerSlowSigning))),
   Layer.provide(ServerSettings.layerTest()),
   Layer.provideMerge(EnvironmentAuth.layer),
@@ -886,36 +890,41 @@ it.live(
     ),
 );
 
-it.live(
-  "[control:int-mcp-hosted-route] sends only linked tunnel app sign-ins to account approval",
+it.effect(
+  "[control:int-mcp-hosted-route] the OAuth service sends only linked tunnel app sign-ins to account approval",
   () =>
     Effect.gen(function* () {
       const handoff = (managedOrigin: string | null, peerLink = false) =>
-        withRoutes(
-          (handler) =>
-            Effect.gen(function* () {
-              const registration = yield* handler(
-                postJson("/oauth/mcp/register", {
-                  client_name: "Agent",
-                  redirect_uris: [REDIRECT],
-                  token_endpoint_auth_method: "none",
-                  ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
+        Effect.gen(function* () {
+          const oauth = yield* McpOAuth.McpOAuth;
+          const client = yield* oauth.register({
+            client_name: "Agent",
+            redirect_uris: [REDIRECT],
+            ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
+          });
+          const params = authorizeParams(client.clientId);
+          const request = yield* Schema.decodeEffect(AuthMcpAuthorizationRequest)(params);
+          const location = yield* oauth.authorizationPage({
+            urls: { issuer: ORIGIN, resource: `${ORIGIN}/mcp` },
+            request,
+          });
+          return { location, query: new URLSearchParams(params).toString() };
+        }).pipe(
+          Effect.provide(
+            McpOAuth.layer.pipe(
+              Layer.provide(layerAuth),
+              Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+              Layer.provide(
+                Layer.mock(CloudLink.CloudLink)({
+                  ownsManagedOrigin: (origin) => Effect.succeed(origin === managedOrigin),
                 }),
-              ).pipe(
-                Effect.flatMap((response) => Effect.promise(() => response.json())),
-                Effect.flatMap(
-                  Schema.decodeUnknownEffect(Schema.Struct({ client_id: Schema.String })),
-                ),
-              );
-              const query = new URLSearchParams(authorizeParams(registration.client_id));
-              const response = yield* handler(at(`/oauth/mcp/authorize?${query}`));
-              return { location: response.headers.get("location"), query: query.toString() };
-            }),
-          managedOrigin,
+              ),
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
         );
       const onTunnel = yield* handoff(ORIGIN);
-      expect(onTunnel.location).toMatch(/^https:\/\/code\.comonad\.co\.uk\/approve-agent\?/);
-      const hosted = new URL(onTunnel.location ?? "");
+      const hosted = new URL(onTunnel.location);
       expect(hosted.origin + hosted.pathname).toBe("https://code.comonad.co.uk/approve-agent");
       expect(hosted.searchParams.get("environment")).toEqual(expect.any(String));
       hosted.searchParams.delete("environment");

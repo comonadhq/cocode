@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import { HttpServerRequest } from "effect/http";
 
 import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
+import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -194,6 +195,11 @@ interface PendingCode {
 
 export type ApprovalDecision = Exclude<AuthMcpApprovalDecision, { readonly _tag: "deny" }>;
 
+interface AuthorizationInput {
+  readonly urls: McpOAuthUrls;
+  readonly request: AuthMcpAuthorizationRequest;
+}
+
 export class McpOAuth extends Context.Service<
   McpOAuth,
   {
@@ -201,10 +207,12 @@ export class McpOAuth extends Context.Service<
       input: AuthMcpClientRegistration,
     ) => Effect.Effect<McpOAuthClient, AuthMcpRegistrationError>;
     /** Page errors must never redirect. */
-    readonly validateAuthorization: (input: {
-      readonly urls: McpOAuthUrls;
-      readonly request: AuthMcpAuthorizationRequest;
-    }) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
+    readonly validateAuthorization: (
+      input: AuthorizationInput,
+    ) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
+    readonly authorizationPage: (
+      input: AuthorizationInput,
+    ) => Effect.Effect<string, McpOAuthPageError | McpOAuthRedirectError>;
     readonly approvingSession: (
       request: HttpServerRequest.HttpServerRequest,
       authorization: AuthorizationRequest,
@@ -270,6 +278,9 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const cloudLink = yield* CloudLink.CloudLink;
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const hostedAppUrl = yield* hostedAppUrlConfig;
   const linksEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -416,6 +427,37 @@ const make = Effect.gen(function* () {
       resource: urls.resource,
       issuer: urls.issuer,
     } satisfies AuthorizationRequest;
+  });
+
+  const authorizationPage = Effect.fn("McpOAuth.authorizationPage")(function* (
+    input: AuthorizationInput,
+  ) {
+    const authorization = yield* validateAuthorization(input);
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: authorization.client.clientId,
+      redirect_uri: authorization.redirectUri,
+      code_challenge: authorization.codeChallenge,
+      code_challenge_method: "S256",
+      ...(authorization.state === undefined ? {} : { state: Redacted.value(authorization.state) }),
+      resource: authorization.resource,
+    });
+    const hosted =
+      !authorization.client.peerLink &&
+      (yield* cloudLink
+        .ownsManagedOrigin(input.urls.issuer)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not check the managed MCP approval origin.", { cause }).pipe(
+              Effect.as(false),
+            ),
+          ),
+        ));
+    if (!hosted) return `/connect-agent?${query}`;
+    const approvalUrl = new URL("/approve-agent", hostedAppUrl);
+    approvalUrl.search = query.toString();
+    approvalUrl.searchParams.set("environment", yield* identity.getEnvironmentId);
+    return approvalUrl.toString();
   });
 
   const approvingSession: McpOAuth["Service"]["approvingSession"] = (request, authorization) =>
@@ -609,6 +651,7 @@ const make = Effect.gen(function* () {
   return McpOAuth.of({
     register,
     validateAuthorization,
+    authorizationPage,
     approvingSession,
     approve,
     deny,

@@ -1119,6 +1119,13 @@
           "symbol": "handOff"
         },
         "modelAction": "Open"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/auth/McpOAuth.ts",
+          "symbol": "authorizationPage"
+        },
+        "modelAction": "Route"
       }
     ],
     "omitted": [

@@ -277,6 +277,9 @@ When the environment address is known, it also keeps the code fallback.
 `mcpClientHandoff` maps a guide and MCP URL to a setup action or absence.
 The guide's `handOff` handler adds clipboard and external app effects.
 `ownsManagedOrigin` reads link state and the running connector's hostname.
+`authorizationPage` validates the OAuth request and selects its consent page inside the OAuth service.
+The HTTP handler decodes input and maps the resulting redirect or error.
+
 `callConnectMcpApproval` maps an environment and approval call to an Effect with a typed unavailable error.
 It authorizes that environment, signs the exact HTTP request, and decodes the response.
 

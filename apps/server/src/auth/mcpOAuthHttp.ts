@@ -14,13 +14,8 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as McpClients from "./McpClients.ts";
-import * as CloudLink from "../cloud/CloudLink.ts";
-import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
-
-const APPROVAL_PAGE_PATH = "/connect-agent";
 
 const PAGE_HEADERS = {
   "content-security-policy":
@@ -67,9 +62,6 @@ export const layer = HttpApiBuilder.group(
   "mcpOAuth",
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
-    const cloudLink = yield* CloudLink.CloudLink;
-    const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const hostedAppUrl = yield* hostedAppUrlConfig;
     const protectedResource = () =>
       requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
 
@@ -102,26 +94,11 @@ export const layer = HttpApiBuilder.group(
             Object.fromEntries(url.searchParams),
           ).pipe(Effect.orDie);
           const authorization = yield* oauth
-            .validateAuthorization({ urls, request: authorizationRequest })
+            .authorizationPage({ urls, request: authorizationRequest })
             .pipe(Effect.result);
           const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
           if (Result.isSuccess(authorization)) {
-            const hosted =
-              !authorization.success.client.peerLink &&
-              (yield* cloudLink.ownsManagedOrigin(urls.issuer).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Could not check the managed MCP approval origin.", {
-                    cause,
-                  }).pipe(Effect.as(false)),
-                ),
-              ));
-            if (hosted) {
-              const approvalUrl = new URL("/approve-agent", hostedAppUrl);
-              approvalUrl.search = url.search;
-              approvalUrl.searchParams.set("environment", yield* identity.getEnvironmentId);
-              return HttpServerResponse.redirect(approvalUrl.toString(), { headers });
-            }
-            return HttpServerResponse.redirect(`${APPROVAL_PAGE_PATH}${url.search}`, { headers });
+            return HttpServerResponse.redirect(authorization.success, { headers });
           }
           const error = authorization.failure;
           return error._tag === "McpOAuthPageError"
