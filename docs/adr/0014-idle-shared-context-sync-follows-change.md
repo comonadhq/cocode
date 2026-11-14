@@ -193,7 +193,8 @@ The map is pure and total, and its switch ends in a `never` check.
 #### Verification
 
 A page model table test covers each union member with negative rows, and a test with 10 minutes of clock skew covers the time.
-The v0.1.13 page model runs on new overview fixtures and never shows a machine as in sync that is not.
+The control `sc-synced-binding-rows` asserts that `lastSyncedRevision` stays null. The v0.1.13 page model writes its overview sync text only from that key, so it cannot show a false sync.
+The PR evidence records a one-off run of the v0.1.13 page model on new overview fixtures, which showed no false sync.
 A new page model reads an old overview and shows unknown.
 
 ### D4. The relay answers a claim without the claim gate marker with nothing due
