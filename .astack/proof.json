@@ -1,253 +1,358 @@
 {
   "version": 1,
-  "change": "The CLI executable loads undici from disk when the platform-node HTTP clients need it",
-  "base": "b56ea023cfa0366a13f7a412ae76c8f300723b6a",
+  "change": "Shared context relay calls read and write bounded rows, and each environment asks for a day dream claim only after new information or a retry delay",
+  "base": "935923385ff796c6b909397c62a3518f3c43e4cd",
   "scope": [
     {
-      "path": ".astack/proof.json",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "SC-PULL-READS-BOUNDED",
+      "modelRefs": ["Pull", "FailedClaim", "PullReadsBounded", "ClaimWritesBounded"]
     },
     {
-      "path": ".astack/models/CliExecutableImports.*",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "SC-CLAIM-WRITES-BOUNDED",
+      "modelRefs": ["Pull", "FailedClaim", "PullReadsBounded", "ClaimWritesBounded"]
     },
     {
-      "path": ".astack/cli-executable-controls.json",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
+      "path": "infra/relay/src/persistence/pgliteRelayDb.testkit.ts",
+      "obligation": "SC-PULL-READS-BOUNDED",
+      "modelRefs": ["Pull", "PullReadsBounded"]
     },
     {
-      "path": "apps/server/src/cliUndici.ts",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "UndiciLoadedFromDisk"]
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
     },
     {
-      "path": "apps/server/src/outboundHttp.ts",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "UndiciLoadedFromDisk"]
+      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
     },
     {
-      "path": "apps/server/vite.config.ts",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
-    },
-    {
-      "path": "scripts/lib/cli-external-packages*.ts",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
-    },
-    {
-      "path": "docs/adr/0012-the-cli-executable-loads-undici-from-disk.md",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"]
+      "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": [
+        "Pull",
+        "FailedClaim",
+        "PullReadsBounded",
+        "ClaimWritesBounded",
+        "ClaimsWithinRetrySchedule"
+      ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle"]
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": ["Pull"]
     },
     {
-      "path": "docs/internals/glossary.md",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle"]
+      "path": ".astack/models/SharedContextRelayLoad.*",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": [
+        "Pull",
+        "FailedClaim",
+        "PullReadsBounded",
+        "ClaimWritesBounded",
+        "ClaimsWithinRetrySchedule"
+      ]
     },
     {
-      "path": "knip.jsonc",
-      "obligation": "CLI-UNDICI-FROM-DISK",
-      "modelRefs": ["Bundle"]
+      "path": ".astack/proof.json",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": [
+        "Pull",
+        "FailedClaim",
+        "PullReadsBounded",
+        "ClaimWritesBounded",
+        "ClaimsWithinRetrySchedule"
+      ]
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": [
+        "Pull",
+        "FailedClaim",
+        "PullReadsBounded",
+        "ClaimWritesBounded",
+        "ClaimsWithinRetrySchedule"
+      ]
+    },
+    {
+      "path": ".astack/integration-controls.json",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": [
+        "Pull",
+        "FailedClaim",
+        "PullReadsBounded",
+        "ClaimWritesBounded",
+        "ClaimsWithinRetrySchedule"
+      ]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRoutineStore.ts",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContext.ts",
+      "obligation": "SC-ROUTINE-CLAIM-RETRY",
+      "modelRefs": ["FailedClaim", "ClaimsWithinRetrySchedule"]
     }
   ],
   "domain": {
-    "context": "Release delivery",
+    "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/server/vite.config.ts",
-      "symbol": "pack"
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "symbol": "SharedContextLedger"
     },
-    "terms": ["CLI executable"],
+    "terms": ["Day dream", "Publication claim", "Shared context binding"],
     "invariants": [
       {
-        "name": "The executable bundle imports no package outside the bundle as an ES module",
-        "modelRef": "NoFileBackedEsmImport"
+        "name": "A pull reads the witness row and at most limit + 1 change rows after its cursor",
+        "modelRef": "PullReadsBounded"
       },
       {
-        "name": "The executable bundle loads undici from disk with require",
-        "modelRef": "UndiciLoadedFromDisk"
+        "name": "A claim sends a number of run input statements that depends on the backlog only through batches of 1,000 ids",
+        "modelRef": "ClaimWritesBounded"
       },
       {
-        "name": "The Cursor Origin and GitHub HTTP clients stay in the executable bundle",
-        "modelRef": "HttpClientsBundled"
+        "name": "With no new information, an environment sends claims no faster than its doubling retry schedule",
+        "modelRef": "ClaimsWithinRetrySchedule"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0012-the-cli-executable-loads-undici-from-disk.md",
+        "file": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
         "decision": "D1"
       }
     ],
     "controls": {
-      "matrix": ".astack/cli-executable-controls.json",
-      "criteria": ["CLI-UNDICI-FROM-DISK"]
+      "matrix": ".astack/shared-context-controls.json",
+      "criteria": ["SC-PULL-READS-BOUNDED", "SC-CLAIM-WRITES-BOUNDED", "SC-ROUTINE-CLAIM-RETRY"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Server sources map to one executable bundle. Imports of the platform-node Undici module resolve to a disk loader that loads undici with require. No other import changes, and no runtime domain transition changes."
+      "contract": "pull maps the change log rows of one account and a cursor to a page of whole revisions after the cursor, and reads at most limit + 2 rows. claim maps the run input rows of the selected run to a claimed run and a follow-up run, and sends its skipped, over budget and deferred writes as statements of at most 1,000 ids. routineOnce maps the claim gate and the cached runs to one claim request or to no request. pull and claim can fail with SharedContextLedgerPersistenceError and then change no row."
     },
     "objects": [
       {
-        "name": "ServerSources",
+        "name": "ChangeLog",
         "link": {
-          "path": "apps/server/vite.config.ts",
-          "symbol": "entry"
+          "path": "infra/relay/src/sharedContext/schema.ts",
+          "symbol": "relayScChanges"
         }
       },
       {
-        "name": "ExecutableBundle",
+        "name": "PullPage",
         "link": {
-          "path": "apps/server/scripts/cli.ts",
-          "symbol": "cliMainPath"
+          "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+          "symbol": "PullPage"
+        }
+      },
+      {
+        "name": "RunBacklog",
+        "link": {
+          "path": "infra/relay/src/sharedContext/schema.ts",
+          "symbol": "relayScRunInputs"
+        }
+      },
+      {
+        "name": "ClaimedRun",
+        "link": {
+          "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+          "symbol": "ClaimedRun"
+        }
+      },
+      {
+        "name": "ClaimGate",
+        "link": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "ClaimGate"
         }
       }
     ],
     "arrows": [
       {
-        "name": "bundleExecutable",
-        "from": "ServerSources",
-        "to": "ExecutableBundle",
+        "name": "pull",
+        "from": "ChangeLog",
+        "to": "PullPage",
         "link": {
-          "path": "apps/server/vite.config.ts",
-          "symbol": "isPlatformNodeUndiciImport"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "pull"
         },
-        "effects": ["fs-read", "fs-write"]
+        "effects": ["clock", "network"]
+      },
+      {
+        "name": "claim",
+        "from": "RunBacklog",
+        "to": "ClaimedRun",
+        "link": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "claim"
+        },
+        "effects": ["clock", "network"]
+      },
+      {
+        "name": "routineOnce",
+        "from": "ClaimGate",
+        "to": "ClaimGate",
+        "link": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "routineOnce"
+        },
+        "effects": ["clock", "network"]
       }
     ],
     "composites": [],
-    "equality": "Equality of the set of packages that the executable bundle imports as ES modules, which the CLI build scan reports.",
+    "equality": "Equality of the pull result and the rows it returns, equality of the claim result and the run and run input rows it leaves, and equality of the claim requests that an environment sends over time.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares no custom composition, identity operator, generic mapping, or monad. The bundle step and the disk loader each have explicit invariants."
+        "reason": "The artifact contract declares three independent arrows and no custom composition, identity operator, generic mapping, or monad."
       }
     ],
-    "typedWitness": "scripts/lib/cli-external-packages.test.ts"
+    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts"
   },
   "abstraction": {
-    "hides": "The executable build hides the single-executable module rule behind one resolver plugin and one disk loader. The HTTP client packages keep importing platform-node as upstream wrote them.",
+    "hides": "SharedContextLedger hides how a pull and a claim become bounded statements on the relay database. SharedContextWorkers hides when an environment asks for a claim behind one claim gate for each account.",
     "callersKnow": [
-      "Code that imports @effect/platform-node/NodeHttpClient or @effect/platform-node/Undici works in the CLI executable.",
-      "The disk loader exports Agent, FormData, getGlobalDispatcher and the default undici export.",
-      "Builds other than the executable load undici from node_modules as before."
+      "pull returns whole revisions after the cursor, at most limit change entries, or snapshot-required when one revision is larger than the limit.",
+      "claim returns the same results and leaves the same rows as before the change.",
+      "After a claim that gives no claimed run, an environment asks again when the routine changes, when a waiting run or a linked project changes, or when the due or retry time passes."
     ],
-    "deletionTest": "Deleting the resolver plugin brings back an ES module import of undici, and the CLI build scan fails the release. Deleting the disk loader moves createRequire calls into upstream packages that the fork does not own.",
+    "deletionTest": "Deleting statementBatches brings back one statement for each deferred or skipped input, and the claim again outlives the 5 second deadline for a large backlog. Deleting the claim gate brings back a claim on each 5 second tick after a failure.",
     "alternatives": [
       {
-        "name": "Bundle undici into the executable",
-        "rejectedBecause": "The Cursor SDK loads undici from disk, so the executable would carry two copies, and the external package list would split its staging and bundling rules."
+        "name": "Raise the server deadline for claim",
+        "rejectedBecause": "A longer deadline keeps the per-row statements and the repeated full reads. Each attempt then costs more egress."
       },
       {
-        "name": "Replace NodeHttpClient in the Origin and GitHub clients",
-        "rejectedBecause": "It rewrites upstream code that the next upstream sync takes again."
+        "name": "Turn off shared context on the relay",
+        "rejectedBecause": "It stops the feature for all environments and needs a later deploy to turn it on again."
       },
       {
-        "name": "Skip the import scan",
-        "rejectedBecause": "The executable then fails at start instead of at build."
+        "name": "Compact the change log",
+        "rejectedBecause": "A pull that reads only rows after its cursor makes the log length irrelevant to egress. Compaction is a separate storage change."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/vite.config.ts",
-          "symbol": "isPlatformNodeUndiciImport"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "pull"
         },
-        "modelAction": "Bundle"
+        "modelAction": "Pull"
       },
       {
         "concrete": {
-          "path": "scripts/lib/cli-external-packages.ts",
-          "symbol": "isPlatformNodeUndiciImport"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "claim"
         },
-        "modelAction": "Bundle"
+        "modelAction": "FailedClaim"
       },
       {
         "concrete": {
-          "path": "apps/server/src/cliUndici.ts",
-          "symbol": "loadUndici"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "statementBatches"
         },
-        "modelAction": "Bundle"
+        "modelAction": "FailedClaim"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "routineOnce"
+        },
+        "modelAction": "FailedClaim"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "claimRetryDelayMs"
+        },
+        "modelAction": "FailedClaim"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
+          "symbol": "nextClaimAskMs"
+        },
+        "modelAction": "FailedClaim"
       }
     ],
     "omitted": [
-      "The model does not run the bundler. The unit control checks the resolver predicate, and the CLI build scan checks the real bundle.",
-      "Node module resolution from the executable to the staged node_modules is outside the model. The serve run of the built executable shows it.",
-      "Code signing, notarization, archive assembly and publication are outside the model."
+      "The model has one environment and no routine or run changes. Those changes open the gate by design.",
+      "The model does not represent eligibility, fragment groups or budgets. The ledger tests keep those results.",
+      "The model does not represent bytes. The data row control counts the rows that a pull returns.",
+      "claim still reads every source unit of the account once. The model does not bound that read."
     ]
   },
   "model": {
-    "module": ".astack/models/CliExecutableImports.tla",
-    "config": ".astack/models/CliExecutableImports.cfg",
+    "module": ".astack/models/SharedContextRelayLoad.tla",
+    "config": ".astack/models/SharedContextRelayLoad.cfg",
     "dependencies": [],
     "bounds": [
-      "Five modules: the entry, two HTTP clients, platform-node's Undici module and the disk loader.",
-      "Two phases, source and bundled."
+      "Seven change log rows with one row for each revision and a page limit of two.",
+      "A backlog of five run inputs and a batch size of five.",
+      "A retry delay that starts at one tick and stops at four ticks, over a horizon of eight ticks."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "NoFileBackedEsmImport", "UndiciLoadedFromDisk", "HttpClientsBundled"],
+    "invariants": ["TypeOK", "PullReadsBounded", "ClaimWritesBounded", "ClaimsWithinRetrySchedule"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/CliExecutableImports.tla",
-    "action": "Bundle",
-    "original": "Redirect(edge[2]) : edge",
-    "replacement": "edge[2] : edge",
-    "defect": "Without the redirect, the bundle reaches platform-node's Undici module, which imports undici as an ES module. That is the v0.1.14 release failure.",
+    "file": ".astack/models/SharedContextRelayLoad.tla",
+    "action": "FailedClaim",
+    "original": "now >= askAfter",
+    "replacement": "TRUE",
+    "defect": "Without the gate, the environment asks for a claim on every tick after a failure, as the old server did on each 5 second scheduler tick.",
     "expect": {
       "kind": "invariant",
-      "name": "NoFileBackedEsmImport"
+      "name": "ClaimsWithinRetrySchedule"
     }
   },
   "limits": [
-    "This finite safety model describes the module graph of the executable bundle only. It does not establish bundler resolution order or the scan's parsing.",
-    "The unit control checks the resolver predicate. The executable build and serve run were done once by hand, because PR checks do not build the executable.",
-    "Other models and controls stay unchanged. Their archived proof records stay separate from this change."
+    "This finite safety model describes row and statement bounds and the retry schedule. It does not establish bytes, latency or the Hyperdrive cost.",
+    "The pull control counts data rows on the PGlite wire server. It does not run on Supabase.",
+    "Before the change, Hyperdrive analytics showed 360 to 491 GB of result bytes each day, and a Worker tail showed every claim canceled at approximately 5 seconds. The same measurement after the deploy is the production check.",
+    "Other shared context models and controls stay unchanged. Their archived proof records stay separate from this change."
   ]
 }

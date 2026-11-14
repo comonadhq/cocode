@@ -794,6 +794,21 @@
       "control": "sc-legacy-credential-backfill",
       "kind": "regression",
       "reason": "ADR 0008 governs it through the credential backfill controls matrix."
+    },
+    {
+      "control": "sc-pull-reads-bounded",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
+    },
+    {
+      "control": "sc-claim-writes-bounded",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
+    },
+    {
+      "control": "sc-routine-claim-retry",
+      "kind": "shared",
+      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
     }
   ]
 }
