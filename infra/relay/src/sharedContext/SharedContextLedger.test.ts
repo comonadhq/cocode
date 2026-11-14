@@ -7,6 +7,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
@@ -919,6 +920,52 @@ const setupClaimedRun = Effect.fn("SharedContextLedgerTest.setupClaimedRun")(fun
   if (claim._tag !== "claimed") throw new Error("Expected one qualified claimed input");
   return { ...fixture, claim };
 });
+
+const pullRowsForLog = Effect.fn("SharedContextLedgerTest.pullRowsForLog")(function* (
+  changes: number,
+) {
+  const f = yield* setupCapture(`pull-rows-${changes}`);
+  const db = yield* RelayDb.RelayDb;
+  const start = yield* f.ledger.binding(f.env);
+  const changeIdAt = (index: number) =>
+    `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  yield* db.insert(Tables.relayScChanges).values(
+    Array.from({ length: changes }, (_, index) => ({
+      accountId: f.actor.accountId,
+      revision: start.head + index + 1,
+      changeId: changeIdAt(index),
+      seq: 0,
+      epoch: start.epoch,
+      ref: { _tag: "controls" as const },
+    })),
+  );
+  yield* db
+    .update(Tables.relayScAccountHeads)
+    .set({ revision: start.head + changes, headChangeId: changeIdAt(changes - 1) })
+    .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
+  const head = yield* f.ledger.binding(f.env);
+  const dataRows = yield* PgliteRelayDb.WireDataRows;
+  const before = yield* Ref.get(dataRows);
+  const pulled = yield* f.ledger.pull(f.env, {
+    cursor: { epoch: head.epoch, revision: head.head, changeId: head.headChangeId },
+    limit: 100,
+  });
+  return {
+    pulled: pulled._tag === "changes" ? pulled.entries.length : pulled._tag,
+    rows: (yield* Ref.get(dataRows)) - before,
+  };
+});
+
+it.effect(
+  "[control:sc-pull-reads-bounded] a caught-up pull reads the same rows for a change log of 50 or 500 entries",
+  () =>
+    Effect.gen(function* () {
+      const short = yield* pullRowsForLog(50);
+      const long = yield* pullRowsForLog(500);
+      expect(short.pulled).toBe(0);
+      expect(long).toEqual(short);
+    }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect.each([
   {

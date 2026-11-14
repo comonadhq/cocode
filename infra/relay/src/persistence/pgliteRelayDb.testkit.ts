@@ -3,17 +3,34 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { PGlite } from "@electric-sql/pglite";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Socket from "effect/socket/Socket";
 
 import * as RelayDb from "../db.ts";
+
+export class WireDataRows extends Context.Service<WireDataRows, Ref.Ref<number>>()(
+  "cocode-relay/persistence/pgliteRelayDb.testkit/WireDataRows",
+) {}
+
+const DATA_ROW = 0x44;
+
+const countDataRows = (reply: Uint8Array) => {
+  let rows = 0;
+  for (let offset = 0; offset + 5 <= reply.length;) {
+    if (reply[offset] === DATA_ROW) rows += 1;
+    offset += 1 + new DataView(reply.buffer, reply.byteOffset).getInt32(offset + 1);
+  }
+  return rows;
+};
 
 const MIGRATIONS_DIRECTORY = new URL("../../migrations/postgres/", import.meta.url);
 const LOOPBACK = "127.0.0.1";
@@ -56,7 +73,10 @@ const takeWholeMessages = (
 };
 
 // PGlite answers wire protocol messages but opens no listener, so serve its one session on loopback.
-const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function* (pglite: PGlite) {
+const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function* (
+  pglite: PGlite,
+  dataRows: Ref.Ref<number>,
+) {
   const server = yield* NodeSocketServer.make({ host: LOOPBACK, port: 0 });
   yield* server
     .run((socket) =>
@@ -69,6 +89,7 @@ const serveWireProtocol = Effect.fn("PgliteRelayDb.serveWireProtocol")(function*
           ),
           Stream.runForEach((messages) =>
             Effect.promise(() => pglite.execProtocolRaw(messages)).pipe(
+              Effect.tap((reply) => Ref.update(dataRows, (rows) => rows + countDataRows(reply))),
               Effect.flatMap((reply) => (reply.length === 0 ? Effect.void : writer.write(reply))),
             ),
           ),
@@ -118,7 +139,7 @@ const makeRelayDb = Effect.fn("PgliteRelayDb.make")(function* (rows: RowsWritten
     Effect.promise(() => PGlite.create()),
     (database) => Effect.promise(() => database.close()),
   );
-  const port = yield* serveWireProtocol(pglite);
+  const port = yield* serveWireProtocol(pglite, yield* WireDataRows);
   const client = yield* PgClient.makeClient({
     host: LOOPBACK,
     port,
@@ -132,6 +153,7 @@ const makeRelayDb = Effect.fn("PgliteRelayDb.make")(function* (rows: RowsWritten
 export const layerMigratedWith = (rows: RowsWrittenAfter | undefined) =>
   RelayDb.RelayTransactions.layer.pipe(
     Layer.provideMerge(Layer.effect(RelayDb.RelayDb, makeRelayDb(rows))),
+    Layer.provideMerge(Layer.effect(WireDataRows, Ref.make(0))),
     Layer.orDie,
     Layer.provide([NodeServices.layer, Reactivity.layer]),
   );

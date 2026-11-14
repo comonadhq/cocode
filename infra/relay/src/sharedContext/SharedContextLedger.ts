@@ -42,7 +42,7 @@ import {
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import * as Legacy from "../persistence/schema.ts";
 import * as Capture from "@cocode/shared/sharedContext/capture";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
@@ -5204,30 +5204,52 @@ const make = Effect.gen(function* () {
               return { _tag: "snapshot-required", epoch: head.epoch, reason: "epoch-changed" };
             if (cursor.revision < head.logFloor)
               return { _tag: "snapshot-required", epoch: head.epoch, reason: "below-log-floor" };
-            const stored = yield* db
+            const witness =
+              cursor.revision === 0
+                ? null
+                : (yield* db
+                    .select({ changeId: Tables.relayScChanges.changeId })
+                    .from(Tables.relayScChanges)
+                    .where(
+                      and(
+                        eq(Tables.relayScChanges.accountId, env.accountId),
+                        eq(Tables.relayScChanges.revision, cursor.revision),
+                      ),
+                    )
+                    .limit(1)
+                    .pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new SharedContextLedgerPersistenceError({
+                            operation: "pull-witness",
+                            cause,
+                          }),
+                      ),
+                    ))[0]?.changeId;
+            if (cursor.revision > head.revision || witness !== cursor.changeId)
+              return yield* new SharedContextRecoveryHold({
+                accountId: env.accountId,
+                reason: "restore-epoch-unverified",
+              });
+            const limit = Math.min(request.limit, 500);
+            const later = yield* db
               .select()
               .from(Tables.relayScChanges)
-              .where(eq(Tables.relayScChanges.accountId, env.accountId))
+              .where(
+                and(
+                  eq(Tables.relayScChanges.accountId, env.accountId),
+                  gt(Tables.relayScChanges.revision, cursor.revision),
+                  lte(Tables.relayScChanges.revision, head.revision),
+                ),
+              )
               .orderBy(Tables.relayScChanges.revision, Tables.relayScChanges.seq)
+              .limit(limit + 1)
               .pipe(
                 Effect.mapError(
                   (cause) =>
                     new SharedContextLedgerPersistenceError({ operation: "pull-changes", cause }),
                 ),
               );
-            const witness =
-              cursor.revision === 0
-                ? null
-                : stored.find((row) => row.revision === cursor.revision)?.changeId;
-            if (cursor.revision > head.revision || witness !== cursor.changeId)
-              return yield* new SharedContextRecoveryHold({
-                accountId: env.accountId,
-                reason: "restore-epoch-unverified",
-              });
-            const later = stored.filter(
-              (row) => row.revision > cursor.revision && row.revision <= head.revision,
-            );
-            const limit = Math.min(request.limit, 500);
             const selected: typeof later = [];
             for (const revision of new Set(later.map((row) => row.revision))) {
               const group = later.filter((row) => row.revision === revision);
