@@ -111,8 +111,18 @@ The model starts in an empty temporary folder, not in your checkout. A coding ag
 Press **Check models** to see the model that each environment uses, or why it has none.
 The check runs only when you press it. It skips an environment that this device is not connected to, or is connected to without settings access, and says why.
 
-A run waits until an online environment with a ready model and a linked project picks it up. Until then, **Day dream** shows when the run was due.
-Day dream keeps a result for each selected input. A run shows **Failed** when every input failed, and **Completed with failures** when some did.
+Day dream works in passes. A pass starts at the daily time, or when you press **Run now**.
+When a pass runs, **Run now** joins that pass.
+If you turn day dream on after its daily time today, the first pass starts at that time tomorrow.
+This also applies when you set a new daily time that is earlier than the current time.
+
+A pass works through your captures from the last 7 days, newest first.
+It sends them to the model in batches. Batches start at least 60 seconds apart, and at most 60 batches start in 24 hours.
+Day dream skips a capture that is larger than 64 KB and does not try it again.
+A pass waits until an online environment with a ready model and a linked project picks it up. Until then, **Day dream** shows when the pass was due.
+
+**Settings → Shared context** shows one row for each pass, such as "12 of 40 processed".
+Day dream keeps a result for each selected input. Press **Input outcomes** on a pass to see its batches.
 Briefs use saved records and recent evidence without a model call.
 
 Unlinking a project stops its capture and brief delivery. Its history stays until you delete it.
