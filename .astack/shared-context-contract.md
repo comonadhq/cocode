@@ -217,7 +217,8 @@ It also reads the same rows for 50 and 500 units of a covered stream after its c
 
 [criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no batch, the relay adds a pending wake batch and returns its run id.
 
-[criterion:SC-PASS-QUERY-BOUNDED] The pass query reads the same data rows for 5 and 50 batches, and returns one line for each batch.
+[criterion:SC-PASS-QUERY-BOUNDED] The pass query returns one data row for each batch line.
+Beside those lines, it reads the same data rows for 5 and 50 batches.
 
 [criterion:SC-TURNON-NEXT-SLOT] When Day dream turns on or its schedule changes after the slot of that day, the first pass starts at the next slot.
 Run now still starts a pass at once.
