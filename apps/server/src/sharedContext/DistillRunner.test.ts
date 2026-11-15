@@ -533,6 +533,50 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
+    "[control:sc-workscope-rename] accepts a work snapshot when a thread rename gives its work scope two labels",
+    () => {
+      const scope = (label: string) =>
+        decodeWorkScope({
+          workScopeId: "work-a",
+          sharedProjectId: "project-a",
+          environmentId: "environment-a",
+          threadId: "thread-a",
+          branch: "main",
+          label,
+        });
+      const scoped = (id: string, label: string) => {
+        const input = source(id);
+        return { ...input, manifest: decodeSource({ ...input.manifest, workScope: scope(label) }) };
+      };
+      const snapshot = {
+        _tag: "working-snapshot",
+        workScope: scope("Update dependencies"),
+        summary: "Dependencies are updated.",
+        covers: [
+          { streamKey: "stream-source-a", throughUnit: 1 },
+          { streamKey: "stream-source-b", throughUnit: 1 },
+        ],
+        gaps: [],
+      };
+      return Effect.gen(function* () {
+        const runner = yield* DistillRunner.DistillRunner;
+        const result = yield* runner.distill({
+          inputs: [
+            scoped("source-a", "Pull and update the dependencies"),
+            scoped("source-b", "Update dependencies"),
+          ],
+        });
+        expect(result.outcomes).toEqual([
+          { input: { sourceUnitId: "source-a" }, outcome: "processed" },
+          { input: { sourceUnitId: "source-b" }, outcome: "processed" },
+        ]);
+        expect(result.candidates.map((entry) => entry.candidate)).toEqual([snapshot]);
+        expect(result.failure).toBeNull();
+      }).pipe(Effect.provide(replying([snapshot])));
+    },
+  );
+
+  it.effect(
     "[control:sc-runner-output-limits] returns per-input failure on unusable output and on candidates past the publish limit",
     () =>
       Effect.gen(function* () {

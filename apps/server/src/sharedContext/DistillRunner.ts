@@ -23,6 +23,8 @@ import {
   DAY_DREAM_BOUNDS,
   EMPTY_BATCH_LOAD,
   fitsBatch,
+  sameWorkScope,
+  workScopeIdentityOf,
 } from "@cocode/shared/sharedContext/routine";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
@@ -145,18 +147,13 @@ const hasSelectedEvidence = (
               manifest.origin.threadId === candidate.workScope.threadId)),
       );
     const canonical = scoped[0];
-    if (canonical === undefined || candidate.covers.length === 0) return false;
-    const branch = canonical.workScope?.branch ?? null;
-    const threadId =
-      canonical.workScope?.threadId ??
-      (canonical.origin._tag === "capture" ? canonical.origin.threadId : null);
+    const identity = canonical === undefined ? null : workScopeIdentityOf(canonical);
+    if (identity === null || candidate.covers.length === 0) return false;
     if (
-      candidate.workScope.branch !== branch ||
-      candidate.workScope.threadId !== threadId ||
+      !sameWorkScope(candidate.workScope, identity) ||
       scoped.some(
         (manifest) =>
-          manifest.workScope !== undefined &&
-          encodeJson(manifest.workScope) !== encodeJson(canonical.workScope),
+          manifest.workScope !== undefined && !sameWorkScope(manifest.workScope, identity),
       )
     )
       return false;

@@ -900,6 +900,10 @@
     {
       "criterion": "SC-BUDGET-SHARED",
       "controls": ["sc-budget-shared"]
+    },
+    {
+      "criterion": "SC-WORKSCOPE-IDENTITY",
+      "controls": ["sc-workscope-rename"]
     }
   ],
   "exemptions": [
