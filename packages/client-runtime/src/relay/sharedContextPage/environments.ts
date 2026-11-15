@@ -263,10 +263,13 @@ function runTitle(
 const joinedRequests = (count: number) =>
   count === 0 ? [] : [plural(count, "Run now request joined", "Run now requests joined")];
 
+const when = (context: PageContext, at: DateTime.Utc) =>
+  context.formatWhen?.(at) ?? `at ${context.formatTime(at)}`;
+
 function passNote(
   pass: DayDreamPass,
   overview: Pick<AccountOverview, "readAt" | "links">,
-  formatTime: PageContext["formatTime"],
+  context: PageContext,
 ): ReadonlyArray<string> {
   const state = pass.state;
   if (state._tag === "stopped") return [PASS_STOPPED[state.reason]];
@@ -279,14 +282,14 @@ function passNote(
   return [
     Option.match(next, {
       onNone: () => `Waiting for ${dayDreamWaitsFor(overview.links)}`,
-      onSome: (at) => `Next batch at ${formatTime(at)}`,
+      onSome: (at) => `Next batch ${when(context, at)}`,
     }),
   ];
 }
 
 function dayDreamRows(
   overview: AccountOverview,
-  formatTime: PageContext["formatTime"],
+  context: PageContext,
   names: Names,
 ): ReadonlyArray<RunRow> {
   const passes = overview.passes;
@@ -296,7 +299,7 @@ function dayDreamRows(
     named(`Input outcomes: ${title}`, { kind: "query", label: "Input outcomes", query });
   return [
     ...(passes ?? []).map((pass): RunRow => {
-      const title = runTitle(pass, formatTime);
+      const title = runTitle(pass, context.formatTime);
       return {
         key: pass.passId,
         title,
@@ -304,13 +307,13 @@ function dayDreamRows(
         detail: [
           passProgress(pass),
           ...joinedRequests(pass.joinedRequests),
-          ...passNote(pass, overview, formatTime),
+          ...passNote(pass, overview, context),
         ].join(" · "),
         outcomes: outcomes(title, { _tag: "pass", passId: pass.passId }),
       };
     }),
     ...runs.map((run): RunRow => {
-      const title = runTitle(run, formatTime);
+      const title = runTitle(run, context.formatTime);
       return {
         key: run.runId,
         title,
@@ -470,7 +473,7 @@ export function buildDayDream(
       {
         onNone: () => null,
         onSome: (at) =>
-          `Due at ${context.formatTime(at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
+          `Due ${when(context, at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
       },
     ),
     models:
@@ -532,7 +535,7 @@ export function buildDayDream(
           )
         : null,
     running,
-    runs: dayDreamRows(overview, context.formatTime, names),
+    runs: dayDreamRows(overview, context, names),
     olderRuns:
       olderRuns === undefined || olderRuns === 0
         ? null

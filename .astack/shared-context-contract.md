@@ -309,6 +309,7 @@ The page is ready from the overview alone. The records and the import approvals 
 
 [criterion:SCP-PASS-ROW] The page shows one row per pass with "N of M processed" and the batches under Input outcomes.
 A waiting batch shows "Queued", and Run now shows "Day dream is running" during a pass. The older-runs note counts no hidden batch.
+A queued pass says when its next batch starts, and it names the day when that is not today.
 
 [criterion:SCP-OFFLINE] Account controls stay enabled when every environment is offline.
 An environment action shows the reason it is unavailable. An unpaired environment shows its relay label or a short identity, never a raw key.

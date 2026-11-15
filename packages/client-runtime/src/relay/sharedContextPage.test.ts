@@ -237,6 +237,7 @@ const relinkSteps =
   'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.';
 
 const relayReadAt = "2026-11-14T10:30:00.000Z";
+const clock = (at: DateTime.Utc) => DateTime.formatIso(at).slice(11, 16);
 const receivedAtHead = { revision: 42, receivedAt: "2026-11-14T10:26:00.000Z" };
 const activeCheck = (
   mode: "snapshot-needed" | "reconciling" | "current" | "relay-unreachable",
@@ -1586,7 +1587,12 @@ describe("shared context page model", () => {
       passId: "pass-run",
     });
     const legacyRun = dayDreamRun("run-legacy", { _tag: "published", publishedAt: 30 });
-    const dayDreamOf = (overview: Partial<OverviewInput>) =>
+    const today = (at: DateTime.Utc) => DateTime.formatIso(at).startsWith("2026-11-14");
+    const dayWords = context({
+      formatTime: (at) => (today(at) ? clock(at) : `tomorrow at ${clock(at)}`),
+      formatWhen: (at) => (today(at) ? `at ${clock(at)}` : `tomorrow at ${clock(at)}`),
+    });
+    const dayDreamOf = (overview: Partial<OverviewInput>, pageContext = context()) =>
       Page.buildPage(
         account({
           readAt: relayReadAt,
@@ -1594,12 +1600,12 @@ describe("shared context page model", () => {
           links: [link("checkout-a", "active")],
           ...overview,
         }),
-        context(),
+        pageContext,
         "memories",
         firstPages,
       ).dayDream;
-    const shown = (overview: Partial<OverviewInput>) => {
-      const dayDream = dayDreamOf(overview);
+    const shown = (overview: Partial<OverviewInput>, pageContext?: Page.PageContext) => {
+      const dayDream = dayDreamOf(overview, pageContext);
       return {
         rows: dayDream.runs.map((row) => [
           row.title,
@@ -1613,8 +1619,11 @@ describe("shared context page model", () => {
         olderRuns: dayDream.olderRuns,
       };
     };
-    const queued = (patch: Partial<PassInput>) =>
-      shown({ passes: [dayDreamPass("pass-run", { _tag: "running" }, patch)], runs: [] }).rows[0];
+    const queued = (patch: Partial<PassInput>, pageContext?: Page.PageContext) =>
+      shown(
+        { passes: [dayDreamPass("pass-run", { _tag: "running" }, patch)], runs: [] },
+        pageContext,
+      ).rows[0];
     const passView = previewResult(
       decodeQueryResult({
         _tag: "pass",
@@ -1682,6 +1691,8 @@ describe("shared context page model", () => {
       }),
       queued: [
         queued({ nextBatchAt: "2026-11-14T10:31:00.000Z" }),
+        queued({ nextBatchAt: "2026-11-14T10:31:00.000Z" }, dayWords),
+        queued({ nextBatchAt: "2026-11-15T03:00:00.000Z" }, dayWords),
         queued({
           openBatch: { runId: "batch-3", state: { ...liveLease, leaseExpiresAt: relayReadAt } },
           nextBatchAt: relayReadAt,
@@ -1750,6 +1761,20 @@ describe("shared context page model", () => {
           "Queued",
           "info",
           `${progress} · Next batch at 2026-11-14T10:31:00.000Z`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Next batch at 10:31`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Next batch tomorrow at 03:00`,
           { _tag: "pass", passId: "pass-run" },
         ],
         [
@@ -1853,9 +1878,13 @@ describe("shared context page model", () => {
           ),
         ],
       });
-      const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+      const yesterday = context({
+        formatTime: (at) => `yesterday at ${clock(at)}`,
+        formatWhen: (at) => `yesterday at ${clock(at)}`,
+      });
+      const dayDream = Page.buildPage(data, yesterday, "memories", firstPages).dayDream;
       expect([dayDream.due, dayDream.runs[0]?.status.label, runOutcomesHeading(data)]).toEqual([
-        `Due at 2026-11-09T03:00:00.000Z · waiting for ${waiting}`,
+        `Due yesterday at 03:00 · waiting for ${waiting}`,
         `Waiting for ${waiting}`,
         `Waiting for ${waiting}`,
       ]);

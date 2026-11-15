@@ -81,6 +81,7 @@ export interface PageContext {
   };
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
+  readonly formatWhen?: (at: DateTime.Utc) => string;
 }
 
 export type ViewState =

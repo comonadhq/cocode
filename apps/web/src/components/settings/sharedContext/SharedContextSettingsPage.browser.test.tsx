@@ -623,10 +623,14 @@ it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch o
   expect(sent).toEqual(["pass", "run"]);
 });
 
-it("SCP-PASS-ROW names the day of a queued pass's next batch when it falls tomorrow", async () => {
+it("SCP-PASS-ROW names the day of a queued pass's next batch and of the due night only when it is not today", async () => {
   setup({
     overview: {
       ...passOverview,
+      dueNow: {
+        dueKey: "Europe/London:2026-11-14",
+        dueAt: new Date(2026, 10, 14, 3, 0).toISOString(),
+      },
       passes: [
         dayDreamPass(
           "pass-run",
@@ -643,9 +647,12 @@ it("SCP-PASS-ROW names the day of a queued pass's next batch when it falls tomor
   await expect
     .element(
       page.getByText(
-        /^12 of 40 processed, 1 failed, 3 skipped · 3 batches · Next batch at tomorrow at \d/,
+        /^12 of 40 processed, 1 failed, 3 skipped · 3 batches · Next batch tomorrow at \d/,
       ),
     )
+    .toBeVisible();
+  await expect
+    .element(page.getByText(/^Due at \d.* · waiting for an online environment with a ready model$/))
     .toBeVisible();
 });
 
