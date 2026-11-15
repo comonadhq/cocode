@@ -5515,8 +5515,108 @@ const echoPublicationsAt = Effect.fn("SharedContextLedgerTest.echoPublicationsAt
   };
 });
 
+const repeatedSuppressionsAt = Effect.fn("SharedContextLedgerTest.repeatedSuppressionsAt")(
+  function* (size: AccountSize) {
+    const f = yield* setupCapture(`publish-repeated-suppressions-${size}`);
+    const db = yield* RelayDb.RelayDb;
+    const scope = { _tag: "project", sharedProjectId: f.projectId } as const;
+    const forgottenClaim = "The owner forgot this claim many times.";
+    const copiedMemory = uuidAt(2);
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      { id: "forgotten", ageMs: 9 * DAY_MS },
+      { id: "copy-of-memory", copiesRecord: copiedMemory, ageMs: 9 * DAY_MS },
+    ]);
+    const claimFingerprint = Hex.encode(
+      sha256(new TextEncoder().encode(stableStringify({ scope, claim: forgottenClaim }))),
+    );
+    const otherClaim = (index: number) => index.toString(16).padStart(64, "0");
+    yield* db.insert(Tables.relayScSuppressions).values(
+      Array.from({ length: size === "small" ? 50 : 500 }, (_, index) => [
+        {
+          suppressionId: `claim-${index}`,
+          recordId: uuidAt(1_000 + index),
+          unitIds: [`claim-evidence-${index}`],
+          claimFingerprint,
+        },
+        {
+          suppressionId: `unit-${index}`,
+          recordId: uuidAt(2_000 + index),
+          unitIds: ["forgotten", `unit-evidence-${index}`],
+          claimFingerprint: otherClaim(index),
+        },
+        {
+          suppressionId: `record-${index}`,
+          recordId: copiedMemory,
+          unitIds: [`record-evidence-${index}`],
+          claimFingerprint: otherClaim(index),
+        },
+      ])
+        .flat()
+        .map((suppression) => ({
+          ...suppression,
+          accountId: f.actor.accountId,
+          recordRevision: 1,
+          state: "active" as const,
+          changedAt: 1,
+        })),
+    );
+    const reversed = yield* Effect.forEach(["claim-0", "unit-0", "record-0"], (suppressionId) =>
+      f.ledger
+        .control(
+          f.actor,
+          control({
+            idempotencyKey: `reverse-${suppressionId}`,
+            command: { _tag: "reverse-suppression", suppressionId, expectedChangedAt: 1 },
+          }),
+        )
+        .pipe(Effect.map((reversal) => reversal.outcome._tag)),
+    );
+    yield* enableNightly(f);
+    yield* runNow(f, "run");
+    const claim = yield* claimedBy(f);
+    const memory = (text: string, evidence: ReadonlyArray<string>) =>
+      ({
+        _tag: "memory",
+        scope,
+        claim: text,
+        certainty: "clear",
+        evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+        supersedes: null,
+      }) as const;
+    const { result, rows } = yield* dataRowsOf(
+      f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              memory(forgottenClaim, ["fit"]),
+              memory("Keep the forgotten source out.", ["fit", "forgotten"]),
+              memory("Keep the copied memory out.", ["fit", "copy-of-memory"]),
+              memory("Keep fresh history.", ["fit"]),
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      ),
+    );
+    return {
+      reversed,
+      inputs: ids(claim.inputs),
+      rows,
+      results: result.items.map((item) =>
+        item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+      ),
+    };
+  },
+);
+
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5527,6 +5627,8 @@ it.effect(
       const large = yield* publishReadsOf(largeFixture);
       const echoes = yield* echoPublicationsAt("small");
       const largeEchoes = yield* echoPublicationsAt("large");
+      const repeated = yield* repeatedSuppressionsAt("small");
+      const largeRepeated = yield* repeatedSuppressionsAt("large");
       expect({
         results: small.results,
         duplicateOfFirst: small.duplicateOfFirst,
@@ -5534,6 +5636,12 @@ it.effect(
         skippedEcho: echoes.skipped,
         citedEcho: { inputs: echoes.cited.inputs, items: echoes.cited.items },
         largeEchoes,
+        repeated: {
+          reversed: repeated.reversed,
+          inputs: repeated.inputs,
+          results: repeated.results,
+        },
+        largeRepeated,
       }).toEqual({
         results: ["published", "duplicate", "published", "published", "published"],
         duplicateOfFirst: true,
@@ -5544,6 +5652,17 @@ it.effect(
           items: [{ index: 0, result: { _tag: "rejected", reason: "suppressed-evidence" } }],
         },
         largeEchoes: echoes,
+        repeated: {
+          reversed: ["applied", "applied", "applied"],
+          inputs: ["fit"],
+          results: [
+            "suppressed-evidence",
+            "suppressed-evidence",
+            "suppressed-evidence",
+            "published",
+          ],
+        },
+        largeRepeated: repeated,
       });
     }).pipe(Effect.provide(testLayer)),
 );

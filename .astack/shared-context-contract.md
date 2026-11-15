@@ -217,8 +217,9 @@ A takeover claim, its renewal and its hydrate read the same data rows for 60 and
 It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.
 It reads no evidence for an input that already has its outcome, and it follows copied sources through 2 levels at most.
 The relay refuses a candidate as suppressed evidence when its evidence copies a source more than 2 levels deep.
-It reads the same rows for 50 and 500 forgotten memories, because it reads only the active suppressions that can change its decisions.
-Such a suppression names a source that the publication reads, a source or memory that such a source copies, or the claim of a candidate.
+It reads the same rows for 50 and 500 forgotten memories. It also reads the same rows for 50 and 500 active suppressions of one key.
+A key is a source that the publication reads, a source or memory that such a source copies, or the claim of a candidate.
+The publication reads only which of its keys an active suppression names. It reads one suppression row at most for each key, and no unit list of a suppression.
 
 [criterion:SC-RENEW-READS-BOUNDED] A claim renewal reads the same data rows for 50 and 500 runs.
 
