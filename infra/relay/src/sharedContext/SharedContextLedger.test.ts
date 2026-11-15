@@ -5753,8 +5753,40 @@ const copyFanPublicationAt = Effect.fn("SharedContextLedgerTest.copyFanPublicati
   ]);
 });
 
+const copyTree = (
+  id: string,
+  widths: ReadonlyArray<number>,
+  source: Omit<PassSource, "id" | "copies">,
+): ReadonlyArray<PassSource> => {
+  const [width, ...deeper] = widths;
+  if (width === undefined) return [{ id, ...source }];
+  const children = Array.from({ length: width }, (_, index) => `${id}-${index}`);
+  return [
+    { id, ...source, copies: children },
+    ...children.flatMap((child) => copyTree(child, deeper, { ageMs: 9 * DAY_MS })),
+  ];
+};
+
+const WIDE_ECHOES = { "three-echoes": [[32], [32], [32]], "deep-echo": [[2, 32]] } as const;
+
+const copyTurnsPublicationAt = Effect.fn("SharedContextLedgerTest.copyTurnsPublicationAt")(
+  function* (honest: "a-honest" | "z-honest", wide: keyof typeof WIDE_ECHOES) {
+    const f = yield* setupCapture(`publish-copy-turns-${honest}-${wide}`);
+    const echoes = WIDE_ECHOES[wide].map((widths, index) => ({ id: `wide-${index}`, widths }));
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      ...echoes.flatMap((echo) => copyTree(echo.id, echo.widths, { sourceClass: "echo" })),
+      ...copyTree(honest, [1, 1], { sourceClass: "echo" }),
+    ]);
+    return yield* runResultReadsOf(f, [
+      memoryCiting(f, "Keep wide history out.", ["fit", ...echoes.map((echo) => echo.id)]),
+      memoryCiting(f, "Keep honest history.", ["fit", honest]),
+    ]);
+  },
+);
+
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them, and publishes a candidate that cites a two-level echo beside one that cites three echoes of 32 sources each, whichever echo sorts first, and beside one that cites an echo of 66 sources",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5771,6 +5803,9 @@ it.effect(
       const largeHubs = yield* copyHubPublicationsAt("large");
       const fan = yield* copyFanPublicationAt("small");
       const largeFan = yield* copyFanPublicationAt("large");
+      const honestFirst = yield* copyTurnsPublicationAt("a-honest", "three-echoes");
+      const honestLast = yield* copyTurnsPublicationAt("z-honest", "three-echoes");
+      const deepBesideHonest = yield* copyTurnsPublicationAt("z-honest", "deep-echo");
       const refusedBesideHonest = { inputs: 3, results: ["suppressed-evidence", "published"] };
       expect({
         results: small.results,
@@ -5792,6 +5827,9 @@ it.effect(
         largeHubs,
         fan: { inputs: fan.inputs, results: fan.results },
         largeFan,
+        honestFirst: honestFirst.results,
+        honestLast,
+        deepBesideHonest: deepBesideHonest.results,
       }).toEqual({
         results: ["published", "duplicate", "published", "published", "published"],
         duplicateOfFirst: true,
@@ -5817,6 +5855,9 @@ it.effect(
         largeHubs: hubs,
         fan: refusedBesideHonest,
         largeFan: fan,
+        honestFirst: ["suppressed-evidence", "published"],
+        honestLast: honestFirst,
+        deepBesideHonest: ["published", "published"],
       });
     }).pipe(Effect.provide(testLayer)),
 );

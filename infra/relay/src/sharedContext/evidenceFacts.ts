@@ -52,6 +52,58 @@ const decodeSuppressedKeys = Schema.decodeUnknownEffect(
 const decodeEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 
 type CopyLinks = Pick<Sc.SourceUnitManifest, "sourceUnitId" | "copiedSources" | "copiedFrom">;
+type CopyLink = typeof BoundedCopies.Type;
+
+const unreadAncestry = (
+  root: CopyLink,
+  links: ReadonlyMap<Sc.SourceUnitId, CopyLink>,
+  requested: ReadonlySet<Sc.SourceUnitId>,
+) => {
+  const unread: Sc.SourceUnitId[] = [];
+  const seen = new Set([root.sourceUnitId]);
+  let level: ReadonlyArray<CopyLink> = [root];
+  for (let depth = 1; depth <= COPY_WALK_LEVELS; depth += 1) {
+    const next: CopyLink[] = [];
+    for (const link of level) {
+      if (link.hasCopiesPastBound) continue;
+      for (const { sourceUnitId } of link.copiedSources) {
+        if (seen.has(sourceUnitId)) continue;
+        seen.add(sourceUnitId);
+        const read = links.get(sourceUnitId);
+        if (read !== undefined) next.push(read);
+        else if (!requested.has(sourceUnitId)) unread.push(sourceUnitId);
+      }
+    }
+    level = next;
+  }
+  return unread;
+};
+
+interface CopyTurn {
+  readonly root: Sc.SourceUnitId;
+  readonly unread: ReadonlyArray<Sc.SourceUnitId>;
+  readonly limit: number;
+}
+
+const takeInTurns = (turns: ReadonlyArray<CopyTurn>, keys: number) => {
+  const picked = new Set<Sc.SourceUnitId>();
+  const taken = new Map<Sc.SourceUnitId, number>();
+  let open = turns;
+  while (open.length > 0) {
+    open = open.filter((turn) => {
+      const used = taken.get(turn.root) ?? 0;
+      const id =
+        used < turn.limit && picked.size < keys
+          ? turn.unread.find((unread) => !picked.has(unread))
+          : undefined;
+      if (id === undefined) return false;
+      picked.add(id);
+      taken.set(turn.root, used + 1);
+      return true;
+    });
+  }
+  return { picked, taken };
+};
 
 export const sourceCopyClosure = (
   manifests: ReadonlyArray<CopyLinks>,
@@ -205,33 +257,39 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
         ...byIds([...request.sourceUnitIds]),
         ...request.covers.map(coveredPrefix),
       ]);
-      const links = new Map<Sc.SourceUnitId, typeof BoundedCopies.Type>(
+      const links = new Map<Sc.SourceUnitId, CopyLink>(
         sources.map((source) => [source.sourceUnitId, source]),
       );
       const requested = new Set(links.keys());
-      const unread = () => [
-        ...new Set(
-          [...links.values()]
-            .flatMap((link) => (link.hasCopiesPastBound ? [] : link.copiedSources))
-            .map((ref) => ref.sourceUnitId)
-            .filter((id) => !requested.has(id)),
-        ),
-      ];
-      let unreadCopies = unread();
+      const roots = sources.filter((source) => unreadAncestry(source, links, requested).length > 0);
+      const share = Math.floor(COPY_WALK_KEYS / Math.max(roots.length, 1));
+      const charged = new Map<Sc.SourceUnitId, number>();
       let keysLeft = COPY_WALK_KEYS;
-      for (
-        let level = 1;
-        level <= COPY_WALK_LEVELS && keysLeft > 0 && unreadCopies.length > 0;
-        level += 1
-      ) {
-        const reading = unreadCopies.slice(0, keysLeft);
-        keysLeft -= reading.length;
-        for (const id of reading) requested.add(id);
-        for (const copy of yield* readCopies(accountId, reading))
-          links.set(copy.sourceUnitId, copy);
-        unreadCopies = unread();
+      for (const limit of [share, COPY_WALK_KEYS]) {
+        for (let level = 1; level <= COPY_WALK_LEVELS; level += 1) {
+          const { picked, taken } = takeInTurns(
+            roots.map((root) => ({
+              root: root.sourceUnitId,
+              unread: unreadAncestry(root, links, requested),
+              limit: limit - (charged.get(root.sourceUnitId) ?? 0),
+            })),
+            keysLeft,
+          );
+          if (picked.size === 0) break;
+          keysLeft -= picked.size;
+          for (const [root, count] of taken) charged.set(root, (charged.get(root) ?? 0) + count);
+          for (const id of picked) requested.add(id);
+          for (const copy of yield* readCopies(accountId, [...picked]))
+            links.set(copy.sourceUnitId, copy);
+        }
       }
       const linked = [...links.values()];
+      const unreadCopies = new Set(
+        linked
+          .flatMap((link) => (link.hasCopiesPastBound ? [] : link.copiedSources))
+          .map((ref) => ref.sourceUnitId)
+          .filter((id) => !requested.has(id)),
+      );
       const keys = yield* readSuppressedKeys(accountId, {
         units: requested,
         records: new Set(
