@@ -16,11 +16,13 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "../cloud/supabaseAuth";
 import { sharedContextAccount } from "../cloud/sharedContextState";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { useFocusEffect, useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, useCallback, type ComponentProps } from "react";
+import { useAtomMount } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { deriveProjectGroupLabel } from "@cocode/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -120,6 +122,8 @@ function TranslatedSettingsListScreen(props: {
 
 type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: string };
 
+const IDLE_ATOM = Atom.make(null);
+
 interface SettingsListSection {
   readonly title?: string;
   readonly rows: readonly SettingsListRow[];
@@ -131,9 +135,8 @@ function ConfiguredSettingsRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
-  useFocusEffect(
-    useCallback(() => appAtomRegistry.mount(sharedContextAccount.currentOverviewAtom), []),
-  );
+  const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
+  useAtomMount(tabActive ? sharedContextAccount.currentOverviewAtom : IDLE_ATOM);
   const accountLabel = !isLoaded
     ? gt("Checking")
     : !isSignedIn
