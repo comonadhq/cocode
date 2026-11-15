@@ -538,7 +538,11 @@ export const InputOutcome = Schema.Struct({
   ),
   detail: Schema.optionalKey(Schema.Literal("too-large")),
 }).check(
-  Schema.makeFilter((outcome) => outcome.detail === undefined || outcome.reason === "budget"),
+  Schema.makeFilter(
+    (outcome) =>
+      outcome.detail === undefined ||
+      (outcome.outcome === "ineligible" && outcome.reason === "budget"),
+  ),
 );
 export type InputOutcome = typeof InputOutcome.Type;
 

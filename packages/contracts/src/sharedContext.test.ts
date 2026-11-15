@@ -85,6 +85,12 @@ describe("day dream wire compatibility", () => {
       "rejected",
     ],
     [
+      "too-large beside a failed outcome is rejected",
+      InputOutcome,
+      { ...releasedOutcome, detail: "too-large" },
+      "rejected",
+    ],
+    [
       "too-large with no reason is rejected",
       InputOutcome,
       { input: tooLargeSkip.input, outcome: "ineligible", detail: "too-large" },
