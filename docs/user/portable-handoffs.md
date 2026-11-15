@@ -112,7 +112,7 @@ Press **Check models** to see the model that each environment uses, or why it ha
 The check runs only when you press it. It skips an environment that this device is not connected to, or is connected to without settings access, and says why.
 
 Day dream works in passes. A pass starts at the daily time, or when you press **Run now**.
-When a pass runs, **Run now** joins that pass.
+While a pass runs, you see "Day dream is running" in place of **Run now**. A new Run now request joins that pass.
 If you turn day dream on after its daily time today, the first pass starts at that time tomorrow.
 This also applies when you set a new daily time that is earlier than the current time.
 
@@ -122,6 +122,9 @@ Day dream skips a capture that is larger than 64 KB and does not try it again.
 A pass waits until an online environment with a ready model and a linked project picks it up. Until then, **Day dream** shows when the pass was due.
 
 **Settings → Shared context** shows one row for each pass, such as "12 of 40 processed".
+While a pass waits for its next batch, its row shows **Queued**.
+The next batch waits for an online environment with a ready model, or for the batch pace. When the pace holds it, the row shows when the next batch starts.
+
 Day dream keeps a result for each selected input. Press **Input outcomes** on a pass to see its batches.
 Briefs use saved records and recent evidence without a model call.
 
