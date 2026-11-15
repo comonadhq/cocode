@@ -1,7 +1,11 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { PGlite } from "@electric-sql/pglite";
 import { getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as RelayDb from "../db.ts";
@@ -25,6 +29,13 @@ const decodeRetiredRows = Schema.decodeUnknownEffect(
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
 );
+const decodeLocks = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ relname: Schema.String, mode: Schema.String })),
+);
+const PASS_MIGRATIONS = [
+  "20261116090000_day_dream_passes",
+  "20261116090100_day_dream_passes_backfill",
+];
 
 describe("relay migrations", () => {
   it.effect("apply in name order with RLS on private MCP snapshots and shared context", () =>
@@ -144,6 +155,70 @@ describe("relay migrations", () => {
           }),
         ),
       ),
+  );
+
+  it.effect(
+    "the day dream pass migrations hold the account heads lock that ledger writers take first before they lock an existing ledger table",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* path.fromFileUrl(
+          new URL("../../migrations/postgres/", import.meta.url),
+        );
+        const pglite = yield* Effect.acquireRelease(
+          Effect.promise(() => PGlite.create()),
+          (database) => Effect.promise(() => database.close()),
+        );
+        const exec = (statement: string) => Effect.promise(() => pglite.exec(statement));
+        const existingDataTables = Effect.promise(() =>
+          pglite.query(
+            `select relname from pg_class
+             where relkind = 'r' and starts_with(relname, 'relay_sc_')
+               and relname <> 'relay_sc_account_heads'`,
+          ),
+        ).pipe(
+          Effect.flatMap((result) => decodeTableNames(result.rows)),
+          Effect.map((rows) => new Set(rows.map((row) => row.relname))),
+        );
+        const heldLocks = Effect.promise(() =>
+          pglite.query(
+            `select c.relname, l.mode from pg_locks l join pg_class c on c.oid = l.relation
+             where c.relkind = 'r' and starts_with(c.relname, 'relay_sc_')
+             order by c.relname, l.mode`,
+          ),
+        ).pipe(Effect.flatMap((result) => decodeLocks(result.rows)));
+        const folders = (yield* fs.readDirectory(directory)).toSorted();
+        const passFolders = yield* Effect.forEach(folders, (folder) =>
+          Effect.gen(function* () {
+            const sql = yield* fs.readFileString(path.join(directory, folder, "migration.sql"));
+            if (!PASS_MIGRATIONS.includes(folder)) return yield* exec(sql).pipe(Effect.as([]));
+            const dataTables = yield* existingDataTables;
+            yield* exec("BEGIN");
+            const locksAfterEachStatement = yield* Effect.forEach(
+              sql.split("--> statement-breakpoint").filter((part) => part.trim().length > 0),
+              (statement) => exec(statement).pipe(Effect.andThen(heldLocks)),
+            );
+            yield* exec("COMMIT");
+            const firstDataTableLock = locksAfterEachStatement.find((locks) =>
+              locks.some((lock) => dataTables.has(lock.relname)),
+            );
+            return [
+              {
+                folder,
+                headLocks: (firstDataTableLock ?? [])
+                  .filter((lock) => lock.relname === "relay_sc_account_heads")
+                  .map((lock) => lock.mode),
+              },
+            ];
+          }),
+        );
+
+        expect(passFolders.flat()).toEqual([
+          { folder: PASS_MIGRATIONS[0], headLocks: ["ShareRowExclusiveLock"] },
+          { folder: PASS_MIGRATIONS[1], headLocks: ["ShareRowExclusiveLock"] },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

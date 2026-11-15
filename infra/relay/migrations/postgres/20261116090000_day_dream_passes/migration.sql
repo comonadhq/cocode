@@ -1,3 +1,4 @@
+LOCK TABLE "relay_sc_account_heads" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
 CREATE TABLE "relay_sc_passes" (
 	"account_id" varchar(191),
 	"pass_id" varchar(96),
