@@ -1,0 +1,487 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "04199f96-6c1d-4989-a044-d49c80049e96",
+  "prevIds": ["3548272f-dffb-4aaf-bea5-3d07fdccf4f4"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "relay_sc_passes"],
+      "writes": [
+        "s|tbl|public.relay_sc_passes",
+        "n|tbl|public.relay_sc_passes",
+        "e|tbl|public.relay_sc_passes",
+        "n|rel|public.relay_sc_passes",
+        "n|type|public.relay_sc_passes",
+        "n|rel|public.relay_sc_passes_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "relay_sc_run_inputs", "outcome_detail"],
+      "writes": [
+        "s|col|public.relay_sc_run_inputs.outcome_detail",
+        "n|col|public.relay_sc_run_inputs.outcome_detail",
+        "e|col|public.relay_sc_run_inputs.outcome_detail"
+      ],
+      "reads": ["n|tbl|public.relay_sc_run_inputs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "relay_sc_runs", "pass_id"],
+      "writes": [
+        "s|col|public.relay_sc_runs.pass_id",
+        "n|col|public.relay_sc_runs.pass_id",
+        "e|col|public.relay_sc_runs.pass_id"
+      ],
+      "reads": ["n|tbl|public.relay_sc_runs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "relay_sc_runs", "started_at"],
+      "writes": [
+        "s|col|public.relay_sc_runs.started_at",
+        "n|col|public.relay_sc_runs.started_at",
+        "e|col|public.relay_sc_runs.started_at"
+      ],
+      "reads": ["n|tbl|public.relay_sc_runs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "relay_sc_sources", "published_time"],
+      "writes": [
+        "s|col|public.relay_sc_sources.published_time",
+        "n|col|public.relay_sc_sources.published_time",
+        "e|col|public.relay_sc_sources.published_time"
+      ],
+      "reads": ["n|tbl|public.relay_sc_sources", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "relay_sc_passes", "idx_relay_sc_passes_due"],
+      "writes": [
+        "s|idx|public.idx_relay_sc_passes_due",
+        "n|idx|public.idx_relay_sc_passes_due",
+        "e|idx|public.idx_relay_sc_passes_due",
+        "n|rel|public.idx_relay_sc_passes_due"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_passes",
+        "n|sch|public",
+        "n|col|public.relay_sc_passes.account_id",
+        "n|col|public.relay_sc_passes.purpose",
+        "n|col|public.relay_sc_passes.due_key"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "relay_sc_passes", "idx_relay_sc_passes_night"],
+      "writes": [
+        "s|idx|public.idx_relay_sc_passes_night",
+        "n|idx|public.idx_relay_sc_passes_night",
+        "e|idx|public.idx_relay_sc_passes_night",
+        "n|rel|public.idx_relay_sc_passes_night"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_passes",
+        "n|sch|public",
+        "n|col|public.relay_sc_passes.account_id",
+        "n|col|public.relay_sc_passes.night_key"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "relay_sc_passes"],
+      "writes": [
+        "s|fk|public.relay_sc_passes.relay_sc_passes_T61E0G4BzowL_fkey",
+        "n|fk|public.relay_sc_passes.relay_sc_passes_T61E0G4BzowL_fkey",
+        "e|fk|public.relay_sc_passes.relay_sc_passes_T61E0G4BzowL_fkey",
+        "n|con|public.relay_sc_passes.relay_sc_passes_T61E0G4BzowL_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_passes",
+        "n|sch|public",
+        "n|tbl|public.relay_sc_account_heads",
+        "n|sch|public",
+        "n|col|public.relay_sc_passes.account_id",
+        "n|col|public.relay_sc_account_heads.account_id",
+        "e|uniqueness|public.relay_sc_account_heads.account_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "relay_sc_passes",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "account_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "pass_id",
+        "type": "varchar(96)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "purpose",
+        "type": "varchar(32)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "due_key",
+        "type": "varchar(96)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "night_key",
+        "type": "varchar(96)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "window_from",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "window_to",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "total",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "state",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "joined_requests",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "requested_at",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "changed_at",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_run_inputs",
+        "name": "outcome_detail",
+        "type": "varchar(16)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_runs",
+        "name": "pass_id",
+        "type": "varchar(96)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_runs",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_sources",
+        "name": "published_time",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "idx_relay_sc_passes_due",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "purpose",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "due_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "idx_relay_sc_passes_night",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "night_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "relay_sc_passes_T61E0G4BzowL_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "relay_sc_account_heads",
+        "columnsTo": ["account_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "relay_sc_passes_pkey",
+        "columns": ["account_id", "pass_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "relay_sc_pass_total_nonnegative",
+        "value": "\"total\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

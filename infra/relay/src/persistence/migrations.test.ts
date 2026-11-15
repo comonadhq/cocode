@@ -22,6 +22,9 @@ const decodeRetiredRows = Schema.decodeUnknownEffect(
     Schema.Struct({ accountId: Schema.String, profile: Schema.Unknown, state: Schema.Unknown }),
   ),
 );
+const decodeRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 describe("relay migrations", () => {
   it.effect("apply in name order with RLS on private MCP snapshots and shared context", () =>
@@ -54,12 +57,14 @@ describe("relay migrations", () => {
   );
 
   it.effect(
-    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor table and rewrite no table",
+    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor and pass tables, rewrite no table, accept old Worker writes and backfill the publish time from the last staged chunk",
     () =>
       Effect.gen(function* () {
         const db = yield* RelayDb.RelayDb;
         const tableNames = (statement: string) =>
           db.$client.unsafe(statement).pipe(Effect.flatMap(decodeTableNames));
+        const rows = (statement: string) =>
+          db.$client.unsafe(statement).pipe(Effect.flatMap(decodeRows));
         expect({
           added: yield* tableNames(
             `select c.relname from pg_class c
@@ -74,12 +79,64 @@ describe("relay migrations", () => {
              where c.relfilenode <> b.relfilenode
              order by b.relname`,
           ),
-        }).toEqual({ added: [{ relname: "relay_sc_environment_sync" }], rewritten: [] });
+          publishedTimes: yield* rows(
+            `select account_id as "accountId", source_unit_id as "sourceUnitId",
+               to_char(published_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "publishedTime"
+             from relay_sc_sources order by account_id, source_unit_id`,
+          ),
+          oldWorkerWrites: yield* rows(
+            `with source as (
+               insert into relay_sc_sources (account_id, source_unit_id, shared_project_id, stream_key,
+                 range_first, range_last, origin, manifest, state, byte_length)
+               values ('account-a', 'unit-2', 'project-1', 'stream-1', 2, 2, '{}', '{}', 'staging', 2)
+               returning published_time = now() as "publishedTimeDefaulted"
+             ), run as (
+               insert into relay_sc_runs (account_id, run_id, purpose, due_key, state, changed_at)
+               values ('account-a', 'run-1', 'day-dream', 'manual:1', '{"_tag":"pending","reason":"routine-disabled"}', 2)
+               returning pass_id as "passId", started_at as "startedAt"
+             ), input as (
+               insert into relay_sc_run_inputs (account_id, run_id, source_unit_id)
+               values ('account-a', 'run-1', 'unit-1')
+               returning outcome_detail as "outcomeDetail"
+             )
+             select * from source, run, input`,
+          ),
+        }).toEqual({
+          added: [{ relname: "relay_sc_environment_sync" }, { relname: "relay_sc_passes" }],
+          rewritten: [],
+          publishedTimes: [
+            {
+              accountId: "account-a",
+              sourceUnitId: "unit-1",
+              publishedTime: "2026-11-01T10:05:00.000Z",
+            },
+            {
+              accountId: "account-b",
+              sourceUnitId: "unit-1",
+              publishedTime: "2026-11-03T08:00:00.000Z",
+            },
+          ],
+          oldWorkerWrites: [
+            { publishedTimeDefaulted: true, passId: null, startedAt: null, outcomeDetail: null },
+          ],
+        });
       }).pipe(
         Effect.provide(
           PgliteRelayDb.layerMigratedWith({
             migration: "20261109200100_day_dream_run_requested_at",
             statements: [
+              `INSERT INTO relay_sc_account_heads (account_id, enabled_at, updated_at) VALUES
+                ('account-a', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'),
+                ('account-b', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`,
+              `INSERT INTO relay_sc_sources (account_id, source_unit_id, shared_project_id, stream_key,
+                 range_first, range_last, origin, manifest, state, byte_length, published_at) VALUES
+                ('account-a', 'unit-1', 'project-1', 'stream-1', 0, 1, '{}', '{}', 'published', 4, 1),
+                ('account-b', 'unit-1', 'project-1', 'stream-1', 0, 0, '{}', '{}', 'published', 2, 1)`,
+              `INSERT INTO relay_sc_staged_chunks (account_id, source_unit_id, chunk_index, digest, body,
+                 environment_id, credential_id, staged_at) VALUES
+                ('account-a', 'unit-1', 0, 'd0', decode('0102', 'hex'), 'env-a', 'cred-a', '2026-11-01T10:00:00.000Z'),
+                ('account-a', 'unit-1', 1, 'd1', decode('0304', 'hex'), 'env-a', 'cred-a', '2026-11-01T10:05:00.000Z'),
+                ('account-b', 'unit-1', 0, 'd0', decode('0506', 'hex'), 'env-b', 'cred-b', '2026-11-03T08:00:00.000Z')`,
               `CREATE TABLE sc_tables_before AS
                SELECT relname, relfilenode FROM pg_class
                WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'`,

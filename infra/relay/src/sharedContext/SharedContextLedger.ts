@@ -1115,10 +1115,11 @@ const make = Effect.gen(function* () {
         state: "published",
         byteLength: manifest.byteLength,
         publishedAt: write.revision,
+        publishedTime: write.relayNowIso,
       })
       .onConflictDoUpdate({
         target: [Tables.relayScSources.accountId, Tables.relayScSources.sourceUnitId],
-        set: { state: "published", publishedAt: write.revision },
+        set: { state: "published", publishedAt: write.revision, publishedTime: write.relayNowIso },
       })
       .pipe(
         Effect.mapError(
