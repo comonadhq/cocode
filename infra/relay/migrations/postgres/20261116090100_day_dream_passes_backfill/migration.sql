@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 LOCK TABLE "relay_sc_account_heads" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
 UPDATE "relay_sc_sources" AS "s"
 SET "published_time" = "c"."last_staged"
