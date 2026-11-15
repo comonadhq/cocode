@@ -972,17 +972,24 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     ) {
       const change = routineChange(before, after);
       if (change === "unchanged") return;
+      const nowEpochMs = Date.parse(write.relayNowIso);
       const open = yield* readOpen(write.accountId);
-      if (change === "disabled" && open !== null)
-        yield* endAfter(write, open, { kind: "routine-disabled" });
-      const kept = change === "disabled" ? undefined : open?.pass.passId;
+      const ended: Routine.PassEvent | null =
+        change === "disabled"
+          ? { kind: "routine-disabled" }
+          : change === "enabled" &&
+              open?.pass.nightKey !== Routine.nightKeyAt(after.schedule, nowEpochMs)
+            ? { kind: "next-night" }
+            : null;
+      if (open !== null && ended !== null) yield* endAfter(write, open, ended);
+      const kept = ended === null ? open?.pass.passId : undefined;
       for (const run of yield* openRuns(write.accountId)) {
         if (run.passId !== kept) yield* cancelBatch(write, run.runId);
         else if (change === "enabled" && run.state._tag === "pending")
           yield* wakeBatch(write, run.runId);
       }
       if (change === "disabled") return;
-      const witness = Routine.witnessAtTurnOn(after.schedule, Date.parse(write.relayNowIso));
+      const witness = Routine.witnessAtTurnOn(after.schedule, nowEpochMs);
       if (witness !== null) yield* recordNightlyWitness(write, witness);
     }),
   };

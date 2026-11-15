@@ -960,7 +960,11 @@
     },
     {
       "criterion": "SC-TURNON-NEXT-SLOT",
-      "controls": ["sc-pass-turn-on-witness", "sc-pass-schedule-change"]
+      "controls": [
+        "sc-pass-turn-on-witness",
+        "sc-pass-schedule-change",
+        "sc-pass-turn-on-stale-runnow"
+      ]
     }
   ],
   "exemptions": [

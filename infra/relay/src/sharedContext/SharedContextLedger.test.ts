@@ -2162,6 +2162,33 @@ it.effect(
 );
 
 it.effect(
+  "[control:sc-pass-turn-on-stale-runnow] turning day dream on stops a Run now pass of an earlier night, so no batch takes a capture from its old window before the next slot",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turn-on-stale");
+      const db = yield* RelayDb.RelayDb;
+      yield* runNow(f, "while-off");
+      const requestedAt = yield* relayIsoOf(f.actor.accountId);
+      yield* db
+        .update(Tables.relayScPasses)
+        .set({
+          nightKey: "UTC:2000-01-01",
+          windowFrom: isoBefore(requestedAt, 20 * DAY_MS),
+          windowTo: isoBefore(requestedAt, 13 * DAY_MS),
+        })
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      yield* seedPassSources(f, [{ id: "old", ageMs: 15 * DAY_MS }]);
+      yield* enableNightly(f);
+      const turnedOnAt = yield* relayIsoOf(f.actor.accountId);
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      expect({ claim, passes: yield* passStatesOf(f.actor.accountId) }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(turnedOnAt) },
+        passes: [{ _tag: "stopped", reason: "replaced" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
   "[control:sc-pass-schedule-change] a time zone change after the slot of that day while day dream is on starts no second pass on that date",
   () =>
     Effect.gen(function* () {
