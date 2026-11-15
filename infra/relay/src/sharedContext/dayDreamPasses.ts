@@ -639,7 +639,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     const rows = yield* db
       .select({
         sourceUnitId: Sources.sourceUnitId,
-        skip: sql`CASE WHEN ${runtimeSource} THEN 'runtime' WHEN ${echoSource} THEN 'echo' WHEN ${unknownSource} THEN 'unknown' ELSE 'too-large' END`,
+        skip: sql`CASE WHEN ${runtimeSource} THEN 'runtime' WHEN ${echoSource} THEN 'echo' WHEN ${tooLargeSource} THEN 'too-large' ELSE 'unknown' END`,
       })
       .from(Sources)
       .where(and(unsettledInWindow(accountId, pass, projects), skippedSource))

@@ -1372,13 +1372,14 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-pass-too-large-terminal] a capture over 64 KiB and a 2-fragment capture get one too-large skip over two nights",
+  "[control:sc-pass-too-large-terminal] a capture over 64 KiB, also of unknown class, and a 2-fragment capture get one too-large skip over two nights",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-too-large");
       yield* seedPassSources(f, [
         { id: "fits" },
         { id: "large", byteLength: 70_000 },
+        { id: "large-unknown", byteLength: 70_000, sourceClass: "unknown" },
         { id: "split-0", fragments: 2 },
       ]);
       yield* enableNightly(f);
@@ -1404,6 +1405,12 @@ it.effect(
         night2: "nothing-due",
         skipped: [
           { sourceUnitId: "large", outcome: "ineligible", reason: "budget", detail: "too-large" },
+          {
+            sourceUnitId: "large-unknown",
+            outcome: "ineligible",
+            reason: "budget",
+            detail: "too-large",
+          },
           { sourceUnitId: "split-0", outcome: "ineligible", reason: "budget", detail: "too-large" },
         ],
       });
