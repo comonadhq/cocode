@@ -8,6 +8,7 @@ import type { EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useNavigation } from "@react-navigation/native";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
@@ -142,9 +143,9 @@ function AccountState({
     case "loading":
       return (
         <PageScroll>
-          <SettingsSection>
-            <DetailRow live title={state.title} />
-          </SettingsSection>
+          <View accessibilityState={{ busy: true }}>
+            <SettingsSection title={SharedContextPage.LABELS.page}>{null}</SettingsSection>
+          </View>
         </PageScroll>
       );
     case "failed":

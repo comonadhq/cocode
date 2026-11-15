@@ -95,8 +95,13 @@ function AccountState({ view }: { readonly view: AccountView }) {
       );
     case "loading":
       return (
-        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
-          <SettingsRow title={state.title} role="status" />
+        <SettingsSection
+          id={SECTION_IDS.summary}
+          title={SharedContextPage.LABELS.page}
+          variant="plain"
+          aria-busy
+        >
+          {null}
         </SettingsSection>
       );
     case "failed":

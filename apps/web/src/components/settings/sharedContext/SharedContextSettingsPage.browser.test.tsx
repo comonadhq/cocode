@@ -230,7 +230,7 @@ function readyView(
   };
 }
 
-function show(view: ReadyView) {
+function show(view: SharedContextAccount.SharedContextAccountView) {
   if (relay.view === undefined) throw new Error("The account view mock did not load.");
   appAtomRegistry.set(relay.view, view);
 }
@@ -424,6 +424,32 @@ it("[control:sc-web-row-reload] SCP-ROW-RELOAD keeps a control busy until the re
   await expect.element(dismiss).toHaveFocus();
   show(readyView({ view: { refreshing: true } }));
   await expect.element(dismiss).toBeEnabled();
+});
+
+it("SCP-PAGE-OPEN-INSTANT shows a busy page frame with no loading row before the first overview, and the overview at once while it refreshes", async () => {
+  const loading = {
+    kind: "loading",
+    session,
+    sessionKey: "session-a",
+    pending: false,
+  } satisfies SharedContextAccount.SharedContextAccountView;
+  const loadingRow = SharedContextPage.describeView(loading, true).title;
+  setup();
+  show(loading);
+  await using _screen = await renderPage();
+  const summary = () => document.getElementById("shared-context")?.getAttribute("aria-busy");
+
+  await expect
+    .element(page.getByRole("heading", { name: SharedContextPage.LABELS.page, exact: true }))
+    .toBeVisible();
+  expect(summary()).toBe("true");
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+
+  show(readyView({ view: { refreshing: true } }));
+
+  await expect.element(page.getByText(claim)).toBeVisible();
+  expect(summary()).toBeNull();
+  await expect.element(page.getByText(loadingRow)).not.toBeInTheDocument();
 });
 
 const checkable = {

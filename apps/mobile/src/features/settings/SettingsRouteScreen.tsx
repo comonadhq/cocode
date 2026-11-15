@@ -15,8 +15,10 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "../cloud/supabaseAuth";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
+import { sharedContextAccount } from "../cloud/sharedContextState";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useFocusEffect, useNavigation, useNavigationState } from "@react-navigation/native";
+import { use, useCallback, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@cocode/client-runtime/state/project-grouping";
@@ -129,6 +131,7 @@ function ConfiguredSettingsRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  useFocusEffect(useCallback(() => appAtomRegistry.mount(sharedContextAccount.viewAtom), []));
   const accountLabel = !isLoaded
     ? gt("Checking")
     : !isSignedIn
