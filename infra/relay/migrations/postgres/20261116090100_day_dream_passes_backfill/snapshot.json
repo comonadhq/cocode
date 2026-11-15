@@ -93,6 +93,26 @@
         "n|col|public.relay_sc_sources.account_id",
         "n|col|public.relay_sc_sources.published_time"
       ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_sc_suppressions",
+        "idx_relay_sc_suppressions_active_units"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_sc_suppressions_active_units",
+        "n|idx|public.idx_relay_sc_suppressions_active_units",
+        "e|idx|public.idx_relay_sc_suppressions_active_units",
+        "n|rel|public.idx_relay_sc_suppressions_active_units"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_suppressions",
+        "n|sch|public",
+        "n|col|public.relay_sc_suppressions.unit_ids"
+      ]
     }
   ],
   "deltas": [
@@ -240,6 +260,33 @@
         "where": "\"state\" = 'published'",
         "with": "",
         "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_suppressions",
+        "name": "idx_relay_sc_suppressions_active_units",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "unit_ids",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": {
+              "name": "jsonb_path_ops",
+              "default": false
+            }
+          }
+        ],
+        "isUnique": false,
+        "where": "\"state\" = 'active'",
+        "with": "",
+        "method": "gin",
         "concurrently": false,
         "entityType": "indexes"
       }

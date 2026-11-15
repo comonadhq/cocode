@@ -222,7 +222,12 @@ export const relayScSuppressions = pgTable.withRLS(
     state: varchar("state", { length: 16 }).notNull().$type<"active" | "reversed">(),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.suppressionId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.suppressionId] }),
+    index("idx_relay_sc_suppressions_active_units")
+      .using("gin", table.unitIds.op("jsonb_path_ops"))
+      .where(sql`${table.state} = 'active'`),
+  ],
 );
 
 export const relayScDeletions = pgTable.withRLS(

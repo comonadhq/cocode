@@ -162,6 +162,11 @@ describe("relay migrations", () => {
                 "CREATE INDEX idx_relay_sc_sources_published_time ON public.relay_sc_sources USING btree (account_id, published_time) WHERE ((state)::text = 'published'::text)",
             },
             {
+              name: "idx_relay_sc_suppressions_active_units",
+              definition:
+                "CREATE INDEX idx_relay_sc_suppressions_active_units ON public.relay_sc_suppressions USING gin (unit_ids jsonb_path_ops) WHERE ((state)::text = 'active'::text)",
+            },
+            {
               name: "relay_sc_environment_sync_pkey",
               definition:
                 "CREATE UNIQUE INDEX relay_sc_environment_sync_pkey ON public.relay_sc_environment_sync USING btree (account_id, environment_id)",
