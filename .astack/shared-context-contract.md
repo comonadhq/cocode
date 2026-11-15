@@ -312,7 +312,8 @@ Capture, link, and deletion states have distinct labels in words, not only disti
 
 [criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
 The client keeps each overview of a relay session when it arrives, also one that only Settings read. A sign-out or a new relay session drops it.
-A page open shows the newest kept overview. The kept lists show beside it only when their overview has the same review and plan proposal counts.
+A page open and each refresh of an open page show the newest kept overview, also while a records or import read waits or fails.
+The kept records list shows beside it only when its overview has the same review and plan proposal counts. The kept import approvals show beside each overview.
 The page shows no loading row. Opening Settings starts one overview read and no records or import read.
 The page is ready from the overview alone. The records and the import approvals load and fail inside their own sections.
 

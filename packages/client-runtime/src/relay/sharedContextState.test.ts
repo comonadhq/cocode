@@ -851,7 +851,7 @@ describe("shared context account state", () => {
       visit: "page",
       thenSettingsReviews: null,
       newSession: false,
-      fails: false,
+      relay: "answers",
       first: [true, 1, 1, ["review-a"]],
       settled: [null, 2, 2, ["review-a", "review-b"]],
     },
@@ -860,7 +860,7 @@ describe("shared context account state", () => {
       visit: "page",
       thenSettingsReviews: null,
       newSession: false,
-      fails: true,
+      relay: "fails",
       first: [true, 1, 1, ["review-a"]],
       settled: [unreachable.message, 1, 1, ["review-a"]],
     },
@@ -869,7 +869,7 @@ describe("shared context account state", () => {
       visit: "page",
       thenSettingsReviews: null,
       newSession: true,
-      fails: false,
+      relay: "answers",
       first: "loading",
       settled: [null, 2, 2, ["review-a", "review-b"]],
     },
@@ -878,8 +878,8 @@ describe("shared context account state", () => {
       visit: "settings",
       thenSettingsReviews: null,
       newSession: false,
-      fails: false,
-      first: [true, 1, 1, []],
+      relay: "answers",
+      first: [true, 1, 1, "loading"],
       settled: [null, 2, 2, ["review-a", "review-b"]],
     },
     {
@@ -887,8 +887,8 @@ describe("shared context account state", () => {
       visit: "page",
       thenSettingsReviews: ["review-a", "review-b"],
       newSession: false,
-      fails: false,
-      first: [true, 2, 2, []],
+      relay: "answers",
+      first: [true, 2, 2, "loading"],
       settled: [null, 2, 3, ["review-a", "review-b"]],
     },
     {
@@ -896,13 +896,31 @@ describe("shared context account state", () => {
       visit: "page",
       thenSettingsReviews: ["review-a"],
       newSession: false,
-      fails: false,
+      relay: "answers",
       first: [true, 1, 2, ["review-a"]],
       settled: [null, 2, 3, ["review-a", "review-b"]],
     },
+    {
+      name: "the open page refreshes while the records read waits",
+      visit: "open page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "holds records",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, "loading"],
+    },
+    {
+      name: "the open page refreshes and the records read fails",
+      visit: "open page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "fails records",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, "failed"],
+    },
   ] as const)(
-    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT reopens with the last overview of the relay session while it reads again when $name",
-    ({ visit, thenSettingsReviews, newSession, fails, first, settled }) =>
+    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT shows the newest overview of the relay session at once while it reads again when $name",
+    ({ visit, thenSettingsReviews, newSession, relay, first, settled }) =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
         yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
@@ -910,24 +928,35 @@ describe("shared context account state", () => {
           registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
         });
         let reviews = ["review-a"];
-        let failing = false;
+        let mode: typeof relay = "answers";
         let overviewReads = 0;
+        const recordsAsked = Promise.withResolvers<void>();
         const manager = accountManager(
           client((input) => {
-            if (failing) return Effect.fail(unreachable);
+            if (mode === "fails") return Effect.fail(unreachable);
             switch (input.query._tag) {
               case "overview":
                 return Effect.succeed(overviewWith(reviews.length, ++overviewReads));
               case "records":
-                return Effect.succeed(reviewResult(reviews));
+                if (mode === "answers") return Effect.succeed(reviewResult(reviews));
+                recordsAsked.resolve();
+                return mode === "holds records" ? Effect.never : Effect.fail(unreachable);
               default:
                 return Effect.succeed(noGrants);
             }
           }),
         );
+        const opened: Array<SharedContextAccountView> = [];
+        const openPage = Effect.gen(function* () {
+          const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
+            immediate: true,
+          });
+          yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        });
         registry.set(managedRelaySessionAtom, accountSession());
-        if (visit === "page") yield* settledView(registry, manager);
-        else yield* settledOverview(registry, manager);
+        if (visit === "open page") yield* openPage;
+        if (visit === "settings") yield* settledOverview(registry, manager);
+        else yield* settledView(registry, manager);
         yield* idle;
         if (thenSettingsReviews !== null) {
           reviews = [...thenSettingsReviews];
@@ -936,32 +965,33 @@ describe("shared context account state", () => {
         }
 
         reviews = ["review-a", "review-b"];
-        failing = fails;
+        mode = relay;
         if (newSession) registry.set(managedRelaySessionAtom, accountSession());
-        const opened: Array<SharedContextAccountView> = [];
-        const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
-          immediate: true,
-        });
-        yield* Effect.addFinalizer(() => Effect.sync(unmount));
-        const reopened = yield* viewWhere(
-          registry,
-          manager,
-          (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
-            settledPage(view) || (view.kind === "failed" && !view.retrying),
-        );
+        const shownFrom = opened.length;
+        if (visit === "open page") manager.refresh(registry);
+        else yield* openPage;
+        const reopened: SharedContextAccountView =
+          relay === "holds records"
+            ? yield* Effect.promise(() => recordsAsked.promise).pipe(
+                Effect.map(() => registry.get(manager.viewAtom)),
+              )
+            : yield* viewWhere(
+                registry,
+                manager,
+                (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+                  settledPage(view) || (view.kind === "failed" && !view.retrying),
+              );
 
-        const [shown] = opened;
+        const shown = opened[shownFrom];
         const page = (view: ReadyView) => [
           view.data.overview.reviewItems,
           view.data.overview.revision,
-          shownIds(view),
+          view.lists.records.kind === "loaded" ? shownIds(view) : view.lists.records.kind,
         ];
         expect({
           first: shown?.kind === "ready" ? [shown.refreshing, ...page(shown)] : shown?.kind,
           settled:
-            reopened.kind === "ready"
-              ? [reopened.refreshError, ...page(reopened)]
-              : [reopened.kind, reopened.message],
+            reopened.kind === "ready" ? [reopened.refreshError, ...page(reopened)] : reopened.kind,
         }).toEqual({ first, settled });
       }).pipe(Effect.scoped),
   );
