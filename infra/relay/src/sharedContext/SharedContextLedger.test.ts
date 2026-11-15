@@ -5,12 +5,15 @@ import {
   PublicationEnvelope,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
 
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
@@ -1707,8 +1710,15 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const uniqueViolationOf = (error: unknown): string | null => {
+  if (SqlError.isSqlError(error))
+    return error.reason._tag === "UniqueViolation" ? error.reason.constraint : null;
+  if (Cause.isCause(error)) return uniqueViolationOf(Cause.squash(error));
+  return Predicate.hasProperty(error, "cause") ? uniqueViolationOf(error.cause) : null;
+};
+
 it.effect(
-  "[control:sc-pass-second-running-refused] a nightly claim whose new pass meets a second running pass fails and keeps neither pass",
+  "[control:sc-pass-second-running-refused] a nightly claim whose new pass meets a second running pass fails on the one-running-pass index and keeps neither pass",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-second-running");
@@ -1725,11 +1735,13 @@ it.effect(
         Effect.match({
           onSuccess: (result) => result._tag,
           onFailure: (error) =>
-            error._tag === "SharedContextLedgerPersistenceError" ? error.operation : error._tag,
+            error._tag === "SharedContextLedgerPersistenceError"
+              ? { operation: error.operation, uniqueIndex: uniqueViolationOf(error.cause) }
+              : error._tag,
         }),
       );
       expect({ claim, passes: yield* passStatesOf(f.actor.accountId) }).toEqual({
-        claim: "start-pass",
+        claim: { operation: "start-pass", uniqueIndex: "idx_relay_sc_passes_running" },
         passes: [],
       });
     }).pipe(Effect.provide(testLayer)),
