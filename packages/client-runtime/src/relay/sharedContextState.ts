@@ -250,6 +250,7 @@ export function createSharedContextAccountManager(
   runtime: Atom.AtomRuntime<ManagedRelayClient | SecureRandom.SecureRandom>,
 ) {
   const sessionKeys = new WeakMap<ManagedRelaySession, string>();
+  const lastPages = new WeakMap<ManagedRelaySession, LoadedAccount>();
   const pendingRequests = new WeakMap<ManagedRelaySession, Map<string, IdempotencyKey>>();
   let sequence = 0;
   const sessionKey = (session: ManagedRelaySession) => {
@@ -341,38 +342,56 @@ export function createSharedContextAccountManager(
       pending: get(pendingAtom(session)) > 0,
     };
     const account = get(overviewAtom(session));
-    if (account._tag === "Success" && account.value === null) return { ...base, kind: "disabled" };
+    if (account._tag === "Success" && account.value === null) {
+      lastPages.delete(session);
+      return { ...base, kind: "disabled" };
+    }
     const result = AsyncResult.all([
       account,
       get(recordsAtom(session)),
       get(importsAtom(session)),
     ] as const);
+    const lastPage = lastPages.get(session);
     switch (result._tag) {
       case "Initial":
-        return { ...base, kind: "loading" };
+        return lastPage === undefined
+          ? { ...base, kind: "loading" }
+          : {
+              ...base,
+              ...lastPage,
+              kind: "ready",
+              refreshing: result.waiting,
+              refreshError: null,
+            };
       case "Failure": {
         const error = Cause.squash(result.cause);
         const message =
           error instanceof Error ? error.message : "Could not load shared context. Try again.";
-        const loaded = Option.getOrNull(AsyncResult.value(result));
-        return loaded === null
+        const loaded = Option.match(AsyncResult.value(result), {
+          onNone: () => lastPage,
+          onSome: loadedPage,
+        });
+        return loaded === undefined
           ? { ...base, kind: "failed", message, retrying: result.waiting }
           : {
               ...base,
-              ...loadedPage(loaded),
+              ...loaded,
               kind: "ready",
               refreshing: result.waiting,
               refreshError: message,
             };
       }
-      case "Success":
+      case "Success": {
+        const loaded = loadedPage(result.value);
+        lastPages.set(session, loaded);
         return {
           ...base,
-          ...loadedPage(result.value),
+          ...loaded,
           kind: "ready",
           refreshing: result.waiting,
           refreshError: null,
         };
+      }
       default: {
         const unhandled: never = result;
         return unhandled;

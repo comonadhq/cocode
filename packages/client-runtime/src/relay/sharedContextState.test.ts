@@ -821,6 +821,88 @@ describe("shared context account state", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect.each([
+    {
+      name: "the relay answers",
+      newSession: false,
+      fails: false,
+      first: [true, 1, ["review-a"]],
+      settled: [null, 2, ["review-a", "review-b"]],
+    },
+    {
+      name: "the relay fails",
+      newSession: false,
+      fails: true,
+      first: [true, 1, ["review-a"]],
+      settled: [unreachable.message, 1, ["review-a"]],
+    },
+    {
+      name: "a new relay session starts",
+      newSession: true,
+      fails: false,
+      first: "loading",
+      settled: [null, 2, ["review-a", "review-b"]],
+    },
+  ])(
+    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT reopens with the last page of the relay session while it reads again when $name",
+    ({ newSession, fails, first, settled }) =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const idle = Effect.callback<void>((resume) => {
+          registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
+        });
+        let reviews = ["review-a"];
+        let failing = false;
+        const manager = accountManager(
+          client((input) => {
+            if (failing) return Effect.fail(unreachable);
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(overviewWith(reviews.length));
+              case "records":
+                return Effect.succeed(reviewResult(reviews));
+              default:
+                return Effect.succeed(noGrants);
+            }
+          }),
+        );
+        registry.set(managedRelaySessionAtom, accountSession());
+        const close = registry.mount(manager.viewAtom);
+        yield* settledView(registry, manager);
+        close();
+        yield* idle;
+
+        reviews = ["review-a", "review-b"];
+        failing = fails;
+        if (newSession) registry.set(managedRelaySessionAtom, accountSession());
+        const opened: Array<SharedContextAccountView> = [];
+        const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
+          immediate: true,
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const reopened = yield* viewWhere(
+          registry,
+          manager,
+          (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+            (view.kind === "ready" && !view.refreshing) ||
+            (view.kind === "failed" && !view.retrying),
+        );
+
+        const [shown] = opened;
+        expect({
+          first:
+            shown?.kind === "ready"
+              ? [shown.refreshing, shown.data.overview.reviewItems, shownIds(shown)]
+              : shown?.kind,
+          settled:
+            reopened.kind === "ready"
+              ? [reopened.refreshError, reopened.data.overview.reviewItems, shownIds(reopened)]
+              : [reopened.kind, reopened.message],
+        }).toEqual({ first, settled });
+      }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "[control:sc-review-current-queries] SCP-REVIEW-CURRENT loads the memories that a records page contests with one record-ids query for the distinct ids off the page",
     () =>
