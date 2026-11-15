@@ -940,7 +940,8 @@
         "sc-pass-replaced",
         "sc-pass-turnoff",
         "sc-pass-done-past-skip-page",
-        "sc-pass-one-running"
+        "sc-pass-one-running",
+        "sc-pass-second-running-refused"
       ]
     },
     {

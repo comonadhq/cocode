@@ -1690,6 +1690,34 @@ it.effect(
 );
 
 it.effect(
+  "[control:sc-pass-second-running-refused] a nightly claim whose new pass meets a second running pass fails and keeps neither pass",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-second-running");
+      const db = yield* RelayDb.RelayDb;
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      yield* db.$client.unsafe(
+        `CREATE FUNCTION sc_race_running_pass() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF pg_trigger_depth() = 1 THEN INSERT INTO relay_sc_passes (account_id, pass_id, purpose, due_key, night_key, window_from, window_to, total, state, requested_at, changed_at) VALUES (NEW.account_id, 'raced-pass', NEW.purpose, 'raced', NEW.night_key, NEW.window_from, NEW.window_to, 0, '{"_tag":"running"}', NEW.requested_at, NEW.changed_at); END IF; RETURN NEW; END $$`,
+      );
+      yield* db.$client.unsafe(
+        "CREATE TRIGGER sc_race_running_pass BEFORE INSERT ON relay_sc_passes FOR EACH ROW EXECUTE FUNCTION sc_race_running_pass()",
+      );
+      const claim = yield* f.ledger.claim(f.env, claimRequest).pipe(
+        Effect.match({
+          onSuccess: (result) => result._tag,
+          onFailure: (error) =>
+            error._tag === "SharedContextLedgerPersistenceError" ? error.operation : error._tag,
+        }),
+      );
+      expect({ claim, passes: yield* passStatesOf(f.actor.accountId) }).toEqual({
+        claim: "start-pass",
+        passes: [],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
   "[control:sc-pass-reclaim-scoped] an environment that takes over an expired batch gets only inputs of projects it links, and the others go back to the pool",
   () =>
     Effect.gen(function* () {

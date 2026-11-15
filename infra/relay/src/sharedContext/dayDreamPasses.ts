@@ -375,7 +375,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
         requestedAt: write.relayNowIso,
         changedAt: write.revision,
       })
-      .onConflictDoNothing()
+      .onConflictDoNothing({ target: [Passes.accountId, Passes.purpose, Passes.dueKey] })
       .returning()
       .pipe(
         Effect.mapError(failed("start-pass")),
