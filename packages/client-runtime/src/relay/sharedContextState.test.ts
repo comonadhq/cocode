@@ -72,12 +72,12 @@ const receipt = Schema.decodeSync(ControlReceipt)({
   outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
-const overviewWith = (reviewItems: number) =>
+const overviewWith = (reviewItems: number, revision = 1) =>
   decodeResult({
     _tag: "overview",
     overview: {
       accountId: "account-a",
-      revision: 1,
+      revision,
       controls: {
         capturePaused: false,
         captureChangedAt: 1,
@@ -849,38 +849,60 @@ describe("shared context account state", () => {
     {
       name: "the relay answers",
       visit: "page",
+      thenSettingsReviews: null,
       newSession: false,
       fails: false,
-      first: [true, 1, ["review-a"]],
-      settled: [null, 2, ["review-a", "review-b"]],
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, ["review-a", "review-b"]],
     },
     {
       name: "the relay fails",
       visit: "page",
+      thenSettingsReviews: null,
       newSession: false,
       fails: true,
-      first: [true, 1, ["review-a"]],
-      settled: [unreachable.message, 1, ["review-a"]],
+      first: [true, 1, 1, ["review-a"]],
+      settled: [unreachable.message, 1, 1, ["review-a"]],
     },
     {
       name: "a new relay session starts",
       visit: "page",
+      thenSettingsReviews: null,
       newSession: true,
       fails: false,
       first: "loading",
-      settled: [null, 2, ["review-a", "review-b"]],
+      settled: [null, 2, 2, ["review-a", "review-b"]],
     },
     {
       name: "only Settings read the overview",
       visit: "settings",
+      thenSettingsReviews: null,
       newSession: false,
       fails: false,
-      first: [true, 1, []],
-      settled: [null, 2, ["review-a", "review-b"]],
+      first: [true, 1, 1, []],
+      settled: [null, 2, 2, ["review-a", "review-b"]],
+    },
+    {
+      name: "Settings read a newer review count after a page visit",
+      visit: "page",
+      thenSettingsReviews: ["review-a", "review-b"],
+      newSession: false,
+      fails: false,
+      first: [true, 2, 2, []],
+      settled: [null, 2, 3, ["review-a", "review-b"]],
+    },
+    {
+      name: "Settings read a newer overview with the same review count after a page visit",
+      visit: "page",
+      thenSettingsReviews: ["review-a"],
+      newSession: false,
+      fails: false,
+      first: [true, 1, 2, ["review-a"]],
+      settled: [null, 2, 3, ["review-a", "review-b"]],
     },
   ] as const)(
     "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT reopens with the last overview of the relay session while it reads again when $name",
-    ({ visit, newSession, fails, first, settled }) =>
+    ({ visit, thenSettingsReviews, newSession, fails, first, settled }) =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
         yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
@@ -889,12 +911,13 @@ describe("shared context account state", () => {
         });
         let reviews = ["review-a"];
         let failing = false;
+        let overviewReads = 0;
         const manager = accountManager(
           client((input) => {
             if (failing) return Effect.fail(unreachable);
             switch (input.query._tag) {
               case "overview":
-                return Effect.succeed(overviewWith(reviews.length));
+                return Effect.succeed(overviewWith(reviews.length, ++overviewReads));
               case "records":
                 return Effect.succeed(reviewResult(reviews));
               default:
@@ -906,6 +929,11 @@ describe("shared context account state", () => {
         if (visit === "page") yield* settledView(registry, manager);
         else yield* settledOverview(registry, manager);
         yield* idle;
+        if (thenSettingsReviews !== null) {
+          reviews = [...thenSettingsReviews];
+          yield* settledOverview(registry, manager);
+          yield* idle;
+        }
 
         reviews = ["review-a", "review-b"];
         failing = fails;
@@ -923,14 +951,16 @@ describe("shared context account state", () => {
         );
 
         const [shown] = opened;
+        const page = (view: ReadyView) => [
+          view.data.overview.reviewItems,
+          view.data.overview.revision,
+          shownIds(view),
+        ];
         expect({
-          first:
-            shown?.kind === "ready"
-              ? [shown.refreshing, shown.data.overview.reviewItems, shownIds(shown)]
-              : shown?.kind,
+          first: shown?.kind === "ready" ? [shown.refreshing, ...page(shown)] : shown?.kind,
           settled:
             reopened.kind === "ready"
-              ? [reopened.refreshError, reopened.data.overview.reviewItems, shownIds(reopened)]
+              ? [reopened.refreshError, ...page(reopened)]
               : [reopened.kind, reopened.message],
         }).toEqual({ first, settled });
       }).pipe(Effect.scoped),

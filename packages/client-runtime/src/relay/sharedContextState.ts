@@ -263,6 +263,23 @@ interface Refresh {
   readonly refreshError: string | null;
 }
 
+const sameReviewCount = (listed: AccountOverview, last: AccountOverview) =>
+  listed.reviewItems === last.reviewItems && listed.planProposals === last.planProposals;
+
+const keptPageBeside = (
+  page: LoadedAccount | undefined,
+  overview: LoadedOverview | undefined,
+): LoadedAccount | undefined =>
+  page === undefined ||
+  overview === undefined ||
+  !sameReviewCount(page.data.overview, overview.overview)
+    ? undefined
+    : {
+        ...page,
+        data: { ...page.data, overview: overview.overview },
+        checkedAt: overview.checkedAt,
+      };
+
 function overviewPage(
   overview: LoadedOverview,
   account: AsyncResult.AsyncResult<LoadedOverview | null, unknown>,
@@ -425,8 +442,8 @@ export function createSharedContextAccountManager(
     const records = get(recordsAtom(session));
     const imports = get(importsAtom(session));
     const result = AsyncResult.all([account, records, imports] as const);
-    const lastPage = lastPages.get(session);
     const lastOverview = lastOverviews.get(session);
+    const keptPage = keptPageBeside(lastPages.get(session), lastOverview);
     const fromOverview = () =>
       lastOverview === undefined
         ? null
@@ -436,10 +453,10 @@ export function createSharedContextAccountManager(
           });
     switch (result._tag) {
       case "Initial": {
-        if (lastPage !== undefined)
+        if (keptPage !== undefined)
           return {
             ...base,
-            ...lastPage,
+            ...keptPage,
             kind: "ready",
             refreshing: result.waiting,
             refreshError: null,
@@ -452,7 +469,7 @@ export function createSharedContextAccountManager(
       case "Failure": {
         const message = failureMessage(result.cause);
         const loaded = Option.match(AsyncResult.value(result), {
-          onNone: () => lastPage,
+          onNone: () => keptPage,
           onSome: loadedPage,
         });
         if (loaded !== undefined)
