@@ -2664,7 +2664,7 @@ const make = Effect.gen(function* () {
     );
     const facts = yield* evidenceFacts.read(write.accountId, {
       sourceUnitIds: new Set([
-        ...known,
+        ...inputs.flatMap((input) => (input.outcome === null ? [input.sourceUnitId] : [])),
         ...batch.candidates.flatMap((candidate) =>
           candidate._tag === "working-snapshot"
             ? []

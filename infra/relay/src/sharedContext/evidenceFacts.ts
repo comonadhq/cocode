@@ -91,6 +91,8 @@ export const evidenceFact = (
   });
 };
 
+const COPY_WALK_LEVELS = 2;
+
 export interface FactRequest {
   readonly sourceUnitIds: ReadonlySet<string>;
   readonly covers: ReadonlyArray<Sc.SourceRevisionRef>;
@@ -147,10 +149,12 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
             .filter((id) => !requested.has(id)),
         ),
       ];
-      for (let copied = unread(); copied.length > 0; copied = unread()) {
-        for (const id of copied) requested.add(id);
-        for (const copy of yield* readSources(accountId, byIds(copied)))
+      let unreadCopies = unread();
+      for (let level = 1; level <= COPY_WALK_LEVELS && unreadCopies.length > 0; level += 1) {
+        for (const id of unreadCopies) requested.add(id);
+        for (const copy of yield* readSources(accountId, byIds(unreadCopies)))
           links.set(copy.sourceUnitId, copy.manifest);
+        unreadCopies = unread();
       }
       const active = yield* db
         .select({
@@ -171,7 +175,7 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
         records,
         units: sourceCopyClosure(
           [...links.values()],
-          new Set(active.flatMap((item) => item.unitIds)),
+          new Set([...active.flatMap((item) => item.unitIds), ...unreadCopies]),
           records,
         ),
       };

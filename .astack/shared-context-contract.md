@@ -215,6 +215,8 @@ A takeover claim, its renewal and its hydrate read the same data rows for 60 and
 
 [criterion:SC-PUBLISH-READS-BOUNDED] A run publication reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
 It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.
+It reads no evidence for an input that already has its outcome, and it follows copied sources through 2 levels at most.
+The relay refuses a candidate as suppressed evidence when its evidence copies a source more than 2 levels deep.
 
 [criterion:SC-RENEW-READS-BOUNDED] A claim renewal reads the same data rows for 50 and 500 runs.
 

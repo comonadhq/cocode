@@ -5433,8 +5433,73 @@ const publishReadsOf = Effect.fn("SharedContextLedgerTest.publishReadsOf")(funct
   };
 });
 
+type EchoUse = "disconnected" | "skipped" | "cited";
+
+const echoPublicationAt = Effect.fn("SharedContextLedgerTest.echoPublicationAt")(function* (
+  size: AccountSize,
+  echo: EchoUse,
+) {
+  const f = yield* setupCapture(`publish-echo-ancestry-${size}-${echo}`);
+  const chain = (size === "small" ? 60 : 600) - 2;
+  const chainId = (index: number) => `chain-${String(index).padStart(3, "0")}`;
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    {
+      id: "echo",
+      sourceClass: "echo",
+      ...(echo === "disconnected" ? {} : { copies: chainId(0) }),
+    },
+    ...Array.from({ length: chain }, (_, index) => ({
+      id: chainId(index),
+      ageMs: 9 * DAY_MS,
+      ...(index === chain - 1 ? {} : { copies: chainId(index + 1) }),
+    })),
+  ]);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: "result",
+        batch: {
+          _tag: "run-result",
+          runId: claim.run.runId,
+          claimEpoch: claim.claimEpoch,
+          candidates:
+            echo === "cited"
+              ? [
+                  {
+                    _tag: "memory",
+                    scope: { _tag: "project", sharedProjectId: f.projectId },
+                    claim: "Keep echoed history out.",
+                    certainty: "clear",
+                    evidence: [{ sourceUnitId: "fit" }, { sourceUnitId: "echo" }],
+                    supersedes: null,
+                  },
+                ]
+              : [],
+          outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+        },
+      }),
+    ),
+  );
+  return { inputs: claim.run.inputCount, rows, items: result.items };
+});
+
+const echoPublicationsAt = Effect.fn("SharedContextLedgerTest.echoPublicationsAt")(function* (
+  size: AccountSize,
+) {
+  return {
+    disconnected: yield* echoPublicationAt(size, "disconnected"),
+    skipped: yield* echoPublicationAt(size, "skipped"),
+    cited: yield* echoPublicationAt(size, "cited"),
+  };
+});
+
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs and 50 and 500 later units of the covered stream",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs and 50 and 500 later units of the covered stream, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5443,14 +5508,25 @@ it.effect(
       yield* db.$client.unsafe("ANALYZE");
       const small = yield* publishReadsOf(smallFixture);
       const large = yield* publishReadsOf(largeFixture);
+      const echoes = yield* echoPublicationsAt("small");
+      const largeEchoes = yield* echoPublicationsAt("large");
       expect({
         results: small.results,
         duplicateOfFirst: small.duplicateOfFirst,
         large,
+        skippedEcho: echoes.skipped,
+        citedEcho: { inputs: echoes.cited.inputs, items: echoes.cited.items },
+        largeEchoes,
       }).toEqual({
         results: ["published", "duplicate", "published", "published", "published"],
         duplicateOfFirst: true,
         large: small,
+        skippedEcho: { inputs: 2, rows: echoes.disconnected.rows, items: [] },
+        citedEcho: {
+          inputs: 2,
+          items: [{ index: 0, result: { _tag: "rejected", reason: "suppressed-evidence" } }],
+        },
+        largeEchoes: echoes,
       });
     }).pipe(Effect.provide(testLayer)),
 );
