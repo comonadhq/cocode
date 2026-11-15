@@ -499,7 +499,7 @@ describe("day dream pass rules", () => {
     {
       name: "uses the local date of a zone ahead of UTC",
       schedule: decodeRoutineSchedule({ localTime: "00:30", timeZone: "Asia/Tokyo" }),
-      at: "2026-11-16T01:00:00Z",
+      at: "2026-11-15T16:00:00Z",
       expected: "Asia/Tokyo:2026-11-16",
     },
     {
