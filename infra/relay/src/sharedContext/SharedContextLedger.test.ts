@@ -2917,7 +2917,7 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
           outcomes: pass.outcomes,
           openBatch: pass.openBatch,
         })),
-        nextBatchAtIsReadAt: overview.passes?.[0]?.nextBatchAt === overview.readAt,
+        nextBatchAt: overview.passes?.[0]?.nextBatchAt,
       },
     }[table],
   };
@@ -2948,7 +2948,7 @@ const passesWithBatches = (batches: number) => ({
       openBatch: undefined,
     })),
   ],
-  nextBatchAtIsReadAt: true,
+  nextBatchAt: undefined,
 });
 
 const newestDonePass = (index: number) => {
@@ -3110,10 +3110,14 @@ it.effect(
 
 const queriedPassId = Schema.decodeSync(Sc.DayDreamPassId)("pass-queried");
 
-const passQueryAt = Effect.fn("SharedContextLedgerTest.passQueryAt")(function* (batches: number) {
-  const f = yield* setupCapture(`pass-query-${batches}`);
+const passQueryAt = Effect.fn("SharedContextLedgerTest.passQueryAt")(function* (
+  batches: number,
+  routine: "off" | "on",
+) {
+  const f = yield* setupCapture(`pass-query-${batches}-routine-${routine}`);
   const db = yield* RelayDb.RelayDb;
   const accountId = f.actor.accountId;
+  if (routine === "on") yield* enableNightly(f);
   yield* seedPasses(accountId, [
     { passId: "pass-other", state: { _tag: "done" }, atMs: 0, batches, wake: false },
     { passId: "pass-queried", state: { _tag: "running" }, atMs: HOUR_MS, batches, wake: true },
@@ -3149,10 +3153,10 @@ const seededLine = (index: number) => ({
 });
 
 it.effect(
-  "[control:sc-pass-query-bounded] the pass query returns one line for each batch, and beside those lines it reads the same data rows for 5 and 50 batches",
+  "[control:sc-pass-query-bounded] the pass query returns one line for each batch, beside those lines it reads the same data rows for 5 and 50 batches, and it gives the next batch time only while Day dream is on",
   () =>
     Effect.gen(function* () {
-      const small = yield* passQueryAt(5);
+      const small = yield* passQueryAt(5, "off");
       const waiting = { _tag: "pending", reason: "routine-disabled" };
       expect(small.result).toEqual({
         _tag: "pass",
@@ -3167,9 +3171,6 @@ it.effect(
           batches: 6,
           joinedRequests: 1,
           openBatch: { runId: "pass-queried-wake", state: waiting },
-          nextBatchAt: DateTime.formatIso(
-            DateTime.makeUnsafe(small.startedMs + DAY_DREAM_PACE.minBatchGapMs),
-          ),
         },
         batches: [
           {
@@ -3184,7 +3185,7 @@ it.effect(
         ],
       });
       if (small.result._tag !== "pass") throw new Error("Expected the pass detail");
-      const large = yield* passQueryAt(50);
+      const large = yield* passQueryAt(50, "off");
       if (large.result._tag !== "pass") throw new Error("Expected the pass detail");
       expect({
         batches: large.result.pass.batches,
@@ -3196,6 +3197,20 @@ it.effect(
         outcomes: eachOutcome(50),
         lines: 51,
         rowsBesideLines: small.rows - small.result.batches.length,
+      });
+      const on = yield* passQueryAt(5, "on");
+      if (on.result._tag !== "pass") throw new Error("Expected the pass detail");
+      expect({
+        openBatch: on.result.pass.openBatch,
+        nextBatchAt: on.result.pass.nextBatchAt,
+      }).toEqual({
+        openBatch: {
+          runId: "pass-queried-wake",
+          state: { _tag: "pending", reason: "no-eligible-environment" },
+        },
+        nextBatchAt: DateTime.formatIso(
+          DateTime.makeUnsafe(on.startedMs + DAY_DREAM_PACE.minBatchGapMs),
+        ),
       });
     }).pipe(Effect.provide(testLayer)),
 );

@@ -919,14 +919,15 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           decodeOpenBatches(rows).pipe(Effect.mapError(failed("parse-open-batch"))),
         ),
       );
+    const openBatch =
+      open === undefined
+        ? {}
+        : { openBatch: { runId: open.runId, state: withPendingReason(open.state, pendingReason) } };
+    if (pendingReason === "routine-disabled") return openBatch;
     const { starts, nowMs } = yield* readBatchStarts(accountId, now);
     const pace = Routine.paceGate(starts, nowMs);
     return {
-      ...(open === undefined
-        ? {}
-        : {
-            openBatch: { runId: open.runId, state: withPendingReason(open.state, pendingReason) },
-          }),
+      ...openBatch,
       nextBatchAt: isoAt(pace.kind === "wait" ? pace.untilEpochMs : nowMs),
     };
   });
