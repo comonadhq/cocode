@@ -4486,17 +4486,44 @@ it.effect(
         unit: 2,
         workScopeId: "this-work",
       });
+      const thisWork = {
+        _tag: "work",
+        sharedProjectId: f.projectId,
+        workScopeId: "this-work",
+      } as const;
+      const workText = "This task keeps its own build flag.";
       const scoped = yield* publishMemories(f, workClaim, "scoped-result", [
-        {
-          scope: { _tag: "work", sharedProjectId: f.projectId, workScopeId: "this-work" },
-          claim: "This task keeps its own build flag.",
-        },
+        { scope: thisWork, claim: workText },
         { scope: projectScope, claim: f.text },
       ]);
       expect(scoped.items.map((item) => item.result._tag)).toEqual(["published", "published"]);
-      const projectMemory = scoped.items[1]?.result;
+      const [workMemory, projectMemory] = scoped.items.map((item) => item.result);
+      if (workMemory?._tag !== "published" || workMemory.ref._tag !== "record")
+        throw new Error("Expected the published work memory");
       if (projectMemory?._tag !== "published" || projectMemory.ref._tag !== "record")
         throw new Error("Expected the published project memory");
+      const sameWork = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "same-work-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: thisWork,
+            statement: "This task now uses a different build flag.",
+            supersedes: { recordId: workMemory.ref.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(sameWork.outcome._tag).toBe("applied");
+      const sameWorkClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "same-work-evidence",
+        unit: 3,
+        workScopeId: "this-work",
+      });
+      const sameWorkDisputed = yield* publishMemories(f, sameWorkClaim, "same-work-result", [
+        { scope: thisWork, claim: workText },
+      ]);
+      expect(sameWorkDisputed.items.map((item) => item.result._tag)).toEqual(["review"]);
       const personal = yield* f.ledger.control(
         f.actor,
         control({
@@ -4512,7 +4539,7 @@ it.effect(
       expect(personal.outcome._tag).toBe("applied");
       const personalClaim = yield* claimFreshSource(f, {
         sourceUnitId: "personal-evidence",
-        unit: 3,
+        unit: 4,
       });
       const disputed = yield* publishMemories(f, personalClaim, "personal-disputed-result", [
         { scope: projectScope, claim: f.text },
