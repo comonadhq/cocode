@@ -3897,6 +3897,66 @@ it.effect.each([
     }).pipe(Effect.provide(testLayer)),
 );
 
+const claimFreshSource = Effect.fn("SharedContextLedgerTest.claimFreshSource")(function* (
+  f: CaptureFixture,
+  source: { readonly sourceUnitId: string; readonly unit: number; readonly workScopeId?: string },
+) {
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected capture provenance");
+  const { head } = yield* f.ledger.binding(f.env, null);
+  const manifest = sourceManifest({
+    ...f.manifest,
+    sourceUnitId: source.sourceUnitId,
+    range: { first: source.unit, last: source.unit },
+    origin: { ...origin, policyRevision: head },
+    ...(source.workScopeId === undefined ? {} : { workScopeId: source.workScopeId }),
+  });
+  yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+  yield* f.ledger.publish(
+    f.env,
+    publication({
+      idempotencyKey: `${source.sourceUnitId}-source`,
+      batch: { _tag: "captured", items: [manifest] },
+    }),
+  );
+  yield* allowNextBatch(f.actor.accountId);
+  const earlierPassEnd = yield* f.ledger.claim(f.env, claimRequest);
+  if (earlierPassEnd._tag !== "nothing-due")
+    throw new Error(`Expected the earlier pass to end, received ${earlierPassEnd._tag}`);
+  yield* runNow(f, `${source.sourceUnitId}-run`);
+  return yield* claimedBy(f);
+});
+
+const publishMemories = (
+  f: CaptureFixture,
+  claimed: Claimed,
+  idempotencyKey: string,
+  memories: ReadonlyArray<{
+    readonly scope: typeof Sc.RecordScope.Encoded;
+    readonly claim: string;
+  }>,
+) =>
+  f.ledger.publish(
+    f.env,
+    publication({
+      idempotencyKey,
+      batch: {
+        _tag: "run-result",
+        runId: claimed.run.runId,
+        claimEpoch: claimed.claimEpoch,
+        candidates: memories.map(({ scope, claim }) => ({
+          _tag: "memory" as const,
+          scope,
+          claim,
+          certainty: "clear" as const,
+          evidence: claimed.inputs,
+          supersedes: null,
+        })),
+        outcomes: claimed.inputs.map((input) => ({ input, outcome: "processed" as const })),
+      },
+    }),
+  );
+
 it.effect(
   "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection] [control:sc-db-suppression-before-use]",
   () =>
@@ -4313,6 +4373,60 @@ it.effect(
           reason: "echo-origin",
         },
       ]);
+      if (changed.outcome._tag !== "applied") throw new Error("Expected the changed correction");
+      const [changedCorrection] = changed.outcome.refs;
+      if (changedCorrection?._tag !== "record") throw new Error("Expected the changed correction");
+      const projectScope = { _tag: "project", sharedProjectId: f.projectId } as const;
+      const narrowed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "narrow-correction-to-other-work",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "work", sharedProjectId: f.projectId, workScopeId: "other-work" },
+            statement: "The other task uses a different claim.",
+            supersedes: { recordId: changedCorrection.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(narrowed.outcome._tag).toBe("applied");
+      const workClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "this-work-evidence",
+        unit: 2,
+        workScopeId: "this-work",
+      });
+      const scoped = yield* publishMemories(f, workClaim, "scoped-result", [
+        {
+          scope: { _tag: "work", sharedProjectId: f.projectId, workScopeId: "this-work" },
+          claim: "This task keeps its own build flag.",
+        },
+        { scope: projectScope, claim: f.text },
+      ]);
+      expect(scoped.items.map((item) => item.result._tag)).toEqual(["published", "published"]);
+      const projectMemory = scoped.items[1]?.result;
+      if (projectMemory?._tag !== "published" || projectMemory.ref._tag !== "record")
+        throw new Error("Expected the published project memory");
+      const personal = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "personal-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "personal" },
+            statement: "The owner keeps a different claim in every project.",
+            supersedes: { recordId: projectMemory.ref.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(personal.outcome._tag).toBe("applied");
+      const personalClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "personal-evidence",
+        unit: 3,
+      });
+      const disputed = yield* publishMemories(f, personalClaim, "personal-disputed-result", [
+        { scope: projectScope, claim: f.text },
+      ]);
+      expect(disputed.items.map((item) => item.result._tag)).toEqual(["review"]);
     }).pipe(Effect.provide(testLayer)),
 );
 
