@@ -533,20 +533,23 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
-    "[control:sc-workscope-rename] accepts a work snapshot when a thread rename gives its work scope two labels",
+    "[control:sc-workscope-rename] accepts a work snapshot when a thread rename gives its work scope two labels, and refuses one when its branches differ",
     () => {
-      const scope = (label: string) =>
+      const scope = (label: string, branch = "main") =>
         decodeWorkScope({
           workScopeId: "work-a",
           sharedProjectId: "project-a",
           environmentId: "environment-a",
           threadId: "thread-a",
-          branch: "main",
+          branch,
           label,
         });
-      const scoped = (id: string, label: string) => {
+      const scoped = (id: string, label: string, branch = "main") => {
         const input = source(id);
-        return { ...input, manifest: decodeSource({ ...input.manifest, workScope: scope(label) }) };
+        return {
+          ...input,
+          manifest: decodeSource({ ...input.manifest, workScope: scope(label, branch) }),
+        };
       };
       const snapshot = {
         _tag: "working-snapshot",
@@ -572,6 +575,16 @@ describe("DistillRunner", () => {
         ]);
         expect(result.candidates.map((entry) => entry.candidate)).toEqual([snapshot]);
         expect(result.failure).toBeNull();
+        const split = yield* runner.distill({
+          inputs: [
+            scoped("source-a", "Update dependencies"),
+            scoped("source-b", "Update dependencies", "feat/x"),
+          ],
+        });
+        expect(split.outcomes).toEqual([
+          { input: { sourceUnitId: "source-a" }, outcome: "failed", reason: "invalid-output" },
+          { input: { sourceUnitId: "source-b" }, outcome: "failed", reason: "invalid-output" },
+        ]);
       }).pipe(Effect.provide(replying([snapshot])));
     },
   );
