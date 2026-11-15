@@ -180,6 +180,9 @@ Routine output cannot authorize itself as new evidence.
 Each run uses a fresh empty temporary directory and no checkout investigation.
 Every output passes strict schema, evidence, masking, and budget checks before publication.
 
+[criterion:SC-BUDGET-SHARED] The relay and the server decide the input budget with one function over manifest byte lengths.
+The server never marks a relay-selected input ineligible for budget.
+
 [criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
 A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
 

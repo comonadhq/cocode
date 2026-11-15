@@ -86,6 +86,56 @@ const source = (
   maskedText: text,
 });
 
+const relayBatchCapture = (
+  index: number,
+  textBytes: number,
+  sourceClass: SourceUnitManifest["sourceClass"],
+) => {
+  const digest = (field: number) => `${field}${index}`.padStart(64, "0");
+  const sharedProjectId = "4b7f6f2e-9c1d-4e8a-a3b5-2f6d8c0e1a97";
+  const environmentId = "d2c4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e5f";
+  const thread = `5e0c${String(index).padStart(4, "0")}-7a2b-4c9d-8e1f-3a5b7c9d0e2f`;
+  const threadId =
+    sourceClass === "provider-subagent" ? `${thread}/subagent/${"a".repeat(235)}` : thread;
+  const workScopeId = `${sharedProjectId}:${threadId}:main`;
+  const text = "x".repeat(textBytes);
+  return {
+    manifest: decodeSource({
+      sourceUnitId: digest(1),
+      sharedProjectId,
+      streamKey: digest(2),
+      range: { first: 0, last: 0 },
+      origin: {
+        _tag: "capture",
+        environmentId,
+        bindingId: digest(3),
+        localProjectId: `project-${"0".repeat(32)}`,
+        threadId,
+        linkGeneration: 1,
+        policyRevision: 5968,
+      },
+      sourceClass,
+      fragment: { group: digest(4), index: 0, count: 1 },
+      observation: "unknown",
+      workScopeId,
+      workScope: {
+        workScopeId,
+        sharedProjectId,
+        environmentId,
+        threadId,
+        branch: "main",
+        label: "Update dependencies and run checks.",
+      },
+      gaps: [],
+      masking: [],
+      chunks: [{ index: 0, digest: digest(5), byteLength: textBytes }],
+      contentDigest: digest(5),
+      byteLength: textBytes,
+    }),
+    maskedText: text,
+  };
+};
+
 const memory = (sourceUnitId = "source-a") => ({
   _tag: "memory",
   scope: { _tag: "project", sharedProjectId: "project-a" },
@@ -221,7 +271,7 @@ const replying = (candidates: ReadonlyArray<unknown>, requests?: SharedContextPr
 
 describe("DistillRunner", () => {
   it.effect(
-    "[control:sc-runner-plan-context] [control:sc-plan-runner-baseline] proposes changes against the supplied accepted plan within the input budget",
+    "[control:sc-runner-plan-context] [control:sc-plan-runner-baseline] proposes changes against the supplied accepted plan, which takes no input budget",
     () => {
       const requests: SharedContextProposalsInput[] = [];
       const accepted = decodeSharedRecord({
@@ -268,9 +318,9 @@ describe("DistillRunner", () => {
           contextRecords: [large],
         });
         expect(result.outcomes).toEqual([
-          { input: { sourceUnitId: "source-a" }, outcome: "ineligible", reason: "budget" },
+          { input: { sourceUnitId: "source-a" }, outcome: "processed" },
         ]);
-        expect(requests).toHaveLength(2);
+        expect(requests).toHaveLength(3);
       }).pipe(Effect.provide(replying([change], requests)));
     },
   );
@@ -412,25 +462,20 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
-    "[control:sc-runner-budget] counts UTF-8 packet bytes and input count without dropping selected source text",
+    "[control:sc-runner-budget] counts UTF-8 capture bytes and input count without dropping selected source text",
     () =>
       Effect.gen(function* () {
         const requests: SharedContextProposalsInput[] = [];
         const layer = replying([], requests);
         const text = "😀repeat this exact text";
+        const room = DAY_DREAM_BOUNDS.maxInputBytes - new TextEncoder().encode(text).length;
+        const fits = `${text}${"a".repeat(room)}`;
         yield* Effect.gen(function* () {
           const runner = yield* DistillRunner.DistillRunner;
-          yield* runner.distill({ inputs: [source("source-a", text)] });
-          const packet = requests[0]?.prompt ?? "";
-          const room = DAY_DREAM_BOUNDS.maxInputBytes - new TextEncoder().encode(packet).length;
-          const fits = `${text}${"a".repeat(room)}`;
           expect((yield* runner.distill({ inputs: [source("source-a", fits)] })).outcomes).toEqual([
             { input: { sourceUnitId: "source-a" }, outcome: "processed" },
           ]);
-          expect(new TextEncoder().encode(requests[1]?.prompt).length).toBe(
-            DAY_DREAM_BOUNDS.maxInputBytes,
-          );
-          expect(requests[1]?.prompt).toContain(fits);
+          expect(requests[0]?.prompt).toContain(fits);
           expect(
             (yield* runner.distill({ inputs: [source("source-a", `${fits}a`)] })).outcomes,
           ).toEqual([
@@ -449,8 +494,42 @@ describe("DistillRunner", () => {
             reason: "budget",
           });
         }).pipe(Effect.provide(layer));
-        expect(requests).toHaveLength(3);
+        expect(requests).toHaveLength(2);
       }),
+  );
+
+  it.effect(
+    "[control:sc-budget-shared] sends every input of a full relay batch to the model",
+    () => {
+      const requests: SharedContextProposalsInput[] = [];
+      const batch = (
+        [
+          [36_911, "agent-output"],
+          [2_917, "provider-subagent"],
+          [1_122, "owner-input"],
+          [4_228, "repository-observation"],
+          [2_969, "fetched-external"],
+          [2_298, "agent-output"],
+          [2_832, "provider-subagent"],
+          [6_912, "agent-output"],
+          [2_888, "provider-subagent"],
+          [2_266, "agent-output"],
+        ] as const
+      ).map(([textBytes, sourceClass], index) => relayBatchCapture(index, textBytes, sourceClass));
+      return Effect.gen(function* () {
+        const runner = yield* DistillRunner.DistillRunner;
+        const result = yield* runner.distill({ inputs: batch });
+        const ids = batch.map((input) => input.manifest.sourceUnitId);
+        expect(result.outcomes).toEqual(
+          ids.map((sourceUnitId) => ({ input: { sourceUnitId }, outcome: "processed" })),
+        );
+        expect(
+          [...(requests[0]?.prompt ?? "").matchAll(/"sourceUnitId":"(\w+)"/g)].map(
+            (match) => match[1],
+          ),
+        ).toEqual(ids);
+      }).pipe(Effect.provide(replying([], requests)));
+    },
   );
 
   it.effect(
@@ -565,7 +644,7 @@ describe("DistillRunner", () => {
   );
 
   it.effect(
-    "[control:sc-runner-fragment-coverage] selects complete ordered fragment groups atomically and exposes missing parts",
+    "[control:sc-runner-fragment-coverage] refuses a fragmented capture as one unit over the budget and exposes missing parts",
     () =>
       Effect.gen(function* () {
         const requests: SharedContextProposalsInput[] = [];
@@ -591,9 +670,6 @@ describe("DistillRunner", () => {
             },
           },
         ];
-        const filler = Array.from({ length: DAY_DREAM_BOUNDS.maxInputsPerRun - 1 }, (_, index) =>
-          source(`source-filler-${index}`, "Use pnpm."),
-        );
         yield* Effect.gen(function* () {
           const runner = yield* DistillRunner.DistillRunner;
           const incomplete = yield* runner.distill({ inputs: [fragmented[0] ?? first] });
@@ -608,25 +684,16 @@ describe("DistillRunner", () => {
             ],
             failure: null,
           });
-          const complete = yield* runner.distill({ inputs: fragmented });
-          expect(complete.outcomes.map((outcome) => outcome.outcome)).toEqual([
-            "processed",
-            "processed",
-          ]);
-          const prompt = requests[0]?.prompt ?? "";
-          expect(prompt.indexOf('"text":"first fragment"')).toBeLessThan(
-            prompt.indexOf('"text":"second fragment"'),
-          );
-          const bounded = yield* runner.distill({
-            inputs: [...filler, ...fragmented, source("source-independent")],
+          const complete = yield* runner.distill({
+            inputs: [...fragmented, source("source-independent")],
           });
-          expect(bounded.outcomes.slice(filler.length)).toEqual([
+          expect(complete.outcomes).toEqual([
             { input: { sourceUnitId: "source-second" }, outcome: "ineligible", reason: "budget" },
             { input: { sourceUnitId: "source-first" }, outcome: "ineligible", reason: "budget" },
             { input: { sourceUnitId: "source-independent" }, outcome: "processed" },
           ]);
         }).pipe(Effect.provide(replying([], requests)));
-        expect(requests).toHaveLength(2);
+        expect(requests).toHaveLength(1);
       }),
   );
 

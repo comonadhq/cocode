@@ -896,6 +896,10 @@
     {
       "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
       "controls": ["sc-pass-wire-expand"]
+    },
+    {
+      "criterion": "SC-BUDGET-SHARED",
+      "controls": ["sc-budget-shared"]
     }
   ],
   "exemptions": [
