@@ -31,21 +31,21 @@ export const DAY_DREAM_PACE = Object.freeze({
   skipAttachLimit: 64,
 });
 
-export interface BatchStarts {
+export type BatchStarts = {
   readonly count: number;
-  readonly firstEpochMs: number | null;
-  readonly lastEpochMs: number | null;
-}
+  readonly firstEpochMs: number;
+  readonly lastEpochMs: number;
+} | null;
 
 export type PaceDecision =
   | { readonly kind: "open" }
   | { readonly kind: "wait"; readonly untilEpochMs: number };
 
 export const paceGate = (starts: BatchStarts, nowEpochMs: number): PaceDecision => {
-  const afterGap =
-    starts.lastEpochMs === null ? nowEpochMs : starts.lastEpochMs + DAY_DREAM_PACE.minBatchGapMs;
+  if (starts === null) return { kind: "open" };
+  const afterGap = starts.lastEpochMs + DAY_DREAM_PACE.minBatchGapMs;
   const afterCap =
-    starts.count < DAY_DREAM_PACE.maxBatchesPerDay || starts.firstEpochMs === null
+    starts.count < DAY_DREAM_PACE.maxBatchesPerDay
       ? nowEpochMs
       : starts.firstEpochMs + DAY_DREAM_PACE.dayMs;
   const untilEpochMs = Math.max(afterGap, afterCap);

@@ -252,7 +252,7 @@ describe("day dream pass rules", () => {
   it.each<{ name: string; starts: BatchStarts; expected: PaceDecision }>([
     {
       name: "opens with no batch start in the last day",
-      starts: { count: 0, firstEpochMs: null, lastEpochMs: null },
+      starts: null,
       expected: { kind: "open" },
     },
     {
