@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 
 import {
   AccountControlState,
+  AccountOverview,
+  AccountQueryResult,
   ControlOutcome,
   DayDreamPass,
   DayDreamRun,
@@ -63,9 +65,46 @@ const runningPass = {
   nextBatchAt: "2026-11-15T02:03:00.000Z",
 };
 
+const releasedOverview = {
+  accountId: "account-one",
+  revision: 7,
+  controls: {
+    capturePaused: false,
+    captureChangedAt: 1,
+    routine: { enabled: true, schedule, profile: null, changedAt: 1 },
+    exposures: [],
+    providerRoots: [],
+  },
+  sharedProjects: [],
+  links: [],
+  environments: [],
+  runs: [releasedRun],
+  olderRunCount: 3,
+  deletions: [],
+  suppressions: [],
+  pendingRequests: [],
+  reviewItems: 0,
+  usage: { storedBytes: 0, limitBytes: 1024, state: "ok" },
+};
+const batchLine = {
+  runId: "run-one",
+  dueKey: "UTC:2026-11-15",
+  requestedAt: "2026-11-15T02:00:00.000Z",
+  state: { _tag: "published", publishedAt: 7 },
+  inputCount: 5,
+  outcomes: { processed: 1, failed: 1, ineligible: 1, cancelled: 1 },
+};
+
 const batchRun = { ...releasedRun, passId: "pass-one" };
 const tooLargeSkip = { ...releasedOutcome, outcome: "ineligible", detail: "too-large" };
 const passRunJoined = { ...releasedRunJoined, passId: "pass-one" };
+const passOverview = {
+  ...releasedOverview,
+  runs: [batchRun],
+  passes: [runningPass],
+  olderRunCountWithoutPass: 2,
+};
+const passDetail = { _tag: "pass", pass: runningPass, batches: [batchLine] };
 
 describe("day dream wire compatibility", () => {
   it.each<readonly [string, Schema.ConstraintDecoder<unknown>, unknown, unknown]>([
@@ -109,6 +148,19 @@ describe("day dream wire compatibility", () => {
       runningPass,
       runningPass,
     ],
+    [
+      "a v0.1.15 overview with no passes decodes unchanged",
+      AccountOverview,
+      releasedOverview,
+      releasedOverview,
+    ],
+    [
+      "an overview keeps its passes and its count of older runs without a pass",
+      AccountOverview,
+      passOverview,
+      passOverview,
+    ],
+    ["a pass result keeps one line for each batch", AccountQueryResult, passDetail, passDetail],
   ])("[control:sc-pass-wire-expand] pass contract: %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);

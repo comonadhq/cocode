@@ -217,6 +217,8 @@ It also reads the same rows for 50 and 500 units of a covered stream after its c
 
 [criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no batch, the relay adds a pending wake batch and returns its run id.
 
+[criterion:SC-PASS-QUERY-BOUNDED] The pass query reads the same data rows for 5 and 50 batches, and returns one line for each batch.
+
 [criterion:SC-TURNON-NEXT-SLOT] When Day dream turns on or its schedule changes after the slot of that day, the first pass starts at the next slot.
 Run now still starts a pass at once.
 
@@ -279,6 +281,7 @@ The pass backfill sets `published_time` to the last staged time of each source.
 
 [criterion:SC-ROLLOUT-PASS-OLDCLIENT] Each day dream pass key is optional, so v0.1.15 payloads decode unchanged.
 The too-large detail appears only on an ineligible skip with reason budget. The v0.1.13 to v0.1.15 page model run is in the PR.
+The overview leaves out a pass batch that waits.
 
 [criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
 It shows the count of deletions that a new overview leaves out.

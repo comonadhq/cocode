@@ -24,9 +24,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
+import { DAY_DREAM_BOUNDS, DAY_DREAM_PACE } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
-import { eq, getTableName, sql } from "drizzle-orm";
+import { and, eq, getTableName, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
@@ -2609,17 +2609,110 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const SEED_EPOCH_MS = Date.UTC(2026, 0, 1);
+const HOUR_MS = 3_600_000;
+const seedIso = (offsetMs: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(SEED_EPOCH_MS + offsetMs));
+
+interface SeededPass {
+  readonly passId: string;
+  readonly state: Sc.PassState;
+  readonly atMs: number;
+  readonly batches: number;
+  readonly wake: boolean;
+}
+
+const SEEDED_BATCH_INPUTS = [
+  { sourceUnitId: "unit-processed", outcome: "processed" },
+  { sourceUnitId: "unit-failed", outcome: "failed", outcomeReason: "generation-failed" },
+  {
+    sourceUnitId: "unit-skipped",
+    outcome: "ineligible",
+    outcomeReason: "budget",
+    outcomeDetail: "too-large",
+  },
+  { sourceUnitId: "unit-cancelled", outcome: "cancelled", outcomeReason: "disabled" },
+  { sourceUnitId: "unit-held" },
+] as const;
+
+const batchIdOf = (passId: string, index: number) =>
+  `${passId}-batch-${String(index).padStart(3, "0")}`;
+
+const seedPasses = Effect.fn("SharedContextLedgerTest.seedPasses")(function* (
+  accountId: string,
+  passes: ReadonlyArray<SeededPass>,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScPasses).values(
+    passes.map((pass) => ({
+      accountId,
+      passId: pass.passId,
+      purpose: "day-dream" as const,
+      dueKey: `manual:${pass.passId}`,
+      nightKey: "UTC:2026-01-01",
+      windowFrom: seedIso(pass.atMs - 7 * DAY_MS),
+      windowTo: seedIso(pass.atMs),
+      total: 40,
+      state: pass.state,
+      joinedRequests: 1,
+      requestedAt: seedIso(pass.atMs),
+      changedAt: 1,
+    })),
+  );
+  const batchIds = passes.flatMap((pass) =>
+    Array.from({ length: pass.batches }, (_, index) => ({
+      pass,
+      runId: batchIdOf(pass.passId, index),
+      requestedAt: seedIso(pass.atMs + (index + 1) * 1000),
+    })),
+  );
+  yield* db.insert(Tables.relayScRuns).values([
+    ...batchIds.map(({ pass, runId, requestedAt }) => ({
+      accountId,
+      runId,
+      purpose: "day-dream" as const,
+      dueKey: `followup:${runId}`,
+      state: { _tag: "published", publishedAt: 1 } as const,
+      changedAt: 1,
+      requestedAt,
+      passId: pass.passId,
+    })),
+    ...passes
+      .filter((pass) => pass.wake)
+      .map((pass) => ({
+        accountId,
+        runId: `${pass.passId}-wake`,
+        purpose: "day-dream" as const,
+        dueKey: `manual:${pass.passId}`,
+        state: { _tag: "pending", reason: "no-eligible-environment" } as const,
+        changedAt: 1,
+        requestedAt: seedIso(pass.atMs + (pass.batches + 1) * 1000),
+        passId: pass.passId,
+      })),
+  ]);
+  if (batchIds.length > 0)
+    yield* db
+      .insert(Tables.relayScRunInputs)
+      .values(
+        batchIds.flatMap(({ runId }) =>
+          SEEDED_BATCH_INPUTS.map((input) => ({ accountId, runId, ...input })),
+        ),
+      );
+});
+
 const OVERVIEW_TABLES = [
-  "records",
-  "deletions",
-  "runs",
-  "deleted projects",
-  "unresolved run inputs",
-  "other accounts' sync cursors",
+  ["records", 50, 500],
+  ["deletions", 50, 500],
+  ["runs", 50, 500],
+  ["deleted projects", 50, 500],
+  ["unresolved run inputs", 50, 500],
+  ["other accounts' sync cursors", 50, 500],
+  ["passes", 50, 500],
+  ["batches per pass", 5, 50],
 ] as const;
 
 const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function* (
-  table: (typeof OVERVIEW_TABLES)[number],
+  table: (typeof OVERVIEW_TABLES)[number][0],
   count: number,
 ) {
   const f = yield* setupCapture(`overview-${table.replaceAll(" ", "-")}-${count}`);
@@ -2732,6 +2825,30 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
       );
       yield* f.ledger.binding(f.env, cursorOf(yield* f.ledger.binding(f.env, null)));
       break;
+    case "passes":
+      yield* seedPasses(
+        accountId,
+        Array.from({ length: count }, (_, index) => ({
+          passId: `pass-${String(index).padStart(4, "0")}`,
+          state: { _tag: "done" } as const,
+          atMs: index * HOUR_MS,
+          batches: 1,
+          wake: false,
+        })),
+      );
+      break;
+    case "batches per pass":
+      yield* seedPasses(
+        accountId,
+        Array.from({ length: 4 }, (_, index) => ({
+          passId: `pass-${index}`,
+          state: index === 3 ? ({ _tag: "running" } as const) : ({ _tag: "done" } as const),
+          atMs: index * HOUR_MS,
+          batches: count,
+          wake: index === 3,
+        })),
+      );
+      break;
   }
   const { result, rows } = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview" }));
   if (result._tag !== "overview") throw new Error(`Expected the overview, received ${result._tag}`);
@@ -2750,6 +2867,7 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
         shown: overview.runs.length,
         newest: overview.runs[0]?.runId,
         older: overview.olderRunCount,
+        olderWithoutPass: overview.olderRunCountWithoutPass,
       },
       "deleted projects": { projects: overview.sharedProjects.map((project) => project.name) },
       "unresolved run inputs": {
@@ -2759,12 +2877,69 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
       "other accounts' sync cursors": {
         synced: overview.environments.map((environment) => environment.sync?.revision),
       },
+      passes: {
+        shown: overview.passes?.length,
+        newest: overview.passes?.[0],
+        oldestShown: overview.passes?.at(-1)?.passId,
+      },
+      "batches per pass": {
+        passes: overview.passes?.map((pass) => ({
+          passId: pass.passId,
+          batches: pass.batches,
+          outcomes: pass.outcomes,
+          openBatch: pass.openBatch,
+        })),
+        nextBatchAtIsReadAt: overview.passes?.[0]?.nextBatchAt === overview.readAt,
+      },
     }[table],
   };
 });
 
+const eachOutcome = (count: number) => ({
+  processed: count,
+  failed: count,
+  ineligible: count,
+  cancelled: count,
+});
+
+const passesWithBatches = (batches: number) => ({
+  passes: [
+    {
+      passId: "pass-3",
+      batches: batches + 1,
+      outcomes: eachOutcome(batches),
+      openBatch: {
+        runId: "pass-3-wake",
+        state: { _tag: "pending", reason: "routine-disabled" },
+      },
+    },
+    ...["pass-2", "pass-1", "pass-0"].map((passId) => ({
+      passId,
+      batches,
+      outcomes: eachOutcome(batches),
+      openBatch: undefined,
+    })),
+  ],
+  nextBatchAtIsReadAt: true,
+});
+
+const newestDonePass = (index: number) => {
+  const passId = `pass-${String(index).padStart(4, "0")}`;
+  return {
+    passId,
+    purpose: "day-dream",
+    dueKey: `manual:${passId}`,
+    state: { _tag: "done" },
+    requestedAt: seedIso(index * HOUR_MS),
+    total: 40,
+    outcomes: eachOutcome(1),
+    batches: 1,
+    joinedRequests: 1,
+  };
+};
+
 it.effect(
-  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table for 50 and 500 rows",
+  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table at a small and a large size, passes and batches per pass among them",
   () =>
     Effect.gen(function* () {
       const skippedOutcomes = ["unit-0000", "unit-0001"].map((sourceUnitId) => ({
@@ -2773,33 +2948,33 @@ it.effect(
         reason: "echo-origin",
       }));
       const results = [];
-      for (const table of OVERVIEW_TABLES) {
-        const small = yield* overviewWith(table, 50);
-        const large = yield* overviewWith(table, 500);
+      for (const [table, smallCount, largeCount] of OVERVIEW_TABLES) {
+        const small = yield* overviewWith(table, smallCount);
+        const large = yield* overviewWith(table, largeCount);
         results.push({
           table,
-          extraRowsAt500: large.rows - small.rows,
-          at50: small.shape,
-          at500: large.shape,
+          extraRowsWhenLarge: large.rows - small.rows,
+          small: small.shape,
+          large: large.shape,
         });
       }
       expect(results).toEqual([
         {
           table: "records",
-          extraRowsAt500: 0,
-          at50: { reviewItems: 25, planProposals: 25 },
-          at500: { reviewItems: 250, planProposals: 250 },
+          extraRowsWhenLarge: 0,
+          small: { reviewItems: 25, planProposals: 25 },
+          large: { reviewItems: 250, planProposals: 250 },
         },
         {
           table: "deletions",
-          extraRowsAt500: 0,
-          at50: {
+          extraRowsWhenLarge: 0,
+          small: {
             shown: 50,
             newest: ["deletion-0049", "Deleted project 49"],
             labelled: 25,
             omitted: 0,
           },
-          at500: {
+          large: {
             shown: 50,
             newest: ["deletion-0499", "Deleted project 499"],
             labelled: 25,
@@ -2808,29 +2983,192 @@ it.effect(
         },
         {
           table: "runs",
-          extraRowsAt500: 0,
-          at50: { shown: 20, newest: "run-0049", older: 30 },
-          at500: { shown: 20, newest: "run-0499", older: 480 },
+          extraRowsWhenLarge: 0,
+          small: { shown: 20, newest: "run-0049", older: 30, olderWithoutPass: 30 },
+          large: { shown: 20, newest: "run-0499", older: 480, olderWithoutPass: 480 },
         },
         {
           table: "deleted projects",
-          extraRowsAt500: 0,
-          at50: { projects: ["overview-deleted-projects-50"] },
-          at500: { projects: ["overview-deleted-projects-500"] },
+          extraRowsWhenLarge: 0,
+          small: { projects: ["overview-deleted-projects-50"] },
+          large: { projects: ["overview-deleted-projects-500"] },
         },
         {
           table: "unresolved run inputs",
-          extraRowsAt500: 0,
-          at50: { inputCount: 52, outcomes: skippedOutcomes },
-          at500: { inputCount: 502, outcomes: skippedOutcomes },
+          extraRowsWhenLarge: 0,
+          small: { inputCount: 52, outcomes: skippedOutcomes },
+          large: { inputCount: 502, outcomes: skippedOutcomes },
         },
         {
           table: "other accounts' sync cursors",
-          extraRowsAt500: 0,
-          at50: { synced: [4] },
-          at500: { synced: [4] },
+          extraRowsWhenLarge: 0,
+          small: { synced: [4] },
+          large: { synced: [4] },
+        },
+        {
+          table: "passes",
+          extraRowsWhenLarge: 0,
+          small: { shown: 20, newest: newestDonePass(49), oldestShown: "pass-0030" },
+          large: { shown: 20, newest: newestDonePass(499), oldestShown: "pass-0480" },
+        },
+        {
+          table: "batches per pass",
+          extraRowsWhenLarge: 0,
+          small: passesWithBatches(5),
+          large: passesWithBatches(50),
         },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-overview-hides-waiting-batch] the overview leaves out a pass batch that waits, keeps a published batch with its pass id, and counts the older runs with and without a pass",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("overview-waiting-batch");
+      const db = yield* RelayDb.RelayDb;
+      const accountId = f.actor.accountId;
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: 3 }, (_, index) => ({
+          accountId,
+          runId: `legacy-${index}`,
+          purpose: "day-dream" as const,
+          dueKey: `manual:legacy-${index}`,
+          state: { _tag: "cancelled", remainingInputs: 0 } as const,
+          changedAt: 1,
+          requestedAt: seedIso(index * 1000 - DAY_MS),
+        })),
+      );
+      yield* seedPasses(accountId, [
+        { passId: "pass-done", state: { _tag: "done" }, atMs: 0, batches: 22, wake: false },
+        {
+          passId: "pass-running",
+          state: { _tag: "running" },
+          atMs: HOUR_MS,
+          batches: 1,
+          wake: true,
+        },
+      ]);
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      const { overview } = result;
+      expect({
+        runs: overview.runs.map((run) => [run.runId, run.passId ?? null, run.state._tag]),
+        olderRunCount: overview.olderRunCount,
+        olderRunCountWithoutPass: overview.olderRunCountWithoutPass,
+        passes: overview.passes?.map((pass) => [
+          pass.passId,
+          pass.state._tag,
+          pass.openBatch?.runId ?? null,
+        ]),
+      }).toEqual({
+        runs: [
+          ["pass-running-batch-000", "pass-running", "published"],
+          ...Array.from({ length: 19 }, (_, index) => [
+            batchIdOf("pass-done", 21 - index),
+            "pass-done",
+            "published",
+          ]),
+        ],
+        olderRunCount: 6,
+        olderRunCountWithoutPass: 3,
+        passes: [
+          ["pass-running", "running", "pass-running-wake"],
+          ["pass-done", "done", null],
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const queriedPassId = Schema.decodeSync(Sc.DayDreamPassId)("pass-queried");
+
+const passQueryAt = Effect.fn("SharedContextLedgerTest.passQueryAt")(function* (batches: number) {
+  const f = yield* setupCapture(`pass-query-${batches}`);
+  const db = yield* RelayDb.RelayDb;
+  const accountId = f.actor.accountId;
+  yield* seedPasses(accountId, [
+    { passId: "pass-other", state: { _tag: "done" }, atMs: 0, batches, wake: false },
+    { passId: "pass-queried", state: { _tag: "running" }, atMs: HOUR_MS, batches, wake: true },
+  ]);
+  const firstBatch = and(
+    eq(Tables.relayScRuns.accountId, accountId),
+    eq(Tables.relayScRuns.runId, batchIdOf("pass-queried", 0)),
+  );
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({ startedAt: sql`clock_timestamp() - interval '10 seconds'` })
+    .where(firstBatch);
+  const [started] = yield* db
+    .select({
+      ms: sql<number>`floor(extract(epoch FROM ${Tables.relayScRuns.startedAt}) * 1000)::float8`,
+    })
+    .from(Tables.relayScRuns)
+    .where(firstBatch);
+  if (started === undefined) throw new Error("Expected the started batch");
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.query(f.actor, { _tag: "pass", passId: queriedPassId }),
+  );
+  return { result, rows, startedMs: started.ms };
+});
+
+const seededLine = (index: number) => ({
+  runId: batchIdOf("pass-queried", index),
+  dueKey: `followup:${batchIdOf("pass-queried", index)}`,
+  requestedAt: seedIso(HOUR_MS + (index + 1) * 1000),
+  state: { _tag: "published", publishedAt: 1 },
+  inputCount: SEEDED_BATCH_INPUTS.length,
+  outcomes: eachOutcome(1),
+});
+
+it.effect(
+  "[control:sc-pass-query-bounded] the pass query returns one line for each batch, and beside those lines it reads the same data rows for 5 and 50 batches",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* passQueryAt(5);
+      const waiting = { _tag: "pending", reason: "routine-disabled" };
+      expect(small.result).toEqual({
+        _tag: "pass",
+        pass: {
+          passId: "pass-queried",
+          purpose: "day-dream",
+          dueKey: "manual:pass-queried",
+          state: { _tag: "running" },
+          requestedAt: seedIso(HOUR_MS),
+          total: 40,
+          outcomes: eachOutcome(5),
+          batches: 6,
+          joinedRequests: 1,
+          openBatch: { runId: "pass-queried-wake", state: waiting },
+          nextBatchAt: DateTime.formatIso(
+            DateTime.makeUnsafe(small.startedMs + DAY_DREAM_PACE.minBatchGapMs),
+          ),
+        },
+        batches: [
+          {
+            runId: "pass-queried-wake",
+            dueKey: "manual:pass-queried",
+            requestedAt: seedIso(HOUR_MS + 6000),
+            state: waiting,
+            inputCount: 0,
+            outcomes: eachOutcome(0),
+          },
+          ...[4, 3, 2, 1, 0].map(seededLine),
+        ],
+      });
+      if (small.result._tag !== "pass") throw new Error("Expected the pass detail");
+      const large = yield* passQueryAt(50);
+      if (large.result._tag !== "pass") throw new Error("Expected the pass detail");
+      expect({
+        batches: large.result.pass.batches,
+        outcomes: large.result.pass.outcomes,
+        lines: large.result.batches.length,
+        rowsBesideLines: large.rows - large.result.batches.length,
+      }).toEqual({
+        batches: 51,
+        outcomes: eachOutcome(50),
+        lines: 51,
+        rowsBesideLines: small.rows - small.result.batches.length,
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 

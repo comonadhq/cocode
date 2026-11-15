@@ -655,6 +655,7 @@ function accountPreview(
         confirm: null,
       };
     case "overview":
+    case "pass":
     case "records":
     case "work-scopes":
     case "import-grants":

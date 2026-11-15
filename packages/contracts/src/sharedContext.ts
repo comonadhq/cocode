@@ -592,6 +592,16 @@ export const DayDreamPass = Schema.Struct({
 });
 export type DayDreamPass = typeof DayDreamPass.Type;
 
+export const DayDreamBatchLine = Schema.Struct({
+  runId: DayDreamRunId,
+  dueKey: TrimmedNonEmptyString,
+  requestedAt: Schema.optionalKey(IsoDateTime),
+  state: RunState,
+  inputCount: NonNegativeInt,
+  outcomes: PassOutcomeCounts,
+});
+export type DayDreamBatchLine = typeof DayDreamBatchLine.Type;
+
 export const ImportSelection = Schema.Struct({
   artifactKey: ArtifactKey,
   revision: ContentDigest,
@@ -826,7 +836,9 @@ export const AccountOverview = Schema.Struct({
   links: Schema.Array(ProjectLink),
   environments: Schema.Array(EnvironmentBindingView),
   runs: Schema.Array(DayDreamRun),
+  passes: Schema.optionalKey(Schema.Array(DayDreamPass)),
   olderRunCount: Schema.optionalKey(NonNegativeInt),
+  olderRunCountWithoutPass: Schema.optionalKey(NonNegativeInt),
   dueNow: Schema.optionalKey(Schema.Struct({ dueKey: TrimmedNonEmptyString, dueAt: IsoDateTime })),
   readAt: Schema.optionalKey(IsoDateTime),
   deletions: Schema.Array(Deletion),
@@ -851,6 +863,7 @@ export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("overview", {}),
   Schema.TaggedStruct("record", { recordId: RecordId }),
   Schema.TaggedStruct("run", { runId: DayDreamRunId }),
+  Schema.TaggedStruct("pass", { passId: DayDreamPassId }),
   Schema.TaggedStruct("import-grants", {
     environmentId: Schema.NullOr(EnvironmentId),
     after: Schema.NullOr(ImportGrantId),
@@ -889,6 +902,7 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("not-found", {}),
   Schema.TaggedStruct("overview", { overview: AccountOverview }),
   Schema.TaggedStruct("run", { run: DayDreamRun }),
+  Schema.TaggedStruct("pass", { pass: DayDreamPass, batches: Schema.Array(DayDreamBatchLine) }),
   Schema.TaggedStruct("record", { record: SharedRecord }),
   Schema.TaggedStruct("import-grants", {
     grants: Schema.Array(ImportGrant),

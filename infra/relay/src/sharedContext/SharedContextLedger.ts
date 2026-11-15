@@ -291,19 +291,15 @@ const advancesSyncPosition = (stored: SyncPosition | undefined, next: SyncPositi
   stored.epoch !== next.epoch ||
   stored.revision < next.revision;
 
+const currentPendingReason = (controls: Sc.AccountControlState | null): Sc.RunPendingReason =>
+  controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled";
+
 const withCurrentPendingReason = (
   run: Sc.DayDreamRun,
   controls: Sc.AccountControlState | null,
 ): Sc.DayDreamRun =>
   run.state._tag === "pending"
-    ? {
-        ...run,
-        state: {
-          _tag: "pending",
-          reason:
-            controls?.routine.enabled === true ? "no-eligible-environment" : "routine-disabled",
-        },
-      }
+    ? { ...run, state: { _tag: "pending", reason: currentPendingReason(controls) } }
     : run;
 
 const make = Effect.gen(function* () {
@@ -4348,6 +4344,16 @@ const make = Effect.gen(function* () {
         const preview = yield* forgetPreview(actor.accountId, query.record);
         return preview === null ? { _tag: "not-found" } : { _tag: "forget-preview", preview };
       }
+      if (query._tag === "pass") {
+        const controls = yield* currentControls(actor.accountId);
+        if (controls === null) return { _tag: "not-enabled" };
+        const detail = yield* passes.detail(
+          actor.accountId,
+          query.passId,
+          currentPendingReason(controls),
+        );
+        return detail === null ? { _tag: "not-found" } : { _tag: "pass", ...detail };
+      }
       if (query._tag !== "overview") {
         const unhandled: never = query;
         return unhandled;
@@ -4506,9 +4512,21 @@ const make = Effect.gen(function* () {
         .select({
           ...getColumns(Tables.relayScRuns),
           total: sql<number>`count(*) over ()`.mapWith(Number),
+          totalWithoutPass:
+            sql<number>`count(*) FILTER (WHERE ${Tables.relayScRuns.passId} IS NULL) over ()`.mapWith(
+              Number,
+            ),
         })
         .from(Tables.relayScRuns)
-        .where(eq(Tables.relayScRuns.accountId, actor.accountId))
+        .where(
+          and(
+            eq(Tables.relayScRuns.accountId, actor.accountId),
+            or(
+              isNull(Tables.relayScRuns.passId),
+              sql`${Tables.relayScRuns.state}->>'_tag' IS DISTINCT FROM 'pending'`,
+            ),
+          ),
+        )
         .orderBy(
           sql`${Tables.relayScRuns.requestedAt} desc nulls last`,
           desc(Tables.relayScRuns.changedAt),
@@ -4577,6 +4595,7 @@ const make = Effect.gen(function* () {
             decodeScDayDreamRun({
               ...stored,
               ...(requestedAt === null ? {} : { requestedAt }),
+              ...(row.passId === null ? {} : { passId: row.passId }),
               inputCount: runInputCounts.find((entry) => entry.runId === stored.runId)?.total ?? 0,
               inputOutcomes: resolvedRunInputs.flatMap((input) =>
                 input.runId !== stored.runId || input.outcome === null
@@ -4600,6 +4619,10 @@ const make = Effect.gen(function* () {
         ),
       );
       const readAt = yield* readClock("read-overview-clock");
+      const passViews = yield* passes.list(actor.accountId, {
+        readAt,
+        pendingReason: currentPendingReason(controls),
+      });
       const due = controls.routine.enabled
         ? Routine.nightlyDue(controls.routine.schedule, {
             nowEpochMs: Date.parse(readAt),
@@ -4741,7 +4764,10 @@ const make = Effect.gen(function* () {
         links,
         environments,
         runs,
+        passes: passViews,
         olderRunCount: (runRows[0]?.total ?? 0) - runRows.length,
+        olderRunCountWithoutPass:
+          (runRows[0]?.totalWithoutPass ?? 0) - runRows.filter((row) => row.passId === null).length,
         ...dueNow,
         readAt,
         deletions: deletions.map((deletion) => {

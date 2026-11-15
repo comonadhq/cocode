@@ -154,6 +154,44 @@ const decodeClaimEpoch = Schema.decodeEffect(Sc.ClaimEpoch);
 const decodeRunId = Schema.decodeEffect(Sc.DayDreamRunId);
 const decodePassId = Schema.decodeEffect(Sc.DayDreamPassId);
 
+const OVERVIEW_PASS_LIMIT = 20;
+const ListedPass = Schema.Struct({
+  passId: Sc.DayDreamPass.fields.passId,
+  purpose: Sc.DayDreamPass.fields.purpose,
+  dueKey: Sc.DayDreamPass.fields.dueKey,
+  state: Sc.DayDreamPass.fields.state,
+  requestedAt: Sc.DayDreamPass.fields.requestedAt,
+  total: Sc.DayDreamPass.fields.total,
+  joinedRequests: Sc.DayDreamPass.fields.joinedRequests,
+});
+const decodeListedPasses = Schema.decodeUnknownEffect(Schema.Array(ListedPass));
+const decodePassTallies = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      passId: Sc.DayDreamPassId,
+      batches: Sc.DayDreamPass.fields.batches,
+      outcomes: Sc.PassOutcomeCounts,
+    }),
+  ),
+);
+const decodeOpenBatches = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ runId: Sc.DayDreamRunId, state: Sc.RunState })),
+);
+const decodeBatchLines = Schema.decodeUnknownEffect(Schema.Array(Sc.DayDreamBatchLine));
+
+const tallyOf = (outcome: keyof Sc.PassOutcomeCounts) =>
+  sql`(count(*) FILTER (WHERE ${RunInputs.outcome} = ${outcome}))::int`;
+const outcomeTally = {
+  processed: tallyOf("processed"),
+  failed: tallyOf("failed"),
+  ineligible: tallyOf("ineligible"),
+  cancelled: tallyOf("cancelled"),
+};
+const NO_OUTCOMES: Sc.PassOutcomeCounts = { processed: 0, failed: 0, ineligible: 0, cancelled: 0 };
+
+const withPendingReason = (state: Sc.RunState, reason: Sc.RunPendingReason): Sc.RunState =>
+  state._tag === "pending" ? { _tag: "pending", reason } : state;
+
 const skipSettlement = (skip: typeof SkipKind.Type): InputSettlement => {
   switch (skip) {
     case "runtime":
@@ -858,6 +896,91 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     return nothingDue(nextDueAtEpochMs);
   });
 
+  const runningView = Effect.fn("relay.shared_context.pass_running_view")(function* (
+    accountId: Sc.AccountId,
+    passId: Sc.DayDreamPassId,
+    now: SQL,
+    pendingReason: Sc.RunPendingReason,
+  ) {
+    const [open] = yield* db
+      .select({ runId: Runs.runId, state: Runs.state })
+      .from(Runs)
+      .where(
+        and(
+          eq(Runs.accountId, accountId),
+          eq(Runs.passId, passId),
+          sql`${Runs.state}->>'_tag' IN ('pending', 'claimed')`,
+        ),
+      )
+      .limit(1)
+      .pipe(
+        Effect.mapError(failed("read-open-batch")),
+        Effect.flatMap((rows) =>
+          decodeOpenBatches(rows).pipe(Effect.mapError(failed("parse-open-batch"))),
+        ),
+      );
+    const { starts, nowMs } = yield* readBatchStarts(accountId, now);
+    const pace = Routine.paceGate(starts, nowMs);
+    return {
+      ...(open === undefined
+        ? {}
+        : {
+            openBatch: { runId: open.runId, state: withPendingReason(open.state, pendingReason) },
+          }),
+      nextBatchAt: isoAt(pace.kind === "wait" ? pace.untilEpochMs : nowMs),
+    };
+  });
+
+  const passViews = Effect.fn("relay.shared_context.pass_views")(function* (
+    accountId: Sc.AccountId,
+    passes: ReadonlyArray<typeof ListedPass.Type>,
+    now: SQL,
+    pendingReason: Sc.RunPendingReason,
+  ) {
+    if (passes.length === 0) return [];
+    const tallies = yield* db
+      .select({
+        passId: Runs.passId,
+        batches: sql`count(DISTINCT ${Runs.runId})::int`,
+        outcomes: outcomeTally,
+      })
+      .from(Runs)
+      .leftJoin(
+        RunInputs,
+        and(eq(RunInputs.accountId, Runs.accountId), eq(RunInputs.runId, Runs.runId)),
+      )
+      .where(
+        and(
+          eq(Runs.accountId, accountId),
+          inArray(
+            Runs.passId,
+            passes.map((pass) => pass.passId),
+          ),
+        ),
+      )
+      .groupBy(Runs.passId)
+      .pipe(
+        Effect.mapError(failed("read-pass-tallies")),
+        Effect.flatMap((rows) =>
+          decodePassTallies(rows).pipe(Effect.mapError(failed("parse-pass-tallies"))),
+        ),
+      );
+    const running = passes.find((pass) => pass.state._tag === "running");
+    const live =
+      running === undefined
+        ? undefined
+        : yield* runningView(accountId, running.passId, now, pendingReason);
+    return passes.map((pass): Sc.DayDreamPass => {
+      const tally = tallies.find((row) => row.passId === pass.passId);
+      return {
+        ...pass,
+        outcomes: tally?.outcomes ?? NO_OUTCOMES,
+        batches: tally?.batches ?? 0,
+        ...(pass === running ? live : undefined),
+      };
+    });
+  });
+
   return {
     pace: Effect.fn("relay.shared_context.pass_pace")(function* (accountId: Sc.AccountId) {
       const { starts, nowMs } = yield* readBatchStarts(accountId, sql`statement_timestamp()`);
@@ -991,6 +1114,82 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       if (change === "disabled") return;
       const witness = Routine.witnessAtTurnOn(after.schedule, nowEpochMs);
       if (witness !== null) yield* recordNightlyWitness(write, witness);
+    }),
+    list: Effect.fn("relay.shared_context.pass_list")(function* (
+      accountId: Sc.AccountId,
+      read: { readonly readAt: string; readonly pendingReason: Sc.RunPendingReason },
+    ) {
+      const passes = yield* db
+        .select()
+        .from(Passes)
+        .where(eq(Passes.accountId, accountId))
+        .orderBy(desc(Passes.requestedAt), Passes.passId)
+        .limit(OVERVIEW_PASS_LIMIT)
+        .pipe(
+          Effect.mapError(failed("read-passes")),
+          Effect.flatMap((rows) =>
+            decodeListedPasses(rows).pipe(Effect.mapError(failed("parse-passes"))),
+          ),
+        );
+      return yield* passViews(
+        accountId,
+        passes,
+        sql`${read.readAt}::timestamptz`,
+        read.pendingReason,
+      );
+    }),
+    detail: Effect.fn("relay.shared_context.pass_detail")(function* (
+      accountId: Sc.AccountId,
+      passId: Sc.DayDreamPassId,
+      pendingReason: Sc.RunPendingReason,
+    ) {
+      const stored = yield* db
+        .select()
+        .from(Passes)
+        .where(passKey(accountId, passId))
+        .limit(1)
+        .pipe(
+          Effect.mapError(failed("read-pass")),
+          Effect.flatMap((rows) =>
+            decodeListedPasses(rows).pipe(Effect.mapError(failed("parse-pass"))),
+          ),
+        );
+      const [pass] = yield* passViews(accountId, stored, sql`statement_timestamp()`, pendingReason);
+      if (pass === undefined) return null;
+      const lines = yield* db
+        .select({
+          runId: Runs.runId,
+          dueKey: Runs.dueKey,
+          requestedAt: Runs.requestedAt,
+          state: Runs.state,
+          inputCount: sql`count(${RunInputs.sourceUnitId})::int`,
+          outcomes: outcomeTally,
+        })
+        .from(Runs)
+        .leftJoin(
+          RunInputs,
+          and(eq(RunInputs.accountId, Runs.accountId), eq(RunInputs.runId, Runs.runId)),
+        )
+        .where(and(eq(Runs.accountId, accountId), eq(Runs.passId, passId)))
+        .groupBy(Runs.accountId, Runs.runId)
+        .orderBy(sql`${Runs.requestedAt} desc nulls last`, Runs.runId)
+        .pipe(
+          Effect.mapError(failed("read-pass-batches")),
+          Effect.flatMap((rows) =>
+            decodeBatchLines(
+              rows.map(({ requestedAt, ...line }) =>
+                requestedAt === null ? line : { ...line, requestedAt },
+              ),
+            ).pipe(Effect.mapError(failed("parse-pass-batches"))),
+          ),
+        );
+      return {
+        pass,
+        batches: lines.map((line): Sc.DayDreamBatchLine => ({
+          ...line,
+          state: withPendingReason(line.state, pendingReason),
+        })),
+      };
     }),
   };
 });

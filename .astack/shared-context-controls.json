@@ -895,7 +895,7 @@
     },
     {
       "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
-      "controls": ["sc-pass-wire-expand"]
+      "controls": ["sc-pass-wire-expand", "sc-overview-hides-waiting-batch"]
     },
     {
       "criterion": "SC-BUDGET-SHARED",
@@ -966,6 +966,10 @@
     {
       "criterion": "SC-PASS-RUNNOW-JOIN",
       "controls": ["sc-pass-runnow-join"]
+    },
+    {
+      "criterion": "SC-PASS-QUERY-BOUNDED",
+      "controls": ["sc-pass-query-bounded"]
     },
     {
       "criterion": "SC-TURNON-NEXT-SLOT",
