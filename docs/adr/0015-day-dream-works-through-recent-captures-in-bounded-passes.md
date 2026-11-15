@@ -281,9 +281,9 @@ The keyed record reads run in the publish transaction, so a later candidate sees
 A partial index on the claim fingerprint of active records keeps the duplicate lookup bounded in database work.
 
 `sourceFacts` and `allRecords` stay only for page actions outside this ADR.
-Set-routine and the source deletion run lookup still read every run of the account.
+Set-routine reads only the open runs. The source deletion run lookup still reads every run of the account.
 A follow-up plan bounds the `snapshot` page reads, the head moves of `stageChunk` and change log compaction.
-It also bounds the source-publish deletions read, those two run reads and those page actions.
+It also bounds the source-publish deletions read, that run lookup and those page actions.
 
 #### Formal claim
 
@@ -394,7 +394,7 @@ A v0.1.15 server can still drop the tail of a batch as ineligible for budget, be
 
 The cancelled follow-up runs from before this change stay as they are. They leave the 20-run overview after 20 new batches.
 Day dream writes up to 60 runs a day, so claim, publish, renewal, Run now and hydrate-run read runs by key or by pass.
-Set-routine and the source deletion run lookup still read every run, and the follow-up plan bounds them.
+The source deletion run lookup still reads every run, and the follow-up plan bounds it.
 
 ## Alternatives considered
 

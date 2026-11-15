@@ -187,6 +187,26 @@
       "path": "infra/relay/src/persistence/migrations.test.ts",
       "obligation": "SC-MIGRATION-ADDITIVE",
       "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
+      "obligation": "SC-PASS-CADENCE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/recordFacts.ts",
+      "obligation": "SC-PASS-CADENCE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "SC-PASS-CADENCE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "SC-PASS-CADENCE",
+      "modelRefs": ["Claim"]
     }
   ],
   "domain": {
@@ -302,7 +322,8 @@
         "SC-MIGRATION-ADDITIVE",
         "SCP-PAGE-OPEN-INSTANT",
         "SC-ROLLOUT-PASS-OLDCLIENT",
-        "SC-BUDGET-SHARED"
+        "SC-BUDGET-SHARED",
+        "SC-PASS-CADENCE"
       ]
     }
   },
