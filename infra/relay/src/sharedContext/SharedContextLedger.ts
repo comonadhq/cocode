@@ -2662,6 +2662,14 @@ const make = Effect.gen(function* () {
         .filter((link) => link.environmentId === env.environmentId)
         .map((link) => link.sharedProjectId),
     );
+    const offers = yield* Effect.forEach(batch.candidates, (offered) => {
+      const scope = candidateScope(offered);
+      return Effect.map(claimFingerprint(scope, candidateText(offered)), (fingerprint) => ({
+        offered,
+        scope,
+        fingerprint,
+      }));
+    });
     const facts = yield* evidenceFacts.read(write.accountId, {
       sourceUnitIds: new Set([
         ...inputs.flatMap((input) => (input.outcome === null ? [input.sourceUnitId] : [])),
@@ -2675,18 +2683,17 @@ const make = Effect.gen(function* () {
         candidate._tag === "working-snapshot" ? candidate.covers : [],
       ),
       linkedProjects: new Set(links.map((link) => link.sharedProjectId)),
+      claimFingerprints: new Set(offers.map((offer) => offer.fingerprint)),
     });
     const items: Sc.PublicationReceipt["items"][number][] = [];
-    for (const [index, offered] of batch.candidates.entries()) {
+    for (const [index, { offered, scope, fingerprint }] of offers.entries()) {
       const old = previous?.items.find((item) => item.index === index);
       if (old !== undefined && old.result._tag !== "held") {
         items.push(old);
         continue;
       }
       let candidate = offered;
-      const scope = candidateScope(candidate);
       const project = scope._tag === "personal" ? null : scope.sharedProjectId;
-      const fingerprint = yield* claimFingerprint(scope, candidateText(candidate));
       const related = yield* recordFacts.forCandidate(write.accountId, {
         kind: candidate._tag,
         scope,

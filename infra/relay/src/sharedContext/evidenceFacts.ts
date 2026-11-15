@@ -97,6 +97,7 @@ export interface FactRequest {
   readonly sourceUnitIds: ReadonlySet<string>;
   readonly covers: ReadonlyArray<Sc.SourceRevisionRef>;
   readonly linkedProjects: ReadonlySet<Sc.SharedProjectId>;
+  readonly claimFingerprints: ReadonlySet<Sc.ContentDigest>;
 }
 
 const coveredPrefix = (cover: Sc.SourceRevisionRef) =>
@@ -125,6 +126,30 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
       .orderBy(Sources.sourceUnitId)
       .pipe(Effect.mapError(failed("read-evidence-sources")));
     return yield* decodeFactSources(rows).pipe(Effect.mapError(failed("parse-evidence-sources")));
+  });
+  const readSuppressions = Effect.fn("relay.shared_context.evidence_suppressions")(function* (
+    accountId: Sc.AccountId,
+    matching: ReadonlyArray<SQL>,
+  ) {
+    if (matching.length === 0) return [];
+    const rows = yield* db
+      .select({
+        recordId: Suppressions.recordId,
+        unitIds: Suppressions.unitIds,
+        claimFingerprint: Suppressions.claimFingerprint,
+      })
+      .from(Suppressions)
+      .where(
+        and(
+          eq(Suppressions.accountId, accountId),
+          eq(Suppressions.state, "active"),
+          or(...matching),
+        ),
+      )
+      .pipe(Effect.mapError(failed("read-evidence-suppressions")));
+    return yield* decodeSuppressions(rows).pipe(
+      Effect.mapError(failed("parse-evidence-suppressions")),
+    );
   });
   const byIds = (ids: ReadonlyArray<string>) =>
     ids.length === 0 ? [] : [inArray(Sources.sourceUnitId, [...ids])];
@@ -156,25 +181,30 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
           links.set(copy.sourceUnitId, copy.manifest);
         unreadCopies = unread();
       }
-      const active = yield* db
-        .select({
-          recordId: Suppressions.recordId,
-          unitIds: Suppressions.unitIds,
-          claimFingerprint: Suppressions.claimFingerprint,
-        })
-        .from(Suppressions)
-        .where(and(eq(Suppressions.accountId, accountId), eq(Suppressions.state, "active")))
-        .pipe(
-          Effect.mapError(failed("read-evidence-suppressions")),
-          Effect.flatMap((rows) =>
-            decodeSuppressions(rows).pipe(Effect.mapError(failed("parse-evidence-suppressions"))),
-          ),
-        );
+      const manifests = [...links.values()];
+      const linkedUnits = new Set(
+        manifests.flatMap((manifest) => [
+          manifest.sourceUnitId,
+          ...(manifest.copiedSources ?? []).map((ref) => ref.sourceUnitId),
+        ]),
+      );
+      const copiedRecords = new Set(
+        manifests.flatMap((manifest) => (manifest.copiedFrom ?? []).map((ref) => ref.recordId)),
+      );
+      const active = yield* readSuppressions(accountId, [
+        ...[...linkedUnits].map(
+          (id) => sql`${Suppressions.unitIds} @> jsonb_build_array(${id}::varchar)`,
+        ),
+        ...(copiedRecords.size === 0 ? [] : [inArray(Suppressions.recordId, [...copiedRecords])]),
+        ...(request.claimFingerprints.size === 0
+          ? []
+          : [inArray(Suppressions.claimFingerprint, [...request.claimFingerprints])]),
+      ]);
       const records = new Set(active.map((item) => item.recordId));
       const suppressed: Suppressed = {
         records,
         units: sourceCopyClosure(
-          [...links.values()],
+          manifests,
           new Set([...active.flatMap((item) => item.unitIds), ...unreadCopies]),
           records,
         ),

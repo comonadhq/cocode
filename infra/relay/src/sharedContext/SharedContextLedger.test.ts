@@ -1072,6 +1072,7 @@ interface PassSource {
   readonly fragments?: number;
   readonly project?: Sc.SharedProjectId;
   readonly copies?: string;
+  readonly copiesRecord?: string;
 }
 
 const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(function* (
@@ -1092,6 +1093,9 @@ const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(fun
         ...(source.copies === undefined
           ? {}
           : { copiedSources: [{ sourceUnitId: source.copies }] }),
+        ...(source.copiesRecord === undefined
+          ? {}
+          : { copiedFrom: [{ recordId: source.copiesRecord, revision: 1 }] }),
         ...(source.fragments === undefined
           ? {}
           : {
@@ -5344,6 +5348,19 @@ const publishFixtureAt = Effect.fn("SharedContextLedgerTest.publishFixtureAt")(f
     label: "Publish work",
   };
   const laterUnits = size === "small" ? 50 : 500;
+  const forgottenMemories = size === "small" ? 50 : 500;
+  yield* db.insert(Tables.relayScSuppressions).values(
+    Array.from({ length: forgottenMemories }, (_, index) => ({
+      accountId: f.actor.accountId,
+      suppressionId: `forgotten-${index}`,
+      recordId: `forgotten-memory-${index}`,
+      recordRevision: 1,
+      unitIds: [`forgotten-unit-${index}`],
+      claimFingerprint: index.toString(16).padStart(64, "0"),
+      state: "active" as const,
+      changedAt: 1,
+    })),
+  );
   yield* db.insert(Tables.relayScSources).values(
     Array.from({ length: COVERED_UNITS + laterUnits }, (_, unit) => {
       const manifest = {
@@ -5499,7 +5516,7 @@ const echoPublicationsAt = Effect.fn("SharedContextLedgerTest.echoPublicationsAt
 });
 
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs and 50 and 500 later units of the covered stream, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5635,30 +5652,52 @@ it.effect(
 );
 
 it.effect(
-  "rejects a memory whose evidence copies a forgotten source through a copy outside the batch",
+  "rejects a memory whose evidence copies a forgotten source through a copy outside the batch, whose evidence copies a forgotten memory, or whose claim the owner forgot, and publishes one with none of these",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("publish-copy-chain");
       const db = yield* RelayDb.RelayDb;
+      const scope = { _tag: "project", sharedProjectId: f.projectId } as const;
+      const forgottenClaim = "The owner forgot this claim.";
       yield* seedPassSources(f, [
         { id: "forgotten" },
         { id: "copy-of-forgotten", copies: "forgotten", ageMs: 9 * DAY_MS },
         { id: "copy-of-copy", copies: "copy-of-forgotten" },
+        { id: "copy-of-memory", copiesRecord: uuidAt(2), ageMs: 9 * DAY_MS },
         { id: "fresh", ageMs: 1_000 },
       ]);
-      yield* db.insert(Tables.relayScSuppressions).values({
-        accountId: f.actor.accountId,
-        suppressionId: "forgotten-memory",
-        recordId: uuidAt(1),
-        recordRevision: 1,
-        unitIds: ["forgotten"],
-        claimFingerprint: "0".repeat(64),
-        state: "active",
-        changedAt: 1,
-      });
+      yield* db.insert(Tables.relayScSuppressions).values(
+        [
+          { recordId: uuidAt(1), unitIds: ["forgotten"], claimFingerprint: "1".repeat(64) },
+          { recordId: uuidAt(2), unitIds: ["memory-evidence"], claimFingerprint: "2".repeat(64) },
+          {
+            recordId: uuidAt(3),
+            unitIds: ["claim-evidence"],
+            claimFingerprint: Hex.encode(
+              sha256(new TextEncoder().encode(stableStringify({ scope, claim: forgottenClaim }))),
+            ),
+          },
+        ].map((suppression) => ({
+          ...suppression,
+          accountId: f.actor.accountId,
+          suppressionId: `suppress-${suppression.recordId}`,
+          recordRevision: 1,
+          state: "active" as const,
+          changedAt: 1,
+        })),
+      );
       yield* enableNightly(f);
       yield* runNow(f, "run");
       const claim = yield* claimedBy(f);
+      const memory = (text: string, evidence: ReadonlyArray<string>) =>
+        ({
+          _tag: "memory",
+          scope,
+          claim: text,
+          certainty: "clear",
+          evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+          supersedes: null,
+        }) as const;
       const result = yield* f.ledger.publish(
         f.env,
         publication({
@@ -5668,22 +5707,23 @@ it.effect(
             runId: claim.run.runId,
             claimEpoch: claim.claimEpoch,
             candidates: [
-              {
-                _tag: "memory",
-                scope: { _tag: "project", sharedProjectId: f.projectId },
-                claim: "Keep the forgotten claim out.",
-                certainty: "clear",
-                evidence: [{ sourceUnitId: "fresh" }, { sourceUnitId: "copy-of-copy" }],
-                supersedes: null,
-              },
+              memory("Keep the copied source out.", ["fresh", "copy-of-copy"]),
+              memory("Keep the copied memory out.", ["fresh", "copy-of-memory"]),
+              memory(forgottenClaim, ["fresh"]),
+              memory("Keep fresh history.", ["fresh"]),
             ],
             outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
           },
         }),
       );
-      expect({ inputs: ids(claim.inputs), items: result.items }).toEqual({
+      expect({
+        inputs: ids(claim.inputs),
+        results: result.items.map((item) =>
+          item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+        ),
+      }).toEqual({
         inputs: ["fresh"],
-        items: [{ index: 0, result: { _tag: "rejected", reason: "suppressed-evidence" } }],
+        results: ["suppressed-evidence", "suppressed-evidence", "suppressed-evidence", "published"],
       });
     }).pipe(Effect.provide(testLayer)),
 );
