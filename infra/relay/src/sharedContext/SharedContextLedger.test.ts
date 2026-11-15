@@ -4789,7 +4789,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-workscope-rename-relay] a working snapshot publishes when its support gives one work scope two labels",
+  "[control:sc-workscope-rename-relay] a working snapshot publishes with the batch label when its support gives one work scope two labels",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("workscope-rename-relay");
@@ -4844,13 +4844,28 @@ it.effect(
           },
         }),
       );
+      const snapshots = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["working-snapshot"],
+        after: null,
+        limit: 50,
+      });
+      if (snapshots._tag !== "records") throw new Error("Expected the stored snapshots");
       expect({
         results: result.items.map((item) => item.result._tag),
         outcomes: (yield* inputRowsOf(f.actor.accountId)).map((row) => [
           row.sourceUnitId,
           row.outcome,
         ]),
-      }).toEqual({ results: ["published"], outcomes: [["renamed-1", "processed"]] });
+        labels: snapshots.records.flatMap((record) =>
+          record.body._tag === "working-snapshot" ? [record.body.workScope.label] : [],
+        ),
+      }).toEqual({
+        results: ["published"],
+        outcomes: [["renamed-1", "processed"]],
+        labels: ["Task after rename"],
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 

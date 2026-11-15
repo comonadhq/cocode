@@ -2745,7 +2745,8 @@ const make = Effect.gen(function* () {
                 source.manifest.range.last <= cover.throughUnit,
             ),
         );
-        const canonical = support[0]?.manifest;
+        const canonical = (support.find((source) => known.has(source.sourceUnitId)) ?? support[0])
+          ?.manifest;
         const expected =
           canonical?.workScope ??
           (canonical?.workScopeId === undefined
