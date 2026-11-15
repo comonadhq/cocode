@@ -1443,6 +1443,34 @@ it.effect(
 );
 
 it.effect(
+  "[control:sc-pass-done-past-skip-page] a pass whose window holds no fit capture and more too-large captures than one skip page ends as done at its first claim",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-done-past-skips");
+      yield* seedPassSources(
+        f,
+        Array.from({ length: 65 }, (_, index) => ({
+          id: `large-${String(index).padStart(2, "0")}`,
+          byteLength: 70_000,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      const claimedAt = yield* relayIsoOf(f.actor.accountId);
+      expect({
+        claim,
+        passes: yield* passStatesOf(f.actor.accountId),
+        skipRows: (yield* inputRowsOf(f.actor.accountId)).length,
+      }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(claimedAt) },
+        passes: [{ _tag: "done" }],
+        skipRows: 64,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
   "[control:sc-pass-newest-first] the first batch after a failed night takes untried captures newest first, and the failed input after them",
   () =>
     Effect.gen(function* () {

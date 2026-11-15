@@ -681,7 +681,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     const rows = yield* db
       .select({ sourceUnitId: Sources.sourceUnitId })
       .from(Sources)
-      .where(unsettledInWindow(accountId, pass, linkedProjects))
+      .where(and(unsettledInWindow(accountId, pass, linkedProjects), sql`NOT ${skippedSource}`))
       .limit(1)
       .pipe(Effect.mapError(failed("read-pass-pool-rest")));
     return rows.length > 0;

@@ -927,7 +927,12 @@
     },
     {
       "criterion": "SC-PASS-STOP",
-      "controls": ["sc-pass-stop-no-progress", "sc-pass-replaced", "sc-pass-turnoff"]
+      "controls": [
+        "sc-pass-stop-no-progress",
+        "sc-pass-replaced",
+        "sc-pass-turnoff",
+        "sc-pass-done-past-skip-page"
+      ]
     },
     {
       "criterion": "SC-PASS-END-SETTLES",
