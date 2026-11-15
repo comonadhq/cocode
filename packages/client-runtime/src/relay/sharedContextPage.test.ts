@@ -1533,6 +1533,7 @@ describe("shared context page model", () => {
       claimEpoch: 2,
       leaseExpiresAt: "2026-11-14T10:40:00.000Z",
     } as const;
+    const pending = { _tag: "pending", reason: "no-eligible-environment" } as const;
     const running = dayDreamPass(
       "pass-run",
       { _tag: "running" },
@@ -1624,38 +1625,50 @@ describe("shared context page model", () => {
         { passes: [dayDreamPass("pass-run", { _tag: "running" }, patch)], runs: [] },
         pageContext,
       ).rows[0];
-    const passView = previewResult(
-      decodeQueryResult({
-        _tag: "pass",
-        pass: running,
-        batches: [
-          {
-            runId: "batch-3",
-            dueKey: "followup:pass-run:61",
-            requestedAt: "2026-11-14T10:20:00.000Z",
-            state: liveLease,
-            inputCount: 32,
-            outcomes: { processed: 0, failed: 0, ineligible: 0, cancelled: 0 },
-          },
-          {
-            runId: "batch-2",
-            dueKey: "followup:pass-run:59",
-            requestedAt: "2026-11-14T10:10:00.000Z",
-            state: { _tag: "published", publishedAt: 60 },
-            inputCount: 14,
-            outcomes: { processed: 10, failed: 1, ineligible: 3, cancelled: 0 },
-          },
-          {
-            runId: "batch-1",
-            dueKey: "manual:57",
-            requestedAt: "2026-11-14T10:00:00.000Z",
-            state: { _tag: "published", publishedAt: 58 },
-            inputCount: 2,
-            outcomes: { processed: 2, failed: 0, ineligible: 0, cancelled: 0 },
-          },
-        ],
-      }),
-      account({ readAt: relayReadAt }),
+    const openLine = {
+      runId: "batch-3",
+      dueKey: "followup:pass-run:61",
+      requestedAt: "2026-11-14T10:20:00.000Z",
+      outcomes: { processed: 0, failed: 0, ineligible: 0, cancelled: 0 },
+    };
+    const batchesView = (
+      pass: PassInput,
+      open: { readonly state: typeof liveLease | typeof pending; readonly inputCount: number },
+    ) =>
+      previewResult(
+        decodeQueryResult({
+          _tag: "pass",
+          pass,
+          batches: [
+            { ...openLine, ...open },
+            {
+              runId: "batch-2",
+              dueKey: "followup:pass-run:59",
+              requestedAt: "2026-11-14T10:10:00.000Z",
+              state: { _tag: "published", publishedAt: 60 },
+              inputCount: 14,
+              outcomes: { processed: 10, failed: 1, ineligible: 3, cancelled: 0 },
+            },
+            {
+              runId: "batch-1",
+              dueKey: "manual:57",
+              requestedAt: "2026-11-14T10:00:00.000Z",
+              state: { _tag: "published", publishedAt: 58 },
+              inputCount: 2,
+              outcomes: { processed: 2, failed: 0, ineligible: 0, cancelled: 0 },
+            },
+          ],
+        }),
+        account({ readAt: relayReadAt, links: [link("checkout-a", "active")] }),
+      );
+    const passView = batchesView(running, { state: liveLease, inputCount: 32 });
+    const waitingView = batchesView(
+      dayDreamPass(
+        "pass-run",
+        { _tag: "running" },
+        { openBatch: { runId: "batch-3", state: pending } },
+      ),
+      { state: pending, inputCount: 0 },
     );
     const tooLarge = previewResult(
       decodeQueryResult({
@@ -1697,12 +1710,7 @@ describe("shared context page model", () => {
           openBatch: { runId: "batch-3", state: { ...liveLease, leaseExpiresAt: relayReadAt } },
           nextBatchAt: relayReadAt,
         }),
-        queued({
-          openBatch: {
-            runId: "batch-4",
-            state: { _tag: "pending", reason: "no-eligible-environment" },
-          },
-        }),
+        queued({ openBatch: { runId: "batch-4", state: pending } }),
       ],
       done: shown({ passes: older.slice(0, 1), runs: [], olderRunCount: 4 }),
     }).toEqual({
@@ -1818,6 +1826,7 @@ describe("shared context page model", () => {
           line.open.intent.kind === "query" ? line.open.intent.query : null,
         ]),
       },
+      waiting: waitingView.lines.map((line) => line.status),
       tooLarge: tooLarge.text,
     }).toEqual({
       passView: {
@@ -1848,6 +1857,11 @@ describe("shared context page model", () => {
           ],
         ],
       },
+      waiting: [
+        { label: "Queued", tone: "info" },
+        { label: "Completed with failures", tone: "warning" },
+        { label: "Completed", tone: "success" },
+      ],
       tooLarge: [
         "Completed",
         "Input 1: Skipped, because it is larger than 64 KB.",

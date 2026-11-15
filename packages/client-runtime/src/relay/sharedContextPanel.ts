@@ -426,6 +426,8 @@ export const runStatus = (
   environment?: (id: EnvironmentId) => string,
 ): Status => stateStatus(run.state, runCounts(run), overview, environment);
 
+const QUEUED: Status = { label: "Queued", tone: "info" };
+
 export const liveBatch = (pass: DayDreamPass, readAt: string | undefined) => {
   const state = pass.openBatch?.state;
   return state?._tag === "claimed" && leaseLive(state, readAt) ? state : null;
@@ -445,7 +447,7 @@ export function passStatus(
   switch (state._tag) {
     case "running": {
       const live = liveBatch(pass, readAt);
-      return live === null ? { label: "Queued", tone: "info" } : runningOn(live, environment);
+      return live === null ? QUEUED : runningOn(live, environment);
     }
     case "done":
       return pass.outcomes.failed === 0
@@ -626,7 +628,10 @@ function batchLines(
     return {
       key: batch.runId,
       title,
-      status: stateStatus(batch.state, batch.outcomes, overview),
+      status:
+        batch.state._tag === "pending"
+          ? QUEUED
+          : stateStatus(batch.state, batch.outcomes, overview),
       detail: outcomeText(batch.outcomes, batch.inputCount),
       open: {
         name: `Input outcomes: ${title}`,
