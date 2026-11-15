@@ -217,6 +217,84 @@
       "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
       "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
       "modelRefs": ["Claim"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextFlowSheet.tsx",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "SCP-PASS-ROW",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "docs/user/portable-handoffs.md",
+      "obligation": "SC-CLAIM",
+      "modelRefs": [
+        "StartPass",
+        "RunNow",
+        "TurnOn",
+        "BatchesSpaced",
+        "DailyCap",
+        "WindowRespected",
+        "TooLargeNeverInBatch"
+      ]
     }
   ],
   "domain": {
@@ -334,7 +412,8 @@
         "SC-ROLLOUT-PASS-OLDCLIENT",
         "SC-BUDGET-SHARED",
         "SC-PASS-CADENCE",
-        "SC-PUBLISH-READS-BOUNDED"
+        "SC-PUBLISH-READS-BOUNDED",
+        "SCP-PASS-ROW"
       ]
     }
   },
