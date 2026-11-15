@@ -82,6 +82,56 @@
       "path": ".astack/proof.json",
       "obligation": "SC-CLAIM",
       "modelRefs": ["Claim", "BatchesSpaced"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "apps/web/src/routes/_chat.settings.tsx",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "SCP-PAGE-OPEN-INSTANT",
+      "modelRefs": ["Publish"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.test.ts",
+      "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.ts",
+      "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "modelRefs": ["Claim"]
     }
   ],
   "domain": {
@@ -194,7 +244,9 @@
         "SC-ROUTINE-CLAIM-RETRY",
         "SC-OVERVIEW-READS",
         "SC-RELAY-READS",
-        "SC-MIGRATION-ADDITIVE"
+        "SC-MIGRATION-ADDITIVE",
+        "SCP-PAGE-OPEN-INSTANT",
+        "SC-ROLLOUT-PASS-OLDCLIENT"
       ]
     }
   },

@@ -236,6 +236,9 @@ A stored cursor from another binding, or for a revoked or relink-required enviro
 
 [criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
 
+[criterion:SC-ROLLOUT-PASS-OLDCLIENT] Each day dream pass key is optional, so v0.1.15 payloads decode unchanged.
+The too-large detail appears only on an ineligible skip with reason budget. The v0.1.13 to v0.1.15 page model run is in the PR.
+
 [criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
 It shows the count of deletions that a new overview leaves out.
 
@@ -252,6 +255,9 @@ No dialog backdrop remains after the press, and every Settings control still tak
 
 [criterion:SCP-STATE] Each account view kind has its own title, and a refresh keeps the ready page.
 Capture, link, and deletion states have distinct labels in words, not only distinct tones.
+
+[criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
+The page shows no loading row. Opening Settings starts one overview read and no records or import read.
 
 [criterion:SCP-OFFLINE] Account controls stay enabled when every environment is offline.
 An environment action shows the reason it is unavailable. An unpaired environment shows its relay label or a short identity, never a raw key.

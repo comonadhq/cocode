@@ -888,6 +888,14 @@
     {
       "criterion": "SCP-ROW-LOCK",
       "controls": ["sc-ios-row-lock"]
+    },
+    {
+      "criterion": "SCP-PAGE-OPEN-INSTANT",
+      "controls": ["sc-page-open-instant", "sc-settings-open-overview-only"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "controls": ["sc-pass-wire-expand"]
     }
   ],
   "exemptions": [
