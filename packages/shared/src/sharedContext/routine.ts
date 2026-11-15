@@ -2,10 +2,15 @@ import type { EnvironmentId } from "@cocode/contracts";
 import type {
   ClaimEpoch,
   DayDreamRunId,
+  PassState,
   RoutineSchedule,
   RunPurpose,
   RunState,
+  SharedProjectId,
   SourceUnitId,
+  SourceUnitManifest,
+  WorkScope,
+  WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -17,6 +22,233 @@ export const DAY_DREAM_BOUNDS = Object.freeze({
   maxInputsPerRun: 32,
 });
 
+export const DAY_DREAM_PACE = Object.freeze({
+  minBatchGapMs: 60_000,
+  maxBatchesPerDay: 60,
+  dayMs: 86_400_000,
+  windowMs: 7 * 86_400_000,
+  poolPageSize: 64,
+  skipAttachLimit: 64,
+});
+
+export interface BatchStarts {
+  readonly count: number;
+  readonly firstEpochMs: number | null;
+  readonly lastEpochMs: number | null;
+}
+
+export type PaceDecision =
+  | { readonly kind: "open" }
+  | { readonly kind: "wait"; readonly untilEpochMs: number };
+
+export const paceGate = (starts: BatchStarts, nowEpochMs: number): PaceDecision => {
+  const afterGap =
+    starts.lastEpochMs === null ? nowEpochMs : starts.lastEpochMs + DAY_DREAM_PACE.minBatchGapMs;
+  const afterCap =
+    starts.count < DAY_DREAM_PACE.maxBatchesPerDay || starts.firstEpochMs === null
+      ? nowEpochMs
+      : starts.firstEpochMs + DAY_DREAM_PACE.dayMs;
+  const untilEpochMs = Math.max(afterGap, afterCap);
+  return untilEpochMs > nowEpochMs ? { kind: "wait", untilEpochMs } : { kind: "open" };
+};
+
+export interface BatchLoad {
+  readonly inputs: number;
+  readonly textBytes: number;
+}
+
+export const EMPTY_BATCH_LOAD: BatchLoad = Object.freeze({ inputs: 0, textBytes: 0 });
+
+export const fitsBatch = (load: BatchLoad, capture: BatchLoad): boolean =>
+  capture.inputs <= 1 &&
+  load.inputs + capture.inputs <= DAY_DREAM_BOUNDS.maxInputsPerRun &&
+  load.textBytes + capture.textBytes <= DAY_DREAM_BOUNDS.maxInputBytes;
+
+export interface PoolCandidate {
+  readonly sourceUnitId: SourceUnitId;
+  readonly byteLength: number;
+  readonly workScopeId: WorkScopeId | null;
+  readonly workScope: WorkScope | null;
+}
+
+const sameView = (left: WorkScope | null, right: WorkScope | null): boolean =>
+  left === null || right === null
+    ? left === right
+    : sameWorkScope(left, right) && left.label === right.label;
+
+export const planBatch = (
+  carried: ReadonlyArray<PoolCandidate>,
+  page: ReadonlyArray<PoolCandidate>,
+): ReadonlyArray<PoolCandidate> => {
+  const selected: PoolCandidate[] = [];
+  const views = new Map<WorkScopeId, WorkScope | null>();
+  let load = EMPTY_BATCH_LOAD;
+  for (const candidate of [...carried, ...page]) {
+    const capture = { inputs: 1, textBytes: candidate.byteLength };
+    if (!fitsBatch(load, capture)) continue;
+    if (candidate.workScopeId !== null) {
+      const scopeView = views.get(candidate.workScopeId);
+      if (scopeView !== undefined && !sameView(scopeView, candidate.workScope)) continue;
+      views.set(candidate.workScopeId, candidate.workScope);
+    }
+    selected.push(candidate);
+    load = { inputs: load.inputs + 1, textBytes: load.textBytes + capture.textBytes };
+  }
+  return selected;
+};
+
+export interface HeldInput extends PoolCandidate {
+  readonly sharedProjectId: SharedProjectId;
+  readonly standing: "eligible" | "deleted" | "suppressed";
+}
+
+export interface ReclaimPlan {
+  readonly carry: ReadonlyArray<PoolCandidate>;
+  readonly release: ReadonlyArray<SourceUnitId>;
+  readonly settle: ReadonlyArray<{
+    readonly sourceUnitId: SourceUnitId;
+    readonly standing: "deleted" | "suppressed";
+  }>;
+}
+
+export const planReclaim = (
+  held: ReadonlyArray<HeldInput>,
+  projects: ReadonlySet<SharedProjectId>,
+): ReclaimPlan => {
+  const carry: PoolCandidate[] = [];
+  const release: SourceUnitId[] = [];
+  const settle: ReclaimPlan["settle"][number][] = [];
+  for (const input of held) {
+    switch (input.standing) {
+      case "eligible":
+        if (projects.has(input.sharedProjectId)) carry.push(input);
+        else release.push(input.sourceUnitId);
+        break;
+      case "deleted":
+      case "suppressed":
+        settle.push({ sourceUnitId: input.sourceUnitId, standing: input.standing });
+        break;
+      default: {
+        const unhandled: never = input.standing;
+        return unhandled;
+      }
+    }
+  }
+  return { carry, release, settle };
+};
+
+const WORK_SCOPE_IDENTITY = [
+  "workScopeId",
+  "sharedProjectId",
+  "environmentId",
+  "threadId",
+  "branch",
+] as const;
+
+export type WorkScopeIdentity = Pick<WorkScope, (typeof WORK_SCOPE_IDENTITY)[number]>;
+
+export const sameWorkScope = (left: WorkScopeIdentity, right: WorkScopeIdentity): boolean =>
+  WORK_SCOPE_IDENTITY.every((key) => left[key] === right[key]);
+
+export const workScopeIdentityOf = (manifest: SourceUnitManifest): WorkScopeIdentity | null => {
+  const scope = manifest.workScope;
+  if (scope !== undefined)
+    return {
+      workScopeId: scope.workScopeId,
+      sharedProjectId: scope.sharedProjectId,
+      environmentId: scope.environmentId,
+      threadId: scope.threadId,
+      branch: scope.branch,
+    };
+  if (manifest.workScopeId === undefined) return null;
+  return {
+    workScopeId: manifest.workScopeId,
+    sharedProjectId: manifest.sharedProjectId,
+    environmentId: manifest.origin.environmentId,
+    threadId: manifest.origin._tag === "capture" ? manifest.origin.threadId : null,
+    branch: null,
+  };
+};
+
+interface ScheduledSlot {
+  readonly dueKey: string;
+  readonly atEpochMs: number;
+}
+
+const slotOfDay = (
+  schedule: RoutineSchedule,
+  nowEpochMs: number,
+  dayOffset: number,
+): ScheduledSlot | null => {
+  const now = DateTime.makeZoned(nowEpochMs, { timeZone: schedule.timeZone });
+  const [hour, minute] = schedule.localTime.split(":").map(Number);
+  if (Option.isNone(now) || hour === undefined || minute === undefined) return null;
+  const today = DateTime.toParts(now.value);
+  const day = DateTime.toPartsUtc(
+    DateTime.makeUnsafe(Date.UTC(today.year, today.month - 1, today.day + dayOffset)),
+  );
+  const slot = DateTime.makeZoned(
+    { year: day.year, month: day.month, day: day.day, hour, minute, second: 0, millisecond: 0 },
+    { timeZone: schedule.timeZone, adjustForTimeZone: true, disambiguation: "compatible" },
+  );
+  if (Option.isNone(slot)) return null;
+  return {
+    dueKey: `${schedule.timeZone}:${String(day.year).padStart(4, "0")}-${String(day.month).padStart(2, "0")}-${String(day.day).padStart(2, "0")}`,
+    atEpochMs: DateTime.toEpochMillis(slot.value),
+  };
+};
+
+export const nightKeyAt = (schedule: RoutineSchedule, nowEpochMs: number): string | null => {
+  const today = slotOfDay(schedule, nowEpochMs, 0);
+  if (today === null) return null;
+  return nowEpochMs >= today.atEpochMs
+    ? today.dueKey
+    : (slotOfDay(schedule, nowEpochMs, -1)?.dueKey ?? null);
+};
+
+export const witnessAtTurnOn = (schedule: RoutineSchedule, nowEpochMs: number): string | null => {
+  const today = slotOfDay(schedule, nowEpochMs, 0);
+  return today !== null && nowEpochMs >= today.atEpochMs ? today.dueKey : null;
+};
+
+export type PassEvent =
+  | { readonly kind: "batch-published"; readonly processed: number }
+  | { readonly kind: "pool-empty" }
+  | { readonly kind: "next-night" }
+  | { readonly kind: "routine-disabled" };
+
+const passEndAfter = (event: PassEvent): PassState | null => {
+  switch (event.kind) {
+    case "batch-published":
+      return event.processed === 0 ? { _tag: "stopped", reason: "no-progress" } : null;
+    case "pool-empty":
+      return { _tag: "done" };
+    case "next-night":
+      return { _tag: "stopped", reason: "replaced" };
+    case "routine-disabled":
+      return { _tag: "cancelled" };
+    default: {
+      const unhandled: never = event;
+      return unhandled;
+    }
+  }
+};
+
+export const nextPassState = (state: PassState, event: PassEvent): PassState => {
+  switch (state._tag) {
+    case "running":
+      return passEndAfter(event) ?? state;
+    case "done":
+    case "stopped":
+    case "cancelled":
+      return state;
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+};
+
 export type DueDecision =
   | { readonly kind: "due"; readonly dueKey: string; readonly dueAtEpochMs: number }
   | { readonly kind: "not-due"; readonly nextDueAtEpochMs: number }
@@ -26,38 +258,17 @@ export const nightlyDue = (
   schedule: RoutineSchedule,
   input: { readonly nowEpochMs: number; readonly lastDueKey: string | null },
 ): DueDecision => {
-  const now = DateTime.makeZoned(input.nowEpochMs, { timeZone: schedule.timeZone });
-  const [hour, minute] = schedule.localTime.split(":").map(Number);
-  if (Option.isNone(now) || hour === undefined || minute === undefined) {
-    return { kind: "unavailable", reason: "invalid-time" };
+  const today = slotOfDay(schedule, input.nowEpochMs, 0);
+  if (today === null) return { kind: "unavailable", reason: "invalid-time" };
+  if (input.lastDueKey !== today.dueKey) {
+    return input.nowEpochMs >= today.atEpochMs
+      ? { kind: "due", dueKey: today.dueKey, dueAtEpochMs: today.atEpochMs }
+      : { kind: "not-due", nextDueAtEpochMs: today.atEpochMs };
   }
-  const parts = DateTime.toParts(now.value);
-  const atLocalTime = (day: number) =>
-    DateTime.makeZoned(
-      {
-        year: parts.year,
-        month: parts.month,
-        day,
-        hour,
-        minute,
-        second: 0,
-        millisecond: 0,
-      },
-      { timeZone: schedule.timeZone, adjustForTimeZone: true, disambiguation: "compatible" },
-    );
-  const today = atLocalTime(parts.day);
-  if (Option.isNone(today)) return { kind: "unavailable", reason: "invalid-time" };
-  const dueKey = `${schedule.timeZone}:${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-  if (input.lastDueKey !== dueKey) {
-    const dueAt = DateTime.toEpochMillis(today.value);
-    return input.nowEpochMs >= dueAt
-      ? { kind: "due", dueKey, dueAtEpochMs: dueAt }
-      : { kind: "not-due", nextDueAtEpochMs: dueAt };
-  }
-  const tomorrow = atLocalTime(parts.day + 1);
-  return Option.isSome(tomorrow)
-    ? { kind: "not-due", nextDueAtEpochMs: DateTime.toEpochMillis(tomorrow.value) }
-    : { kind: "unavailable", reason: "invalid-time" };
+  const tomorrow = slotOfDay(schedule, input.nowEpochMs, 1);
+  return tomorrow === null
+    ? { kind: "unavailable", reason: "invalid-time" }
+    : { kind: "not-due", nextDueAtEpochMs: tomorrow.atEpochMs };
 };
 
 export type FenceDecision =
