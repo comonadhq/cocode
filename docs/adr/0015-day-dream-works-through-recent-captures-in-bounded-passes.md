@@ -153,7 +153,7 @@ A `Claim` without that check violates `BatchesSpaced`. A `PaceOpen` without the 
 
 #### Category composition
 
-Only `claim` reads the pace. `publish`, `control` and `query` write no batch start.
+Only `claim` starts a batch. `query` reads the pace for the overview, and `publish` and `control` write no batch start.
 A Run now through `control` that finds a running pass joins it and starts no batch.
 
 #### Implementation correspondence
@@ -355,6 +355,8 @@ The `pass` query and its result are new variants that only new clients send. No 
 
 The overview leaves out a pass batch that waits.
 v0.1.13 and v0.1.14 clients show a cause for each pending run. For a paced batch, that cause is false.
+The overview sends `dueNow` only when the pace is open and no batch of the running pass holds a live lease.
+A running pass carries `nextBatchAt`, the pace time, only while day dream is on.
 Pull and hydrate still carry the batch, so servers still wake.
 v0.1.13 and v0.1.14 servers get nothing due through the claim gate of ADR 0014 D4. v0.1.15 servers ignore the new keys.
 
