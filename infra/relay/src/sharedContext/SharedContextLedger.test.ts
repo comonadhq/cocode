@@ -3738,6 +3738,55 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect.each([
+  {
+    name: "the daily cap holds the nightly start",
+    hold: Effect.fn("SharedContextLedgerTest.capHold")(function* (f: CaptureFixture) {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: DAY_DREAM_PACE.maxBatchesPerDay }, (_, index) => ({
+          accountId: f.actor.accountId,
+          runId: `capped-${String(index).padStart(2, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `followup:capped:${index}`,
+          state: { _tag: "published", publishedAt: 1 } as const,
+          changedAt: 1,
+          startedAt: sql`date_trunc('milliseconds', clock_timestamp()) - interval '23 hours' + ${`${index * 20} minutes`}::interval`,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+    }),
+    claim: "nothing-due",
+  },
+  {
+    name: "a Run now batch is held at the daily time",
+    hold: Effect.fn("SharedContextLedgerTest.batchHold")(function* (f: CaptureFixture) {
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* claimedBy(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      yield* allowNextBatch(f.actor.accountId);
+    }),
+    claim: "claimed",
+  },
+])(
+  "[control:sc-overview-due-paced] the overview carries no due night while $name",
+  ({ name, hold, claim }) =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture(`due-paced-${claim}`);
+      yield* seedPassSources(f, [{ id: "waiting" }]);
+      yield* hold(f);
+      const claimed = yield* f.ledger.claim(f.env, claimRequest);
+      const read = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (read._tag !== "overview") throw new Error(`Expected the overview for ${name}`);
+      expect({ claim: claimed._tag, dueNow: read.overview.dueNow }).toEqual({
+        claim,
+        dueNow: undefined,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect(
   "counts a Run now press that joins an open run, and not a nightly run that joins it",
   () =>

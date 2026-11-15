@@ -4649,7 +4649,9 @@ const make = Effect.gen(function* () {
               )
           : [];
       const dueNow =
-        due?.kind === "due" && dueRuns.length === 0
+        due?.kind === "due" &&
+        dueRuns.length === 0 &&
+        !(yield* passes.nightlyStartHeld(actor.accountId, { readAt, passes: passViews }))
           ? {
               dueNow: {
                 dueKey: due.dueKey,

@@ -283,6 +283,7 @@ The pass backfill sets `published_time` to the last staged time of each source.
 [criterion:SC-ROLLOUT-PASS-OLDCLIENT] Each day dream pass key is optional, so v0.1.15 payloads decode unchanged.
 The too-large detail appears only on an ineligible skip with reason budget. The v0.1.13 to v0.1.15 page model run is in the PR.
 The overview leaves out a pass batch that waits.
+It sends `dueNow` only when the pace is open and no batch of the running pass holds a live lease.
 
 [criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
 It shows the count of deletions that a new overview leaves out.

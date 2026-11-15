@@ -903,7 +903,11 @@
     },
     {
       "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
-      "controls": ["sc-pass-wire-expand", "sc-overview-hides-waiting-batch"]
+      "controls": [
+        "sc-pass-wire-expand",
+        "sc-overview-hides-waiting-batch",
+        "sc-overview-due-paced"
+      ]
     },
     {
       "criterion": "SC-BUDGET-SHARED",

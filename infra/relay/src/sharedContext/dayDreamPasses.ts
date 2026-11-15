@@ -987,6 +987,19 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       const { starts, nowMs } = yield* readBatchStarts(accountId, sql`statement_timestamp()`);
       return Routine.paceGate(starts, nowMs);
     }),
+    nightlyStartHeld: Effect.fn("relay.shared_context.pass_nightly_start_held")(function* (
+      accountId: Sc.AccountId,
+      read: { readonly readAt: string; readonly passes: ReadonlyArray<Sc.DayDreamPass> },
+    ) {
+      const batch = read.passes.find((pass) => pass.state._tag === "running")?.openBatch;
+      if (
+        batch?.state._tag === "claimed" &&
+        Date.parse(batch.state.leaseExpiresAt) > Date.parse(read.readAt)
+      )
+        return true;
+      const { starts, nowMs } = yield* readBatchStarts(accountId, sql`${read.readAt}::timestamptz`);
+      return Routine.paceGate(starts, nowMs).kind === "wait";
+    }),
     claim: Effect.fn("relay.shared_context.pass_claim")(function* (
       write: PassWrite,
       scope: ClaimScope,
