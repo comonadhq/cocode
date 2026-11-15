@@ -113,7 +113,8 @@ The page says that the capture is too large to process.
 #### Formal claim
 
 `TooLargeNeverInBatch` states that no batch row holds a too-large capture.
-A claim adds the too-large captures of its environment to the skipped set, and no action removes one.
+A claim that selects a batch adds the too-large captures of its environment to the skipped set, and no action removes one.
+`sc-pass-too-large-only` proves the case where a claim selects nothing.
 
 #### Category composition
 
@@ -221,7 +222,7 @@ It deletes the rows of the other inputs, so they go back to tonight's pool.
 
 When the new holder keeps no input, the relay cancels the batch and the claim reads a fresh page.
 A reclaimed batch keeps its start time and moves to the next claim epoch.
-So a late renewal or a late publication of the old holder fails as a stale claim.
+So a late renewal of the old holder is fenced as reassigned, and a late publication fails as a stale claim.
 
 #### Formal claim
 
@@ -280,7 +281,9 @@ The keyed record reads run in the publish transaction, so a later candidate sees
 A partial index on the claim fingerprint of active records keeps the duplicate lookup bounded in database work.
 
 `sourceFacts` and `allRecords` stay only for page actions outside this ADR.
-A follow-up plan bounds the `snapshot` page reads, the head moves of `stageChunk`, change log compaction, the source-publish deletions read and those page actions.
+Set-routine and the source deletion run lookup still read every run of the account.
+A follow-up plan bounds the `snapshot` page reads, the head moves of `stageChunk` and change log compaction.
+It also bounds the source-publish deletions read, those two run reads and those page actions.
 
 #### Formal claim
 
@@ -310,6 +313,8 @@ A new client hides the runs that carry a pass id, and it shows one row for each 
 A pass with no live batch shows "Queued". A pass with a live batch names the environment that holds it.
 
 While a pass runs, "Day dream is running" replaces Run now. Run now during a pass joins it.
+A running pass can have no batch. Then Run now adds one pending wake batch, and run-joined returns its run id.
+The `passes` key holds the 20 newest passes at most.
 Input outcomes sends the new `pass` query, which returns one line for each batch. The older-runs note counts no hidden batch.
 
 Settings > Shared context opens at once like its sibling pages.
@@ -337,7 +342,8 @@ A pass row shows "Queued" only for a running pass with no held batch.
 #### Verification
 
 `sc-pass-page-row` and `sc-page-open-instant` run in client-runtime, and captures on web and iOS show both.
-`sc-pass-query-bounded` reads equal rows at 5 and 50 batches. `sc-pass-turn-on-witness` and `sc-pass-schedule-change` cover the witness.
+`sc-pass-query-bounded` and `sc-overview-reads-bounded` read equal rows at 5 and 50 batches. `sc-pass-runnow-join` covers Run now on a pass with no batch.
+`sc-pass-turn-on-witness` and `sc-pass-schedule-change` cover the witness.
 
 ### D10. The wire only expands, the overview leaves out waiting pass batches, and day dream goes off before a relay rollback
 
@@ -358,9 +364,10 @@ The old claim builds a run over all history, with no window and no cap, which re
 
 #### Formal claim
 
-Old decoders accept every new payload, because each new key is optional and no union gains a literal.
+Old decoders accept every payload that an old client can receive, because each new key is optional and no existing literals schema gains a value.
+Only new clients send the new `pass` variants.
 The overview of a running pass holds no pending batch of that pass.
-An old relay never meets a new client, because each push to main deploys the relay first. The model leaves out the wire.
+After a relay rollback, an old relay refuses the `pass` query, and a new client shows the batch runs of the overview as before. The model leaves out the wire.
 
 #### Category composition
 
@@ -384,7 +391,8 @@ An account starts at most 60 batches a day. So in a busy week, day dream skips t
 A v0.1.15 server can still drop the tail of a batch as ineligible for budget, because it budgets on the encoded prompt. That input comes back the next night.
 
 The cancelled follow-up runs from before this change stay as they are. They leave the 20-run overview after 20 new batches.
-Day dream writes up to 60 runs a day, so each run read goes by key or by pass.
+Day dream writes up to 60 runs a day, so claim, publish, renewal, Run now and hydrate-run read runs by key or by pass.
+Set-routine and the source deletion run lookup still read every run, and the follow-up plan bounds them.
 
 ## Alternatives considered
 
