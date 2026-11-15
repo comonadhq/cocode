@@ -1071,7 +1071,7 @@ interface PassSource {
   readonly sourceClass?: Sc.SourceClass;
   readonly fragments?: number;
   readonly project?: Sc.SharedProjectId;
-  readonly copies?: string;
+  readonly copies?: ReadonlyArray<string>;
   readonly copiesRecord?: string;
 }
 
@@ -1092,7 +1092,7 @@ const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(fun
         byteLength: source.byteLength ?? base.byteLength,
         ...(source.copies === undefined
           ? {}
-          : { copiedSources: [{ sourceUnitId: source.copies }] }),
+          : { copiedSources: source.copies.map((sourceUnitId) => ({ sourceUnitId })) }),
         ...(source.copiesRecord === undefined
           ? {}
           : { copiedFrom: [{ recordId: source.copiesRecord, revision: 1 }] }),
@@ -5464,12 +5464,12 @@ const echoPublicationAt = Effect.fn("SharedContextLedgerTest.echoPublicationAt")
     {
       id: "echo",
       sourceClass: "echo",
-      ...(echo === "disconnected" ? {} : { copies: chainId(0) }),
+      ...(echo === "disconnected" ? {} : { copies: [chainId(0)] }),
     },
     ...Array.from({ length: chain }, (_, index) => ({
       id: chainId(index),
       ageMs: 9 * DAY_MS,
-      ...(index === chain - 1 ? {} : { copies: chainId(index + 1) }),
+      ...(index === chain - 1 ? {} : { copies: [chainId(index + 1)] }),
     })),
   ]);
   yield* enableNightly(f);
@@ -5615,8 +5615,146 @@ const repeatedSuppressionsAt = Effect.fn("SharedContextLedgerTest.repeatedSuppre
   },
 );
 
+const memoryCiting = (f: CaptureFixture, claim: string, evidence: ReadonlyArray<string>) =>
+  ({
+    _tag: "memory",
+    scope: { _tag: "project", sharedProjectId: f.projectId },
+    claim,
+    certainty: "clear",
+    evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+    supersedes: null,
+  }) as const;
+
+const runResultReadsOf = Effect.fn("SharedContextLedgerTest.runResultReadsOf")(function* (
+  f: CaptureFixture,
+  candidates: ReadonlyArray<typeof Sc.ModelCandidate.Encoded>,
+) {
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: "result",
+        batch: {
+          _tag: "run-result",
+          runId: claim.run.runId,
+          claimEpoch: claim.claimEpoch,
+          candidates,
+          outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+        },
+      }),
+    ),
+  );
+  return {
+    inputs: claim.run.inputCount,
+    rows,
+    results: result.items.map((item) =>
+      item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+    ),
+  };
+});
+
+const COPY_HUB_STREAM = "copy-hub-stream";
+
+const copyHubPublicationAt = Effect.fn("SharedContextLedgerTest.copyHubPublicationAt")(function* (
+  size: AccountSize,
+  reach: "prefix" | "cited",
+) {
+  const f = yield* setupCapture(`publish-copy-hub-${size}-${reach}`);
+  const db = yield* RelayDb.RelayDb;
+  const Sources = Tables.relayScSources;
+  const leaves = Array.from(
+    { length: (size === "small" ? 60 : 600) - 3 },
+    (_, index) => `leaf-${String(index).padStart(3, "0")}`,
+  );
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    { id: "echo", sourceClass: "echo", copies: ["hub"] },
+    { id: "honest-echo", sourceClass: "echo", copies: ["leaf-000"] },
+    { id: "hub", sourceClass: "echo", copies: leaves, ageMs: 9 * DAY_MS },
+    ...leaves.map((id) => ({ id, ageMs: 9 * DAY_MS })),
+  ]);
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+  const workScope = {
+    workScopeId: "copy-hub-work",
+    sharedProjectId: f.projectId,
+    environmentId: f.env.environmentId,
+    threadId: origin.threadId,
+    branch: "main",
+    label: "Copy hub work",
+  };
+  for (const [sourceUnitId, unit] of [
+    ["echo", 0],
+    ["fit", 1],
+  ] as const)
+    yield* db
+      .update(Sources)
+      .set({
+        streamKey: COPY_HUB_STREAM,
+        rangeFirst: unit,
+        rangeLast: unit,
+        manifest: sql`${Sources.manifest} || ${JSON.stringify({
+          streamKey: COPY_HUB_STREAM,
+          range: { first: unit, last: unit },
+          workScopeId: workScope.workScopeId,
+          workScope,
+        })}::jsonb`,
+      })
+      .where(and(eq(Sources.accountId, f.actor.accountId), eq(Sources.sourceUnitId, sourceUnitId)));
+  return yield* runResultReadsOf(f, [
+    reach === "cited"
+      ? memoryCiting(f, "Keep copied history out.", ["fit", "echo"])
+      : {
+          _tag: "working-snapshot",
+          workScope,
+          summary: "Copy hub work is in progress.",
+          covers: [{ streamKey: COPY_HUB_STREAM, throughUnit: 1 }],
+          gaps: [],
+        },
+    memoryCiting(f, "Keep echoed fresh history.", ["fit", "honest-echo"]),
+  ]);
+});
+
+const copyHubPublicationsAt = Effect.fn("SharedContextLedgerTest.copyHubPublicationsAt")(function* (
+  size: AccountSize,
+) {
+  return {
+    prefix: yield* copyHubPublicationAt(size, "prefix"),
+    cited: yield* copyHubPublicationAt(size, "cited"),
+  };
+});
+
+const copyFanPublicationAt = Effect.fn("SharedContextLedgerTest.copyFanPublicationAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`publish-copy-fan-${size}`);
+  const mids = Array.from({ length: size === "small" ? 4 : 32 }, (_, mid) => ({
+    id: `mid-${String(mid).padStart(2, "0")}`,
+    leaves: Array.from(
+      { length: 32 },
+      (_, leaf) => `leaf-${String(mid).padStart(2, "0")}-${String(leaf).padStart(2, "0")}`,
+    ),
+  }));
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    { id: "fan", sourceClass: "echo", copies: mids.map((mid) => mid.id) },
+    { id: "honest-echo", sourceClass: "echo", copies: ["fit"] },
+    ...mids.flatMap((mid) => [
+      { id: mid.id, sourceClass: "echo" as const, copies: mid.leaves, ageMs: 9 * DAY_MS },
+      ...mid.leaves.map((id) => ({ id, ageMs: 9 * DAY_MS })),
+    ]),
+  ]);
+  return yield* runResultReadsOf(f, [
+    memoryCiting(f, "Keep fanned history out.", ["fit", "fan"]),
+    memoryCiting(f, "Keep echoed fresh history.", ["fit", "honest-echo"]),
+  ]);
+});
+
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo and refuses an echo whose ancestry passes the copy bound",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5629,6 +5767,11 @@ it.effect(
       const largeEchoes = yield* echoPublicationsAt("large");
       const repeated = yield* repeatedSuppressionsAt("small");
       const largeRepeated = yield* repeatedSuppressionsAt("large");
+      const hubs = yield* copyHubPublicationsAt("small");
+      const largeHubs = yield* copyHubPublicationsAt("large");
+      const fan = yield* copyFanPublicationAt("small");
+      const largeFan = yield* copyFanPublicationAt("large");
+      const refusedBesideHonest = { inputs: 3, results: ["suppressed-evidence", "published"] };
       expect({
         results: small.results,
         duplicateOfFirst: small.duplicateOfFirst,
@@ -5642,6 +5785,13 @@ it.effect(
           results: repeated.results,
         },
         largeRepeated,
+        hubs: {
+          prefix: { inputs: hubs.prefix.inputs, results: hubs.prefix.results },
+          cited: { inputs: hubs.cited.inputs, results: hubs.cited.results },
+        },
+        largeHubs,
+        fan: { inputs: fan.inputs, results: fan.results },
+        largeFan,
       }).toEqual({
         results: ["published", "duplicate", "published", "published", "published"],
         duplicateOfFirst: true,
@@ -5663,6 +5813,10 @@ it.effect(
           ],
         },
         largeRepeated: repeated,
+        hubs: { prefix: refusedBesideHonest, cited: refusedBesideHonest },
+        largeHubs: hubs,
+        fan: refusedBesideHonest,
+        largeFan: fan,
       });
     }).pipe(Effect.provide(testLayer)),
 );
@@ -5780,8 +5934,8 @@ it.effect(
       const forgottenClaim = "The owner forgot this claim.";
       yield* seedPassSources(f, [
         { id: "forgotten" },
-        { id: "copy-of-forgotten", copies: "forgotten", ageMs: 9 * DAY_MS },
-        { id: "copy-of-copy", copies: "copy-of-forgotten" },
+        { id: "copy-of-forgotten", copies: ["forgotten"], ageMs: 9 * DAY_MS },
+        { id: "copy-of-copy", copies: ["copy-of-forgotten"] },
         { id: "copy-of-memory", copiesRecord: uuidAt(2), ageMs: 9 * DAY_MS },
         { id: "fresh", ageMs: 1_000 },
       ]);

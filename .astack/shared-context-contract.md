@@ -215,8 +215,12 @@ A takeover claim, its renewal and its hydrate read the same data rows for 60 and
 
 [criterion:SC-PUBLISH-READS-BOUNDED] A run publication reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
 It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.
-It reads no evidence for an input that already has its outcome, and it follows copied sources through 2 levels at most.
-The relay refuses a candidate as suppressed evidence when its evidence copies a source more than 2 levels deep.
+It reads no evidence for an input that already has its outcome. It follows copied sources through 2 levels and 96 copied sources at most.
+It takes 32 copied sources and 32 copied memories at most from each source that it reads.
+A source with more copies, and a copied source past these limits, count as suppressed.
+The relay refuses a candidate as suppressed evidence when its evidence depends on such a source. A candidate with no such dependency still publishes.
+It reads the same rows when a covered prefix or a cited echo reaches a copy hub of 57 or 597 sources.
+It also reads the same rows for a copy fan of 128 or 1024 sources.
 It reads the same rows for 50 and 500 forgotten memories. It also reads the same rows for 50 and 500 active suppressions of one key.
 A key is a source that the publication reads, a source or memory that such a source copies, or the claim of a candidate.
 The publication reads only which of its keys an active suppression names. It reads one suppression row at most for each key, and no unit list of a suppression.

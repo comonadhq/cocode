@@ -12,13 +12,24 @@ import * as Tables from "./schema.ts";
 const Sources = Tables.relayScSources;
 const Suppressions = Tables.relayScSuppressions;
 
+const COPY_WALK_LEVELS = 2;
+const COPY_WALK_KEYS = 96;
+const COPY_REFS_PER_SOURCE = 32;
+
 const FactManifest = Sc.SourceUnitManifest.mapFields(Struct.omit(["chunks", "masking"]));
 
-const FactSource = Schema.Struct({
+const BoundedCopies = Schema.Struct({
   sourceUnitId: Sc.SourceUnitId,
+  copiedSources: Schema.Array(Sc.EvidenceRef),
+  copiedFrom: Schema.Array(Sc.RecordRef),
+  hasCopiesPastBound: Schema.Boolean,
+});
+
+const FactSource = Schema.Struct({
+  ...BoundedCopies.fields,
   state: Schema.Literals(["staging", "published", "deleted"]),
   publishedAt: Schema.NullOr(Sc.AccountRevision),
-  manifest: FactManifest,
+  manifest: FactManifest.mapFields(Struct.omit(["copiedSources", "copiedFrom"])),
 });
 
 interface StoredFact {
@@ -28,6 +39,7 @@ interface StoredFact {
 }
 
 const decodeFactSources = Schema.decodeUnknownEffect(Schema.Array(FactSource));
+const decodeBoundedCopies = Schema.decodeUnknownEffect(Schema.Array(BoundedCopies));
 const decodeSuppressedKeys = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Union([
@@ -91,8 +103,6 @@ export const evidenceFact = (
   });
 };
 
-const COPY_WALK_LEVELS = 2;
-
 export interface FactRequest {
   readonly sourceUnitIds: ReadonlySet<string>;
   readonly covers: ReadonlyArray<Sc.SourceRevisionRef>;
@@ -113,6 +123,17 @@ const coveredPrefix = (cover: Sc.SourceRevisionRef) =>
     lte(Sources.rangeLast, cover.throughUnit),
   );
 
+const copyList = (field: "copiedSources" | "copiedFrom") =>
+  sql`coalesce(${Sources.manifest} -> ${field}::text, '[]'::jsonb)`;
+const firstCopies = (field: "copiedSources" | "copiedFrom") =>
+  sql`jsonb_path_query_array(${copyList(field)}, ${`$[0 to ${COPY_REFS_PER_SOURCE - 1}]`}::jsonpath)`;
+const boundedCopyColumns = {
+  sourceUnitId: Sources.sourceUnitId,
+  copiedSources: firstCopies("copiedSources"),
+  copiedFrom: firstCopies("copiedFrom"),
+  hasCopiesPastBound: sql`jsonb_array_length(${copyList("copiedSources")}) > ${COPY_REFS_PER_SOURCE} OR jsonb_array_length(${copyList("copiedFrom")}) > ${COPY_REFS_PER_SOURCE}`,
+};
+
 export const make = Effect.fn("EvidenceFacts.make")(function* (failed: PersistenceFailure) {
   const db = yield* RelayDb.RelayDb;
   const readSources = Effect.fn("relay.shared_context.evidence_sources")(function* (
@@ -122,16 +143,29 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
     if (matching.length === 0) return [];
     const rows = yield* db
       .select({
-        sourceUnitId: Sources.sourceUnitId,
+        ...boundedCopyColumns,
         state: Sources.state,
         publishedAt: Sources.publishedAt,
-        manifest: sql`${Sources.manifest} - 'chunks' - 'masking'`,
+        manifest: sql`${Sources.manifest} - 'chunks' - 'masking' - 'copiedSources' - 'copiedFrom'`,
       })
       .from(Sources)
       .where(and(eq(Sources.accountId, accountId), or(...matching)))
       .orderBy(Sources.sourceUnitId)
       .pipe(Effect.mapError(failed("read-evidence-sources")));
     return yield* decodeFactSources(rows).pipe(Effect.mapError(failed("parse-evidence-sources")));
+  });
+  const readCopies = Effect.fn("relay.shared_context.evidence_copies")(function* (
+    accountId: Sc.AccountId,
+    ids: ReadonlyArray<Sc.SourceUnitId>,
+  ) {
+    if (ids.length === 0) return [];
+    const rows = yield* db
+      .select(boundedCopyColumns)
+      .from(Sources)
+      .where(and(eq(Sources.accountId, accountId), inArray(Sources.sourceUnitId, [...ids])))
+      .orderBy(Sources.sourceUnitId)
+      .pipe(Effect.mapError(failed("read-evidence-copies")));
+    return yield* decodeBoundedCopies(rows).pipe(Effect.mapError(failed("parse-evidence-copies")));
   });
   const readSuppressedKeys = Effect.fn("relay.shared_context.evidence_suppressions")(function* (
     accountId: Sc.AccountId,
@@ -171,57 +205,70 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
         ...byIds([...request.sourceUnitIds]),
         ...request.covers.map(coveredPrefix),
       ]);
-      const links = new Map<Sc.SourceUnitId, CopyLinks>(
-        sources.map((source) => [source.sourceUnitId, source.manifest]),
+      const links = new Map<Sc.SourceUnitId, typeof BoundedCopies.Type>(
+        sources.map((source) => [source.sourceUnitId, source]),
       );
       const requested = new Set(links.keys());
       const unread = () => [
         ...new Set(
           [...links.values()]
-            .flatMap((manifest) => manifest.copiedSources ?? [])
+            .flatMap((link) => (link.hasCopiesPastBound ? [] : link.copiedSources))
             .map((ref) => ref.sourceUnitId)
             .filter((id) => !requested.has(id)),
         ),
       ];
       let unreadCopies = unread();
-      for (let level = 1; level <= COPY_WALK_LEVELS && unreadCopies.length > 0; level += 1) {
-        for (const id of unreadCopies) requested.add(id);
-        for (const copy of yield* readSources(accountId, byIds(unreadCopies)))
-          links.set(copy.sourceUnitId, copy.manifest);
+      let keysLeft = COPY_WALK_KEYS;
+      for (
+        let level = 1;
+        level <= COPY_WALK_LEVELS && keysLeft > 0 && unreadCopies.length > 0;
+        level += 1
+      ) {
+        const reading = unreadCopies.slice(0, keysLeft);
+        keysLeft -= reading.length;
+        for (const id of reading) requested.add(id);
+        for (const copy of yield* readCopies(accountId, reading))
+          links.set(copy.sourceUnitId, copy);
         unreadCopies = unread();
       }
-      const manifests = [...links.values()];
-      const linkedUnits = new Set(
-        manifests.flatMap((manifest) => [
-          manifest.sourceUnitId,
-          ...(manifest.copiedSources ?? []).map((ref) => ref.sourceUnitId),
-        ]),
-      );
-      const copiedRecords = new Set(
-        manifests.flatMap((manifest) => (manifest.copiedFrom ?? []).map((ref) => ref.recordId)),
-      );
+      const linked = [...links.values()];
       const keys = yield* readSuppressedKeys(accountId, {
-        units: linkedUnits,
-        records: copiedRecords,
+        units: requested,
+        records: new Set(
+          linked.flatMap((link) =>
+            link.hasCopiesPastBound ? [] : link.copiedFrom.map((ref) => ref.recordId),
+          ),
+        ),
         claims: request.claimFingerprints,
       });
       const records = new Set(keys.flatMap((key) => (key.kind === "record" ? [key.id] : [])));
       const suppressed: Suppressed = {
         records,
         units: sourceCopyClosure(
-          manifests,
+          linked,
           new Set([
             ...keys.flatMap((key) => (key.kind === "unit" ? [key.id] : [])),
             ...unreadCopies,
+            ...linked.flatMap((link) => (link.hasCopiesPastBound ? [link.sourceUnitId] : [])),
           ]),
           records,
         ),
       };
       const facts = new Map<Sc.SourceUnitId, Authority.EvidenceFact>();
       for (const source of sources) {
-        const fact = yield* evidenceFact(source, suppressed, request.linkedProjects).pipe(
-          Effect.mapError(failed("parse-source-fact")),
-        );
+        const fact = yield* evidenceFact(
+          {
+            state: source.state,
+            publishedAt: source.publishedAt,
+            manifest: {
+              ...source.manifest,
+              copiedSources: source.copiedSources,
+              copiedFrom: source.copiedFrom,
+            },
+          },
+          suppressed,
+          request.linkedProjects,
+        ).pipe(Effect.mapError(failed("parse-source-fact")));
         facts.set(fact.sourceUnitId, fact);
       }
       return {
