@@ -60,6 +60,21 @@
     },
     {
       "statementType": "create_index",
+      "statementTarget": ["index", "public", "relay_sc_runs", "idx_relay_sc_runs_open"],
+      "writes": [
+        "s|idx|public.idx_relay_sc_runs_open",
+        "n|idx|public.idx_relay_sc_runs_open",
+        "e|idx|public.idx_relay_sc_runs_open",
+        "n|rel|public.idx_relay_sc_runs_open"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_runs",
+        "n|sch|public",
+        "n|col|public.relay_sc_runs.account_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
       "statementTarget": [
         "index",
         "public",
@@ -168,6 +183,30 @@
         ],
         "isUnique": false,
         "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_runs",
+        "name": "idx_relay_sc_runs_open",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"state\"->>'_tag' IN ('pending', 'claimed')",
         "with": "",
         "method": "btree",
         "concurrently": false,

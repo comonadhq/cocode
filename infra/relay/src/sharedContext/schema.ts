@@ -296,6 +296,9 @@ export const relayScRuns = pgTable.withRLS(
     uniqueIndex("idx_relay_sc_runs_due").on(table.accountId, table.purpose, table.dueKey),
     index("idx_relay_sc_runs_pass").on(table.accountId, table.passId),
     index("idx_relay_sc_runs_started").on(table.accountId, table.startedAt),
+    index("idx_relay_sc_runs_open")
+      .on(table.accountId)
+      .where(sql`${table.state}->>'_tag' IN ('pending', 'claimed')`),
   ],
 );
 
@@ -319,6 +322,9 @@ export const relayScPasses = pgTable.withRLS(
     primaryKey({ columns: [table.accountId, table.passId] }),
     uniqueIndex("idx_relay_sc_passes_due").on(table.accountId, table.purpose, table.dueKey),
     index("idx_relay_sc_passes_night").on(table.accountId, table.nightKey),
+    uniqueIndex("idx_relay_sc_passes_running")
+      .on(table.accountId)
+      .where(sql`${table.state}->>'_tag' = 'running'`),
     check("relay_sc_pass_total_nonnegative", sql`${table.total} >= 0`),
   ],
 );

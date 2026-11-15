@@ -1872,6 +1872,7 @@ const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
 });
 
 interface PlanNode {
+  readonly "Node Type": string;
   readonly "Actual Rows": number;
   readonly "Actual Loops": number;
   readonly "Rows Removed by Filter"?: number;
@@ -1881,6 +1882,7 @@ interface PlanNode {
 }
 
 const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
+  "Node Type": Schema.String,
   "Actual Rows": Schema.Number,
   "Actual Loops": Schema.Number,
   "Rows Removed by Filter": Schema.optionalKey(Schema.Number),
@@ -1895,9 +1897,12 @@ const decodeExplained = Schema.decodeUnknownEffect(
   ]),
 );
 
+const rowsFoundFirstBy = (node: PlanNode) =>
+  node["Node Type"] === "Bitmap Heap Scan" ? 0 : node["Actual Rows"];
+
 const tuplesOf = (node: PlanNode): number =>
   node["Actual Loops"] *
-    (node["Actual Rows"] +
+    (rowsFoundFirstBy(node) +
       (node["Rows Removed by Filter"] ?? 0) +
       (node["Rows Removed by Join Filter"] ?? 0) +
       (node["Rows Removed by Index Recheck"] ?? 0)) +

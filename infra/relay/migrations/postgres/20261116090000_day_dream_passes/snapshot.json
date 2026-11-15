@@ -92,6 +92,21 @@
       ]
     },
     {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "relay_sc_passes", "idx_relay_sc_passes_running"],
+      "writes": [
+        "s|idx|public.idx_relay_sc_passes_running",
+        "n|idx|public.idx_relay_sc_passes_running",
+        "e|idx|public.idx_relay_sc_passes_running",
+        "n|rel|public.idx_relay_sc_passes_running"
+      ],
+      "reads": [
+        "n|tbl|public.relay_sc_passes",
+        "n|sch|public",
+        "n|col|public.relay_sc_passes.account_id"
+      ]
+    },
+    {
       "statementType": "create_fk",
       "statementTarget": ["table", "public", "relay_sc_passes"],
       "writes": [
@@ -440,6 +455,30 @@
         ],
         "isUnique": false,
         "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_sc_passes",
+        "name": "idx_relay_sc_passes_running",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"state\"->>'_tag' = 'running'",
         "with": "",
         "method": "btree",
         "concurrently": false,

@@ -68,7 +68,7 @@ describe("relay migrations", () => {
   );
 
   it.effect(
-    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor and pass tables, rewrite no table, accept old Worker writes and backfill the publish time from the last staged chunk",
+    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor and pass tables and the listed indexes, rewrite no table or index, accept old Worker writes and backfill the publish time from the last staged chunk",
     () =>
       Effect.gen(function* () {
         const db = yield* RelayDb.RelayDb;
@@ -83,6 +83,12 @@ describe("relay migrations", () => {
                and c.relname <> 'sc_tables_before'
                and not exists (select 1 from sc_tables_before b where b.relname = c.relname)
              order by c.relname`,
+          ),
+          addedIndexes: yield* rows(
+            `select i.indexname as "name", i.indexdef as "definition" from pg_indexes i
+             where i.schemaname = 'public'
+               and not exists (select 1 from sc_tables_before b where b.relname = i.indexname)
+             order by i.indexname`,
           ),
           rewritten: yield* tableNames(
             `select b.relname from sc_tables_before b
@@ -114,6 +120,58 @@ describe("relay migrations", () => {
           ),
         }).toEqual({
           added: [{ relname: "relay_sc_environment_sync" }, { relname: "relay_sc_passes" }],
+          addedIndexes: [
+            {
+              name: "idx_relay_sc_passes_due",
+              definition:
+                "CREATE UNIQUE INDEX idx_relay_sc_passes_due ON public.relay_sc_passes USING btree (account_id, purpose, due_key)",
+            },
+            {
+              name: "idx_relay_sc_passes_night",
+              definition:
+                "CREATE INDEX idx_relay_sc_passes_night ON public.relay_sc_passes USING btree (account_id, night_key)",
+            },
+            {
+              name: "idx_relay_sc_passes_running",
+              definition:
+                "CREATE UNIQUE INDEX idx_relay_sc_passes_running ON public.relay_sc_passes USING btree (account_id) WHERE ((state ->> '_tag'::text) = 'running'::text)",
+            },
+            {
+              name: "idx_relay_sc_records_fingerprint",
+              definition:
+                "CREATE INDEX idx_relay_sc_records_fingerprint ON public.relay_sc_records USING btree (account_id, claim_fingerprint) WHERE ((state)::text = 'active'::text)",
+            },
+            {
+              name: "idx_relay_sc_runs_open",
+              definition:
+                "CREATE INDEX idx_relay_sc_runs_open ON public.relay_sc_runs USING btree (account_id) WHERE ((state ->> '_tag'::text) = ANY (ARRAY['pending'::text, 'claimed'::text]))",
+            },
+            {
+              name: "idx_relay_sc_runs_pass",
+              definition:
+                "CREATE INDEX idx_relay_sc_runs_pass ON public.relay_sc_runs USING btree (account_id, pass_id)",
+            },
+            {
+              name: "idx_relay_sc_runs_started",
+              definition:
+                "CREATE INDEX idx_relay_sc_runs_started ON public.relay_sc_runs USING btree (account_id, started_at)",
+            },
+            {
+              name: "idx_relay_sc_sources_published_time",
+              definition:
+                "CREATE INDEX idx_relay_sc_sources_published_time ON public.relay_sc_sources USING btree (account_id, published_time) WHERE ((state)::text = 'published'::text)",
+            },
+            {
+              name: "relay_sc_environment_sync_pkey",
+              definition:
+                "CREATE UNIQUE INDEX relay_sc_environment_sync_pkey ON public.relay_sc_environment_sync USING btree (account_id, environment_id)",
+            },
+            {
+              name: "relay_sc_passes_pkey",
+              definition:
+                "CREATE UNIQUE INDEX relay_sc_passes_pkey ON public.relay_sc_passes USING btree (account_id, pass_id)",
+            },
+          ],
           rewritten: [],
           publishedTimes: [
             {
@@ -150,11 +208,62 @@ describe("relay migrations", () => {
                 ('account-b', 'unit-1', 0, 'd0', decode('0506', 'hex'), 'env-b', 'cred-b', '2026-11-03T08:00:00.000Z')`,
               `CREATE TABLE sc_tables_before AS
                SELECT relname, relfilenode FROM pg_class
-               WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'`,
+               WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'i')`,
             ],
           }),
         ),
       ),
+  );
+
+  it.effect(
+    "[control:sc-pass-one-running] the database refuses a second running pass for one account, and accepts an ended pass beside it and a running pass of another account",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const insertPass = (accountId: string, passId: string, state: string) =>
+          db.$client.unsafe(
+            `insert into relay_sc_passes (account_id, pass_id, purpose, due_key, night_key,
+               window_from, window_to, total, state, requested_at, changed_at)
+             values ($1, $2, 'day-dream', $2, 'UTC:2026-11-15', '2026-11-08T00:00:00Z',
+               '2026-11-15T00:00:00Z', 0, $3, '2026-11-15T00:00:00.000Z', 1)`,
+            [accountId, passId, state],
+          );
+        yield* db.$client.unsafe(
+          `insert into relay_sc_account_heads (account_id, enabled_at, updated_at) values
+             ('account-a', '2026-11-15T00:00:00.000Z', '2026-11-15T00:00:00.000Z'),
+             ('account-b', '2026-11-15T00:00:00.000Z', '2026-11-15T00:00:00.000Z')`,
+        );
+        yield* insertPass("account-a", "running-a", '{"_tag":"running"}');
+        yield* insertPass("account-a", "replaced-a", '{"_tag":"stopped","reason":"replaced"}');
+        yield* insertPass("account-b", "running-b", '{"_tag":"running"}');
+        const secondRunning = yield* insertPass(
+          "account-a",
+          "second-running-a",
+          '{"_tag":"running"}',
+        ).pipe(
+          Effect.match({
+            onSuccess: () => "accepted",
+            onFailure: (error) =>
+              error.reason._tag === "UniqueViolation" ? error.reason.constraint : error.reason._tag,
+          }),
+        );
+        expect({
+          secondRunning,
+          passes: yield* db.$client
+            .unsafe(
+              `select account_id as "accountId", pass_id as "passId" from relay_sc_passes
+               order by account_id, pass_id`,
+            )
+            .pipe(Effect.flatMap(decodeRows)),
+        }).toEqual({
+          secondRunning: "idx_relay_sc_passes_running",
+          passes: [
+            { accountId: "account-a", passId: "replaced-a" },
+            { accountId: "account-a", passId: "running-a" },
+            { accountId: "account-b", passId: "running-b" },
+          ],
+        });
+      }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
   );
 
   it.effect(

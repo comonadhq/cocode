@@ -931,7 +931,8 @@
         "sc-pass-stop-no-progress",
         "sc-pass-replaced",
         "sc-pass-turnoff",
-        "sc-pass-done-past-skip-page"
+        "sc-pass-done-past-skip-page",
+        "sc-pass-one-running"
       ]
     },
     {

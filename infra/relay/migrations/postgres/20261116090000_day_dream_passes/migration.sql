@@ -24,4 +24,5 @@ ALTER TABLE "relay_sc_runs" ADD COLUMN "started_at" timestamp with time zone;-->
 ALTER TABLE "relay_sc_sources" ADD COLUMN "published_time" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "idx_relay_sc_passes_due" ON "relay_sc_passes" ("account_id","purpose","due_key");--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_passes_night" ON "relay_sc_passes" ("account_id","night_key");--> statement-breakpoint
+CREATE UNIQUE INDEX "idx_relay_sc_passes_running" ON "relay_sc_passes" ("account_id") WHERE "state"->>'_tag' = 'running';--> statement-breakpoint
 ALTER TABLE "relay_sc_passes" ADD CONSTRAINT "relay_sc_passes_T61E0G4BzowL_fkey" FOREIGN KEY ("account_id") REFERENCES "relay_sc_account_heads"("account_id");

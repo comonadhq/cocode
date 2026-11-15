@@ -13,4 +13,5 @@ WHERE "c"."account_id" = "s"."account_id"
 CREATE INDEX "idx_relay_sc_records_fingerprint" ON "relay_sc_records" ("account_id","claim_fingerprint") WHERE "state" = 'active';--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_runs_pass" ON "relay_sc_runs" ("account_id","pass_id");--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_runs_started" ON "relay_sc_runs" ("account_id","started_at");--> statement-breakpoint
+CREATE INDEX "idx_relay_sc_runs_open" ON "relay_sc_runs" ("account_id") WHERE "state"->>'_tag' IN ('pending', 'claimed');--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_sources_published_time" ON "relay_sc_sources" ("account_id","published_time") WHERE "state" = 'published';
