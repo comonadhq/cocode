@@ -279,7 +279,10 @@ Runs come by primary key through `runById`.
 Records come by key for each candidate through `recordFacts.forCandidate`, at most 5 rows, and accepted plans through `recordFacts.acceptedPlans`.
 Evidence comes by id and by covered stream prefix through `evidenceFacts.read`.
 A publication reads evidence only for the unresolved inputs of its batch and for the evidence of its candidates.
-It follows copied sources through 2 levels at most. The relay treats a copied source past that depth as suppressed, so it refuses a candidate that depends on it.
+It follows copied sources through 2 levels and 96 copied sources at most. It takes 32 copied sources and 32 copied memories at most from each source that it reads.
+Each read source that copies other sources first gets an equal share of the 96. The walk then gives the rest in turns to the read sources that still need more.
+The relay treats a source with more copies, and each copied source past these limits, as suppressed. So it refuses each candidate that depends on such a source.
+The publication reads project links by key, with one row at most for each project of its sources and candidates.
 The same read returns suppression membership, not suppression rows. It gives one row at most for each read source, copy target, copied memory or candidate claim that an active suppression names.
 The keyed record reads run in the publish transaction, so a later candidate sees what an earlier one wrote.
 A partial index on the claim fingerprint of active records keeps the duplicate lookup bounded in database work.
@@ -288,7 +291,7 @@ A partial index on the claim fingerprint of active records keeps the duplicate l
 Set-routine reads only the open runs. The source deletion run lookup still reads every run of the account.
 A follow-up plan bounds the `snapshot` page reads, the head moves of `stageChunk` and change log compaction.
 It also bounds the source-publish deletions read, that run lookup, those page actions and the covered prefix read of a working snapshot.
-The overview suppression list, which exists on main, also goes to that plan.
+The overview suppression list and the project link read of a claim, which exist on main, also go to that plan.
 
 #### Formal claim
 
@@ -312,6 +315,8 @@ The model leaves out rows. Data row controls at two account sizes carry this cla
 `sc-pass-claim-reads-bounded` and `sc-runnow-reads-bounded` read equal rows at 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
 `sc-pass-publish-reads-bounded` adds 50 and 500 stream units and 50 and 500 forgotten memories. It also compares a disconnected, a skipped and a cited echo over 60 and 600 sources of copy ancestry.
 It also repeats 50 and 500 active suppressions of one claim, one source and one memory, and reverses one of each.
+It also compares a copy hub of 57 and 597 sources and a copy fan of 128 and 1024 sources. It adds 5 and 50 unlinked project links.
+An honest echo of one copy publishes beside a wide sibling.
 `sc-renew-reads-bounded` reads equal rows at 50 and 500 runs.
 
 ### D9. The page shows one row for each pass and opens at once
