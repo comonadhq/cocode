@@ -362,6 +362,7 @@ function ReadyPage({
         imports={page.imports}
         pageLoading={view.refreshing}
         onPage={(after) => sharedContextAccount.importsPage(appAtomRegistry, view.session, after)}
+        onRetry={refresh}
         {...controls}
       />
     ),

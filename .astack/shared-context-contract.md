@@ -303,6 +303,10 @@ Capture, link, and deletion states have distinct labels in words, not only disti
 
 [criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
 The page shows no loading row. Opening Settings starts one overview read and no records or import read.
+The page is ready from the overview alone. The records and the import approvals load and fail inside their own sections.
+
+[criterion:SCP-PASS-ROW] The page shows one row per pass with "N of M processed" and the batches under Input outcomes.
+A waiting batch shows "Queued", and Run now shows "Day dream is running" during a pass. The older-runs note counts no hidden batch.
 
 [criterion:SCP-OFFLINE] Account controls stay enabled when every environment is offline.
 An environment action shows the reason it is unavailable. An unpaired environment shows its relay label or a short identity, never a raw key.

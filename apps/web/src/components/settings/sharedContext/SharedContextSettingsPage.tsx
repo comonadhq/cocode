@@ -302,6 +302,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         cursor={{
           onPage: (after) => sharedContextAccount.importsPage(registry, view.session, after),
         }}
+        onRetry={refresh}
         {...controls}
       />
     ),

@@ -217,6 +217,7 @@ function readyView(
     recordKinds: SharedRecordKind.literals,
     recordsAfter: null,
     importsAfter: null,
+    lists: { records: { kind: "loaded" }, imports: { kind: "loaded" } },
     checkedAt: DateTime.makeUnsafe("2026-11-07T09:30:00.000Z"),
     data: {
       overview: Schema.decodeSync(AccountOverview)({ ...baseOverview, ...patch.overview }),
@@ -450,6 +451,176 @@ it("SCP-PAGE-OPEN-INSTANT shows a busy page frame with no loading row before the
   await expect.element(page.getByText(claim)).toBeVisible();
   expect(summary()).toBeNull();
   await expect.element(page.getByText(loadingRow)).not.toBeInTheDocument();
+});
+
+type PassInput = NonNullable<OverviewInput["passes"]>[number];
+const dayDreamPass = (
+  passId: string,
+  state: PassInput["state"],
+  patch: Partial<PassInput> = {},
+): PassInput => ({
+  passId,
+  purpose: "day-dream",
+  dueKey: "Europe/London:2026-11-14",
+  state,
+  requestedAt: "2026-11-14T02:00:00.000Z",
+  total: 40,
+  outcomes: { processed: 12, failed: 1, ineligible: 3, cancelled: 0 },
+  batches: 3,
+  joinedRequests: 0,
+  ...patch,
+});
+const liveLease = {
+  _tag: "claimed",
+  environmentId: macbook,
+  claimEpoch: 2,
+  leaseExpiresAt: "2026-11-14T10:40:00.000Z",
+} as const;
+const passOverview = {
+  readAt: "2026-11-14T10:30:00.000Z",
+  controls: { ...controls, routine: { ...controls.routine, enabled: true } },
+  sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+  links: [
+    {
+      environmentId: macbook,
+      localProjectId: checkout.id,
+      sharedProjectId: "project-a",
+      generation: 1,
+      state: "active",
+      captureEnabled: true,
+      captureChangedAt: 1,
+    },
+  ],
+  environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }],
+} satisfies Partial<OverviewInput>;
+const runningPass = dayDreamPass(
+  "pass-run",
+  { _tag: "running" },
+  { openBatch: { runId: "batch-3", state: liveLease } },
+);
+const donePass = dayDreamPass(
+  "pass-done",
+  { _tag: "done" },
+  {
+    dueKey: "Europe/London:2026-11-13",
+    outcomes: { processed: 38, failed: 0, ineligible: 2, cancelled: 0 },
+    batches: 2,
+  },
+);
+const passResult = Schema.decodeSync(AccountQueryResult)({
+  _tag: "pass",
+  pass: donePass,
+  batches: [
+    {
+      runId: "batch-2",
+      dueKey: "followup:pass-done:61",
+      requestedAt: "2026-11-13T02:10:00.000Z",
+      state: { _tag: "published", publishedAt: 60 },
+      inputCount: 32,
+      outcomes: { processed: 30, failed: 0, ineligible: 2, cancelled: 0 },
+    },
+    {
+      runId: "batch-1",
+      dueKey: "Europe/London:2026-11-13",
+      requestedAt: "2026-11-13T02:00:00.000Z",
+      state: { _tag: "published", publishedAt: 58 },
+      inputCount: 8,
+      outcomes: { processed: 8, failed: 0, ineligible: 0, cancelled: 0 },
+    },
+  ],
+});
+const batchResult = Schema.decodeSync(AccountQueryResult)({
+  _tag: "run",
+  run: {
+    runId: "batch-2",
+    purpose: "day-dream",
+    dueKey: "followup:pass-done:61",
+    state: { _tag: "published", publishedAt: 60 },
+    inputCount: 3,
+    joinedRequests: 0,
+    passId: "pass-done",
+    inputOutcomes: [
+      {
+        input: { sourceUnitId: "unit-large" },
+        outcome: "ineligible",
+        reason: "budget",
+        detail: "too-large",
+      },
+      { input: { sourceUnitId: "unit-a" }, outcome: "processed" },
+    ],
+  },
+});
+
+it("SCP-PASS-ROW and SCP-PAGE-OPEN-INSTANT show the running pass and hold Run now at once, while the lists load inside their sections", async () => {
+  setup({
+    overview: {
+      ...passOverview,
+      passes: [runningPass, donePass],
+      runs: [
+        {
+          runId: "batch-3",
+          purpose: "day-dream",
+          dueKey: "followup:pass-run:61",
+          state: liveLease,
+          inputCount: 32,
+          joinedRequests: 0,
+          passId: "pass-run",
+        },
+      ],
+    },
+    view: { lists: { records: { kind: "loading" }, imports: { kind: "loading" } } },
+    environments: [macbookAccess],
+    projects: [checkout],
+  });
+  await using _screen = await renderPage();
+  const section = document.getElementById("shared-context-day-dream");
+  if (section === null) throw new Error("The day dream section did not render.");
+  const dayDream = page.elementLocator(section);
+
+  await expect.element(dayDream.getByText("Scheduled run · 14 Nov 2026")).toBeVisible();
+  await expect
+    .element(dayDream.getByText("12 of 40 processed, 1 failed, 3 skipped · 3 batches"))
+    .toBeVisible();
+  await expect.element(dayDream.getByText("Running on MacBook Pro")).toBeVisible();
+  await expect.element(dayDream.getByText("Completed", { exact: true })).toBeVisible();
+  await expect
+    .element(dayDream.getByRole("button", { name: "Day dream is running" }))
+    .toBeDisabled();
+  await expect
+    .element(dayDream.getByRole("button", { name: "Run now", exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(dayDream.getByText(/^Follow-up run/)).not.toBeInTheDocument();
+  await expect.element(page.getByText("Loading memories and plans…")).toBeVisible();
+  await expect.element(page.getByText("Loading import approvals…")).toBeVisible();
+  await expect.element(page.getByText("Loading shared context…")).not.toBeInTheDocument();
+  expect(document.getElementById("shared-context")?.getAttribute("aria-busy")).toBeNull();
+});
+
+it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch opens its input outcomes with the too-large skip", async () => {
+  setup({ overview: { ...passOverview, passes: [donePass] }, environments: [macbookAccess] });
+  const sent: Array<string> = [];
+  relay.query = (input) => {
+    sent.push(input.query._tag);
+    return Promise.resolve(
+      AsyncResult.success(input.query._tag === "pass" ? passResult : batchResult),
+    );
+  };
+  await using _screen = await renderPage();
+
+  await userEvent.click(
+    page.getByRole("button", { name: "Input outcomes: Scheduled run · 13 Nov 2026" }),
+  );
+  const batches = page.getByRole("dialog", { name: "Day dream batches" });
+  await expect.element(batches.getByText("Batch 2")).toBeVisible();
+  await expect.element(batches.getByText("30 processed, 2 skipped")).toBeVisible();
+  await expect.element(batches.getByText("Batch 1")).toBeVisible();
+  await userEvent.click(batches.getByRole("button", { name: "Input outcomes: Batch 2" }));
+
+  const outcomes = page.getByRole("dialog", { name: "Day dream input outcomes" });
+  await expect
+    .element(outcomes.getByText(/Input 1: Skipped, because it is larger than 64 KB\./))
+    .toBeVisible();
+  expect(sent).toEqual(["pass", "run"]);
 });
 
 const checkable = {

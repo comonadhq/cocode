@@ -891,7 +891,15 @@
     },
     {
       "criterion": "SCP-PAGE-OPEN-INSTANT",
-      "controls": ["sc-page-open-instant", "sc-settings-open-overview-only"]
+      "controls": [
+        "sc-page-open-instant",
+        "sc-settings-open-overview-only",
+        "sc-page-open-ready-from-overview"
+      ]
+    },
+    {
+      "criterion": "SCP-PASS-ROW",
+      "controls": ["sc-pass-page-row"]
     },
     {
       "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
@@ -911,7 +919,7 @@
     },
     {
       "criterion": "SC-PASS-TOOLARGE",
-      "controls": ["sc-pass-too-large-terminal", "sc-pass-too-large-only"]
+      "controls": ["sc-pass-too-large-terminal", "sc-pass-too-large-only", "sc-pass-page-row"]
     },
     {
       "criterion": "SC-PASS-ORDER",

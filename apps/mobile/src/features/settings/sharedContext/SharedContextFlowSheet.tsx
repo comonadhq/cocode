@@ -25,6 +25,7 @@ import { filesystemEnvironment } from "../../../state/filesystem";
 import { useEnvironmentQuery } from "../../../state/query";
 import { SettingsSection } from "../components/SettingsSection";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
+import { DetailRow, IntentPill } from "./SharedContextRows";
 
 type Step = SharedContextFlow.Step;
 
@@ -186,6 +187,26 @@ function StepBody(
       return (
         <View className="gap-5">
           <PagedText key={step.text} text={step.text} />
+          {step.lines.length === 0 ? null : (
+            <SettingsSection>
+              {step.lines.map((line, index) => (
+                <DetailRow
+                  key={line.key}
+                  separated={index > 0}
+                  title={line.title}
+                  description={line.detail}
+                  status={line.status}
+                >
+                  <IntentPill
+                    intent={line.open.intent}
+                    name={line.open.name}
+                    disabled={state.pending}
+                    onIntent={props.run}
+                  />
+                </DetailRow>
+              ))}
+            </SettingsSection>
+          )}
           <FlowNotice notice={state.notice} />
           {step.confirm === null ? null : (
             <Button

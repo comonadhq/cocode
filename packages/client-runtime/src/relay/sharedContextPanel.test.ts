@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Panel from "./sharedContextPanel.ts";
-import { buildPage, type PageContext, type PageCursors } from "./sharedContextPage.ts";
+import { buildPage, type PageContext, type PageLists } from "./sharedContextPage.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const overview = Schema.decodeSync(AccountOverview)({
@@ -45,7 +45,11 @@ const data: SharedContextAccountData = {
   contestedRecords: { kind: "loaded", records: [] },
   nextImportGrants: null,
 };
-const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
+const firstPages: PageLists = {
+  recordsAfter: null,
+  importsAfter: null,
+  lists: { records: { kind: "loaded" }, imports: { kind: "loaded" } },
+};
 const environmentId = EnvironmentId.make("env-a");
 const context: PageContext = {
   environments: [
@@ -111,6 +115,7 @@ describe("shared context account controls", () => {
         command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
         destructive: true,
       },
+      lines: [],
     });
     const changed = decodeResult({
       _tag: "deletion-preview",

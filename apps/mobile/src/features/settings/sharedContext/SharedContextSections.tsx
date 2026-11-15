@@ -46,6 +46,22 @@ function EmptyRow({ text, separated }: { readonly text: string; readonly separat
   return <DetailRow title={text} separated={separated} />;
 }
 
+function ListLoadRow({
+  list,
+  onRetry,
+}: {
+  readonly list: Exclude<SharedContextPage.ListView, { readonly kind: "loaded" }>;
+  readonly onRetry: () => void;
+}) {
+  return list.kind === "loading" ? (
+    <DetailRow separated title={list.title} />
+  ) : (
+    <DetailRow live separated title={list.title} description={list.detail}>
+      <Button label={list.retry} onPress={onRetry} />
+    </DetailRow>
+  );
+}
+
 function UsageMeter({
   amount,
   label,
@@ -192,6 +208,9 @@ export function RecordsSection({
         />
         {filterState.kind === "loading" ? <LiveNote text={loading} /> : null}
       </View>
+      {records.list.kind === "loaded" ? null : (
+        <ListLoadRow list={records.list} onRetry={onRetry} />
+      )}
       {filterState.kind === "failed" ? (
         <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
           <Button label={filterState.failure.retry} onPress={onRetry} />
@@ -409,11 +428,13 @@ export function ImportsSection({
   imports,
   pageLoading,
   onPage,
+  onRetry,
   ...controls
 }: Controls & {
   readonly imports: SharedContextPage.Imports;
   readonly pageLoading: boolean;
   readonly onPage: (after: ImportGrantId | null) => void;
+  readonly onRetry: () => void;
 }) {
   const add = rowControls(controls, "imports:add");
   return (
@@ -451,6 +472,9 @@ export function ImportsSection({
         );
       })}
       {imports.empty === null ? null : <EmptyRow text={imports.empty} />}
+      {imports.list.kind === "loaded" ? null : (
+        <ListLoadRow list={imports.list} onRetry={onRetry} />
+      )}
       {imports.grants.map((grant) => {
         const row = rowControls(controls, `imports:grant:${grant.key}`);
         return (
@@ -530,6 +554,9 @@ export function DayDreamSection({
           />
         }
       >
+        {dayDream.running === null ? null : (
+          <ControlPill variant="pill" label={dayDream.running} disabled />
+        )}
         {dayDream.runNow === null ? null : <IntentPill intent={dayDream.runNow} {...status} />}
       </DetailRow>
       <DetailRow separated title={dayDream.schedule}>

@@ -16,14 +16,15 @@ import {
   formatMib,
   json,
   mib,
+  plural,
   recordScopeName,
   taskLabel,
   type PanelAction,
   type PanelContext,
   type PanelForm,
 } from "../sharedContextPanel.ts";
-import type { SharedContextAccountData } from "../sharedContextState.ts";
-import type { PageContext, Paging, RowAction, SectionKey } from "./model.ts";
+import type { ListState, SharedContextAccountData } from "../sharedContextState.ts";
+import type { ListView, PageContext, Paging, RowAction, SectionKey } from "./model.ts";
 
 export type Reach = "not-connected" | "no-settings-access" | "settings-access";
 
@@ -147,8 +148,7 @@ export const formatBytes = (bytes: number) => {
   return kib * 1024 < mib ? `${kib} KB` : `${formatMib(bytes)} MB`;
 };
 
-export const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
+export { plural };
 export const formAction = (label: string, form: PanelForm): PanelAction => ({
   kind: "form",
   label,
@@ -255,6 +255,27 @@ export function namesFor(
   return { environment, project, checkout, title, destination, scope };
 }
 export type Names = ReturnType<typeof namesFor>;
+
+export function listView(state: ListState, subject: string): ListView {
+  switch (state.kind) {
+    case "loaded":
+      return { kind: "loaded" };
+    case "loading":
+      return { kind: "loading", title: `Loading ${subject}…` };
+    case "failed":
+      return {
+        kind: "failed",
+        title: `Could not load ${subject}`,
+        detail: state.message,
+        retry: "Try again",
+        retrying: false,
+      };
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+}
 
 export function paging<Cursor>(
   subject: string,

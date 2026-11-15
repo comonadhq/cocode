@@ -37,6 +37,7 @@ import { ScrollArea } from "../../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Textarea } from "../../ui/textarea";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
+import { StatusBadge } from "./SharedContextSections";
 
 export interface Origin {
   readonly opener: HTMLElement | null;
@@ -164,6 +165,9 @@ function FlowStep(props: StepProps) {
           {step.kind === "review" || props.notice !== null ? (
             <DialogPanel>
               {step.kind === "review" ? <PagedText key={step.text} text={step.text} /> : null}
+              {step.kind === "review" && step.lines.length > 0 ? (
+                <BatchLines lines={step.lines} pending={props.pending} onRun={props.onRun} />
+              ) : null}
               <NoticeLine notice={props.notice} />
             </DialogPanel>
           ) : null}
@@ -400,6 +404,41 @@ function FolderSuggestions({
         </Button>
       ))}
     </div>
+  );
+}
+
+function BatchLines({
+  lines,
+  pending,
+  onRun,
+}: {
+  readonly lines: ReadonlyArray<SharedContextPanel.BatchLine>;
+  readonly pending: boolean;
+  readonly onRun: (intent: SharedContextFlow.Intent) => void;
+}) {
+  return (
+    <ul className="mt-3 divide-y rounded-lg border">
+      {lines.map((line) => (
+        <li key={line.key} className="flex items-center gap-3 px-3 py-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+              <span>{line.title}</span>
+              <StatusBadge status={line.status} />
+            </p>
+            <p className="text-xs text-muted-foreground">{line.detail}</p>
+          </div>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label={line.open.name}
+            disabled={pending}
+            onClick={() => onRun(line.open.intent)}
+          >
+            {line.open.intent.label}
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

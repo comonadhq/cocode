@@ -200,6 +200,35 @@ const settledAccount = (
 ): LoadedOverview | null =>
   AsyncResult.isSuccess(result) && !result.waiting ? result.value : null;
 
+export type ListState =
+  | { readonly kind: "loaded" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly message: string };
+
+export interface AccountLists {
+  readonly records: ListState;
+  readonly imports: ListState;
+}
+
+const LOADED: ListState = { kind: "loaded" };
+const LISTS_LOADED: AccountLists = { records: LOADED, imports: LOADED };
+
+const failureMessage = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return error instanceof Error ? error.message : "Could not load shared context. Try again.";
+};
+
+const settledFailure = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+  AsyncResult.isFailure(result) && !result.waiting ? failureMessage(result.cause) : null;
+
+const unloadedList = (
+  list: AsyncResult.AsyncResult<unknown, unknown>,
+  account: AsyncResult.AsyncResult<unknown, unknown>,
+): ListState => {
+  const message = settledFailure(list) ?? settledFailure(account);
+  return message === null ? { kind: "loading" } : { kind: "failed", message };
+};
+
 const loadedPage = ([, records, imports]: readonly [
   LoadedOverview | null,
   LoadedRecords,
@@ -217,6 +246,7 @@ const loadedPage = ([, records, imports]: readonly [
   recordsAfter: records.request.after,
   importsAfter: imports.after,
   checkedAt: records.account.checkedAt,
+  lists: LISTS_LOADED,
 });
 
 interface LoadedAccount {
@@ -225,6 +255,50 @@ interface LoadedAccount {
   readonly recordsAfter: RecordId | null;
   readonly importsAfter: ImportGrantId | null;
   readonly checkedAt: DateTime.Utc;
+  readonly lists: AccountLists;
+}
+
+interface Refresh {
+  readonly refreshing: boolean;
+  readonly refreshError: string | null;
+}
+
+function overviewPage(
+  account: AsyncResult.AsyncResult<LoadedOverview | null, unknown>,
+  records: AsyncResult.AsyncResult<LoadedRecords, unknown>,
+  imports: AsyncResult.AsyncResult<LoadedImports, unknown>,
+  unloaded: { readonly request: RecordsRequest; readonly importsAfter: ImportGrantId | null },
+): (LoadedAccount & Refresh) | null {
+  const overview = Option.getOrNull(AsyncResult.value(account));
+  if (overview === null) return null;
+  const loadedRecords = AsyncResult.value(records);
+  const loadedImports = AsyncResult.value(imports);
+  return {
+    ...loadedPage([
+      overview,
+      Option.getOrElse(loadedRecords, () => ({
+        account: overview,
+        request: unloaded.request,
+        records: [],
+        next: null,
+        contested: NO_CONTESTED_RECORDS,
+      })),
+      Option.getOrElse(loadedImports, () => ({
+        after: unloaded.importsAfter,
+        grants: [],
+        next: null,
+      })),
+    ]),
+    lists: {
+      records: Option.isSome(loadedRecords) ? LOADED : unloadedList(records, account),
+      imports: Option.isSome(loadedImports) ? LOADED : unloadedList(imports, account),
+    },
+    refreshing:
+      account.waiting ||
+      (Option.isSome(loadedRecords) && records.waiting) ||
+      (Option.isSome(loadedImports) && imports.waiting),
+    refreshError: settledFailure(account),
+  };
 }
 
 export type SharedContextAccountView =
@@ -236,12 +310,7 @@ export type SharedContextAccountView =
       readonly retrying: boolean;
     })
   | (SharedContextSessionView & { readonly kind: "disabled" })
-  | (SharedContextSessionView &
-      LoadedAccount & {
-        readonly kind: "ready";
-        readonly refreshing: boolean;
-        readonly refreshError: string | null;
-      });
+  | (SharedContextSessionView & LoadedAccount & Refresh & { readonly kind: "ready" });
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
@@ -350,40 +419,48 @@ export function createSharedContextAccountManager(
       lastPages.delete(session);
       return { ...base, kind: "disabled" };
     }
-    const result = AsyncResult.all([
-      account,
-      get(recordsAtom(session)),
-      get(importsAtom(session)),
-    ] as const);
+    const records = get(recordsAtom(session));
+    const imports = get(importsAtom(session));
+    const result = AsyncResult.all([account, records, imports] as const);
     const lastPage = lastPages.get(session);
+    const fromOverview = () =>
+      overviewPage(account, records, imports, {
+        request: get(recordsRequestAtom(session)),
+        importsAfter: get(importsAfterAtom(session)),
+      });
     switch (result._tag) {
-      case "Initial":
-        return lastPage === undefined
+      case "Initial": {
+        if (lastPage !== undefined)
+          return {
+            ...base,
+            ...lastPage,
+            kind: "ready",
+            refreshing: result.waiting,
+            refreshError: null,
+          };
+        const partial = fromOverview();
+        return partial === null
           ? { ...base, kind: "loading" }
-          : {
-              ...base,
-              ...lastPage,
-              kind: "ready",
-              refreshing: result.waiting,
-              refreshError: null,
-            };
+          : { ...base, ...partial, kind: "ready" };
+      }
       case "Failure": {
-        const error = Cause.squash(result.cause);
-        const message =
-          error instanceof Error ? error.message : "Could not load shared context. Try again.";
+        const message = failureMessage(result.cause);
         const loaded = Option.match(AsyncResult.value(result), {
           onNone: () => lastPage,
           onSome: loadedPage,
         });
-        return loaded === undefined
+        if (loaded !== undefined)
+          return {
+            ...base,
+            ...loaded,
+            kind: "ready",
+            refreshing: result.waiting,
+            refreshError: message,
+          };
+        const partial = fromOverview();
+        return partial === null
           ? { ...base, kind: "failed", message, retrying: result.waiting }
-          : {
-              ...base,
-              ...loaded,
-              kind: "ready",
-              refreshing: result.waiting,
-              refreshError: message,
-            };
+          : { ...base, ...partial, kind: "ready" };
       }
       case "Success": {
         const loaded = loadedPage(result.value);

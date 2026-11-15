@@ -6,7 +6,7 @@ import type {
   LoadFailure,
   Page,
   PageContext,
-  PageCursors,
+  PageLists,
   RecordFilter,
   ViewState,
 } from "./sharedContextPage/model.ts";
@@ -127,7 +127,7 @@ export function buildPage(
   data: SharedContextAccountData,
   context: PageContext,
   filter: RecordFilter,
-  cursors: PageCursors,
+  lists: PageLists,
 ): Page {
   const projects = knownProjects(context);
   const names = namesFor(data, context, projects);
@@ -136,10 +136,10 @@ export function buildPage(
   return {
     summary: buildSummary(data, projectSection),
     attention: buildAttention(data, context, names),
-    records: buildRecords(data, filter, cursors.recordsAfter, names),
+    records: buildRecords(data, filter, lists.recordsAfter, lists.lists.records, names),
     projects: projectSection,
     destinations: buildDestinations(data, context, names),
-    imports: buildImports(data, context, cursors.importsAfter, names),
+    imports: buildImports(data, context, lists.importsAfter, lists.lists.imports, names),
     dayDream: buildDayDream(data, context, environments, names),
     environments,
     history: buildHistory(data, names),

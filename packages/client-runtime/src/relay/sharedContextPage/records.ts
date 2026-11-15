@@ -16,7 +16,7 @@ import {
   type PanelAction,
   type PanelForm,
 } from "../sharedContextPanel.ts";
-import type { SharedContextAccountData } from "../sharedContextState.ts";
+import type { ListState, SharedContextAccountData } from "../sharedContextState.ts";
 import {
   RECORD_FILTERS,
   type CurrentMemory,
@@ -29,6 +29,7 @@ import {
   LABELS,
   SECTION_TITLES,
   formAction,
+  listView,
   named,
   paging,
   plural,
@@ -160,6 +161,7 @@ export function buildRecords(
   data: SharedContextAccountData,
   filter: RecordFilter,
   after: RecordId | null,
+  state: ListState,
   names: Names,
 ): Records {
   const kinds: ReadonlyArray<SharedRecordKind> = RECORD_FILTERS[filter].kinds;
@@ -167,6 +169,8 @@ export function buildRecords(
   const rows = data.records
     .filter((record) => kinds.includes(record.body._tag))
     .map((record) => recordRow(record, data, names));
+  const list = listView(state, "memories and plans");
+  const loaded = list.kind === "loaded";
   return {
     title: SECTION_TITLES.records,
     filterName: `${SECTION_TITLES.records} filter`,
@@ -176,11 +180,16 @@ export function buildRecords(
       label: RECORD_FILTERS[value].label,
       count: value === "review" && waiting > 0 ? waiting : null,
     })),
+    list,
     rows,
     empty:
-      rows.length > 0 ? null : after === null ? RECORD_EMPTY[filter] : "No records on this page.",
+      rows.length > 0 || !loaded
+        ? null
+        : after === null
+          ? RECORD_EMPTY[filter]
+          : "No records on this page.",
     addMemory: formAction("Add memory", memoryForm({ kind: "new" }, data)),
-    paging: paging("memories and plans", after, data.nextRecords),
+    paging: loaded ? paging("memories and plans", after, data.nextRecords) : null,
   };
 }
 
