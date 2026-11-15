@@ -5785,8 +5785,61 @@ const copyTurnsPublicationAt = Effect.fn("SharedContextLedgerTest.copyTurnsPubli
   },
 );
 
+const linkHistoryPublicationAt = Effect.fn("SharedContextLedgerTest.linkHistoryPublicationAt")(
+  function* (size: AccountSize) {
+    const f = yield* setupCapture(`publish-link-history-${size}`);
+    const db = yield* RelayDb.RelayDb;
+    const earlierProject = yield* decodeSharedProjectId("earlier-project");
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      { id: "earlier", project: earlierProject, ageMs: 9 * DAY_MS },
+    ]);
+    yield* db.insert(Tables.relayScProjectLinks).values(
+      [
+        ...Array.from({ length: size === "small" ? 5 : 50 }, (_, index) => [
+          {
+            environmentId: f.env.environmentId,
+            localProjectId: `earlier-${index}`,
+            sharedProjectId: earlierProject,
+            state: index % 2 === 0 ? ("unlinked" as const) : ("replaced" as const),
+          },
+          {
+            environmentId: f.env.environmentId,
+            localProjectId: `other-${index}`,
+            sharedProjectId: `other-project-${index}`,
+            state: "active" as const,
+          },
+        ]).flat(),
+        {
+          environmentId: "other-environment",
+          localProjectId: "earlier",
+          sharedProjectId: earlierProject,
+          state: "active" as const,
+        },
+      ].map((link) => ({
+        ...link,
+        accountId: f.actor.accountId,
+        generation: 1,
+        captureEnabled: false,
+        changedAt: 1,
+      })),
+    );
+    return yield* runResultReadsOf(f, [
+      memoryCiting(f, "Keep linked history.", ["fit"]),
+      {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Keep unlinked history out.",
+        certainty: "clear",
+        evidence: [{ sourceUnitId: "fit" }, { sourceUnitId: "earlier" }],
+        supersedes: null,
+      },
+    ]);
+  },
+);
+
 it.effect(
-  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them, and publishes a candidate that cites a two-level echo beside one that cites three echoes of 32 sources each, whichever echo sorts first, and beside one that cites an echo of 66 sources",
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them, and publishes a candidate that cites a two-level echo beside one that cites three echoes of 32 sources each, whichever echo sorts first, and beside one that cites an echo of 66 sources, and reads the same data rows for 5 and 50 earlier links of the environment and 5 and 50 active links of other projects, where a project that the environment linked earlier and another environment links now stays out of scope",
   () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -5806,6 +5859,8 @@ it.effect(
       const honestFirst = yield* copyTurnsPublicationAt("a-honest", "three-echoes");
       const honestLast = yield* copyTurnsPublicationAt("z-honest", "three-echoes");
       const deepBesideHonest = yield* copyTurnsPublicationAt("z-honest", "deep-echo");
+      const links = yield* linkHistoryPublicationAt("small");
+      const largeLinks = yield* linkHistoryPublicationAt("large");
       const refusedBesideHonest = { inputs: 3, results: ["suppressed-evidence", "published"] };
       expect({
         results: small.results,
@@ -5830,6 +5885,8 @@ it.effect(
         honestFirst: honestFirst.results,
         honestLast,
         deepBesideHonest: deepBesideHonest.results,
+        links: links.results,
+        largeLinks,
       }).toEqual({
         results: ["published", "duplicate", "published", "published", "published"],
         duplicateOfFirst: true,
@@ -5858,6 +5915,8 @@ it.effect(
         honestFirst: ["suppressed-evidence", "published"],
         honestLast: honestFirst,
         deepBesideHonest: ["published", "published"],
+        links: ["published", "out-of-scope"],
+        largeLinks: links,
       });
     }).pipe(Effect.provide(testLayer)),
 );

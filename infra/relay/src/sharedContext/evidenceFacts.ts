@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@cocode/contracts";
 import * as Sc from "@cocode/contracts/sharedContext";
 import * as Authority from "@cocode/shared/sharedContext/authority";
 import { and, eq, inArray, lte, or, type SQL, sql } from "drizzle-orm";
@@ -11,6 +12,7 @@ import * as Tables from "./schema.ts";
 
 const Sources = Tables.relayScSources;
 const Suppressions = Tables.relayScSuppressions;
+const ProjectLinks = Tables.relayScProjectLinks;
 
 const COPY_WALK_LEVELS = 2;
 const COPY_WALK_KEYS = 96;
@@ -48,6 +50,9 @@ const decodeSuppressedKeys = Schema.decodeUnknownEffect(
       Schema.Struct({ kind: Schema.Literal("claim"), id: Sc.ContentDigest }),
     ]),
   ),
+);
+const decodeLinkedProjects = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ sharedProjectId: Sc.SharedProjectId, writable: Schema.Boolean })),
 );
 const decodeEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 
@@ -158,7 +163,8 @@ export const evidenceFact = (
 export interface FactRequest {
   readonly sourceUnitIds: ReadonlySet<string>;
   readonly covers: ReadonlyArray<Sc.SourceRevisionRef>;
-  readonly linkedProjects: ReadonlySet<Sc.SharedProjectId>;
+  readonly environmentId: EnvironmentId;
+  readonly targetProjects: ReadonlySet<Sc.SharedProjectId>;
   readonly claimFingerprints: ReadonlySet<Sc.ContentDigest>;
 }
 
@@ -179,6 +185,8 @@ const copyList = (field: "copiedSources" | "copiedFrom") =>
   sql`coalesce(${Sources.manifest} -> ${field}::text, '[]'::jsonb)`;
 const firstCopies = (field: "copiedSources" | "copiedFrom") =>
   sql`jsonb_path_query_array(${copyList(field)}, ${`$[0 to ${COPY_REFS_PER_SOURCE - 1}]`}::jsonpath)`;
+const requestedIds = (ids: ReadonlySet<string>) =>
+  sql`jsonb_array_elements_text(${JSON.stringify([...ids])}::jsonb) AS requested(id)`;
 const boundedCopyColumns = {
   sourceUnitId: Sources.sourceUnitId,
   copiedSources: firstCopies("copiedSources"),
@@ -230,7 +238,7 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
           kind: sql<string>`${kind}::text`.as("kind"),
           id: sql<string>`requested.id`.as("id"),
         })
-        .from(sql`jsonb_array_elements_text(${JSON.stringify([...ids])}::jsonb) AS requested(id)`)
+        .from(requestedIds(ids))
         .where(
           sql`EXISTS (SELECT 1 FROM ${Suppressions} WHERE ${Suppressions.accountId} = ${accountId} AND ${Suppressions.state} = 'active' AND ${names(sql`requested.id`)})`,
         );
@@ -246,6 +254,28 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
       Effect.mapError(failed("parse-evidence-suppressions")),
     );
   });
+  const readLinkedProjects = Effect.fn("relay.shared_context.evidence_project_links")(function* (
+    accountId: Sc.AccountId,
+    environmentId: EnvironmentId,
+    projects: ReadonlySet<Sc.SharedProjectId>,
+  ) {
+    if (projects.size === 0) return [];
+    const activeLink = sql`${ProjectLinks.accountId} = ${accountId} AND ${ProjectLinks.sharedProjectId} = requested.id AND ${ProjectLinks.state} = 'active'`;
+    const rows = yield* db
+      .select({
+        sharedProjectId: sql<string>`requested.id`.as("shared_project_id"),
+        writable:
+          sql<boolean>`EXISTS (SELECT 1 FROM ${ProjectLinks} WHERE ${activeLink} AND ${ProjectLinks.environmentId} = ${environmentId})`.as(
+            "writable",
+          ),
+      })
+      .from(requestedIds(projects))
+      .where(sql`EXISTS (SELECT 1 FROM ${ProjectLinks} WHERE ${activeLink})`)
+      .pipe(Effect.mapError(failed("read-evidence-project-links")));
+    return yield* decodeLinkedProjects(rows).pipe(
+      Effect.mapError(failed("parse-evidence-project-links")),
+    );
+  });
   const byIds = (ids: ReadonlyArray<string>) =>
     ids.length === 0 ? [] : [inArray(Sources.sourceUnitId, [...ids])];
   return {
@@ -257,6 +287,14 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
         ...byIds([...request.sourceUnitIds]),
         ...request.covers.map(coveredPrefix),
       ]);
+      const projectLinks = yield* readLinkedProjects(
+        accountId,
+        request.environmentId,
+        new Set([
+          ...request.targetProjects,
+          ...sources.map((source) => source.manifest.sharedProjectId),
+        ]),
+      );
       const links = new Map<Sc.SourceUnitId, CopyLink>(
         sources.map((source) => [source.sourceUnitId, source]),
       );
@@ -312,6 +350,7 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
           records,
         ),
       };
+      const linkedProjects = new Set(projectLinks.map((link) => link.sharedProjectId));
       const facts = new Map<Sc.SourceUnitId, Authority.EvidenceFact>();
       for (const source of sources) {
         const fact = yield* evidenceFact(
@@ -325,13 +364,16 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
             },
           },
           suppressed,
-          request.linkedProjects,
+          linkedProjects,
         ).pipe(Effect.mapError(failed("parse-source-fact")));
         facts.set(fact.sourceUnitId, fact);
       }
       return {
         sources,
         facts,
+        writableProjects: new Set(
+          projectLinks.flatMap((link) => (link.writable ? [link.sharedProjectId] : [])),
+        ),
         suppressedFingerprints: new Set(
           keys.flatMap((key) => (key.kind === "claim" ? [key.id] : [])),
         ),

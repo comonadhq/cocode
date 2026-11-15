@@ -2656,12 +2656,6 @@ const make = Effect.gen(function* () {
       )
     )
       return rejected("integrity-mismatch");
-    const links = (yield* projectLinks(write.accountId)).filter((link) => link.state === "active");
-    const writableProjects = new Set(
-      links
-        .filter((link) => link.environmentId === env.environmentId)
-        .map((link) => link.sharedProjectId),
-    );
     const offers = yield* Effect.forEach(batch.candidates, (offered) => {
       const scope = candidateScope(offered);
       return Effect.map(claimFingerprint(scope, candidateText(offered)), (fingerprint) => ({
@@ -2682,7 +2676,12 @@ const make = Effect.gen(function* () {
       covers: batch.candidates.flatMap((candidate) =>
         candidate._tag === "working-snapshot" ? candidate.covers : [],
       ),
-      linkedProjects: new Set(links.map((link) => link.sharedProjectId)),
+      environmentId: env.environmentId,
+      targetProjects: new Set(
+        offers.flatMap((offer) =>
+          offer.scope._tag === "personal" ? [] : [offer.scope.sharedProjectId],
+        ),
+      ),
       claimFingerprints: new Set(offers.map((offer) => offer.fingerprint)),
     });
     const items: Sc.PublicationReceipt["items"][number][] = [];
@@ -2798,7 +2797,7 @@ const make = Effect.gen(function* () {
         candidate = { ...candidate, workScope: canonicalScope };
       }
       const checked = Authority.assemble(
-        { facts: facts.facts, writableProjects },
+        { facts: facts.facts, writableProjects: facts.writableProjects },
         { candidate, claimFingerprint: fingerprint },
         {
           contestedCorrection,
@@ -2971,7 +2970,7 @@ const make = Effect.gen(function* () {
             ? { ...offered, outcome: "ineligible", reason: "suppressed" }
             : fact?.eligibility !== "eligible"
               ? { ...offered, outcome: "failed", reason: "unavailable" }
-              : !writableProjects.has(fact.sharedProjectId)
+              : !facts.writableProjects.has(fact.sharedProjectId)
                 ? { ...offered, outcome: "cancelled", reason: "link-revoked" }
                 : invalidInputs.has(offered.input.sourceUnitId) && offered.outcome === "processed"
                   ? { ...offered, outcome: "failed", reason: "invalid-output" }

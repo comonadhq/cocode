@@ -225,6 +225,8 @@ The relay refuses a candidate as suppressed evidence when its evidence depends o
 It reads the same rows when a covered prefix or a cited echo reaches a copy hub of 57 or 597 sources.
 It also reads the same rows for a copy fan of 128 or 1024 sources.
 It publishes a candidate that cites a two-level echo beside a candidate that cites three echoes of 32 sources each, in either id order.
+It reads project links only for the projects of its read sources and candidates. It reads one row at most for each such project.
+It reads the same rows for 5 and 50 earlier links of the environment and 5 and 50 active links of other projects.
 It reads the same rows for 50 and 500 forgotten memories. It also reads the same rows for 50 and 500 active suppressions of one key.
 A key is a source that the publication reads, a source or memory that such a source copies, or the claim of a candidate.
 The publication reads only which of its keys an active suppression names. It reads one suppression row at most for each key, and no unit list of a suppression.
