@@ -904,6 +904,46 @@
     {
       "criterion": "SC-WORKSCOPE-IDENTITY",
       "controls": ["sc-workscope-rename"]
+    },
+    {
+      "criterion": "SC-PASS-WINDOW",
+      "controls": ["sc-pass-window"]
+    },
+    {
+      "criterion": "SC-PASS-TOOLARGE",
+      "controls": ["sc-pass-too-large-terminal", "sc-pass-too-large-only"]
+    },
+    {
+      "criterion": "SC-PASS-ORDER",
+      "controls": ["sc-pass-newest-first"]
+    },
+    {
+      "criterion": "SC-PASS-RETRY",
+      "controls": ["sc-pass-failed-once-per-night"]
+    },
+    {
+      "criterion": "SC-PASS-CADENCE",
+      "controls": ["sc-pass-cadence", "sc-pass-daily-cap", "sc-pass-pace-race"]
+    },
+    {
+      "criterion": "SC-PASS-STOP",
+      "controls": ["sc-pass-stop-no-progress", "sc-pass-replaced"]
+    },
+    {
+      "criterion": "SC-PASS-END-SETTLES",
+      "controls": ["sc-pass-claim-writes-nothing"]
+    },
+    {
+      "criterion": "SC-PASS-RECLAIM-SCOPE",
+      "controls": ["sc-pass-reclaim-scoped"]
+    },
+    {
+      "criterion": "SC-PASS-NOCOPY",
+      "controls": ["sc-pass-no-backlog-copy"]
+    },
+    {
+      "criterion": "SC-CLAIM-READS-BOUNDED",
+      "controls": ["sc-pass-claim-reads-bounded"]
     }
   ],
   "exemptions": [

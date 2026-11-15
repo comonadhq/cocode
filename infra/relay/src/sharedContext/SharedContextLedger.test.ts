@@ -1053,6 +1053,784 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+type CaptureFixture = Effect.Success<ReturnType<typeof setupCapture>>;
+type Claimed = Extract<Sc.ClaimResult, { readonly _tag: "claimed" }>;
+
+const MIDNIGHT_UTC = { localTime: "00:00", timeZone: "UTC" } as const;
+const DAY_MS = 86_400_000;
+const decodeIso = Schema.decodeUnknownEffect(Schema.String);
+
+interface PassSource {
+  readonly id: string;
+  readonly ageMs?: number;
+  readonly byteLength?: number;
+  readonly sourceClass?: Sc.SourceClass;
+  readonly fragments?: number;
+  readonly project?: Sc.SharedProjectId;
+}
+
+const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(function* (
+  f: CaptureFixture,
+  sources: ReadonlyArray<PassSource>,
+) {
+  const db = yield* RelayDb.RelayDb;
+  const base = yield* encodeSourceManifest(f.manifest);
+  yield* db.insert(Tables.relayScSources).values(
+    sources.map((source) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: source.id,
+        sharedProjectId: source.project ?? f.projectId,
+        streamKey: `${source.id}-stream`,
+        sourceClass: source.sourceClass ?? ("owner-input" as const),
+        byteLength: source.byteLength ?? base.byteLength,
+        ...(source.fragments === undefined
+          ? {}
+          : {
+              fragment: {
+                group: Hex.encode(sha256(new TextEncoder().encode(source.id))),
+                index: 0,
+                count: source.fragments,
+              },
+            }),
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: manifest.sharedProjectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+        publishedTime: sql`clock_timestamp() - ${`${source.ageMs ?? 60_000} milliseconds`}::interval`,
+      };
+    }),
+  );
+});
+
+const enableNightly = (f: CaptureFixture) =>
+  f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "routine",
+      command: { _tag: "set-routine", enabled: true, schedule: MIDNIGHT_UTC },
+    }),
+  );
+
+const runNow = (f: CaptureFixture, idempotencyKey: string) =>
+  f.ledger.control(
+    f.actor,
+    control({ idempotencyKey, command: { _tag: "request-run-now", purpose: "day-dream" } }),
+  );
+
+const claimedBy = Effect.fn("SharedContextLedgerTest.claimedBy")(function* (
+  f: CaptureFixture,
+  env: SharedContextLedger.BoundEnvironment = f.env,
+) {
+  const result = yield* f.ledger.claim(env, claimRequest);
+  if (result._tag !== "claimed")
+    throw new Error(`Expected a claimed batch, received ${result._tag}`);
+  return result;
+});
+
+const publishOutcomes = (
+  f: CaptureFixture,
+  claim: Claimed,
+  outcome: "processed" | "failed",
+  idempotencyKey: string,
+  env: SharedContextLedger.BoundEnvironment = f.env,
+) =>
+  f.ledger.publish(
+    env,
+    publication({
+      idempotencyKey,
+      batch: {
+        _tag: "run-result",
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+        candidates: [],
+        outcomes: claim.inputs.map((input) =>
+          outcome === "processed"
+            ? { input, outcome }
+            : { input, outcome, reason: "generation-failed" as const },
+        ),
+      },
+    }),
+  );
+
+const allowNextBatch = Effect.fn("SharedContextLedgerTest.allowNextBatch")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({ startedAt: sql`${Tables.relayScRuns.startedAt} - interval '1 day'` })
+    .where(eq(Tables.relayScRuns.accountId, accountId));
+});
+
+const startNextNight = Effect.fn("SharedContextLedgerTest.startNextNight")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScPasses)
+    .set({ nightKey: "UTC:2000-01-01" })
+    .where(eq(Tables.relayScPasses.accountId, accountId));
+  yield* db
+    .update(Tables.relayScAccountControls)
+    .set({ lastNightlyDueKey: null })
+    .where(eq(Tables.relayScAccountControls.accountId, accountId));
+  yield* allowNextBatch(accountId);
+});
+
+const expireLease = Effect.fn("SharedContextLedgerTest.expireLease")(function* (
+  accountId: string,
+  claim: Claimed,
+) {
+  const db = yield* RelayDb.RelayDb;
+  if (claim.run.state._tag !== "claimed") throw new Error("Expected a claimed run");
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({
+      state: { ...claim.run.state, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
+      leaseExpiresAt: "1970-01-01T00:00:00.000Z",
+    })
+    .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+  yield* allowNextBatch(accountId);
+});
+
+const inputRowsOf = Effect.fn("SharedContextLedgerTest.inputRowsOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  return yield* db
+    .select({
+      runId: Tables.relayScRunInputs.runId,
+      sourceUnitId: Tables.relayScRunInputs.sourceUnitId,
+      outcome: Tables.relayScRunInputs.outcome,
+      reason: Tables.relayScRunInputs.outcomeReason,
+      detail: Tables.relayScRunInputs.outcomeDetail,
+    })
+    .from(Tables.relayScRunInputs)
+    .where(eq(Tables.relayScRunInputs.accountId, accountId))
+    .orderBy(Tables.relayScRunInputs.sourceUnitId, Tables.relayScRunInputs.runId);
+});
+
+const runsOf = Effect.fn("SharedContextLedgerTest.runsOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  return yield* db
+    .select({
+      runId: Tables.relayScRuns.runId,
+      dueKey: Tables.relayScRuns.dueKey,
+      state: Tables.relayScRuns.state,
+    })
+    .from(Tables.relayScRuns)
+    .where(eq(Tables.relayScRuns.accountId, accountId))
+    .orderBy(Tables.relayScRuns.changedAt, Tables.relayScRuns.runId);
+});
+
+const passStatesOf = Effect.fn("SharedContextLedgerTest.passStatesOf")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  return (yield* db
+    .select({ state: Tables.relayScPasses.state })
+    .from(Tables.relayScPasses)
+    .where(eq(Tables.relayScPasses.accountId, accountId))
+    .orderBy(Tables.relayScPasses.requestedAt)).map((row) => row.state);
+});
+
+const relayIsoOf = Effect.fn("SharedContextLedgerTest.relayIsoOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  const [head] = yield* db
+    .select({ updatedAt: Tables.relayScAccountHeads.updatedAt })
+    .from(Tables.relayScAccountHeads)
+    .where(eq(Tables.relayScAccountHeads.accountId, accountId));
+  if (head === undefined) throw new Error("Expected the account head");
+  return head.updatedAt;
+});
+
+const isoBefore = (iso: string, ms: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(Date.parse(iso) - ms));
+
+const ids = (inputs: ReadonlyArray<Sc.EvidenceRef>) => inputs.map((input) => input.sourceUnitId);
+
+it.effect(
+  "[control:sc-pass-window] a pass selects captures published 6 days and exactly 7 days before it starts, never 8 days, by the publish time that the relay wrote",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-window");
+      const db = yield* RelayDb.RelayDb;
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* db
+        .update(Tables.relayScSources)
+        .set({ publishedTime: sql`${Tables.relayScSources.publishedTime} - interval '30 days'` })
+        .where(eq(Tables.relayScSources.sourceUnitId, f.manifest.sourceUnitId));
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "source", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      const publishedAt = yield* relayIsoOf(f.actor.accountId);
+      const [published] = yield* db
+        .select({
+          time: sql`to_char(${Tables.relayScSources.publishedTime} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        })
+        .from(Tables.relayScSources)
+        .where(eq(Tables.relayScSources.sourceUnitId, f.manifest.sourceUnitId));
+      yield* seedPassSources(f, [{ id: "window-6d" }, { id: "window-7d" }, { id: "window-8d" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const passStart = yield* relayIsoOf(f.actor.accountId);
+      for (const [id, days] of [
+        ["window-6d", 6],
+        ["window-7d", 7],
+        ["window-8d", 8],
+      ] as const)
+        yield* db
+          .update(Tables.relayScSources)
+          .set({ publishedTime: isoBefore(passStart, days * DAY_MS) })
+          .where(eq(Tables.relayScSources.sourceUnitId, id));
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        publishedTime: published?.time,
+        claimed: claim._tag === "claimed" ? ids(claim.inputs) : claim._tag,
+      }).toEqual({
+        publishedTime: publishedAt,
+        claimed: [f.manifest.sourceUnitId, "window-6d", "window-7d"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-too-large-terminal] a capture over 64 KiB and a 2-fragment capture get one too-large skip over two nights",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-too-large");
+      yield* seedPassSources(f, [
+        { id: "fits" },
+        { id: "large", byteLength: 70_000 },
+        { id: "split-0", fragments: 2 },
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const night1 = yield* claimedBy(f);
+      yield* publishOutcomes(f, night1, "processed", "night-1");
+      yield* startNextNight(f.actor.accountId);
+      const night2 = yield* f.ledger.claim(f.env, claimRequest);
+      const skipped = (yield* inputRowsOf(f.actor.accountId)).filter(
+        (row) => row.sourceUnitId !== "fits",
+      );
+      expect({
+        night1: ids(night1.inputs),
+        night2: night2._tag,
+        skipped: skipped.map(({ sourceUnitId, outcome, reason, detail }) => ({
+          sourceUnitId,
+          outcome,
+          reason,
+          detail,
+        })),
+      }).toEqual({
+        night1: ["fits"],
+        night2: "nothing-due",
+        skipped: [
+          { sourceUnitId: "large", outcome: "ineligible", reason: "budget", detail: "too-large" },
+          { sourceUnitId: "split-0", outcome: "ineligible", reason: "budget", detail: "too-large" },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-too-large-only] a window that holds only a too-large capture gets one skip, and the next night adds no row",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-too-large-only");
+      yield* seedPassSources(f, [{ id: "large", byteLength: 70_000 }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const night1 = yield* f.ledger.claim(f.env, claimRequest);
+      const afterNight1 = yield* inputRowsOf(f.actor.accountId);
+      yield* startNextNight(f.actor.accountId);
+      const night2 = yield* f.ledger.claim(f.env, claimRequest);
+      const afterNight2 = yield* inputRowsOf(f.actor.accountId);
+      const skip = { sourceUnitId: "large", outcome: "ineligible", reason: "budget" };
+      expect({
+        night1: night1._tag,
+        night2: night2._tag,
+        afterNight1: afterNight1.map(({ sourceUnitId, outcome, reason, detail }) => ({
+          sourceUnitId,
+          outcome,
+          reason,
+          detail,
+        })),
+        afterNight2: afterNight2.length,
+      }).toEqual({
+        night1: "nothing-due",
+        night2: "nothing-due",
+        afterNight1: [{ ...skip, detail: "too-large" }],
+        afterNight2: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-newest-first] the first batch after a failed night takes untried captures newest first, and the failed input after them",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-newest");
+      const db = yield* RelayDb.RelayDb;
+      const untried = Array.from({ length: 40 }, (_, index) => ({
+        id: `untried-${String(index).padStart(2, "0")}`,
+        ageMs: (2 + index) * 60_000,
+      }));
+      yield* seedPassSources(f, [{ id: "failed-earlier", ageMs: 60_000 }, ...untried]);
+      yield* db.insert(Tables.relayScPasses).values({
+        accountId: f.actor.accountId,
+        passId: "earlier-pass",
+        purpose: "day-dream",
+        dueKey: "UTC:2000-01-01",
+        nightKey: "UTC:2000-01-01",
+        windowFrom: "1999-12-25T00:00:00.000Z",
+        windowTo: "2000-01-01T00:00:00.000Z",
+        total: 1,
+        state: { _tag: "done" },
+        requestedAt: "2000-01-01T00:00:00.000Z",
+        changedAt: 1,
+      });
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId: f.actor.accountId,
+        runId: "earlier-batch",
+        purpose: "day-dream",
+        dueKey: "UTC:2000-01-01",
+        state: { _tag: "published", publishedAt: 1 },
+        changedAt: 1,
+        passId: "earlier-pass",
+      });
+      yield* db.insert(Tables.relayScRunInputs).values({
+        accountId: f.actor.accountId,
+        runId: "earlier-batch",
+        sourceUnitId: "failed-earlier",
+        outcome: "failed",
+        outcomeReason: "generation-failed",
+      });
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const first = yield* claimedBy(f);
+      yield* publishOutcomes(f, first, "processed", "first");
+      yield* allowNextBatch(f.actor.accountId);
+      const second = yield* claimedBy(f);
+      expect({ first: ids(first.inputs), second: ids(second.inputs) }).toEqual({
+        first: untried.slice(0, 32).map((source) => source.id),
+        second: ["failed-earlier", ...untried.slice(32).map((source) => source.id)],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-failed-once-per-night] a failed input gets no second attempt on its night, also after Run now, and one attempt on the next night",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-retry");
+      yield* seedPassSources(f, [{ id: "fails" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const first = yield* claimedBy(f);
+      yield* publishOutcomes(f, first, "failed", "first");
+      yield* allowNextBatch(f.actor.accountId);
+      const sameNight = yield* f.ledger.claim(f.env, claimRequest);
+      yield* runNow(f, "run-again");
+      const afterRunNow = yield* f.ledger.claim(f.env, claimRequest);
+      yield* startNextNight(f.actor.accountId);
+      const nextNight = yield* f.ledger.claim(f.env, claimRequest);
+      const attempts = (yield* inputRowsOf(f.actor.accountId)).filter(
+        (row) => row.sourceUnitId === "fails",
+      );
+      expect({
+        sameNight: sameNight._tag,
+        afterRunNow: afterRunNow._tag,
+        nextNight: nextNight._tag === "claimed" ? ids(nextNight.inputs) : nextNight._tag,
+        attempts: attempts.length,
+      }).toEqual({
+        sameNight: "nothing-due",
+        afterRunNow: "nothing-due",
+        nextNight: ["fails"],
+        attempts: 2,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-cadence] a claim 10 s after a batch start answers nothing due at the start plus 60 s and reads one data row",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-cadence");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "first" }, { id: "second" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* claimedBy(f);
+      const [start] = yield* db
+        .update(Tables.relayScRuns)
+        .set({ startedAt: sql`clock_timestamp() - interval '10 seconds'` })
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId))
+        .returning({
+          iso: sql`to_char(${Tables.relayScRuns.startedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        });
+      const startIso = yield* decodeIso(start?.iso);
+      const { result, rows } = yield* dataRowsOf(f.ledger.claim(f.env, claimRequest));
+      expect({ result, rows }).toEqual({
+        result: { _tag: "nothing-due", nextDueAt: isoBefore(startIso, -60_000) },
+        rows: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-daily-cap] after 60 batch starts in 24 hours a claim answers nothing due 24 hours after the first start",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-daily-cap");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "waiting" }]);
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: 60 }, (_, index) => ({
+          accountId: f.actor.accountId,
+          runId: `capped-${String(index).padStart(2, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `followup:capped:${index}`,
+          state: { _tag: "published", publishedAt: 1 } as const,
+          changedAt: 1,
+          startedAt: sql`date_trunc('milliseconds', clock_timestamp()) - interval '23 hours' + ${`${index * 20} minutes`}::interval`,
+        })),
+      );
+      const [first] = yield* db
+        .select({
+          iso: sql`to_char(min(${Tables.relayScRuns.startedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      const firstIso = yield* decodeIso(first?.iso);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({
+        _tag: "nothing-due",
+        nextDueAt: isoBefore(firstIso, -DAY_MS),
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-stop-no-progress] a batch that processes nothing stops its pass, and the next claim starts no batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-stop");
+      yield* seedPassSources(
+        f,
+        Array.from({ length: 33 }, (_, index) => ({
+          id: `stop-${String(index).padStart(2, "0")}`,
+          ageMs: (1 + index) * 60_000,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const barren = yield* claimedBy(f);
+      yield* publishOutcomes(f, barren, "failed", "barren");
+      yield* allowNextBatch(f.actor.accountId);
+      const next = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        next: next._tag,
+        runs: (yield* runsOf(f.actor.accountId)).length,
+        passes: yield* passStatesOf(f.actor.accountId),
+      }).toEqual({
+        next: "nothing-due",
+        runs: 1,
+        passes: [{ _tag: "stopped", reason: "no-progress" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-replaced] the next night's pass fails the inputs of an expired batch with timeout and cancels that batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-replaced");
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const expired = yield* claimedBy(f);
+      yield* expireLease(f.actor.accountId, expired);
+      yield* startNextNight(f.actor.accountId);
+      const next = yield* claimedBy(f);
+      const runs = yield* runsOf(f.actor.accountId);
+      expect({
+        nextIsNewBatch: next.run.runId !== expired.run.runId,
+        next: ids(next.inputs),
+        expired: runs.find((run) => run.runId === expired.run.runId)?.state,
+        expiredInputs: (yield* inputRowsOf(f.actor.accountId))
+          .filter((row) => row.runId === expired.run.runId)
+          .map(({ outcome, reason }) => ({ outcome, reason })),
+        passes: yield* passStatesOf(f.actor.accountId),
+      }).toEqual({
+        nextIsNewBatch: true,
+        next: ["held"],
+        expired: { _tag: "cancelled", remainingInputs: 0 },
+        expiredInputs: [{ outcome: "failed", reason: "timeout" }],
+        passes: [{ _tag: "stopped", reason: "replaced" }, { _tag: "running" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-reclaim-scoped] an environment that takes over an expired batch gets only inputs of projects it links, and the others go back to the pool",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-reclaim");
+      const db = yield* RelayDb.RelayDb;
+      const envB: SharedContextLedger.BoundEnvironment = {
+        accountId: f.actor.accountId,
+        environmentId: environmentId("pass-reclaim-env-b"),
+        credentialId: "pass-reclaim-credential-b",
+        environmentPublicKey: "pass-reclaim-env-b-key",
+      };
+      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+      const created = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "project-b",
+          command: { _tag: "create-shared-project", name: "Project B" },
+        }),
+      );
+      const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
+      if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "link-b",
+          command: {
+            _tag: "confirm-project-link",
+            environmentId: envB.environmentId,
+            localProjectId: "local-b",
+            sharedProjectId: projectB.sharedProjectId,
+            expectedGeneration: null,
+          },
+        }),
+      );
+      yield* seedPassSources(f, [
+        { id: "a1" },
+        { id: "a2" },
+        { id: "a3" },
+        { id: "b1", project: projectB.sharedProjectId },
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const byA = yield* claimedBy(f);
+      yield* db.insert(Tables.relayScSuppressions).values({
+        accountId: f.actor.accountId,
+        suppressionId: "suppress-a3",
+        recordId: "suppressed-memory",
+        recordRevision: 1,
+        unitIds: ["a3"],
+        claimFingerprint: "0".repeat(64),
+        state: "active",
+        changedAt: 1,
+      });
+      yield* expireLease(f.actor.accountId, byA);
+      const byB = yield* claimedBy(f, envB);
+      const lateA = yield* publishOutcomes(f, byA, "processed", "late-a");
+      const afterTakeover = yield* inputRowsOf(f.actor.accountId);
+      yield* publishOutcomes(f, byB, "processed", "b", envB);
+      yield* allowNextBatch(f.actor.accountId);
+      const againA = yield* claimedBy(f);
+      expect({
+        byA: ids(byA.inputs),
+        byB: ids(byB.inputs),
+        bIsNewBatch: byB.run.runId !== byA.run.runId,
+        expired: (yield* runsOf(f.actor.accountId)).find((run) => run.runId === byA.run.runId)
+          ?.state,
+        expiredInputs: afterTakeover
+          .filter((row) => row.runId === byA.run.runId)
+          .map(({ sourceUnitId, outcome, reason }) => ({ sourceUnitId, outcome, reason })),
+        lateA: lateA.items.map((item) => item.result),
+        againA: ids(againA.inputs),
+      }).toEqual({
+        byA: ["a1", "a2", "a3"],
+        byB: ["b1"],
+        bIsNewBatch: true,
+        expired: { _tag: "cancelled", remainingInputs: 0 },
+        expiredInputs: [{ sourceUnitId: "a3", outcome: "ineligible", reason: "suppressed" }],
+        lateA: [{ _tag: "rejected", reason: "stale-claim" }],
+        againA: ["a1", "a2"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-no-backlog-copy] a claim over 100 too-large and 150 fit captures writes 32 selected and 64 skip rows to one batch and makes no backlog run",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-no-copy");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [
+        ...Array.from({ length: 100 }, (_, index) => ({
+          id: `large-${String(index).padStart(3, "0")}`,
+          byteLength: 70_000,
+        })),
+        ...Array.from({ length: 150 }, (_, index) => ({
+          id: `fit-${String(index).padStart(3, "0")}`,
+        })),
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      const rows = yield* inputRowsOf(f.actor.accountId);
+      const [inserts] = yield* db
+        .select({ count: sql`count(*)::int` })
+        .from(Tables.relayScRunInputs)
+        .where(eq(Tables.relayScRunInputs.accountId, f.actor.accountId));
+      expect({
+        selected: claim._tag === "claimed" ? claim.inputs.length : claim._tag,
+        batches: new Set(rows.map((row) => row.runId)).size,
+        selectedRows: rows.filter((row) => row.outcome === null).length,
+        skipRows: rows.filter((row) => row.detail === "too-large").length,
+        inputRows: inserts?.count,
+        runs: (yield* runsOf(f.actor.accountId)).length,
+      }).toEqual({
+        selected: 32,
+        batches: 1,
+        selectedRows: 32,
+        skipRows: 64,
+        inputRows: 96,
+        runs: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-claim-writes-nothing] a claim for another environment's work and a claim after the pass is done keep the head revision",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-writes-nothing");
+      const envB: SharedContextLedger.BoundEnvironment = {
+        accountId: f.actor.accountId,
+        environmentId: environmentId("pass-writes-nothing-env-b"),
+        credentialId: "pass-writes-nothing-credential-b",
+        environmentPublicKey: "pass-writes-nothing-env-b-key",
+      };
+      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+      const created = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "project-b",
+          command: { _tag: "create-shared-project", name: "Project B" },
+        }),
+      );
+      const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
+      if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "link-b",
+          command: {
+            _tag: "confirm-project-link",
+            environmentId: envB.environmentId,
+            localProjectId: "local-b",
+            sharedProjectId: projectB.sharedProjectId,
+            expectedGeneration: null,
+          },
+        }),
+      );
+      yield* seedPassSources(f, [{ id: "a-work" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* f.ledger.claim(envB, claimRequest);
+      yield* seedPassSources(f, [{ id: "a-late" }]);
+      const headBeforeB = (yield* f.ledger.binding(f.env, null)).head;
+      const forB = yield* f.ledger.claim(envB, claimRequest);
+      const headAfterB = (yield* f.ledger.binding(f.env, null)).head;
+      const byA = yield* claimedBy(f);
+      yield* publishOutcomes(f, byA, "processed", "a");
+      yield* allowNextBatch(f.actor.accountId);
+      yield* f.ledger.claim(f.env, claimRequest);
+      const headBeforeDone = (yield* f.ledger.binding(f.env, null)).head;
+      const afterDone = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        forB: forB._tag,
+        headAfterB: headAfterB - headBeforeB,
+        afterDone: afterDone._tag,
+        headAfterDone: (yield* f.ledger.binding(f.env, null)).head - headBeforeDone,
+      }).toEqual({
+        forB: "nothing-due",
+        headAfterB: 0,
+        afterDone: "nothing-due",
+        headAfterDone: 0,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
+  size: "small" | "large",
+) {
+  const [sources, records, runs] = size === "small" ? [60, 50, 50] : [600, 500, 500];
+  const f = yield* setupCapture(`pass-claim-rows-${size}`);
+  const db = yield* RelayDb.RelayDb;
+  yield* seedPassSources(f, [
+    ...Array.from({ length: 40 }, (_, index) => ({
+      id: `recent-${String(index).padStart(3, "0")}`,
+      ageMs: (1 + index) * 60_000,
+    })),
+    ...Array.from({ length: sources - 40 }, (_, index) => ({
+      id: `old-${String(index).padStart(3, "0")}`,
+      ageMs: 9 * DAY_MS,
+    })),
+  ]);
+  yield* seedRecords(f.actor.accountId, [
+    seedRecord(uuidAt(0), projectBody("accepted-plan", f.projectId, "plan"), f.projectId, "active"),
+    ...Array.from({ length: records - 1 }, (_, index) =>
+      seedRecord(
+        uuidAt(index + 1),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        "active",
+      ),
+    ),
+  ]);
+  yield* db.insert(Tables.relayScRuns).values(
+    Array.from({ length: runs }, (_, index) => ({
+      accountId: f.actor.accountId,
+      runId: `older-run-${String(index).padStart(3, "0")}`,
+      purpose: "day-dream" as const,
+      dueKey: `manual:older-${index}`,
+      state: { _tag: "published", publishedAt: 1 } as const,
+      changedAt: 1,
+      startedAt: sql`clock_timestamp() - interval '3 days'`,
+    })),
+  );
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const { result, rows } = yield* dataRowsOf(f.ledger.claim(f.env, claimRequest));
+  return {
+    rows,
+    claimed: result._tag === "claimed" ? result.inputs.length : result._tag,
+    plans: result._tag === "claimed" ? result.contextRecords.length : 0,
+  };
+});
+
+it.effect(
+  "[control:sc-pass-claim-reads-bounded] a claim reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* claimRowsAt("small");
+      const large = yield* claimRowsAt("large");
+      expect({ small: small.claimed, plans: small.plans, large }).toEqual({
+        small: 32,
+        plans: 1,
+        large: small,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 type RecordsQuery = Extract<Sc.AccountQuery, { readonly _tag: "records" }>;
 interface RecordsPage {
   readonly records: ReadonlyArray<Sc.SharedRecord>;
@@ -2181,7 +2959,7 @@ it.effect(
       expect({
         dueNow: started.overview.dueNow,
         runs: started.overview.runs.map((run) => run.dueKey),
-      }).toEqual({ dueNow: undefined, runs: [`UTC:${day}`] });
+      }).toEqual({ dueNow: undefined, runs: [] });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -2665,6 +3443,8 @@ it.effect(
         f.env,
         publication({ idempotencyKey: "new-source", batch: { _tag: "captured", items: [next] } }),
       );
+      yield* allowNextBatch(f.actor.accountId);
+      yield* f.ledger.claim(f.env, claimRequest);
       yield* f.ledger.control(
         f.actor,
         control({
@@ -2762,7 +3542,7 @@ it.effect(
 );
 
 it.effect(
-  "waits for complete immutable fragment groups and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
+  "skips each fragment of a split capture once as too large, also a late one, and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("fragments");
@@ -2815,13 +3595,27 @@ it.effect(
         f.env,
         publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
       );
-      const ready = yield* f.ledger.claim(f.env, claimRequest);
-      if (ready._tag !== "claimed")
-        throw new Error("Expected complete source group after late arrival");
-      expect(ready.inputs).toEqual([
-        { sourceUnitId: first.sourceUnitId },
-        { sourceUnitId: second.sourceUnitId },
-      ]);
+      yield* runNow(f, "run-after-late-fragment");
+      const late = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        late: late._tag,
+        outcomes: (yield* inputRowsOf(f.actor.accountId)).map(
+          ({ sourceUnitId, outcome, reason, detail }) => ({
+            sourceUnitId,
+            outcome,
+            reason,
+            detail,
+          }),
+        ),
+      }).toEqual({
+        late: "nothing-due",
+        outcomes: [first, second].map(({ sourceUnitId }) => ({
+          sourceUnitId,
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        })),
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -3279,6 +4073,8 @@ it.effect(
           sourceUnitId: `plan-source-${index}`,
           range: { first: index, last: index },
         });
+        yield* allowNextBatch(f.actor.accountId);
+        yield* f.ledger.claim(f.env, claimRequest);
         yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
         yield* f.ledger.publish(
           f.env,

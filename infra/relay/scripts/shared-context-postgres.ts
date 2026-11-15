@@ -19,6 +19,7 @@ import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
@@ -390,14 +391,52 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
     purpose: "day-dream",
   });
   NodeAssert.equal(requested.outcome._tag, "run-joined");
-  const outcomes = yield* Effect.all(
+  const admin = yield* Kit.makeAdminClient(database.connectionString);
+  const heads = Kit.quoteIdentifier(getTableName(Tables.relayScAccountHeads));
+  yield* Kit.query(
+    admin,
+    `CREATE FUNCTION sc_pace_gate_marker() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('application_name') IN ('sc-claim-a', 'sc-claim-b') THEN RAISE LOG 'sc-pace-entered-%', current_setting('application_name'); END IF; RETURN NEW; END $$; CREATE TRIGGER sc_pace_gate_marker BEFORE INSERT ON ${heads} FOR EACH ROW EXECUTE FUNCTION sc_pace_gate_marker()`,
+  );
+  const enteredA = yield* postgres.watchLog("sc-pace-entered-sc-claim-a");
+  const enteredB = yield* postgres.watchLog("sc-pace-entered-sc-claim-b");
+  yield* Kit.query(admin, "BEGIN");
+  let raceOpen = true;
+  yield* Effect.addFinalizer(() =>
+    raceOpen ? Kit.query(admin, "ROLLBACK").pipe(Effect.orDie) : Effect.void,
+  );
+  yield* Kit.query(
+    admin,
+    `SELECT account_id AS id FROM ${heads} WHERE account_id = $1 FOR UPDATE`,
+    [fixture.actor.accountId],
+  );
+  const racing = yield* Effect.all(
     [a.ledger.claim(fixture.envA, claimRequest), b.ledger.claim(fixture.envB, claimRequest)],
     { concurrency: "unbounded" },
+  ).pipe(Effect.forkScoped);
+  yield* Effect.all([enteredA.observed, enteredB.observed], { concurrency: "unbounded" });
+  yield* Kit.query(admin, "COMMIT");
+  raceOpen = false;
+  const outcomes = yield* Fiber.join(racing);
+  yield* Kit.query(admin, `DROP TRIGGER sc_pace_gate_marker ON ${heads}`);
+  const winner = outcomes.find((outcome) => outcome._tag === "claimed");
+  const paced = outcomes.find((outcome) => outcome._tag === "nothing-due");
+  if (winner?._tag !== "claimed" || paced?._tag !== "nothing-due")
+    throw new Error("Expected one claimed batch and one paced answer");
+  const [start] = decodeIdentityRows(
+    (yield* Kit.query(
+      admin,
+      `SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS id FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScRuns))} WHERE account_id = $1 AND run_id = $2`,
+      [fixture.actor.accountId, winner.run.runId],
+    )).rows,
   );
-  NodeAssert.deepEqual(outcomes.map((outcome) => outcome._tag).sort(), [
-    "claimed",
-    "held-by-other",
-  ]);
+  NodeAssert.deepEqual(
+    { outcomes: outcomes.map((outcome) => outcome._tag).sort(), nextDueAt: paced.nextDueAt },
+    {
+      outcomes: ["claimed", "nothing-due"],
+      nextDueAt: DateTime.formatIso(DateTime.makeUnsafe(Date.parse(start.id) + 60_000)),
+    },
+    "[control:sc-pass-pace-race] two environments pass the early pace gate at once, and only one starts a batch",
+  );
   const [first, second] = outcomes;
   if (first === undefined || second === undefined)
     throw new Error("Expected two concurrent claim outcomes");
@@ -409,10 +448,9 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
         : undefined;
   if (original === undefined) throw new Error("Expected one actual claim owner");
   NodeAssert.deepEqual(original.claim.inputs, [{ sourceUnitId: source.sourceUnitId }]);
-  const admin = yield* Kit.makeAdminClient(database.connectionString);
   yield* Kit.query(
     admin,
-    `UPDATE ${Kit.quoteIdentifier(getTableName(Tables.relayScRuns))} SET lease_expires_at = TIMESTAMPTZ '1970-01-01 00:00:00+00', state = jsonb_set(state, '{leaseExpiresAt}', to_jsonb('1970-01-01T00:00:00.000Z'::text)) WHERE account_id = $1 AND run_id = $2`,
+    `UPDATE ${Kit.quoteIdentifier(getTableName(Tables.relayScRuns))} SET lease_expires_at = TIMESTAMPTZ '1970-01-01 00:00:00+00', state = jsonb_set(state, '{leaseExpiresAt}', to_jsonb('1970-01-01T00:00:00.000Z'::text)), started_at = started_at - interval '1 day' WHERE account_id = $1 AND run_id = $2`,
     [fixture.actor.accountId, original.claim.run.runId],
   );
   const replacement = yield* original.next.ledger.claim(original.nextEnv, claimRequest);
@@ -498,6 +536,7 @@ const runClaim = Effect.fn("SharedContextPostgres.claimFence")(function* (postgr
   );
   const waiter = yield* Kit.makeLedgerSession(database, "sc-lease-waiter");
   const contender = yield* Kit.makeLedgerSession(database, "sc-lease-contender", "100ms");
+  NodeAssert.equal((yield* waiter.ledger.claim(fixture.envA, claimRequest))._tag, "nothing-due");
   const later = yield* prepareSource(
     waiter.ledger,
     fixture,

@@ -185,6 +185,31 @@ The server never marks a relay-selected input ineligible for budget.
 
 [criterion:SC-WORKSCOPE-IDENTITY] The server and the relay compare work scope identity, not the label. A renamed thread does not fail a batch.
 
+[criterion:SC-PASS-WINDOW] A pass selects only captures whose relay publish time is in the 7 days before the pass started.
+
+[criterion:SC-PASS-TOOLARGE] A capture over 65,536 bytes, or a capture with more than one fragment, gets one skip with detail too-large.
+It gets that skip also when a claim selects nothing. No later pass selects it. The page says that it is too large.
+
+[criterion:SC-PASS-ORDER] A pass selects the newest captures first. An input that failed on an earlier night comes after the inputs that no batch tried.
+
+[criterion:SC-PASS-RETRY] A failed input gets one attempt for each night key, also after Run now on the same night. A cancelled row is not an attempt.
+
+[criterion:SC-PASS-CADENCE] Batches of one account start 60 s apart or more, and 60 at most start in any 24 hours.
+A claim that must wait answers nothing-due with `nextDueAt` and reads only the pacing row before the account lock.
+
+[criterion:SC-PASS-STOP] A pass ends as done when its pool is empty, and as stopped when a batch processed nothing or the next night starts.
+It ends as cancelled when Day dream turns off.
+
+[criterion:SC-PASS-END-SETTLES] A pass that ends leaves no pending or claimed batch. A claim that writes nothing makes no new revision.
+
+[criterion:SC-PASS-RECLAIM-SCOPE] An environment that takes over an expired batch gets only published, unsuppressed inputs of projects that it links.
+The relay releases the other inputs and cancels an empty batch.
+
+[criterion:SC-PASS-NOCOPY] A claim writes 32 selected and 64 skip input rows at most, and it makes no backlog run.
+
+[criterion:SC-CLAIM-READS-BOUNDED] A claim and a Run now each read the same data rows at two account sizes.
+The sizes are 60 and 600 sources, 50 and 500 records, and 50 and 500 runs.
+
 [criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
 A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
 
