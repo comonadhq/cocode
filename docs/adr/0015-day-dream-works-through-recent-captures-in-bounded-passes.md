@@ -178,7 +178,7 @@ An attempted row in a batch of any pass with the same night key keeps the input 
 A cancelled outcome is not an attempt.
 
 An ending pass leaves no pending or claimed batch.
-A done pass publishes its Run now wake batch with 0 inputs, so old clients show "Completed".
+A done pass publishes its Run now wake batch with no selected input, so old clients show "Completed". That batch can hold the last skip page of the pass.
 A replaced pass cancels its pending wake batch, and its expired batch gives each unresolved input failed with reason `timeout`.
 Turn-off gives each unresolved input cancelled with reason `disabled`.
 A claim that writes nothing skips its commit, so it makes no new account revision.
