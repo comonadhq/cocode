@@ -1068,6 +1068,7 @@ interface PassSource {
   readonly sourceClass?: Sc.SourceClass;
   readonly fragments?: number;
   readonly project?: Sc.SharedProjectId;
+  readonly copies?: string;
 }
 
 const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(function* (
@@ -1085,6 +1086,9 @@ const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(fun
         streamKey: `${source.id}-stream`,
         sourceClass: source.sourceClass ?? ("owner-input" as const),
         byteLength: source.byteLength ?? base.byteLength,
+        ...(source.copies === undefined
+          ? {}
+          : { copiedSources: [{ sourceUnitId: source.copies }] }),
         ...(source.fragments === undefined
           ? {}
           : {
@@ -1841,7 +1845,7 @@ const seedAccountSize = Effect.fn("SharedContextLedgerTest.seedAccountSize")(fun
         uuidAt(index + 1),
         scopedBody("memory", f.projectId, `memory ${index}`),
         f.projectId,
-        "active",
+        index % 3 === 0 ? "active" : index % 3 === 1 ? "superseded" : "deleted",
       ),
     ),
   ]);
@@ -1872,7 +1876,6 @@ const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
 });
 
 interface PlanNode {
-  readonly "Node Type": string;
   readonly "Actual Rows": number;
   readonly "Actual Loops": number;
   readonly "Rows Removed by Filter"?: number;
@@ -1882,7 +1885,6 @@ interface PlanNode {
 }
 
 const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
-  "Node Type": Schema.String,
   "Actual Rows": Schema.Number,
   "Actual Loops": Schema.Number,
   "Rows Removed by Filter": Schema.optionalKey(Schema.Number),
@@ -1897,12 +1899,9 @@ const decodeExplained = Schema.decodeUnknownEffect(
   ]),
 );
 
-const rowsFoundFirstBy = (node: PlanNode) =>
-  node["Node Type"] === "Bitmap Heap Scan" ? 0 : node["Actual Rows"];
-
 const tuplesOf = (node: PlanNode): number =>
   node["Actual Loops"] *
-    (rowsFoundFirstBy(node) +
+    ((node.Plans === undefined ? node["Actual Rows"] : 0) +
       (node["Rows Removed by Filter"] ?? 0) +
       (node["Rows Removed by Join Filter"] ?? 0) +
       (node["Rows Removed by Index Recheck"] ?? 0)) +
@@ -1910,12 +1909,12 @@ const tuplesOf = (node: PlanNode): number =>
 
 const planTuplesOf = Effect.fn("SharedContextLedgerTest.planTuplesOf")(function* <A, E, R>(
   read: Effect.Effect<A, E, R>,
-  table: string,
+  tables: ReadonlyArray<string>,
 ) {
   const tuples = yield* Ref.make<ReadonlyArray<readonly [string, number]>>([]);
   const explain: Statement.Transformer = (statement, sql) => {
     const [text, params] = statement.compile();
-    if (!text.startsWith("select ") || !text.includes(` from "${table}" `))
+    if (!text.startsWith("select ") || !tables.some((table) => text.includes(` from "${table}" `)))
       return Effect.succeed(statement);
     return sql.unsafe(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, params).withoutTransform.pipe(
       Effect.flatMap(decodeExplained),
@@ -1943,10 +1942,9 @@ const claimRunTuplesAt = Effect.fn("SharedContextLedgerTest.claimRunTuplesAt")(f
   yield* enableNightly(f);
   yield* runNow(f, "run");
   yield* db.$client.unsafe("ANALYZE");
-  const { result, tuples } = yield* planTuplesOf(
-    f.ledger.claim(f.env, claimRequest),
+  const { result, tuples } = yield* planTuplesOf(f.ledger.claim(f.env, claimRequest), [
     getTableName(Tables.relayScRuns),
-  );
+  ]);
   return { claimed: result._tag === "claimed" ? result.inputs.length : result._tag, tuples };
 });
 
@@ -4630,6 +4628,283 @@ it.effect(
           fromProposal: replacement,
         },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const PUBLISH_STREAM = "publish-work-stream";
+const COVERED_UNITS = 3;
+
+const publishFixtureAt = Effect.fn("SharedContextLedgerTest.publishFixtureAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`publish-rows-${size}`);
+  const db = yield* RelayDb.RelayDb;
+  yield* seedAccountSize(f, size);
+  yield* seedPassSources(f, [
+    { id: "evidence-memory", ageMs: 1_000 },
+    { id: "evidence-progress", ageMs: 2_000 },
+  ]);
+  const base = yield* encodeSourceManifest(f.manifest);
+  if (base.origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+  const workScope = {
+    workScopeId: "publish-work",
+    sharedProjectId: f.projectId,
+    environmentId: f.env.environmentId,
+    threadId: base.origin.threadId,
+    branch: "main",
+    label: "Publish work",
+  };
+  const laterUnits = size === "small" ? 50 : 500;
+  yield* db.insert(Tables.relayScSources).values(
+    Array.from({ length: COVERED_UNITS + laterUnits }, (_, unit) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: `work-${String(unit).padStart(3, "0")}`,
+        streamKey: PUBLISH_STREAM,
+        range: { first: unit, last: unit },
+        workScopeId: workScope.workScopeId,
+        workScope,
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: manifest.sharedProjectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: unit,
+        rangeLast: unit,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+        publishedTime: sql`clock_timestamp() - ${`${unit < COVERED_UNITS ? 3_000 + unit : 9 * DAY_MS} milliseconds`}::interval`,
+      };
+    }),
+  );
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  return { ...f, workScope, claim: yield* claimedBy(f) };
+});
+
+const publishReadsOf = Effect.fn("SharedContextLedgerTest.publishReadsOf")(function* (
+  f: Effect.Success<ReturnType<typeof publishFixtureAt>>,
+) {
+  const memory = (claim: string, supersedes: typeof Sc.RecordRef.Encoded | null) =>
+    ({
+      _tag: "memory",
+      scope: { _tag: "project", sharedProjectId: f.projectId },
+      claim,
+      certainty: "clear",
+      evidence: [{ sourceUnitId: "evidence-memory" }],
+      supersedes,
+    }) as const;
+  const envelope = publication({
+    idempotencyKey: "result",
+    batch: {
+      _tag: "run-result",
+      runId: f.claim.run.runId,
+      claimEpoch: f.claim.claimEpoch,
+      candidates: [
+        memory("Keep retained captures for one week.", null),
+        memory("Keep retained captures for one week.", null),
+        memory("Replace the stored memory.", { recordId: uuidAt(1), revision: 1 }),
+        {
+          _tag: "working-snapshot",
+          workScope: f.workScope,
+          summary: "Publish work is in progress.",
+          covers: [{ streamKey: PUBLISH_STREAM, throughUnit: COVERED_UNITS - 1 }],
+          gaps: [],
+        },
+        {
+          _tag: "progress",
+          sharedProjectId: f.projectId,
+          planItemKey: "a",
+          state: "in-progress",
+          evidenceClass: "agent-self-report",
+          evidence: [{ sourceUnitId: "evidence-progress" }],
+        },
+      ],
+      outcomes: f.claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+    },
+  });
+  const { result, rows } = yield* dataRowsOf(
+    planTuplesOf(
+      f.ledger.publish(f.env, envelope),
+      [Tables.relayScRecords, Tables.relayScSources, Tables.relayScRuns].map(getTableName),
+    ),
+  );
+  const refs = result.result.items.map((item) =>
+    "ref" in item.result ? stableStringify(item.result.ref) : null,
+  );
+  return {
+    rows,
+    tuples: result.tuples,
+    results: result.result.items.map((item) => item.result._tag),
+    duplicateOfFirst: refs[1] === refs[0],
+  };
+});
+
+it.effect(
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs and 50 and 500 later units of the covered stream",
+  () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const smallFixture = yield* publishFixtureAt("small");
+      const largeFixture = yield* publishFixtureAt("large");
+      yield* db.$client.unsafe("ANALYZE");
+      const small = yield* publishReadsOf(smallFixture);
+      const large = yield* publishReadsOf(largeFixture);
+      expect({
+        results: small.results,
+        duplicateOfFirst: small.duplicateOfFirst,
+        large,
+      }).toEqual({
+        results: ["published", "duplicate", "published", "published", "published"],
+        duplicateOfFirst: true,
+        large: small,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const renewRowsAt = Effect.fn("SharedContextLedgerTest.renewRowsAt")(function* (size: AccountSize) {
+  const f = yield* setupCapture(`renew-rows-${size}`);
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.renewClaim(f.env, { runId: claim.run.runId, claimEpoch: claim.claimEpoch }),
+  );
+  return { renewed: result._tag, rows };
+});
+
+it.effect(
+  "[control:sc-renew-reads-bounded] a claim renewal reads the same data rows for 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* renewRowsAt("small");
+      const large = yield* renewRowsAt("large");
+      expect({ renewed: small.renewed, large }).toEqual({ renewed: "renewed", large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-workscope-rename-relay] a working snapshot publishes when its support gives one work scope two labels",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("workscope-rename-relay");
+      const origin = f.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+      const workScope = {
+        workScopeId: "renamed-work",
+        sharedProjectId: f.projectId,
+        environmentId: f.env.environmentId,
+        threadId: origin.threadId,
+        branch: "main",
+      };
+      for (const [unit, label] of ["Task before rename", "Task after rename"].entries()) {
+        const manifest = sourceManifest({
+          ...f.manifest,
+          sourceUnitId: `renamed-${unit}`,
+          streamKey: "renamed-stream",
+          range: { first: unit, last: unit },
+          workScopeId: workScope.workScopeId,
+          workScope: { ...workScope, label },
+        });
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+        yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `renamed-${unit}`,
+            batch: { _tag: "captured", items: [manifest] },
+          }),
+        );
+      }
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* claimedBy(f);
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "snapshot",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "working-snapshot",
+                workScope: { ...workScope, label: "Task after rename" },
+                summary: "The renamed task continues.",
+                covers: [{ streamKey: "renamed-stream", throughUnit: 1 }],
+                gaps: [],
+              },
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      );
+      expect({
+        results: result.items.map((item) => item.result._tag),
+        outcomes: (yield* inputRowsOf(f.actor.accountId)).map((row) => [
+          row.sourceUnitId,
+          row.outcome,
+        ]),
+      }).toEqual({ results: ["published"], outcomes: [["renamed-1", "processed"]] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "rejects a memory whose evidence copies a forgotten source through a copy outside the batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("publish-copy-chain");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [
+        { id: "forgotten" },
+        { id: "copy-of-forgotten", copies: "forgotten", ageMs: 9 * DAY_MS },
+        { id: "copy-of-copy", copies: "copy-of-forgotten" },
+        { id: "fresh", ageMs: 1_000 },
+      ]);
+      yield* db.insert(Tables.relayScSuppressions).values({
+        accountId: f.actor.accountId,
+        suppressionId: "forgotten-memory",
+        recordId: uuidAt(1),
+        recordRevision: 1,
+        unitIds: ["forgotten"],
+        claimFingerprint: "0".repeat(64),
+        state: "active",
+        changedAt: 1,
+      });
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* claimedBy(f);
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: "Keep the forgotten claim out.",
+                certainty: "clear",
+                evidence: [{ sourceUnitId: "fresh" }, { sourceUnitId: "copy-of-copy" }],
+                supersedes: null,
+              },
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      );
+      expect({ inputs: ids(claim.inputs), items: result.items }).toEqual({
+        inputs: ["fresh"],
+        items: [{ index: 0, result: { _tag: "rejected", reason: "suppressed-evidence" } }],
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 

@@ -210,6 +210,11 @@ The relay releases the other inputs and cancels an empty batch.
 [criterion:SC-CLAIM-READS-BOUNDED] A claim and a Run now each read the same data rows at two account sizes.
 The sizes are 60 and 600 sources, 50 and 500 records, and 50 and 500 runs.
 
+[criterion:SC-PUBLISH-READS-BOUNDED] A run publication reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
+It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.
+
+[criterion:SC-RENEW-READS-BOUNDED] A claim renewal reads the same data rows for 50 and 500 runs.
+
 [criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no batch, the relay adds a pending wake batch and returns its run id.
 
 [criterion:SC-TURNON-NEXT-SLOT] When Day dream turns on or its schedule changes after the slot of that day, the first pass starts at the next slot.

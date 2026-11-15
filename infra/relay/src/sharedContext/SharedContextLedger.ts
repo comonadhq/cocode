@@ -67,10 +67,10 @@ import * as Result from "effect/Result";
 import * as Hex from "effect/encoding/Hex";
 import * as RelayDb from "../db.ts";
 import * as DayDreamPasses from "./dayDreamPasses.ts";
+import * as EvidenceFacts from "./evidenceFacts.ts";
 import * as RecordFacts from "./recordFacts.ts";
 import * as Tables from "./schema.ts";
 
-const decodeAuthorityEvidenceFact = Schema.decodeEffect(Authority.EvidenceFact);
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
 const decodeScWorkScopeSelection = Schema.decodeEffect(Sc.WorkScopeSelection);
 const decodeScAccountOverview = Schema.decodeEffect(Sc.AccountOverview);
@@ -306,26 +306,6 @@ const withCurrentPendingReason = (
       }
     : run;
 
-const sourceCopyClosure = (
-  manifests: ReadonlyArray<Sc.SourceUnitManifest>,
-  seeds: ReadonlySet<Sc.SourceUnitId>,
-  records: ReadonlySet<Sc.RecordId>,
-) => {
-  const units = new Set(seeds);
-  let previous = -1;
-  while (previous !== units.size) {
-    previous = units.size;
-    for (const manifest of manifests) {
-      if (
-        manifest.copiedSources?.some((ref) => units.has(ref.sourceUnitId)) ||
-        manifest.copiedFrom?.some((ref) => records.has(ref.recordId))
-      )
-        units.add(manifest.sourceUnitId);
-    }
-  }
-  return units;
-};
-
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
@@ -334,6 +314,7 @@ const make = Effect.gen(function* () {
   const failed = (operation: string) => (cause: unknown) =>
     new SharedContextLedgerPersistenceError({ operation, cause });
   const recordFacts = yield* RecordFacts.make(failed);
+  const evidenceFacts = yield* EvidenceFacts.make(failed);
   const passes = yield* DayDreamPasses.make(failed, recordFacts);
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
@@ -1261,7 +1242,7 @@ const make = Effect.gen(function* () {
     let previousSize = -1;
     while (previousSize !== units.size + recordIds.size) {
       previousSize = units.size + recordIds.size;
-      for (const id of sourceCopyClosure(
+      for (const id of EvidenceFacts.sourceCopyClosure(
         sources.map((source) => source.manifest),
         units,
         recordIds,
@@ -1783,6 +1764,22 @@ const make = Effect.gen(function* () {
       );
     return yield* Effect.forEach(rows, parseStoredRun);
   });
+  const runById = Effect.fn("relay.shared_context.run")(function* (
+    accountId: AccountId,
+    runId: Sc.DayDreamRunId,
+  ) {
+    const [row] = yield* db
+      .select()
+      .from(Tables.relayScRuns)
+      .where(and(eq(Tables.relayScRuns.accountId, accountId), eq(Tables.relayScRuns.runId, runId)))
+      .limit(1)
+      .pipe(
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-run", cause }),
+        ),
+      );
+    return row === undefined ? null : yield* parseStoredRun(row);
+  });
   const runInputsFor = Effect.fn("relay.shared_context.run_inputs")(function* (
     accountId: AccountId,
     runId: Sc.DayDreamRunId,
@@ -1812,11 +1809,14 @@ const make = Effect.gen(function* () {
       (item) => item.state === "active",
     );
     const suppressedRecords = new Set(suppressions.map((item) => item.record.recordId));
-    const suppressedUnits = sourceCopyClosure(
-      sources.map((source) => source.manifest),
-      new Set(suppressions.flatMap((item) => item.units.map((ref) => ref.sourceUnitId))),
-      suppressedRecords,
-    );
+    const suppressed: EvidenceFacts.Suppressed = {
+      records: suppressedRecords,
+      units: EvidenceFacts.sourceCopyClosure(
+        sources.map((source) => source.manifest),
+        new Set(suppressions.flatMap((item) => item.units.map((ref) => ref.sourceUnitId))),
+        suppressedRecords,
+      ),
+    };
     const writableProjects = new Set(
       (yield* projectLinks(accountId))
         .filter((link) => link.state === "active")
@@ -1824,24 +1824,7 @@ const make = Effect.gen(function* () {
     );
     const facts = new Map<Sc.SourceUnitId, Authority.EvidenceFact>();
     for (const source of sources) {
-      const manifest = source.manifest;
-      const eligibility: Authority.EvidenceEligibility =
-        source.state === "deleted"
-          ? "deleted"
-          : source.state !== "published" || source.publishedAt === null
-            ? "unpublished"
-            : suppressedUnits.has(manifest.sourceUnitId) ||
-                manifest.copiedFrom?.some((ref) => suppressedRecords.has(ref.recordId))
-              ? "suppressed"
-              : !writableProjects.has(manifest.sharedProjectId)
-                ? "unselected-history"
-                : "eligible";
-      const fact = yield* decodeAuthorityEvidenceFact({
-        ...manifest,
-        sourceClass: (manifest.copiedSources?.length ?? 0) > 0 ? "echo" : manifest.sourceClass,
-        publishedAt: source.publishedAt ?? 0,
-        eligibility,
-      }).pipe(
+      const fact = yield* EvidenceFacts.evidenceFact(source, suppressed, writableProjects).pipe(
         Effect.mapError(
           (cause) =>
             new SharedContextLedgerPersistenceError({ operation: "parse-source-fact", cause }),
@@ -2108,29 +2091,13 @@ const make = Effect.gen(function* () {
             };
       }
       case "run": {
-        const rows = yield* db
-          .select()
-          .from(Tables.relayScRuns)
-          .where(
-            and(
-              eq(Tables.relayScRuns.accountId, accountId),
-              eq(Tables.relayScRuns.runId, ref.runId),
-            ),
-          )
-          .limit(1)
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SharedContextLedgerPersistenceError({ operation: "hydrate-run", cause }),
-            ),
-            Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
-          );
-        return rows[0] === undefined
+        const row = yield* runById(accountId, ref.runId);
+        return row === null
           ? missing()
           : {
               _tag: "run",
               run: withCurrentPendingReason(
-                yield* runView(accountId, rows[0]),
+                yield* runView(accountId, row),
                 yield* currentControls(accountId),
               ),
             };
@@ -2554,7 +2521,7 @@ const make = Effect.gen(function* () {
         item.record.revision === ref.revision,
     );
     if (target === undefined || target.record.body._tag !== "memory") return null;
-    const units = sourceCopyClosure(
+    const units = EvidenceFacts.sourceCopyClosure(
       (yield* allSources(accountId)).map((source) => source.manifest),
       new Set(target.record.body.evidence.map((evidence) => evidence.sourceUnitId)),
       new Set([ref.recordId]),
@@ -2616,7 +2583,11 @@ const make = Effect.gen(function* () {
       }
     }
   };
-  const completeFragments = (manifests: ReadonlyArray<Sc.SourceUnitManifest>) =>
+  const completeFragments = (
+    manifests: ReadonlyArray<
+      Pick<Sc.SourceUnitManifest, "sharedProjectId" | "streamKey" | "fragment">
+    >,
+  ) =>
     manifests.every((manifest) => {
       const fragment = manifest.fragment;
       if (fragment === undefined) return true;
@@ -2646,8 +2617,8 @@ const make = Effect.gen(function* () {
         result: { _tag: "rejected", reason },
       }));
     const controls = yield* currentControls(write.accountId);
-    const row = (yield* runsFor(write.accountId)).find((item) => item.runId === batch.runId);
-    if (row === undefined || row.claimCredentialId !== env.credentialId || controls === null)
+    const row = yield* runById(write.accountId, batch.runId);
+    if (row === null || row.claimCredentialId !== env.credentialId || controls === null)
       return rejected("stale-claim");
     const run = yield* runView(write.accountId, row);
     const fence = Routine.fencePublication(
@@ -2682,12 +2653,26 @@ const make = Effect.gen(function* () {
       )
     )
       return rejected("integrity-mismatch");
-    const facts = yield* sourceFacts(write.accountId);
+    const links = (yield* projectLinks(write.accountId)).filter((link) => link.state === "active");
     const writableProjects = new Set(
-      (yield* projectLinks(write.accountId))
-        .filter((link) => link.state === "active" && link.environmentId === env.environmentId)
+      links
+        .filter((link) => link.environmentId === env.environmentId)
         .map((link) => link.sharedProjectId),
     );
+    const facts = yield* evidenceFacts.read(write.accountId, {
+      sourceUnitIds: new Set([
+        ...known,
+        ...batch.candidates.flatMap((candidate) =>
+          candidate._tag === "working-snapshot"
+            ? []
+            : candidate.evidence.map((ref) => ref.sourceUnitId),
+        ),
+      ]),
+      covers: batch.candidates.flatMap((candidate) =>
+        candidate._tag === "working-snapshot" ? candidate.covers : [],
+      ),
+      linkedProjects: new Set(links.map((link) => link.sharedProjectId)),
+    });
     const items: Sc.PublicationReceipt["items"][number][] = [];
     for (const [index, offered] of batch.candidates.entries()) {
       const old = previous?.items.find((item) => item.index === index);
@@ -2695,52 +2680,38 @@ const make = Effect.gen(function* () {
         items.push(old);
         continue;
       }
-      const records = yield* allRecords(write.accountId);
-      const current = records.filter((item) => item.state === "active");
       let candidate = offered;
       const scope = candidateScope(candidate);
       const project = scope._tag === "personal" ? null : scope.sharedProjectId;
       const fingerprint = yield* claimFingerprint(scope, candidateText(candidate));
-      const correction =
-        candidate._tag === "memory"
-          ? current.find(({ record }) => {
-              const body = record.body;
-              return (
-                body._tag === "correction" &&
-                (body.scope._tag === "personal" ||
-                  (scope._tag !== "personal" &&
-                    body.scope.sharedProjectId === scope.sharedProjectId &&
-                    (body.scope._tag !== "work" ||
-                      (scope._tag === "work" && body.scope.workScopeId === scope.workScopeId))))
-              );
-            })
-          : undefined;
+      const related = yield* recordFacts.forCandidate(write.accountId, {
+        kind: candidate._tag,
+        scope,
+        fingerprint,
+        supersedes: candidate._tag === "memory" ? (candidate.supersedes?.recordId ?? null) : null,
+      });
       let contestedCorrection: Authority.CorrectionView | null = null;
-      if (correction !== undefined && correction.record.body._tag === "correction") {
-        const body = correction.record.body;
-        const oldMemory = records.find(({ record }) => record.recordId === body.supersedes);
+      if (related.correction?.body._tag === "correction") {
+        const correction = related.correction;
+        const body = related.correction.body;
+        const oldMemory = related.correctedMemory;
         const contradicts =
           candidate._tag === "memory" &&
-          oldMemory?.record.body._tag === "memory" &&
-          masked(oldMemory.record.body.claim) === masked(candidate.claim) &&
+          oldMemory?.body._tag === "memory" &&
+          masked(oldMemory.body.claim) === masked(candidate.claim) &&
           masked(body.statement) !== masked(candidate.claim);
         contestedCorrection = {
-          ref: { recordId: correction.record.recordId, revision: correction.record.revision },
+          ref: { recordId: correction.recordId, revision: correction.revision },
           scope: body.scope,
-          changedAt: correction.record.changedAt,
+          changedAt: correction.changedAt,
           relation: contradicts ? "contradicts" : "unknown",
         };
       }
-      const accepted = current.find(
-        ({ record }) =>
-          record.body._tag === "accepted-plan" && record.body.sharedProjectId === project,
-      );
+      const accepted = related.acceptedPlan;
       if (candidate._tag === "progress" || candidate._tag === "working-snapshot") {
         const baseline = planBaseline.find((entry) => entry.sharedProjectId === project);
         const acceptedRef =
-          accepted === undefined
-            ? null
-            : { recordId: accepted.record.recordId, revision: accepted.record.revision };
+          accepted === null ? null : { recordId: accepted.recordId, revision: accepted.revision };
         if (
           baseline === undefined ||
           stableStringify(baseline.accepted) !== stableStringify(acceptedRef)
@@ -2751,24 +2722,15 @@ const make = Effect.gen(function* () {
         const planItemKey = candidate._tag === "progress" ? candidate.planItemKey : null;
         if (
           candidate._tag === "progress" &&
-          (accepted === undefined ||
-            accepted.record.body._tag !== "accepted-plan" ||
-            !accepted.record.body.items.some((item) => item.key === planItemKey))
+          (accepted === null ||
+            accepted.body._tag !== "accepted-plan" ||
+            !accepted.body.items.some((item) => item.key === planItemKey))
         ) {
           items.push({ index, result: { _tag: "rejected", reason: "out-of-scope" } });
           continue;
         }
       }
-      const supersedesRef = candidate._tag === "memory" ? candidate.supersedes : null;
-      const previousMemory =
-        supersedesRef === null
-          ? undefined
-          : current.find(
-              ({ record }) =>
-                record.recordId === supersedesRef.recordId &&
-                record.body._tag === "memory" &&
-                stableStringify(record.body.scope) === stableStringify(scope),
-            );
+      const previousMemory = related.superseded;
       if (candidate._tag === "working-snapshot") {
         const workScope = candidate.workScope;
         const support = facts.sources.filter(
@@ -2786,7 +2748,7 @@ const make = Effect.gen(function* () {
         const canonical = support[0]?.manifest;
         const expected =
           canonical?.workScope ??
-          (canonical === undefined
+          (canonical?.workScopeId === undefined
             ? undefined
             : {
                 workScopeId: canonical.workScopeId,
@@ -2798,15 +2760,11 @@ const make = Effect.gen(function* () {
               });
         if (
           expected === undefined ||
-          expected.workScopeId !== workScope.workScopeId ||
-          expected.sharedProjectId !== workScope.sharedProjectId ||
-          expected.environmentId !== workScope.environmentId ||
-          expected.threadId !== workScope.threadId ||
-          expected.branch !== workScope.branch ||
+          !Routine.sameWorkScope(expected, workScope) ||
           support.some(
             (source) =>
               source.manifest.workScope !== undefined &&
-              stableStringify(source.manifest.workScope) !== stableStringify(expected),
+              !Routine.sameWorkScope(source.manifest.workScope, expected),
           ) ||
           !completeFragments(support.map((source) => source.manifest)) ||
           !candidate.gaps.every((gap) =>
@@ -2834,24 +2792,15 @@ const make = Effect.gen(function* () {
         {
           contestedCorrection,
           supersededCurrent:
-            previousMemory === undefined
+            previousMemory === null
               ? null
               : {
-                  ref: {
-                    recordId: previousMemory.record.recordId,
-                    revision: previousMemory.record.revision,
-                  },
-                  current: previousMemory.record.revision,
+                  ref: { recordId: previousMemory.recordId, revision: previousMemory.revision },
+                  current: previousMemory.revision,
                 },
-          suppressedFingerprints: new Set(
-            facts.suppressions
-              .filter((item) => item.state === "active")
-              .map((item) => item.claimFingerprint),
-          ),
+          suppressedFingerprints: facts.suppressedFingerprints,
           acceptedPlan:
-            accepted === undefined
-              ? null
-              : { recordId: accepted.record.recordId, revision: accepted.record.revision },
+            accepted === null ? null : { recordId: accepted.recordId, revision: accepted.revision },
         },
       );
       if (!checked.support.some((fact) => known.has(fact.sourceUnitId))) {
@@ -2913,15 +2862,12 @@ const make = Effect.gen(function* () {
           const value = decision.write;
           switch (value.kind) {
             case "memory": {
-              const duplicate = current.find(
-                (item) => item.record.body._tag === "memory" && item.fingerprint === fingerprint,
-              );
-              if (duplicate !== undefined) {
+              if (related.duplicate !== null) {
                 items.push({
                   index,
                   result: {
                     _tag: "duplicate",
-                    ref: { _tag: "record", recordId: duplicate.record.recordId },
+                    ref: { _tag: "record", recordId: related.duplicate.recordId },
                   },
                 });
                 continue;
@@ -5543,8 +5489,8 @@ const make = Effect.gen(function* () {
       return yield* withAccountWrite({ accountId: env.accountId, idempotency: null }, (write) =>
         Effect.gen(function* (): Effect.fn.Return<Sc.RenewClaimResult, LedgerError> {
           const live = yield* liveEnvironment(env);
-          const row = (yield* runsFor(env.accountId)).find((run) => run.runId === request.runId);
-          if (row === undefined || row.claimCredentialId !== env.credentialId) {
+          const row = yield* runById(env.accountId, request.runId);
+          if (row === null || row.claimCredentialId !== env.credentialId) {
             write.skipCommit();
             return { _tag: "fenced", reason: "reassigned" };
           }

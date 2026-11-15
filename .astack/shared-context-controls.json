@@ -903,7 +903,7 @@
     },
     {
       "criterion": "SC-WORKSCOPE-IDENTITY",
-      "controls": ["sc-workscope-rename"]
+      "controls": ["sc-workscope-rename", "sc-workscope-rename-relay"]
     },
     {
       "criterion": "SC-PASS-WINDOW",
@@ -954,6 +954,14 @@
         "sc-runnow-reads-bounded",
         "sc-pass-runs-work-bounded"
       ]
+    },
+    {
+      "criterion": "SC-PUBLISH-READS-BOUNDED",
+      "controls": ["sc-pass-publish-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RENEW-READS-BOUNDED",
+      "controls": ["sc-renew-reads-bounded"]
     },
     {
       "criterion": "SC-PASS-RUNNOW-JOIN",
