@@ -623,6 +623,32 @@ it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch o
   expect(sent).toEqual(["pass", "run"]);
 });
 
+it("SCP-PASS-ROW names the day of a queued pass's next batch when it falls tomorrow", async () => {
+  setup({
+    overview: {
+      ...passOverview,
+      passes: [
+        dayDreamPass(
+          "pass-run",
+          { _tag: "running" },
+          { nextBatchAt: new Date(2026, 10, 15, 3, 0).toISOString() },
+        ),
+      ],
+    },
+    environments: [macbookAccess],
+  });
+  using _now = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 10, 14, 10, 30).getTime());
+  await using _screen = await renderPage();
+
+  await expect
+    .element(
+      page.getByText(
+        /^12 of 40 processed, 1 failed, 3 skipped · 3 batches · Next batch at tomorrow at \d/,
+      ),
+    )
+    .toBeVisible();
+});
+
 const checkable = {
   overview: { environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }] },
   environments: [macbookAccess],

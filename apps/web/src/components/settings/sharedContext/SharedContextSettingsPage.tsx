@@ -13,7 +13,7 @@ import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { formatDayAwareTimestamp } from "../../../timestampFormat";
+import { formatUpcomingTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
   Empty,
@@ -211,7 +211,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     path: project.workspaceRoot,
   }));
   const formatTime = (at: DateTime.Utc) =>
-    formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat);
+    formatUpcomingTimestamp(DateTime.formatIso(at), timestampFormat);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const selected = requested ?? loaded;
   const page = SharedContextPage.buildPage(
