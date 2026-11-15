@@ -1068,18 +1068,8 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           .set({ joinedRequests: sql`${Passes.joinedRequests} + 1`, changedAt: write.revision })
           .where(passKey(write.accountId, open.pass.passId))
           .pipe(Effect.mapError(failed("join-pass")));
-        const [last] =
-          open.batch === null
-            ? yield* db
-                .select()
-                .from(Runs)
-                .where(and(eq(Runs.accountId, write.accountId), eq(Runs.passId, open.pass.passId)))
-                .orderBy(desc(Runs.changedAt), desc(Runs.runId))
-                .limit(1)
-                .pipe(Effect.mapError(failed("read-last-batch")))
-            : [open.batch.row];
         yield* write.changed({ _tag: "controls" });
-        if (last === undefined)
+        if (open.batch === null)
           return {
             passId: open.pass.passId,
             row: (yield* insertBatch(write, open.pass, pending)).row,
@@ -1087,7 +1077,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
         const [joined] = yield* db
           .update(Runs)
           .set({ joinedRequests: sql`${Runs.joinedRequests} + 1`, changedAt: write.revision })
-          .where(runKey(write.accountId, last.runId))
+          .where(runKey(write.accountId, open.batch.view.runId))
           .returning()
           .pipe(Effect.mapError(failed("join-batch")));
         if (joined === undefined) return yield* failed("join-batch")("batch missing");

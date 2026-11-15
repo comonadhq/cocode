@@ -2139,7 +2139,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-pass-runnow-join] Run now during a pass with no batch adds one pending wake batch to that pass, and the next Run now joins that batch",
+  "[control:sc-pass-runnow-join] Run now during a pass with no open batch adds one pending wake batch to that pass, also after the pass published a batch, and the next Run now joins that batch",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-runnow-join");
@@ -2166,26 +2166,48 @@ it.effect(
         })
         .from(Tables.relayScRuns)
         .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      const g = yield* setupCapture("pass-runnow-join-after-batch");
+      yield* seedPassSources(
+        g,
+        Array.from({ length: 33 }, (_, index) => ({ id: `fit-${String(index).padStart(2, "0")}` })),
+      );
+      yield* enableNightly(g);
+      yield* runNow(g, "start");
+      const published = yield* claimedBy(g);
+      yield* publishOutcomes(g, published, "processed", "published");
+      const afterBatch = yield* runNow(g, "after-batch");
+      const pending = (yield* runsOf(g.actor.accountId)).filter(
+        (run) => run.state._tag === "pending",
+      );
+      const [gPass] = yield* db
+        .select({ passId: Tables.relayScPasses.passId })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, g.actor.accountId));
       const passId = passes[0]?.passId;
       const wake = batches[0]?.runId;
-      const joined = {
-        _tag: "run-joined",
-        runId: wake,
-        state: { _tag: "pending", reason: "no-eligible-environment" },
-        passId,
-      };
+      const pendingWake = { _tag: "pending", reason: "no-eligible-environment" };
+      const joined = { _tag: "run-joined", runId: wake, state: pendingWake, passId };
       expect({
         nightly: nightly._tag,
         first: first.outcome,
         second: second.outcome,
         passes,
         batches,
+        afterBatch: afterBatch.outcome,
+        pending: pending.length,
       }).toEqual({
         nightly: "nothing-due",
         first: joined,
         second: joined,
         passes: [{ passId, joinedRequests: 2 }],
         batches: [{ runId: wake, passId, joinedRequests: 1 }],
+        afterBatch: {
+          _tag: "run-joined",
+          runId: pending[0]?.runId,
+          state: pendingWake,
+          passId: gPass?.passId,
+        },
+        pending: 1,
       });
     }).pipe(Effect.provide(testLayer)),
 );

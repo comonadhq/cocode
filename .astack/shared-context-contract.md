@@ -218,7 +218,8 @@ It also reads the same rows for 50 and 500 units of a covered stream after its c
 
 [criterion:SC-RENEW-READS-BOUNDED] A claim renewal reads the same data rows for 50 and 500 runs.
 
-[criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no batch, the relay adds a pending wake batch and returns its run id.
+[criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no open batch, the relay adds a pending wake batch and returns its run id.
+This holds also after the pass published a batch.
 
 [criterion:SC-PASS-QUERY-BOUNDED] The pass query returns one data row for each batch line.
 Beside those lines, it reads the same data rows for 5 and 50 batches.
