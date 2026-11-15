@@ -2755,6 +2755,7 @@ const OVERVIEW_TABLES = [
   ["other accounts' sync cursors", 50, 500],
   ["passes", 50, 500],
   ["batches per pass", 5, 50],
+  ["batches per pass while Day dream is on", 5, 50],
 ] as const;
 
 const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function* (
@@ -2884,6 +2885,8 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
       );
       break;
     case "batches per pass":
+    case "batches per pass while Day dream is on":
+      if (table === "batches per pass while Day dream is on") yield* enableNightly(f);
       yield* seedPasses(
         accountId,
         Array.from({ length: 4 }, (_, index) => ({
@@ -2899,6 +2902,13 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
   const { result, rows } = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview" }));
   if (result._tag !== "overview") throw new Error(`Expected the overview, received ${result._tag}`);
   const overview = result.overview;
+  const batchesPerPass = overview.passes?.map((pass) => ({
+    passId: pass.passId,
+    batches: pass.batches,
+    outcomes: pass.outcomes,
+    openBatch: pass.openBatch,
+  }));
+  const nextBatchAt = overview.passes?.[0]?.nextBatchAt;
   return {
     rows,
     shape: {
@@ -2928,14 +2938,10 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
         newest: overview.passes?.[0],
         oldestShown: overview.passes?.at(-1)?.passId,
       },
-      "batches per pass": {
-        passes: overview.passes?.map((pass) => ({
-          passId: pass.passId,
-          batches: pass.batches,
-          outcomes: pass.outcomes,
-          openBatch: pass.openBatch,
-        })),
-        nextBatchAt: overview.passes?.[0]?.nextBatchAt,
+      "batches per pass": { passes: batchesPerPass, nextBatchAt },
+      "batches per pass while Day dream is on": {
+        passes: batchesPerPass,
+        nextBatchAt: nextBatchAt === overview.readAt ? "the overview read time" : nextBatchAt,
       },
     }[table],
   };
@@ -2948,26 +2954,20 @@ const eachOutcome = (count: number) => ({
   cancelled: count,
 });
 
-const passesWithBatches = (batches: number) => ({
-  passes: [
-    {
-      passId: "pass-3",
-      batches: batches + 1,
-      outcomes: eachOutcome(batches),
-      openBatch: {
-        runId: "pass-3-wake",
-        state: { _tag: "pending", reason: "routine-disabled" },
-      },
-    },
-    ...["pass-2", "pass-1", "pass-0"].map((passId) => ({
-      passId,
-      batches,
-      outcomes: eachOutcome(batches),
-      openBatch: undefined,
-    })),
-  ],
-  nextBatchAt: undefined,
-});
+const passesWithBatches = (batches: number, wakeReason: Sc.RunPendingReason) => [
+  {
+    passId: "pass-3",
+    batches: batches + 1,
+    outcomes: eachOutcome(batches),
+    openBatch: { runId: "pass-3-wake", state: { _tag: "pending", reason: wakeReason } },
+  },
+  ...["pass-2", "pass-1", "pass-0"].map((passId) => ({
+    passId,
+    batches,
+    outcomes: eachOutcome(batches),
+    openBatch: undefined,
+  })),
+];
 
 const newestDonePass = (index: number) => {
   const passId = `pass-${String(index).padStart(4, "0")}`;
@@ -3060,8 +3060,20 @@ it.effect(
         {
           table: "batches per pass",
           extraRowsWhenLarge: 0,
-          small: passesWithBatches(5),
-          large: passesWithBatches(50),
+          small: { passes: passesWithBatches(5, "routine-disabled"), nextBatchAt: undefined },
+          large: { passes: passesWithBatches(50, "routine-disabled"), nextBatchAt: undefined },
+        },
+        {
+          table: "batches per pass while Day dream is on",
+          extraRowsWhenLarge: 0,
+          small: {
+            passes: passesWithBatches(5, "no-eligible-environment"),
+            nextBatchAt: "the overview read time",
+          },
+          large: {
+            passes: passesWithBatches(50, "no-eligible-environment"),
+            nextBatchAt: "the overview read time",
+          },
         },
       ]);
     }).pipe(Effect.provide(testLayer)),
