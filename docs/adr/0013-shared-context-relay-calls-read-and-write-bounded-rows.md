@@ -75,7 +75,11 @@ The safety model needs no fairness assumption.
 `ChangeLog` is the set of rows in `relay_sc_changes` for one account.
 The artifact arrow `pull` maps `ChangeLog` and a cursor to a `PullPage`, which holds whole revisions after the cursor.
 `RunBacklog` is the set of rows in `relay_sc_run_inputs` for the run that a claim selects.
-The artifact arrow `claim` maps `RunBacklog` to a `ClaimedRun` and a follow-up run.
+The artifact arrow `claim` maps `RunBacklog` to a `ClaimedRun`, and it writes no follow-up run.
+
+> Amended 2026-11-15: this line said that `claim` maps `RunBacklog` to a `ClaimedRun` "and a follow-up run".
+> [ADR 0015](./0015-day-dream-works-through-recent-captures-in-bounded-passes.md) D1 replaces that run with a day dream pass, so a claim copies no input into another run.
+
 `ClaimGate` is the state that an environment keeps after each claim.
 The arrow `routineOnce` maps `ClaimGate` and the cached runs to one claim request or to no request.
 

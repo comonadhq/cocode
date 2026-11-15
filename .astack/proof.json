@@ -1,366 +1,87 @@
 {
   "version": 1,
-  "change": "Make idle shared context sync follow change, store each machine sync cursor, bound the shared context page reads, and match the page on web, desktop and iOS to the sibling settings pages",
-  "base": "e657378423ff34a04b7fa6aa546bf9d036ff03b4",
+  "change": "Record how day dream works through recent captures in bounded passes: ADR 0015, the glossary terms Day dream pass and Day dream batch, the contract text that the 7-day window and the pace change, and the formal model SharedContextDayDreamPass with a turn-off action",
+  "base": "35b4241034c636af09b8c7c6bf2b2578e51c0fcd",
   "scope": [
     {
-      "path": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
-      "obligation": "SC-CURSOR",
+      "path": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
+      "obligation": "SC-CLAIM",
       "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "NoStaleDelivery",
-        "EventuallyCurrent"
+        "StartPass",
+        "RunNow",
+        "EarlyGate",
+        "Claim",
+        "Reclaim",
+        "Publish",
+        "TurnOff",
+        "TurnOn",
+        "BatchesSpaced",
+        "DailyCap",
+        "RetryOncePerNight",
+        "TooLargeNeverInBatch",
+        "WindowRespected",
+        "ScopedBatch",
+        "NoBatchAfterBarren",
+        "NoWakeAfterEnd",
+        "OffSettles"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SC-CURSOR",
-      "modelRefs": ["Probe"]
+      "obligation": "SC-CLAIM",
+      "modelRefs": ["Claim"]
     },
     {
-      "path": "docs/user/portable-handoffs.md",
-      "obligation": "SCP-COPY-RECEIVE",
-      "modelRefs": ["Probe", "ConsumerSync", "EventuallyCurrent"]
+      "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+      "obligation": "SC-CLAIM-WRITES-BOUNDED",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+      "obligation": "SC-DAYDREAM-GATE",
+      "modelRefs": ["EarlyGate", "DailyCap"]
     },
     {
       "path": "docs/internals/glossary.md",
-      "obligation": "SCP-SYNC-WORDS",
-      "modelRefs": ["Pull", "EventuallyCurrent"]
+      "obligation": "SC-SCHEDULE",
+      "modelRefs": ["StartPass", "RunNow", "Claim"]
     },
     {
-      "path": ".astack/models/SharedContextIdleSync.*",
-      "obligation": "SC-CURSOR",
+      "path": ".astack/shared-context-contract.md",
+      "obligation": "SC-FENCE",
+      "modelRefs": ["Claim", "TurnOff", "WindowRespected", "BatchesSpaced", "DailyCap"]
+    },
+    {
+      "path": ".astack/models/SharedContextDayDreamPass.*",
+      "obligation": "SC-CLAIM",
       "modelRefs": [
+        "StartPass",
+        "RunNow",
+        "TurnOff",
+        "TurnOn",
+        "EarlyGate",
+        "Claim",
+        "ExpireLease",
+        "Reclaim",
         "Publish",
         "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "NoStaleDelivery",
-        "EventuallyCurrent"
+        "BatchesSpaced",
+        "DailyCap",
+        "RetryOncePerNight",
+        "TooLargeNeverInBatch",
+        "WindowRespected",
+        "ScopedBatch",
+        "OneLiveBatch",
+        "NoBatchAfterStop",
+        "NoBatchAfterBarren",
+        "NoWakeAfterEnd",
+        "OffSettles"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SC-CURSOR",
-      "modelRefs": ["Tick", "Probe", "IdleCallsBounded", "EventuallyCurrent"]
-    },
-    {
-      "path": ".astack/shared-context-contract.md",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["Probe", "Pull"]
-    },
-    {
-      "path": "packages/contracts/src/sharedContext.ts",
-      "obligation": "SC-ROLLOUT",
-      "modelRefs": ["Probe", "Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-      "obligation": "SCP-ENV",
-      "modelRefs": ["Pull", "EventuallyCurrent"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/sync.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/sync.test.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/runtimeLayer.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextRelayClient.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextRelayClient.test.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "packages/contracts/src/sharedContextRelay.ts",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": ".astack/integration-controls.json",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": ".astack/shared-context-controls.json",
-      "obligation": "SC-SYNC-IDLE",
-      "modelRefs": [
-        "Tick",
-        "Probe",
-        "Pull",
-        "ConsumerSync",
-        "IdleCallsBounded",
-        "EventuallyCurrent"
-      ]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "obligation": "SC-RECORDS-BOUNDED",
-      "modelRefs": ["Pull", "ConsumerSync"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
-      "obligation": "SC-RECORDS-BOUNDED",
-      "modelRefs": ["Pull", "ConsumerSync"]
-    },
-    {
-      "path": "infra/relay/scripts/shared-context-postgres.ts",
-      "obligation": "SC-DAYDREAM-GATE",
-      "modelRefs": ["Probe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/http.ts",
-      "obligation": "SC-SYNCED-BINDING",
-      "modelRefs": ["Probe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/http.test.ts",
-      "obligation": "SC-SYNCED-BINDING",
-      "modelRefs": ["Probe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/schema.ts",
-      "obligation": "SC-SYNCED-RATE",
-      "modelRefs": ["Probe", "Pull"]
-    },
-    {
-      "path": "infra/relay/migrations/postgres/20261114160000_shared_context_environment_sync/*",
-      "obligation": "SC-MIGRATION-ADDITIVE",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "SC-MIGRATION-ADDITIVE",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
-      "obligation": "SC-SYNCED-MONO",
-      "modelRefs": ["Probe", "Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-      "obligation": "SCP-ACTION-REFRESH",
-      "modelRefs": ["ConsumerSync"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
-      "obligation": "SCP-ACTION-REFRESH",
-      "modelRefs": ["ConsumerSync"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
-      "obligation": "SCP-SYNC-WORDS",
-      "modelRefs": ["Pull", "EventuallyCurrent"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
-      "obligation": "SCP-USAGE",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/projects.ts",
-      "obligation": "SC-EXPOSED",
-      "modelRefs": ["ConsumerSync"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
-      "obligation": "SCP-CHECK-WINS",
-      "modelRefs": ["Pull", "ConsumerSync", "EventuallyCurrent"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
-      "obligation": "SCP-REVIEW-CURRENT",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
-      "obligation": "SCP-REVIEW-CURRENT",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/ui/meter.tsx",
-      "obligation": "SCP-METER",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/cloud/TunnelUsage.tsx",
-      "obligation": "SCP-METER",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "SCP-METER",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
-      "obligation": "SCP-METER",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
-      "obligation": "SCP-CONFIRM-ROLE",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-      "obligation": "SCP-CHECK-WINS",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
-      "obligation": "SCP-ROW-LOCK",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
-      "obligation": "SCP-ROW-LOCK",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
-      "obligation": "SCP-ROW-LOCK",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextDestinationChooser.tsx",
-      "obligation": "SCP-ROW-LOCK",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "SCP-ROW-RELOAD",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "SCP-FILTER-PENDING",
-      "modelRefs": ["ConsumerSync", "Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-      "obligation": "SCP-USAGE",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
-      "obligation": "SCP-USAGE",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
-      "obligation": "SCP-DESTROY",
-      "modelRefs": ["Pull"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "SCP-ROW-RELOAD",
-      "modelRefs": ["ConsumerSync", "Pull"]
+      "obligation": "SC-CLAIM",
+      "modelRefs": ["Claim", "BatchesSpaced"]
     }
   ],
   "domain": {
@@ -371,138 +92,118 @@
       "symbol": "SharedContextLedger"
     },
     "terms": [
-      "Shared context binding",
       "Shared project",
-      "Memory record",
+      "Source unit",
       "Day dream",
-      "Publication claim",
-      "Sync state",
-      "Archive usage"
+      "Day dream pass",
+      "Day dream batch",
+      "Publication claim"
     ],
     "invariants": [
       {
-        "name": "With no applied change, the background sends at most a warm-up allowance plus one relay call for each shortest jittered probe delay",
-        "modelRef": "IdleCallsBounded"
+        "name": "Batches of one account start at least the gap apart, also when two environments pass the early pace check at once",
+        "modelRef": "BatchesSpaced"
       },
       {
-        "name": "An on-demand sync delivers no revision behind the head that it observed",
-        "modelRef": "NoStaleDelivery"
+        "name": "At most the cap of batches start in any window of one day",
+        "modelRef": "DailyCap"
       },
       {
-        "name": "Under weak fairness of the scheduler tick, the cursor of a machine reaches the account head and stays there",
-        "modelRef": "EventuallyCurrent"
+        "name": "Each input has at most one attempt for each night key, also after Run now on the same night",
+        "modelRef": "RetryOncePerNight"
+      },
+      {
+        "name": "No batch holds a too-large capture",
+        "modelRef": "TooLargeNeverInBatch"
+      },
+      {
+        "name": "No batch holds a capture published before the pass window",
+        "modelRef": "WindowRespected"
+      },
+      {
+        "name": "A held batch holds only inputs of projects that its holder links",
+        "modelRef": "ScopedBatch"
+      },
+      {
+        "name": "No batch starts in a pass after a batch of that pass processed nothing",
+        "modelRef": "NoBatchAfterBarren"
+      },
+      {
+        "name": "Only a running pass keeps a Run now wake batch",
+        "modelRef": "NoWakeAfterEnd"
+      },
+      {
+        "name": "Day dream off leaves no held batch, no open batch and no wake batch",
+        "modelRef": "OffSettles"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D4"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D5"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
         "decision": "D6"
+      },
+      {
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
+        "decision": "D7"
+      },
+      {
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
+        "decision": "D8"
+      },
+      {
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
+        "decision": "D9"
+      },
+      {
+        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
+        "decision": "D10"
       }
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
       "criteria": [
-        "SC-CURSOR",
-        "SC-ROLLOUT",
+        "SC-SCHEDULE",
         "SC-CLAIM",
-        "SCP-ENV",
-        "SC-SYNC-IDLE",
-        "SC-RECORDS-BOUNDED",
+        "SC-FENCE",
+        "SC-OVERLAP",
+        "SC-COVERAGE",
+        "SC-RUNNER",
+        "SC-ROLLOUT",
         "SC-DAYDREAM-GATE",
-        "SC-SYNCED-BINDING",
-        "SC-SYNCED-RATE",
-        "SC-MIGRATION-ADDITIVE",
-        "SC-SYNCED-MONO",
-        "SCP-ACTION-REFRESH",
-        "SCP-FILTER-PENDING",
-        "SCP-SYNC-WORDS",
-        "SCP-SYNC-COUNT",
-        "SCP-SYNC-TIME",
-        "SCP-CHECK-WINS",
-        "SCP-USAGE",
-        "SCP-COPY-RECEIVE",
-        "SCP-CAP-REACH",
-        "SC-ROLLOUT-NEWCLIENT",
-        "SC-EXPOSED",
-        "SCP-REVIEW-CURRENT",
-        "SCP-METER",
-        "SCP-CONFIRM-ROLE",
-        "SCP-ROW-LOCK",
-        "SCP-ROW-RELOAD",
-        "SCP-DESTROY",
-        "SC-SYNC-LIVE",
-        "SC-SYNC-WAKE",
-        "SC-SYNC-TURN",
-        "SC-SYNC-BACKOFF",
-        "SC-SYNC-HELD",
-        "SC-SYNC-RELINK",
-        "SC-ROUTINE-HELD",
-        "SC-SYNCED-NONBLOCKING",
-        "SC-SYNCED-EPOCH",
-        "SC-SYNCED-SNAPSHOT",
-        "SC-MIGRATION-ORDER",
-        "SC-ROLLOUT-OLDCLIENT",
-        "SC-RECORDS-EQUIV",
+        "SC-CLAIM-WRITES-BOUNDED",
+        "SC-ROUTINE-CLAIM-RETRY",
         "SC-OVERVIEW-READS",
         "SC-RELAY-READS",
-        "SCP-PERF"
+        "SC-MIGRATION-ADDITIVE"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "pull maps the SyncCursor that a machine sends to a PullResult and stores that cursor only after its witness check passes, at most once for each new revision. binding maps a BindingQuery with an optional SyncCursor to a BindingView and stores the cursor only when it equals the head epoch, revision and headChangeId that binding read. A completed snapshot stores no cursor. A failed or dropped store changes neither result, and no store lowers the stored revision. claim maps a ClaimRequest without the claim gate marker to nothing-due before any account read, logs it, and maps a marked request as ADR 0013 states. syncTick maps a ProbeCadence to the next ProbeCadence and calls syncOnce only when the probe is due. syncOnce maps the local partition to a SyncStep with no cadence gate, and pulls only when the binding shows the cursor behind the head."
+      "contract": "claim maps a marked ClaimRequest to nothing-due with nextDueAt when the pace allows no batch, and it reads one aggregate row before the account lock. Otherwise it reads the pace again under the lock and maps the request to one batch of the running day dream pass. That batch holds at most 32 inputs from a bounded page of captures published in the pass window, in the linked projects of the environment, newest first. A takeover keeps only those inputs. claim copies no input into another run, and a claim that writes nothing makes no revision. publish maps a run-result PublicationEnvelope to a PublicationReceipt, writes the batch outcomes and then settles the pass. control maps request-run-now to a new or joined pass, and set-routine to a cancelled pass or a nightly witness. query maps an AccountQuery to an AccountQueryResult with the passes and one line for each batch, and it leaves out each pending pass batch."
     },
     "objects": [
-      {
-        "name": "SyncCursor",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "SyncCursor"
-        }
-      },
-      {
-        "name": "PullResult",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "PullResult"
-        }
-      },
-      {
-        "name": "BindingQuery",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "BindingQuery"
-        }
-      },
-      {
-        "name": "BindingView",
-        "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "BindingView"
-        }
-      },
       {
         "name": "ClaimRequest",
         "link": {
@@ -518,55 +219,49 @@
         }
       },
       {
-        "name": "ProbeCadence",
+        "name": "PublicationEnvelope",
         "link": {
-          "path": "apps/server/src/sharedContext/sync.ts",
-          "symbol": "ProbeCadence"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "PublicationEnvelope"
         }
       },
       {
-        "name": "PartitionState",
+        "name": "PublicationReceipt",
         "link": {
-          "path": "apps/server/src/sharedContext/sync.ts",
-          "symbol": "PartitionState"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "PublicationReceipt"
         }
       },
       {
-        "name": "SyncStep",
+        "name": "ControlEnvelope",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "SyncStep"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ControlEnvelope"
         }
       },
       {
-        "name": "EnvironmentSync",
+        "name": "ControlReceipt",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
-          "symbol": "EnvironmentSync"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ControlReceipt"
+        }
+      },
+      {
+        "name": "AccountQuery",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "AccountQuery"
+        }
+      },
+      {
+        "name": "AccountQueryResult",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "AccountQueryResult"
         }
       }
     ],
     "arrows": [
-      {
-        "name": "pull",
-        "from": "SyncCursor",
-        "to": "PullResult",
-        "link": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "pull"
-        },
-        "effects": ["clock", "network"]
-      },
-      {
-        "name": "binding",
-        "from": "BindingQuery",
-        "to": "BindingView",
-        "link": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "binding"
-        },
-        "effects": ["clock", "network"]
-      },
       {
         "name": "claim",
         "from": "ClaimRequest",
@@ -578,143 +273,152 @@
         "effects": ["clock", "network"]
       },
       {
-        "name": "syncOnce",
-        "from": "PartitionState",
-        "to": "SyncStep",
+        "name": "publish",
+        "from": "PublicationEnvelope",
+        "to": "PublicationReceipt",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "syncOnce"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "publish"
         },
         "effects": ["clock", "network"]
       },
       {
-        "name": "syncTick",
-        "from": "ProbeCadence",
-        "to": "ProbeCadence",
+        "name": "control",
+        "from": "ControlEnvelope",
+        "to": "ControlReceipt",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "syncTick"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "control"
+        },
+        "effects": ["clock", "network"]
+      },
+      {
+        "name": "query",
+        "from": "AccountQuery",
+        "to": "AccountQueryResult",
+        "link": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "query"
         },
         "effects": ["clock", "network"]
       }
     ],
     "composites": [],
-    "equality": "Equality of the pull, binding and claim results and of the sync cursor row that each call leaves, and equality of the relay calls that one environment sends over time.",
+    "equality": "Equality of the claim, publish, control and query results, of the pass and batch rows that each call leaves, and of the data rows that each call reads at two account sizes.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares five independent arrows and no custom composition, identity operator, generic mapping, or monad. syncTick calls syncOnce inside one effect, which the worker module types."
+        "reason": "The artifact contract declares four independent arrows and no custom composition, identity operator, generic mapping, or monad. Each arrow runs in its own account transaction."
       }
     ],
-    "typedWitness": "apps/server/src/sharedContext/SharedContextWorkers.ts"
+    "typedWitness": "infra/relay/src/sharedContext/SharedContextLedger.ts"
   },
   "abstraction": {
-    "hides": "SharedContextWorkers hides when an environment probes the relay behind one probe cadence, pulls only when the binding shows change, and retries held work after a doubling delay. SharedContextLedger hides how the relay stores the cursor that each machine sends, which rows read as unknown, and how each page read stays bounded.",
+    "hides": "SharedContextLedger hides how the relay paces batches, reads a bounded pool page of recent captures, takes over an expired batch for the linked projects of the new holder, settles a pass and reads runs and records by key, behind claim, publish, control and query.",
     "callersKnow": [
-      "Turns, retrieve, propose, status and imports sync on demand before they read the cache, so the background cadence does not make a brief stale.",
-      "syncOnce holds no cadence gate, so an on-demand sync reaches the relay at once. Only the background syncTick waits for the probe cadence.",
-      "The relay stores a cursor from binding only at the head, and from pull only after the witness check. A snapshot stores none.",
-      "The overview returns EnvironmentBindingView.sync only for a bound environment whose live binding and epoch match the stored row, and lastSyncedRevision stays null.",
-      "A claim without claimGate gets nothing-due with a due time one day after the relay time.",
-      "Every new wire key is optional, so old relays, servers and clients keep decoding.",
-      "A records page sends one records query and at most one record-ids query of 1 to 50 ids. An old relay answers record-ids with an empty 400, and the page then shows no current memory.",
-      "The overview lists the 20 newest runs with their input outcomes and the 50 newest deletions, and omitted.deletions counts the rest. Control lists stay uncapped.",
-      "Each environment caches the whole account, and authorizeView gives a brief, retrieve and propose only personal records and the linked shared projects."
+      "A claim can answer nothing-due with nextDueAt, and a v0.1.15 server already waits for that time.",
+      "A claimed batch holds at most 32 inputs, at most 64 KiB of capture text and one work scope view for each work scope.",
+      "A capture over 65,536 bytes, or with more than one fragment, gets ineligible with reason budget and detail too-large once, and no later pass selects it.",
+      "A failed input comes back once for each night key, and a cancelled outcome is not an attempt.",
+      "A pass ends as done, stopped with no-progress or replaced, or cancelled, and an ending pass leaves no pending or claimed batch.",
+      "Run now during a pass joins it, and run-joined carries the pass id.",
+      "The overview lists passes in the optional key passes and leaves out each pending pass batch, so old clients show no false waiting cause.",
+      "Day dream goes off before any relay rollback."
     ],
-    "deletionTest": "Deleting the probe cadence brings back a binding call on each 5 second tick. Deleting the pull skip brings back a pull on each probe. Deleting the stored cursor brings back a page that shows sync state only after a Check.",
+    "deletionTest": "Deleting the passes brings back a follow-up run that copies the backlog on each claim, a failed input on each claim, no limit on batch starts and claim and publish reads that grow with account age.",
     "alternatives": [
       {
-        "name": "Store the revision that the relay served",
-        "rejectedBecause": "A served revision can be one that the machine never applied, so the page could show a machine in sync that is not."
+        "name": "The run is the pass, and batches are claim epochs",
+        "rejectedBecause": "Each batch publication changes the pass, so each environment hydrates every input of it, and reads grow with the pass size."
       },
       {
-        "name": "Poke each environment through the tunnel after each publication",
-        "rejectedBecause": "It reaches only managed tunnel links and adds a second change channel. Consumers already sync on demand."
+        "name": "Due keys with no pass row",
+        "rejectedBecause": "Nothing then holds M, the stop reason or the night key, and identity comes from parsed strings."
       },
       {
-        "name": "Keep the 5 second probe and only skip the pull",
-        "rejectedBecause": "It still sends 720 binding calls each hour when idle."
+        "name": "Read the pool oldest first",
+        "rejectedBecause": "One active day can need more batches than the cap, so the cap spends on captures that are 6 or 7 days old."
       },
       {
-        "name": "Check the account revision before each page read",
-        "rejectedBecause": "The first read of each page open still reads every record with its body."
+        "name": "Raise the cap, or leave out large capture classes",
+        "rejectedBecause": "The model and Hyperdrive cost grow, and real captures stay hidden."
       },
       {
-        "name": "Send each environment only its linked shared projects",
-        "rejectedBecause": "A project that links later needs a backfill protocol."
+        "name": "Stop only when a batch processes nothing",
+        "rejectedBecause": "An input that fails then returns on each batch of the night."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/runtimeLayer.ts",
-          "symbol": "layerWorker"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "claim"
         },
-        "modelAction": "Tick"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/sync.ts",
-          "symbol": "planSync"
-        },
-        "modelAction": "Probe"
+        "modelAction": "EarlyGate"
       },
       {
         "concrete": {
           "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "syncTick"
+          "symbol": "routineOnce"
         },
-        "modelAction": "Probe"
+        "modelAction": "EarlyGate"
       },
       {
         "concrete": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "binding"
+          "symbol": "claim"
         },
-        "modelAction": "Probe"
+        "modelAction": "StartPass"
       },
       {
         "concrete": {
           "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "pull"
+          "symbol": "claim"
         },
-        "modelAction": "Pull"
+        "modelAction": "Claim"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "claim"
+        },
+        "modelAction": "Reclaim"
       },
       {
         "concrete": {
@@ -725,59 +429,78 @@
       },
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContext.ts",
-          "symbol": "synchronize"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "control"
         },
-        "modelAction": "ConsumerSync"
+        "modelAction": "RunNow"
       },
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "syncOnce"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "control"
         },
-        "modelAction": "ConsumerSync"
+        "modelAction": "TurnOff"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "control"
+        },
+        "modelAction": "TurnOn"
       }
     ],
     "omitted": [
-      "The model has one machine and treats each probe, pull and on-demand sync as one atomic step.",
-      "The model leaves out capture, upload, held uploads, held publications and the day dream claim. ADR 0013 bounds the claim.",
-      "The model leaves out relay failures and relinks. Worker tests cover each failure kind and the connection stamp.",
-      "The model does not represent the stored sync cursor, the page reads, the record-ids query, the page or the brief view. Ledger, real Postgres, client-runtime, browser and brief tests cover them.",
-      "The config scales the 300 second cap to five ticks of 5 seconds, so the bound shape holds but not the real hourly count."
+      "The model has one account, two environments and one input class each for fit, failing, too-large and out-of-window captures. It treats each claim, publish and control as one atomic step.",
+      "The model picks any subset of the pool, so it covers every order. The newest-first order and the place of earlier-night failures rest on a ledger control.",
+      "The model leaves out data rows, statements, SQL paging, the input budget, work scopes, the wire, the page and the migration. Data row controls, table tests, page model tests and the real Postgres script carry them.",
+      "The model uses passNight as the nightly witness too, so a Run now pass blocks the nightly start of its own night.",
+      "TurnOff deletes the attempt rows of the open batch, and TurnOn writes the nightly witness. No invariant covers the return of a cancelled input or the wait after turn-on."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextIdleSync.tla",
-    "config": ".astack/models/SharedContextIdleSync.cfg",
+    "module": ".astack/models/SharedContextDayDreamPass.tla",
+    "config": ".astack/models/SharedContextDayDreamPass.cfg",
     "dependencies": [],
     "bounds": [
-      "An account head of at most two revisions, with publications only early enough for one capped probe before the horizon.",
-      "A probe delay that starts at one tick, doubles to a cap of five ticks, and has a jitter of 20 percent, which is one tick at the cap.",
-      "A horizon of 20 ticks and a warm-up allowance of two quiet calls."
+      "Environment e1 links the inputs a and f, and environment e2 links b, l and o.",
+      "Two fit inputs, one input that always fails, one too-large input and one input from outside the window.",
+      "A batch of at most two inputs, a gap of one tick, a cap of two batches in any three ticks and a night of three ticks, so the cap binds before the gap.",
+      "A horizon of six ticks, which spans two nights, and at most three passes."
     ],
-    "fairness": ["WF_vars(Tick)"],
-    "invariants": ["TypeOK", "IdleCallsBounded", "NoStaleDelivery"],
-    "properties": ["EventuallyCurrent"]
+    "fairness": [],
+    "invariants": [
+      "TypeOK",
+      "BatchesSpaced",
+      "DailyCap",
+      "RetryOncePerNight",
+      "TooLargeNeverInBatch",
+      "WindowRespected",
+      "ScopedBatch",
+      "OneLiveBatch",
+      "NoBatchAfterStop",
+      "NoBatchAfterBarren",
+      "NoWakeAfterEnd",
+      "OffSettles"
+    ],
+    "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextIdleSync.tla",
-    "action": "Tick",
-    "original": "now + 1 >= dueAt",
-    "replacement": "TRUE",
-    "defect": "Without the cadence, the background probes the relay on every 5 second tick, as the server before this change did.",
+    "file": ".astack/models/SharedContextDayDreamPass.tla",
+    "action": "Claim",
+    "original": "/\\ PaceOpen",
+    "replacement": "/\\ TRUE",
+    "defect": "Without the pace check under the account lock, two environments that passed the early check at once both start a batch at the same time.",
     "expect": {
       "kind": "invariant",
-      "name": "IdleCallsBounded"
+      "name": "BatchesSpaced"
     }
   },
   "limits": [
-    "This finite model describes the idle call bound, on-demand freshness and eventual catch-up for one machine. It does not establish relay rows, bytes or the Hyperdrive cost.",
-    "The second mutation, a Probe that skips Pull while the cursor is behind, violates EventuallyCurrent. The checker runs one negative, so TLC ran that mutation separately.",
-    "The typed witness is the worker module, where syncTick calls syncOnce under the compiler. The worker tests reach syncTick through layerWorker, so they do not name it.",
-    "The sync cursor, the bounded page reads, the record-ids query and the page wording rest on the controls that the shared context matrix links to each criterion, not on the model.",
-    "The proof arrows cover the sync path. The query arrow of ADR 0014 D5 and the pure authorizeView of D6 have no typed witness in one file with the sync arrows, so their matrix controls carry them.",
-    "The iOS screen has no render test. Its row lock and row reload rules have screen state tests, and the signed-in simulator walk of the plan covers the rest.",
-    "The Hyperdrive bytes before day dream goes back on and the 24 hour canary are measurements after the deploy. This record does not establish them.",
-    "Other shared context models stay unchanged. Their archived proof records stay separate from this change."
+    "This finite model describes pacing, the daily cap, the night rule, the window, the too-large skip, scoped takeover, the stop rule, settled wake batches and turn-off for one account. It does not establish rows, bytes or the Hyperdrive cost.",
+    "The checker runs one negative. TLC ran eight more mutations separately, and each violates its invariant: no-cap DailyCap, no-stop NoBatchAfterBarren, keyed-by-pass RetryOncePerNight, reclaim-unscoped ScopedBatch, done-keeps-wake NoWakeAfterEnd, no-size TooLargeNeverInBatch, no-window WindowRespected and off-keeps-batch OffSettles.",
+    "At this base, the relay still runs the claim of ADR 0013. The relation names the entry points that the pass module changes, and the proof of the code change names the pass module symbols.",
+    "The criteria of ADR 0015 carry no criterion marker in the contract yet, because spec drift refuses a links row whose control no test declares. Each criterion takes its marker and its matrix row in the commit that adds its control.",
+    "The old-client page model runs and the 24 hour canary are measurements outside the committed tree, so the PR records them.",
+    "Other shared context models stay unchanged. SharedRoutine.tla still covers claim fencing and receipt atomicity for each batch, and SharedContextRelayLoad.tla keeps ClaimWritesBounded."
   ]
 }

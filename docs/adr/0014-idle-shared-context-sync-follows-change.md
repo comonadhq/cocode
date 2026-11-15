@@ -209,6 +209,8 @@ The relay logs "relay shared context claim without claim gate" for each unmarked
 Day dream goes back on only after this relay deploys and Hyperdrive result bytes stay under 2 GB each day for 2 days.
 A 24 hour canary follows. The owner turns day dream off again when that window reaches 5 GB of Hyperdrive result bytes or 60 marked claims.
 
+> Note 2026-11-15: [ADR 0015](./0015-day-dream-works-through-recent-captures-in-bounded-passes.md) D4 replaces these canary limits with 60 claimed batches, 400 claim calls and 5 GB in 24 hours.
+
 #### Formal claim
 
 A claim without the marker reads no account row and changes no row. It writes one log line.

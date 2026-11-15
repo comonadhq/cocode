@@ -4,6 +4,7 @@ This contract records the accepted shared-context behavior for executable tracea
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
 [ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
 [ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor, the claim gate marker, the bounded page reads and the whole-account copy.
+[ADR 0015](../docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md) records how day dream works through recent captures in bounded passes.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority
@@ -169,7 +170,8 @@ A whole batch that publication rejects for a reason other than a stale claim or 
 [criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
 
 [criterion:SC-FENCE] Publication rechecks claim, input eligibility, versions, controls, links, and routine enablement.
-Disablement revokes publication rights. Capture pause does not disable a separately enabled routine over retained eligible history.
+Disablement revokes publication rights. Capture pause does not disable a separately enabled routine.
+That routine still processes the eligible captures published in the 7 days before each day dream pass starts.
 
 [criterion:SC-COVERAGE] Per-input identities, revisions, and outcomes cover late completion and later turns independently of the model summary.
 Routine output cannot authorize itself as new evidence.
@@ -238,7 +240,7 @@ A stored cursor from another binding, or for a revoked or relink-required enviro
 It shows the count of deletions that a new overview leaves out.
 
 [criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
-It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
+It answers before it reads any account row. A claim with `claimGate` keeps the bounds of ADR 0013 and follows the pace and the passes of ADR 0015.
 It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
 
 ## Shared context page
