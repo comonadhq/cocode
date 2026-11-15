@@ -1112,14 +1112,18 @@ const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(fun
   );
 });
 
-const enableNightly = (f: CaptureFixture) =>
+const setRoutine = (
+  f: CaptureFixture,
+  idempotencyKey: string,
+  enabled: boolean,
+  schedule: Sc.RoutineSchedule = MIDNIGHT_UTC,
+) =>
   f.ledger.control(
     f.actor,
-    control({
-      idempotencyKey: "routine",
-      command: { _tag: "set-routine", enabled: true, schedule: MIDNIGHT_UTC },
-    }),
+    control({ idempotencyKey, command: { _tag: "set-routine", enabled, schedule } }),
   );
+
+const enableNightly = (f: CaptureFixture) => setRoutine(f, "routine", true);
 
 const runNow = (f: CaptureFixture, idempotencyKey: string) =>
   f.ledger.control(
@@ -1172,6 +1176,16 @@ const allowNextBatch = Effect.fn("SharedContextLedgerTest.allowNextBatch")(funct
     .where(eq(Tables.relayScRuns.accountId, accountId));
 });
 
+const clearNightlyWitness = Effect.fn("SharedContextLedgerTest.clearNightlyWitness")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScAccountControls)
+    .set({ lastNightlyDueKey: null })
+    .where(eq(Tables.relayScAccountControls.accountId, accountId));
+});
+
 const startNextNight = Effect.fn("SharedContextLedgerTest.startNextNight")(function* (
   accountId: string,
 ) {
@@ -1180,10 +1194,7 @@ const startNextNight = Effect.fn("SharedContextLedgerTest.startNextNight")(funct
     .update(Tables.relayScPasses)
     .set({ nightKey: "UTC:2000-01-01" })
     .where(eq(Tables.relayScPasses.accountId, accountId));
-  yield* db
-    .update(Tables.relayScAccountControls)
-    .set({ lastNightlyDueKey: null })
-    .where(eq(Tables.relayScAccountControls.accountId, accountId));
+  yield* clearNightlyWitness(accountId);
   yield* allowNextBatch(accountId);
 });
 
@@ -1256,6 +1267,62 @@ const isoBefore = (iso: string, ms: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(Date.parse(iso) - ms));
 
 const ids = (inputs: ReadonlyArray<Sc.EvidenceRef>) => inputs.map((input) => input.sourceUnitId);
+
+const nextMidnightUtc = (iso: string) =>
+  DateTime.formatIso(DateTime.makeUnsafe(Date.parse(iso.slice(0, "YYYY-MM-DD".length)) + DAY_MS));
+
+const linkSecondEnvironment = Effect.fn("SharedContextLedgerTest.linkSecondEnvironment")(function* (
+  f: CaptureFixture,
+  name: string,
+) {
+  const envB: SharedContextLedger.BoundEnvironment = {
+    accountId: f.actor.accountId,
+    environmentId: environmentId(`${name}-env-b`),
+    credentialId: `${name}-credential-b`,
+    environmentPublicKey: `${name}-env-b-key`,
+  };
+  yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+  const created = yield* f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "project-b",
+      command: { _tag: "create-shared-project", name: "Project B" },
+    }),
+  );
+  const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
+  if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
+  yield* f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "link-b",
+      command: {
+        _tag: "confirm-project-link",
+        environmentId: envB.environmentId,
+        localProjectId: "local-b",
+        sharedProjectId: projectB.sharedProjectId,
+        expectedGeneration: null,
+      },
+    }),
+  );
+  return { envB, projectB: projectB.sharedProjectId };
+});
+
+const seedLegacyOpenRun = Effect.fn("SharedContextLedgerTest.seedLegacyOpenRun")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScRuns).values({
+    accountId,
+    runId: "legacy-run",
+    purpose: "day-dream",
+    dueKey: "manual:legacy",
+    state: { _tag: "pending", reason: "routine-disabled" },
+    changedAt: 1,
+  });
+  yield* db
+    .insert(Tables.relayScRunInputs)
+    .values({ accountId, runId: "legacy-run", sourceUnitId: "legacy-input" });
+});
 
 it.effect(
   "[control:sc-pass-window] a pass selects captures published 6 days and exactly 7 days before it starts, never 8 days, by the publish time that the relay wrote",
@@ -1588,40 +1655,12 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-reclaim");
       const db = yield* RelayDb.RelayDb;
-      const envB: SharedContextLedger.BoundEnvironment = {
-        accountId: f.actor.accountId,
-        environmentId: environmentId("pass-reclaim-env-b"),
-        credentialId: "pass-reclaim-credential-b",
-        environmentPublicKey: "pass-reclaim-env-b-key",
-      };
-      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
-      const created = yield* f.ledger.control(
-        f.actor,
-        control({
-          idempotencyKey: "project-b",
-          command: { _tag: "create-shared-project", name: "Project B" },
-        }),
-      );
-      const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
-      if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
-      yield* f.ledger.control(
-        f.actor,
-        control({
-          idempotencyKey: "link-b",
-          command: {
-            _tag: "confirm-project-link",
-            environmentId: envB.environmentId,
-            localProjectId: "local-b",
-            sharedProjectId: projectB.sharedProjectId,
-            expectedGeneration: null,
-          },
-        }),
-      );
+      const { envB, projectB } = yield* linkSecondEnvironment(f, "pass-reclaim");
       yield* seedPassSources(f, [
         { id: "a1" },
         { id: "a2" },
         { id: "a3" },
-        { id: "b1", project: projectB.sharedProjectId },
+        { id: "b1", project: projectB },
       ]);
       yield* enableNightly(f);
       yield* runNow(f, "run");
@@ -1712,35 +1751,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-writes-nothing");
-      const envB: SharedContextLedger.BoundEnvironment = {
-        accountId: f.actor.accountId,
-        environmentId: environmentId("pass-writes-nothing-env-b"),
-        credentialId: "pass-writes-nothing-credential-b",
-        environmentPublicKey: "pass-writes-nothing-env-b-key",
-      };
-      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
-      const created = yield* f.ledger.control(
-        f.actor,
-        control({
-          idempotencyKey: "project-b",
-          command: { _tag: "create-shared-project", name: "Project B" },
-        }),
-      );
-      const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
-      if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
-      yield* f.ledger.control(
-        f.actor,
-        control({
-          idempotencyKey: "link-b",
-          command: {
-            _tag: "confirm-project-link",
-            environmentId: envB.environmentId,
-            localProjectId: "local-b",
-            sharedProjectId: projectB.sharedProjectId,
-            expectedGeneration: null,
-          },
-        }),
-      );
+      const { envB } = yield* linkSecondEnvironment(f, "pass-writes-nothing");
       yield* seedPassSources(f, [{ id: "a-work" }]);
       yield* enableNightly(f);
       yield* runNow(f, "run");
@@ -1769,11 +1780,13 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
-  size: "small" | "large",
+type AccountSize = "small" | "large";
+
+const seedAccountSize = Effect.fn("SharedContextLedgerTest.seedAccountSize")(function* (
+  f: CaptureFixture,
+  size: AccountSize,
 ) {
   const [sources, records, runs] = size === "small" ? [60, 50, 50] : [600, 500, 500];
-  const f = yield* setupCapture(`pass-claim-rows-${size}`);
   const db = yield* RelayDb.RelayDb;
   yield* seedPassSources(f, [
     ...Array.from({ length: 40 }, (_, index) => ({
@@ -1807,6 +1820,11 @@ const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
       startedAt: sql`clock_timestamp() - interval '3 days'`,
     })),
   );
+});
+
+const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (size: AccountSize) {
+  const f = yield* setupCapture(`pass-claim-rows-${size}`);
+  yield* seedAccountSize(f, size);
   yield* enableNightly(f);
   yield* runNow(f, "run");
   const { result, rows } = yield* dataRowsOf(f.ledger.claim(f.env, claimRequest));
@@ -1827,6 +1845,231 @@ it.effect(
         small: 32,
         plans: 1,
         large: small,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const runNowRowsAt = Effect.fn("SharedContextLedgerTest.runNowRowsAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`runnow-rows-${size}`);
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  const start = yield* dataRowsOf(runNow(f, "start"));
+  const join = yield* dataRowsOf(runNow(f, "join"));
+  return {
+    rows: { start: start.rows, join: join.rows },
+    joinedStartedBatch:
+      start.result.outcome._tag === "run-joined" &&
+      join.result.outcome._tag === "run-joined" &&
+      join.result.outcome.runId === start.result.outcome.runId,
+  };
+});
+
+it.effect(
+  "[control:sc-runnow-reads-bounded] a Run now that starts a pass and one that joins it read the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* runNowRowsAt("small");
+      const large = yield* runNowRowsAt("large");
+      expect({ joined: small.joinedStartedBatch, large }).toEqual({ joined: true, large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-runnow-empty] Run now with an empty pool ends its pass as done at the first claim and publishes the wake batch with 0 inputs",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-runnow-empty");
+      yield* enableNightly(f);
+      const requested = yield* runNow(f, "run");
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected a wake batch");
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      const claimedAt = yield* relayIsoOf(f.actor.accountId);
+      const { head } = yield* f.ledger.binding(f.env, null);
+      const wake = yield* f.ledger.query(f.actor, { _tag: "run", runId: requested.outcome.runId });
+      expect({
+        claim,
+        passes: yield* passStatesOf(f.actor.accountId),
+        wake:
+          wake._tag === "run"
+            ? { state: wake.run.state, inputCount: wake.run.inputCount }
+            : wake._tag,
+      }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(claimedAt) },
+        passes: [{ _tag: "done" }],
+        wake: { state: { _tag: "published", publishedAt: head }, inputCount: 0 },
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-runnow-join] Run now during a pass with no batch adds one pending wake batch to that pass, and the next Run now joins that batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-runnow-join");
+      const db = yield* RelayDb.RelayDb;
+      const { projectB } = yield* linkSecondEnvironment(f, "pass-runnow-join");
+      yield* seedPassSources(f, [{ id: "b-work", project: projectB }]);
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      const nightly = yield* f.ledger.claim(f.env, claimRequest);
+      const first = yield* runNow(f, "first");
+      const second = yield* runNow(f, "second");
+      const passes = yield* db
+        .select({
+          passId: Tables.relayScPasses.passId,
+          joinedRequests: Tables.relayScPasses.joinedRequests,
+        })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      const batches = yield* db
+        .select({
+          runId: Tables.relayScRuns.runId,
+          passId: Tables.relayScRuns.passId,
+          joinedRequests: Tables.relayScRuns.joinedRequests,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      const passId = passes[0]?.passId;
+      const wake = batches[0]?.runId;
+      const joined = {
+        _tag: "run-joined",
+        runId: wake,
+        state: { _tag: "pending", reason: "no-eligible-environment" },
+        passId,
+      };
+      expect({
+        nightly: nightly._tag,
+        first: first.outcome,
+        second: second.outcome,
+        passes,
+        batches,
+      }).toEqual({
+        nightly: "nothing-due",
+        first: joined,
+        second: joined,
+        passes: [{ passId, joinedRequests: 2 }],
+        batches: [{ runId: wake, passId, joinedRequests: 1 }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-cancelled-not-attempt] an input cancelled when day dream turns off is selected again by a Run now pass on the same night",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-cancelled");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "first");
+      const first = yield* claimedBy(f);
+      yield* setRoutine(f, "off", false);
+      yield* setRoutine(f, "on", true);
+      yield* runNow(f, "again");
+      yield* allowNextBatch(f.actor.accountId);
+      const again = yield* f.ledger.claim(f.env, claimRequest);
+      const nights = yield* db
+        .select({ nightKey: Tables.relayScPasses.nightKey })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      expect({
+        first: ids(first.inputs),
+        again: again._tag === "claimed" ? ids(again.inputs) : again._tag,
+        passes: nights.length,
+        nightKeys: new Set(nights.map((row) => row.nightKey)).size,
+      }).toEqual({ first: ["held"], again: ["held"], passes: 2, nightKeys: 1 });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-turnoff] turning day dream off cancels the running pass, its claimed batch and a legacy open run, and gives their unresolved inputs cancelled with reason disabled",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turnoff");
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const batch = yield* claimedBy(f);
+      yield* seedLegacyOpenRun(f.actor.accountId);
+      yield* setRoutine(f, "off", false);
+      const states = new Map(
+        (yield* runsOf(f.actor.accountId)).map((run) => [run.runId, run.state]),
+      );
+      expect({
+        passes: yield* passStatesOf(f.actor.accountId),
+        runs: states.size,
+        batch: states.get(batch.run.runId),
+        legacy: states.get("legacy-run"),
+        inputs: (yield* inputRowsOf(f.actor.accountId)).map(
+          ({ sourceUnitId, outcome, reason }) => ({ sourceUnitId, outcome, reason }),
+        ),
+      }).toEqual({
+        passes: [{ _tag: "cancelled" }],
+        runs: 2,
+        batch: { _tag: "cancelled", remainingInputs: 1 },
+        legacy: { _tag: "cancelled", remainingInputs: 1 },
+        inputs: [
+          { sourceUnitId: "held", outcome: "cancelled", reason: "disabled" },
+          { sourceUnitId: "legacy-input", outcome: "cancelled", reason: "disabled" },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-turn-on-witness] day dream turned on after the slot of that day cancels a legacy open run and starts no pass before the next slot, and Run now still starts one at once",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turn-on");
+      yield* seedPassSources(f, [{ id: "recent" }]);
+      yield* seedLegacyOpenRun(f.actor.accountId);
+      yield* enableNightly(f);
+      const turnedOnAt = yield* relayIsoOf(f.actor.accountId);
+      const legacy = (yield* runsOf(f.actor.accountId)).find(
+        (run) => run.runId === "legacy-run",
+      )?.state;
+      const nightly = yield* f.ledger.claim(f.env, claimRequest);
+      const passesBeforeRunNow = yield* passStatesOf(f.actor.accountId);
+      yield* runNow(f, "run");
+      const manual = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        legacy,
+        nightly,
+        passesBeforeRunNow,
+        manual: manual._tag === "claimed" ? ids(manual.inputs) : manual._tag,
+      }).toEqual({
+        legacy: { _tag: "cancelled", remainingInputs: 1 },
+        nightly: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(turnedOnAt) },
+        passesBeforeRunNow: [],
+        manual: ["recent"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-schedule-change] a time zone change after the slot of that day while day dream is on starts no second pass on that date",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-schedule-change");
+      yield* seedPassSources(f, [{ id: "fails" }]);
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      const night = yield* claimedBy(f);
+      yield* publishOutcomes(f, night, "failed", "night");
+      yield* allowNextBatch(f.actor.accountId);
+      yield* setRoutine(f, "zone", true, { localTime: "00:00", timeZone: "Atlantic/Reykjavik" });
+      const changedAt = yield* relayIsoOf(f.actor.accountId);
+      const afterChange = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        afterChange,
+        passes: yield* passStatesOf(f.actor.accountId),
+        attempts: (yield* inputRowsOf(f.actor.accountId)).length,
+      }).toEqual({
+        afterChange: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(changedAt) },
+        passes: [{ _tag: "stopped", reason: "no-progress" }],
+        attempts: 1,
       });
     }).pipe(Effect.provide(testLayer)),
 );
@@ -2946,6 +3189,7 @@ it.effect(
           },
         }),
       );
+      yield* clearNightlyWitness(f.actor.accountId);
       const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (waiting._tag !== "overview") throw new Error("Expected the account overview");
       const day = waiting.overview.dueNow?.dueKey.slice("UTC:".length) ?? "missing";

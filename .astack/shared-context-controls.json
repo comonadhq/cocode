@@ -919,7 +919,7 @@
     },
     {
       "criterion": "SC-PASS-RETRY",
-      "controls": ["sc-pass-failed-once-per-night"]
+      "controls": ["sc-pass-failed-once-per-night", "sc-pass-cancelled-not-attempt"]
     },
     {
       "criterion": "SC-PASS-CADENCE",
@@ -927,11 +927,11 @@
     },
     {
       "criterion": "SC-PASS-STOP",
-      "controls": ["sc-pass-stop-no-progress", "sc-pass-replaced"]
+      "controls": ["sc-pass-stop-no-progress", "sc-pass-replaced", "sc-pass-turnoff"]
     },
     {
       "criterion": "SC-PASS-END-SETTLES",
-      "controls": ["sc-pass-claim-writes-nothing"]
+      "controls": ["sc-pass-claim-writes-nothing", "sc-pass-runnow-empty"]
     },
     {
       "criterion": "SC-PASS-RECLAIM-SCOPE",
@@ -943,7 +943,15 @@
     },
     {
       "criterion": "SC-CLAIM-READS-BOUNDED",
-      "controls": ["sc-pass-claim-reads-bounded"]
+      "controls": ["sc-pass-claim-reads-bounded", "sc-runnow-reads-bounded"]
+    },
+    {
+      "criterion": "SC-PASS-RUNNOW-JOIN",
+      "controls": ["sc-pass-runnow-join"]
+    },
+    {
+      "criterion": "SC-TURNON-NEXT-SLOT",
+      "controls": ["sc-pass-turn-on-witness", "sc-pass-schedule-change"]
     }
   ],
   "exemptions": [

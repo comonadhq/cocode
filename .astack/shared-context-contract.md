@@ -210,6 +210,11 @@ The relay releases the other inputs and cancels an empty batch.
 [criterion:SC-CLAIM-READS-BOUNDED] A claim and a Run now each read the same data rows at two account sizes.
 The sizes are 60 and 600 sources, 50 and 500 records, and 50 and 500 runs.
 
+[criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no batch, the relay adds a pending wake batch and returns its run id.
+
+[criterion:SC-TURNON-NEXT-SLOT] When Day dream turns on or its schedule changes after the slot of that day, the first pass starts at the next slot.
+Run now still starts a pass at once.
+
 [criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
 A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
 

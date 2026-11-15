@@ -49,6 +49,23 @@ interface RequestScope {
   readonly pendingReason: Sc.RunPendingReason;
 }
 
+interface RoutineSetting {
+  readonly enabled: boolean;
+  readonly schedule: Sc.RoutineSchedule;
+}
+
+const routineChange = (
+  before: RoutineSetting,
+  after: RoutineSetting,
+): "disabled" | "enabled" | "rescheduled" | "unchanged" => {
+  if (!after.enabled) return "disabled";
+  if (!before.enabled) return "enabled";
+  return before.schedule.localTime === after.schedule.localTime &&
+    before.schedule.timeZone === after.schedule.timeZone
+    ? "unchanged"
+    : "rescheduled";
+};
+
 type PassClaim =
   | {
       readonly _tag: "claimed";
@@ -79,6 +96,15 @@ const StoredBatch = Schema.Struct({
   claimPlanRefs: Schema.Array(Tables.ClaimPlanRef),
 });
 const decodeStoredBatch = Schema.decodeUnknownEffect(StoredBatch);
+const decodeOpenRuns = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      runId: Sc.DayDreamRunId,
+      passId: Schema.NullOr(Sc.DayDreamPassId),
+      state: Sc.RunState,
+    }),
+  ),
+);
 
 interface OpenBatch {
   readonly row: RunRow;
@@ -395,6 +421,47 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     yield* write.changed({ _tag: "run", runId });
   });
 
+  const cancelBatch = Effect.fn("relay.shared_context.pass_cancel_batch")(function* (
+    write: PassWrite,
+    runId: Sc.DayDreamRunId,
+  ) {
+    const remaining = yield* settleUnresolved(write, runId, {
+      outcome: "cancelled",
+      outcomeReason: "disabled",
+      outcomeDetail: null,
+    });
+    yield* closeBatch(write, runId, { _tag: "cancelled", remainingInputs: remaining.length });
+  });
+
+  const wakeBatch = Effect.fn("relay.shared_context.pass_wake_batch")(function* (
+    write: PassWrite,
+    runId: Sc.DayDreamRunId,
+  ) {
+    yield* db
+      .update(Runs)
+      .set({ changedAt: write.revision })
+      .where(runKey(write.accountId, runId))
+      .pipe(Effect.mapError(failed("enable-run")));
+    yield* write.changed({ _tag: "run", runId });
+  });
+
+  const openRuns = Effect.fn("relay.shared_context.pass_open_runs")(function* (
+    accountId: Sc.AccountId,
+  ) {
+    const rows = yield* db
+      .select({ runId: Runs.runId, passId: Runs.passId, state: Runs.state })
+      .from(Runs)
+      .where(
+        and(
+          eq(Runs.accountId, accountId),
+          sql`coalesce(${Runs.state}->>'_tag', '') NOT IN ('published', 'cancelled')`,
+        ),
+      )
+      .orderBy(Runs.runId)
+      .pipe(Effect.mapError(failed("read-open-runs")));
+    return yield* decodeOpenRuns(rows).pipe(Effect.mapError(failed("parse-run")));
+  });
+
   const endPass = Effect.fn("relay.shared_context.pass_end")(function* (
     write: PassWrite,
     open: OpenPass,
@@ -414,18 +481,9 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           });
           yield* closeBatch(write, runId, { _tag: "cancelled", remainingInputs: 0 });
           break;
-        case "cancelled": {
-          const remaining = yield* settleUnresolved(write, runId, {
-            outcome: "cancelled",
-            outcomeReason: "disabled",
-            outcomeDetail: null,
-          });
-          yield* closeBatch(write, runId, {
-            _tag: "cancelled",
-            remainingInputs: remaining.length,
-          });
+        case "cancelled":
+          yield* cancelBatch(write, runId);
           break;
-        }
         default: {
           const unhandled: never = state;
           return unhandled;
@@ -905,9 +963,25 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       if (pass === null) return yield* failed("start-pass")("pass due key taken");
       return { passId: pass.passId, row: (yield* insertBatch(write, pass, pending)).row };
     }),
-    cancel: Effect.fn("relay.shared_context.pass_cancel")(function* (write: PassWrite) {
+    setRoutine: Effect.fn("relay.shared_context.pass_set_routine")(function* (
+      write: PassWrite,
+      before: RoutineSetting,
+      after: RoutineSetting,
+    ) {
+      const change = routineChange(before, after);
+      if (change === "unchanged") return;
       const open = yield* readOpen(write.accountId);
-      if (open !== null) yield* endAfter(write, open, { kind: "routine-disabled" });
+      if (change === "disabled" && open !== null)
+        yield* endAfter(write, open, { kind: "routine-disabled" });
+      const kept = change === "disabled" ? undefined : open?.pass.passId;
+      for (const run of yield* openRuns(write.accountId)) {
+        if (run.passId !== kept) yield* cancelBatch(write, run.runId);
+        else if (change === "enabled" && run.state._tag === "pending")
+          yield* wakeBatch(write, run.runId);
+      }
+      if (change === "disabled") return;
+      const witness = Routine.witnessAtTurnOn(after.schedule, Date.parse(write.relayNowIso));
+      if (witness !== null) yield* recordNightlyWitness(write, witness);
     }),
   };
 });
