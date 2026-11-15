@@ -307,6 +307,7 @@ No dialog backdrop remains after the press, and every Settings control still tak
 Capture, link, and deletion states have distinct labels in words, not only distinct tones.
 
 [criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
+The client keeps each overview of a relay session when it arrives, also one that only Settings read. A sign-out or a new relay session drops it.
 The page shows no loading row. Opening Settings starts one overview read and no records or import read.
 The page is ready from the overview alone. The records and the import approvals load and fail inside their own sections.
 

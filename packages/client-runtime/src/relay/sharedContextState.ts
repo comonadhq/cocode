@@ -264,13 +264,12 @@ interface Refresh {
 }
 
 function overviewPage(
+  overview: LoadedOverview,
   account: AsyncResult.AsyncResult<LoadedOverview | null, unknown>,
   records: AsyncResult.AsyncResult<LoadedRecords, unknown>,
   imports: AsyncResult.AsyncResult<LoadedImports, unknown>,
   unloaded: { readonly request: RecordsRequest; readonly importsAfter: ImportGrantId | null },
-): (LoadedAccount & Refresh) | null {
-  const overview = Option.getOrNull(AsyncResult.value(account));
-  if (overview === null) return null;
+): LoadedAccount & Refresh {
   const loadedRecords = AsyncResult.value(records);
   const loadedImports = AsyncResult.value(imports);
   return {
@@ -319,6 +318,7 @@ export function createSharedContextAccountManager(
   runtime: Atom.AtomRuntime<ManagedRelayClient | SecureRandom.SecureRandom>,
 ) {
   const sessionKeys = new WeakMap<ManagedRelaySession, string>();
+  const lastOverviews = new WeakMap<ManagedRelaySession, LoadedOverview>();
   const lastPages = new WeakMap<ManagedRelaySession, LoadedAccount>();
   const pendingRequests = new WeakMap<ManagedRelaySession, Map<string, IdempotencyKey>>();
   let sequence = 0;
@@ -344,13 +344,19 @@ export function createSharedContextAccountManager(
           const result = yield* querySharedContextAccount(get.registry, session, {
             _tag: "overview",
           });
-          if (result._tag === "not-enabled") return null;
+          if (result._tag === "not-enabled") {
+            lastOverviews.delete(session);
+            lastPages.delete(session);
+            return null;
+          }
           if (result._tag !== "overview")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-          return {
+          const loaded = {
             overview: result.overview,
             checkedAt: yield* DateTime.now,
           } satisfies LoadedOverview;
+          lastOverviews.set(session, loaded);
+          return loaded;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
@@ -415,19 +421,19 @@ export function createSharedContextAccountManager(
       pending: get(pendingAtom(session)) > 0,
     };
     const account = get(overviewAtom(session));
-    if (account._tag === "Success" && account.value === null) {
-      lastPages.delete(session);
-      return { ...base, kind: "disabled" };
-    }
+    if (account._tag === "Success" && account.value === null) return { ...base, kind: "disabled" };
     const records = get(recordsAtom(session));
     const imports = get(importsAtom(session));
     const result = AsyncResult.all([account, records, imports] as const);
     const lastPage = lastPages.get(session);
+    const lastOverview = lastOverviews.get(session);
     const fromOverview = () =>
-      overviewPage(account, records, imports, {
-        request: get(recordsRequestAtom(session)),
-        importsAfter: get(importsAfterAtom(session)),
-      });
+      lastOverview === undefined
+        ? null
+        : overviewPage(lastOverview, account, records, imports, {
+            request: get(recordsRequestAtom(session)),
+            importsAfter: get(importsAfterAtom(session)),
+          });
     switch (result._tag) {
       case "Initial": {
         if (lastPage !== undefined)

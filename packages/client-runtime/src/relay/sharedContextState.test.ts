@@ -314,6 +314,17 @@ const settledPage = (view: SharedContextAccountView): view is ReadyView =>
 const settledView = (registry: AtomRegistry.AtomRegistry, manager: SharedContextAccountManager) =>
   viewWhere(registry, manager, settledPage);
 
+const settledOverview = (
+  registry: AtomRegistry.AtomRegistry,
+  manager: SharedContextAccountManager,
+) =>
+  AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
+    Stream.filter(
+      (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
+    ),
+    Stream.runHead,
+  );
+
 const failedRefresh = (registry: AtomRegistry.AtomRegistry, manager: SharedContextAccountManager) =>
   viewWhere(
     registry,
@@ -837,6 +848,7 @@ describe("shared context account state", () => {
   it.effect.each([
     {
       name: "the relay answers",
+      visit: "page",
       newSession: false,
       fails: false,
       first: [true, 1, ["review-a"]],
@@ -844,6 +856,7 @@ describe("shared context account state", () => {
     },
     {
       name: "the relay fails",
+      visit: "page",
       newSession: false,
       fails: true,
       first: [true, 1, ["review-a"]],
@@ -851,14 +864,23 @@ describe("shared context account state", () => {
     },
     {
       name: "a new relay session starts",
+      visit: "page",
       newSession: true,
       fails: false,
       first: "loading",
       settled: [null, 2, ["review-a", "review-b"]],
     },
-  ])(
-    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT reopens with the last page of the relay session while it reads again when $name",
-    ({ newSession, fails, first, settled }) =>
+    {
+      name: "only Settings read the overview",
+      visit: "settings",
+      newSession: false,
+      fails: false,
+      first: [true, 1, []],
+      settled: [null, 2, ["review-a", "review-b"]],
+    },
+  ] as const)(
+    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT reopens with the last overview of the relay session while it reads again when $name",
+    ({ visit, newSession, fails, first, settled }) =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
         yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
@@ -881,9 +903,8 @@ describe("shared context account state", () => {
           }),
         );
         registry.set(managedRelaySessionAtom, accountSession());
-        const close = registry.mount(manager.viewAtom);
-        yield* settledView(registry, manager);
-        close();
+        if (visit === "page") yield* settledView(registry, manager);
+        else yield* settledOverview(registry, manager);
         yield* idle;
 
         reviews = ["review-a", "review-b"];
@@ -941,12 +962,7 @@ describe("shared context account state", () => {
         registry.set(managedRelaySessionAtom, accountSession());
         const closeSettings = registry.mount(manager.currentOverviewAtom);
         yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
-        yield* AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
-          Stream.filter(
-            (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
-          ),
-          Stream.runHead,
-        );
+        yield* settledOverview(registry, manager);
         yield* idle;
         const settingsOpen = [...queries];
 
@@ -983,12 +999,7 @@ describe("shared context account state", () => {
         registry.set(managedRelaySessionAtom, accountSession());
         const closeSettings = registry.mount(manager.currentOverviewAtom);
         yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
-        yield* AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
-          Stream.filter(
-            (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
-          ),
-          Stream.runHead,
-        );
+        yield* settledOverview(registry, manager);
         const shown = (view: ReadyView) => [
           describeView(view, true).kind,
           view.lists,
