@@ -207,6 +207,16 @@
       "path": "infra/relay/scripts/shared-context-postgres.ts",
       "obligation": "SC-PASS-CADENCE",
       "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/evidenceFacts.ts",
+      "obligation": "SC-PUBLISH-READS-BOUNDED",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "modelRefs": ["Claim"]
     }
   ],
   "domain": {
@@ -323,7 +333,8 @@
         "SCP-PAGE-OPEN-INSTANT",
         "SC-ROLLOUT-PASS-OLDCLIENT",
         "SC-BUDGET-SHARED",
-        "SC-PASS-CADENCE"
+        "SC-PASS-CADENCE",
+        "SC-PUBLISH-READS-BOUNDED"
       ]
     }
   },

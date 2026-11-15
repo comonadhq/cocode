@@ -198,7 +198,7 @@ It gets that skip also when a claim selects nothing. No later pass selects it. T
 A claim that must wait answers nothing-due with `nextDueAt` and reads only the pacing row before the account lock.
 
 [criterion:SC-PASS-STOP] A pass ends as done when its pool is empty, and as stopped when a batch processed nothing or the next night starts.
-It ends as cancelled when Day dream turns off.
+It ends as cancelled when Day dream turns off. An account has one running pass at most, and the database refuses a second one.
 
 [criterion:SC-PASS-END-SETTLES] A pass that ends leaves no pending or claimed batch. A claim that writes nothing makes no new revision.
 

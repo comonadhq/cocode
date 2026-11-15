@@ -250,6 +250,7 @@ The relay selects with it, and the server distills with it. So the server never 
 A batch holds one work scope view for each work scope.
 The relay and the server compare work scope identity with `sameWorkScope`: work scope id, shared project, environment, thread and branch.
 They do not compare the label, so a renamed thread does not fail a batch.
+The relay stores a working snapshot with the work scope of a batch input, which is the view that the model saw.
 
 #### Formal claim
 
@@ -283,12 +284,13 @@ A partial index on the claim fingerprint of active records keeps the duplicate l
 `sourceFacts` and `allRecords` stay only for page actions outside this ADR.
 Set-routine reads only the open runs. The source deletion run lookup still reads every run of the account.
 A follow-up plan bounds the `snapshot` page reads, the head moves of `stageChunk` and change log compaction.
-It also bounds the source-publish deletions read, that run lookup and those page actions.
+It also bounds the source-publish deletions read, that run lookup, those page actions and the covered prefix read of a working snapshot.
 
 #### Formal claim
 
 A claim, a publication, a renewal, a Run now and a hydrate of one run each read a fixed number of rows.
 That number does not depend on the count of sources, records or runs of the account.
+A working snapshot publication also reads the covered prefix of each stream, so that part grows with the covered units.
 The model leaves out rows. Data row controls at two account sizes carry this claim, as in ADR 0013.
 
 #### Category composition
@@ -342,7 +344,8 @@ A pass row shows "Queued" only for a running pass with no held batch.
 #### Verification
 
 `sc-pass-page-row` and `sc-page-open-instant` run in client-runtime, and captures on web and iOS show both.
-`sc-pass-query-bounded` and `sc-overview-reads-bounded` read equal rows at 5 and 50 batches. `sc-pass-runnow-join` covers Run now on a pass with no batch.
+`sc-overview-reads-bounded` reads equal rows at 5 and 50 batches. `sc-pass-query-bounded` reads one data row for each batch line and equal rows beside them.
+`sc-pass-runnow-join` covers Run now on a pass with no batch.
 `sc-pass-turn-on-witness` and `sc-pass-schedule-change` cover the witness.
 
 ### D10. The wire only expands, the overview leaves out waiting pass batches, and day dream goes off before a relay rollback
@@ -356,7 +359,8 @@ Pull and hydrate still carry the batch, so servers still wake.
 v0.1.13 and v0.1.14 servers get nothing due through the claim gate of ADR 0014 D4. v0.1.15 servers ignore the new keys.
 
 The migration ships in two folders.
-The first adds the pass table and the new columns. The second backfills `published_time` and builds the indexes.
+The first adds the pass table with its indexes, including one running pass for each account, and the new columns.
+The second backfills `published_time` and builds the indexes on the existing tables.
 It deploys with day dream off, after a read-only count of fewer than 50,000 sources.
 
 Day dream goes off before any relay rollback.
