@@ -1804,11 +1804,11 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-pass-no-backlog-copy] a claim over 100 too-large and 150 fit captures writes 32 selected and 64 skip rows to one batch and makes no backlog run",
+  "[control:sc-pass-no-backlog-copy] a batch holds 32 selected and 64 skip rows at most over its life, also when another environment claims two skip pages and after a takeover, and no claim copies the backlog into a run",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-no-copy");
-      const db = yield* RelayDb.RelayDb;
+      const { envB, projectB } = yield* linkSecondEnvironment(f, "pass-no-copy");
       yield* seedPassSources(f, [
         ...Array.from({ length: 100 }, (_, index) => ({
           id: `large-${String(index).padStart(3, "0")}`,
@@ -1817,29 +1817,42 @@ it.effect(
         ...Array.from({ length: 150 }, (_, index) => ({
           id: `fit-${String(index).padStart(3, "0")}`,
         })),
+        ...Array.from({ length: 130 }, (_, index) => ({
+          id: `b-large-${String(index).padStart(3, "0")}`,
+          byteLength: 70_000,
+          project: projectB,
+        })),
       ]);
       yield* enableNightly(f);
       yield* runNow(f, "run");
-      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      yield* f.ledger.claim(envB, claimRequest);
+      yield* f.ledger.claim(envB, claimRequest);
+      const claim = yield* claimedBy(f);
+      yield* expireLease(f.actor.accountId, claim);
+      const takeover = yield* claimedBy(f);
       const rows = yield* inputRowsOf(f.actor.accountId);
-      const [inserts] = yield* db
-        .select({ count: sql`count(*)::int` })
-        .from(Tables.relayScRunInputs)
-        .where(eq(Tables.relayScRunInputs.accountId, f.actor.accountId));
+      const batchOf = (runId: string) => {
+        const held = rows.filter((row) => row.runId === runId);
+        return {
+          selected: held.filter((row) => row.outcome === null).length,
+          skipped: held.filter((row) => row.detail === "too-large").length,
+        };
+      };
       expect({
-        selected: claim._tag === "claimed" ? claim.inputs.length : claim._tag,
-        batches: new Set(rows.map((row) => row.runId)).size,
-        selectedRows: rows.filter((row) => row.outcome === null).length,
-        skipRows: rows.filter((row) => row.detail === "too-large").length,
-        inputRows: inserts?.count,
-        runs: (yield* runsOf(f.actor.accountId)).length,
+        selected: claim.inputs.length,
+        takeover: {
+          sameBatch: takeover.run.runId === claim.run.runId,
+          inputs: takeover.inputs.length,
+        },
+        batches: (yield* runsOf(f.actor.accountId)).map((run) => batchOf(run.runId)),
       }).toEqual({
         selected: 32,
-        batches: 1,
-        selectedRows: 32,
-        skipRows: 64,
-        inputRows: 96,
-        runs: 1,
+        takeover: { sameBatch: true, inputs: 32 },
+        batches: [
+          { selected: 0, skipped: 64 },
+          { selected: 0, skipped: 64 },
+          { selected: 32, skipped: 64 },
+        ],
       });
     }).pipe(Effect.provide(testLayer)),
 );
@@ -2016,16 +2029,57 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const takeoverRowsAt = Effect.fn("SharedContextLedgerTest.takeoverRowsAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`pass-takeover-rows-${size}`);
+  const sources = size === "small" ? 60 : 600;
+  yield* seedPassSources(f, [{ id: "fit" }]);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const expired = yield* claimedBy(f);
+  yield* seedPassSources(
+    f,
+    Array.from({ length: sources - 1 }, (_, index) => ({
+      id: `large-${String(index).padStart(3, "0")}`,
+      byteLength: 70_000,
+    })),
+  );
+  yield* expireLease(f.actor.accountId, expired);
+  const claim = yield* dataRowsOf(claimedBy(f));
+  const { runId } = claim.result.run;
+  const renew = yield* dataRowsOf(
+    f.ledger.renewClaim(f.env, { runId, claimEpoch: claim.result.claimEpoch }),
+  );
+  const hydrate = yield* dataRowsOf(
+    f.ledger.hydrate(f.env, { refs: [{ _tag: "run", runId }], sourceBodies: "bounded" }),
+  );
+  return {
+    inputs: claim.result.run.inputCount,
+    rows: { claim: claim.rows, renew: renew.rows, hydrate: hydrate.rows },
+  };
+});
+
 it.effect(
-  "[control:sc-pass-claim-reads-bounded] a claim reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs",
+  "[control:sc-pass-claim-reads-bounded] a claim reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs, and a takeover claim, its renewal and its hydrate read the same data rows for 60 and 600 sources",
   () =>
     Effect.gen(function* () {
       const small = yield* claimRowsAt("small");
       const large = yield* claimRowsAt("large");
-      expect({ small: small.claimed, plans: small.plans, large }).toEqual({
+      const smallTakeover = yield* takeoverRowsAt("small");
+      const largeTakeover = yield* takeoverRowsAt("large");
+      expect({
+        small: small.claimed,
+        plans: small.plans,
+        large,
+        takeoverInputs: smallTakeover.inputs,
+        largeTakeover,
+      }).toEqual({
         small: 32,
         plans: 1,
         large: small,
+        takeoverInputs: 1,
+        largeTakeover: smallTakeover,
       });
     }).pipe(Effect.provide(testLayer)),
 );

@@ -206,10 +206,12 @@ It ends as cancelled when Day dream turns off. An account has one running pass a
 [criterion:SC-PASS-RECLAIM-SCOPE] An environment that takes over an expired batch gets only published, unsuppressed inputs of projects that it links.
 The relay releases the other inputs and cancels an empty batch.
 
-[criterion:SC-PASS-NOCOPY] A claim writes 32 selected and 64 skip input rows at most, and it makes no backlog run.
+[criterion:SC-PASS-NOCOPY] A batch holds 32 selected and 64 skip input rows at most over its life, and no claim makes a backlog run.
+A batch gets one skip page at most, at its first claim or as it closes with its pass. A takeover attaches no skip row.
 
 [criterion:SC-CLAIM-READS-BOUNDED] A claim and a Run now each read the same data rows at two account sizes.
 The sizes are 60 and 600 sources, 50 and 500 records, and 50 and 500 runs.
+A takeover claim, its renewal and its hydrate read the same data rows for 60 and 600 sources.
 
 [criterion:SC-PUBLISH-READS-BOUNDED] A run publication reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
 It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.

@@ -745,7 +745,8 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       )
       .onConflictDoNothing()
       .pipe(Effect.mapError(failed("select-batch-inputs")));
-    yield* attachSkips(write, runId, yield* skipPage(write.accountId, pass, scope.projects));
+    if (input.batch === null || input.batch.view.state._tag === "pending")
+      yield* attachSkips(write, runId, yield* skipPage(write.accountId, pass, scope.projects));
     const plans = yield* recordFacts.acceptedPlans(
       write.accountId,
       new Set(selected.map((candidate) => candidate.sharedProjectId)),
@@ -882,17 +883,18 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       return yield* claimBatch(write, { pass: open.pass, batch: held.batch, selected, scope });
     const current: OpenPass = { pass: open.pass, batch: held.batch };
     const skips = yield* skipPage(write.accountId, open.pass, scope.projects);
+    const ends = !(yield* poolHasMore(write.accountId, open.pass, scope.linkedProjects));
     if (skips.length > 0) {
       const runId =
-        current.batch?.view.runId ??
-        (yield* insertBatch(write, open.pass, {
-          _tag: "published",
-          publishedAt: write.revision,
-        })).runId;
+        ends && current.batch !== null
+          ? current.batch.view.runId
+          : (yield* insertBatch(write, open.pass, {
+              _tag: "published",
+              publishedAt: write.revision,
+            })).runId;
       yield* attachSkips(write, runId, skips);
     }
-    if (!(yield* poolHasMore(write.accountId, open.pass, scope.linkedProjects)))
-      yield* endAfter(write, current, { kind: "pool-empty" });
+    if (ends) yield* endAfter(write, current, { kind: "pool-empty" });
     return nothingDue(nextDueAtEpochMs);
   });
 
