@@ -132,6 +132,61 @@
       "path": ".astack/shared-context-controls.json",
       "obligation": "SC-ROLLOUT-PASS-OLDCLIENT",
       "modelRefs": ["Claim"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/routine.ts",
+      "obligation": "SC-CLAIM",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/routine.test.ts",
+      "obligation": "SC-CLAIM",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/DistillRunner.ts",
+      "obligation": "SC-BUDGET-SHARED",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/DistillRunner.test.ts",
+      "obligation": "SC-BUDGET-SHARED",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261116090000_day_dream_passes/migration.sql",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261116090000_day_dream_passes/snapshot.json",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261116090100_day_dream_passes_backfill/migration.sql",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261116090100_day_dream_passes_backfill/snapshot.json",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/schema.ts",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "SC-MIGRATION-ADDITIVE",
+      "modelRefs": ["Claim"]
     }
   ],
   "domain": {
@@ -246,7 +301,8 @@
         "SC-RELAY-READS",
         "SC-MIGRATION-ADDITIVE",
         "SCP-PAGE-OPEN-INSTANT",
-        "SC-ROLLOUT-PASS-OLDCLIENT"
+        "SC-ROLLOUT-PASS-OLDCLIENT",
+        "SC-BUDGET-SHARED"
       ]
     }
   },

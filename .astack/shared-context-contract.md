@@ -237,7 +237,8 @@ A stored cursor from another binding, or for a revoked or relink-required enviro
 
 [criterion:SC-MIGRATION-ORDER] `pull` and `binding` succeed whether the sync cursor table exists or not.
 
-[criterion:SC-MIGRATION-ADDITIVE] The sync cursor migration adds one table and rewrites no table. The previous ledger runs on the migrated schema.
+[criterion:SC-MIGRATION-ADDITIVE] The sync cursor and day dream pass migrations add tables and columns and rewrite no table. Old-shape inserts still succeed.
+The pass backfill sets `published_time` to the last staged time of each source.
 
 [criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
 

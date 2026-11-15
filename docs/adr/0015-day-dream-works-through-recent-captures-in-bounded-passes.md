@@ -382,7 +382,9 @@ The two migration folders are under `infra/relay/migrations/postgres/`.
 #### Verification
 
 The v0.1.13, v0.1.14 and v0.1.15 page models run on four pass fixtures and assert exact titles and labels. The PR records that run.
-`sc-migration-additive` runs the previous ledger tests on the migrated schema, and the real Postgres 17 script applies both folders.
+`sc-migration-additive` checks the added tables and columns, that no table is rewritten, the backfill for each account and that old-shape inserts succeed.
+The real Postgres 17 script applies both folders, and the PR records the ledger tests on the migrated schema.
+Each folder first sets a 10 s lock timeout and locks the account heads. So a long read stops the migration, and writes do not wait long.
 The [shared context matrix](../../.astack/shared-context-controls.json) links each criterion to its control.
 
 ## Consequences
