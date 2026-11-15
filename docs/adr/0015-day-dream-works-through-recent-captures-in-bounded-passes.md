@@ -278,6 +278,9 @@ One pure function decides the fit on both sides, so the relay and the server agr
 Runs come by primary key through `runById`.
 Records come by key for each candidate through `recordFacts.forCandidate`, at most 5 rows, and accepted plans through `recordFacts.acceptedPlans`.
 Evidence comes by id and by covered stream prefix through `evidenceFacts.read`.
+A publication reads evidence only for the unresolved inputs of its batch and for the evidence of its candidates.
+It follows copied sources through 2 levels at most. The relay treats a copied source past that depth as suppressed, so it refuses a candidate that depends on it.
+The same read takes only the active suppressions that can change a decision. Each one names a read source, a copy target of such a source, or a candidate claim.
 The keyed record reads run in the publish transaction, so a later candidate sees what an earlier one wrote.
 A partial index on the claim fingerprint of active records keeps the duplicate lookup bounded in database work.
 
@@ -306,7 +309,8 @@ The model leaves out rows. Data row controls at two account sizes carry this cla
 #### Verification
 
 `sc-pass-claim-reads-bounded` and `sc-runnow-reads-bounded` read equal rows at 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
-`sc-pass-publish-reads-bounded` adds 50 and 500 stream units. `sc-renew-reads-bounded` reads equal rows at 50 and 500 runs.
+`sc-pass-publish-reads-bounded` adds 50 and 500 stream units and 50 and 500 forgotten memories. It also compares a disconnected, a skipped and a cited echo over 60 and 600 sources of copy ancestry.
+`sc-renew-reads-bounded` reads equal rows at 50 and 500 runs.
 
 ### D9. The page shows one row for each pass and opens at once
 
