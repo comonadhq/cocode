@@ -923,7 +923,12 @@
     },
     {
       "criterion": "SC-PASS-TOOLARGE",
-      "controls": ["sc-pass-too-large-terminal", "sc-pass-too-large-only", "sc-pass-page-row"]
+      "controls": [
+        "sc-pass-too-large-terminal",
+        "sc-pass-too-large-only",
+        "sc-pass-page-row",
+        "sc-pass-too-large-wire"
+      ]
     },
     {
       "criterion": "SC-PASS-ORDER",

@@ -302,6 +302,23 @@ const withCurrentPendingReason = (
     ? { ...run, state: { _tag: "pending", reason: currentPendingReason(controls) } }
     : run;
 
+const inputOutcomeOf = (
+  input: Pick<
+    typeof Tables.relayScRunInputs.$inferSelect,
+    "sourceUnitId" | "outcome" | "outcomeReason" | "outcomeDetail"
+  >,
+) =>
+  input.outcome === null
+    ? []
+    : [
+        {
+          input: { sourceUnitId: input.sourceUnitId },
+          outcome: input.outcome,
+          ...(input.outcomeReason === null ? {} : { reason: input.outcomeReason }),
+          ...(input.outcomeDetail === null ? {} : { detail: input.outcomeDetail }),
+        },
+      ];
+
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
@@ -1701,17 +1718,7 @@ const make = Effect.gen(function* () {
       ...stored,
       ...(requestedAt === null ? {} : { requestedAt }),
       inputCount: inputs.length,
-      inputOutcomes: inputs.flatMap((input) =>
-        input.outcome === null
-          ? []
-          : [
-              {
-                input: { sourceUnitId: input.sourceUnitId },
-                outcome: input.outcome,
-                ...(input.outcomeReason === null ? {} : { reason: input.outcomeReason }),
-              },
-            ],
-      ),
+      inputOutcomes: inputs.flatMap(inputOutcomeOf),
     }).pipe(
       Effect.mapError(
         (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-run", cause }),
@@ -4570,6 +4577,7 @@ const make = Effect.gen(function* () {
                 sourceUnitId: Tables.relayScRunInputs.sourceUnitId,
                 outcome: Tables.relayScRunInputs.outcome,
                 outcomeReason: Tables.relayScRunInputs.outcomeReason,
+                outcomeDetail: Tables.relayScRunInputs.outcomeDetail,
               })
               .from(Tables.relayScRunInputs)
               .where(
@@ -4598,15 +4606,7 @@ const make = Effect.gen(function* () {
               ...(row.passId === null ? {} : { passId: row.passId }),
               inputCount: runInputCounts.find((entry) => entry.runId === stored.runId)?.total ?? 0,
               inputOutcomes: resolvedRunInputs.flatMap((input) =>
-                input.runId !== stored.runId || input.outcome === null
-                  ? []
-                  : [
-                      {
-                        input: { sourceUnitId: input.sourceUnitId },
-                        outcome: input.outcome,
-                        ...(input.outcomeReason === null ? {} : { reason: input.outcomeReason }),
-                      },
-                    ],
+                input.runId === stored.runId ? inputOutcomeOf(input) : [],
               ),
             }).pipe(
               Effect.mapError(

@@ -1422,19 +1422,33 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-pass-too-large-only] a window that holds only a too-large capture gets one skip, and the next night adds no row",
+  "[control:sc-pass-too-large-only] [control:sc-pass-too-large-wire] a window that holds only a too-large capture gets one skip that the run query and the overview send with detail too-large, and the next night adds no row",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-too-large-only");
       yield* seedPassSources(f, [{ id: "large", byteLength: 70_000 }]);
       yield* enableNightly(f);
-      yield* runNow(f, "run");
+      const requested = yield* runNow(f, "run");
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected the wake batch");
+      const { runId } = requested.outcome;
       const night1 = yield* f.ledger.claim(f.env, claimRequest);
       const afterNight1 = yield* inputRowsOf(f.actor.accountId);
+      const ran = yield* f.ledger.query(f.actor, { _tag: "run", runId });
+      const read = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (ran._tag !== "run" || read._tag !== "overview")
+        throw new Error("Expected the run and the overview");
       yield* startNextNight(f.actor.accountId);
       const night2 = yield* f.ledger.claim(f.env, claimRequest);
       const afterNight2 = yield* inputRowsOf(f.actor.accountId);
       const skip = { sourceUnitId: "large", outcome: "ineligible", reason: "budget" };
+      const wireSkip = [
+        {
+          input: { sourceUnitId: "large" },
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        },
+      ];
       expect({
         night1: night1._tag,
         night2: night2._tag,
@@ -1444,11 +1458,15 @@ it.effect(
           reason,
           detail,
         })),
+        runQuery: ran.run.inputOutcomes,
+        overview: read.overview.runs.find((run) => run.runId === runId)?.inputOutcomes,
         afterNight2: afterNight2.length,
       }).toEqual({
         night1: "nothing-due",
         night2: "nothing-due",
         afterNight1: [{ ...skip, detail: "too-large" }],
+        runQuery: wireSkip,
+        overview: wireSkip,
         afterNight2: 1,
       });
     }).pipe(Effect.provide(testLayer)),

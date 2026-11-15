@@ -189,6 +189,7 @@ The server never marks a relay-selected input ineligible for budget.
 
 [criterion:SC-PASS-TOOLARGE] A capture over 65,536 bytes, or a capture with more than one fragment, gets one skip with detail too-large.
 It gets that skip also when a claim selects nothing. No later pass selects it. The page says that it is too large.
+Each run view and the overview send that skip with `InputOutcome.detail` too-large.
 
 [criterion:SC-PASS-ORDER] A pass selects the newest captures first. An input that failed on an earlier night comes after the inputs that no batch tried.
 
