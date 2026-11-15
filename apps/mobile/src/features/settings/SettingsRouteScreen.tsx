@@ -131,7 +131,9 @@ function ConfiguredSettingsRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
-  useFocusEffect(useCallback(() => appAtomRegistry.mount(sharedContextAccount.viewAtom), []));
+  useFocusEffect(
+    useCallback(() => appAtomRegistry.mount(sharedContextAccount.currentOverviewAtom), []),
+  );
   const accountLabel = !isLoaded
     ? gt("Checking")
     : !isSignedIn

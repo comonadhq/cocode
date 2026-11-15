@@ -286,6 +286,10 @@ export function createSharedContextAccountManager(
       })
       .pipe(Atom.setIdleTTL(0)),
   );
+  const currentOverviewAtom = Atom.make((get) => {
+    const session = get(managedRelaySessionAtom);
+    return session === null ? null : get(overviewAtom(session));
+  });
   const recordsAtom = Atom.family((session: ManagedRelaySession) =>
     runtime
       .atom((get) => {
@@ -449,6 +453,7 @@ export function createSharedContextAccountManager(
   };
   return {
     viewAtom,
+    currentOverviewAtom,
     control,
     query,
     refresh(registry: AtomRegistry.AtomRegistry) {

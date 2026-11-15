@@ -146,7 +146,7 @@ function SettingsContentLayout() {
 }
 
 function SettingsRouteLayout() {
-  useAtomMount(sharedContextAccount.viewAtom);
+  useAtomMount(sharedContextAccount.currentOverviewAtom);
   const rawSearch = Route.useSearch();
   const navigate = Route.useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });

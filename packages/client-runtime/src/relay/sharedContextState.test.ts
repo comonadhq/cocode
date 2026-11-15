@@ -8,7 +8,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import {
   AccountQueryEnvelope,
@@ -900,6 +900,50 @@ describe("shared context account state", () => {
               ? [reopened.refreshError, reopened.data.overview.reviewItems, shownIds(reopened)]
               : [reopened.kind, reopened.message],
         }).toEqual({ first, settled });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-settings-open-overview-only] SCP-PAGE-OPEN-INSTANT a Settings open reads only the overview, and a page open in that visit reads no second overview",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const idle = Effect.callback<void>((resume) => {
+          registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
+        });
+        const queries: Array<AccountQuery["_tag"]> = [];
+        const manager = accountManager(
+          client((input) => {
+            queries.push(input.query._tag);
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(overviewResult);
+              case "records":
+                return Effect.succeed(reviewResult(["review-a"]));
+              default:
+                return Effect.succeed(noGrants);
+            }
+          }),
+        );
+        registry.set(managedRelaySessionAtom, accountSession());
+        const closeSettings = registry.mount(manager.currentOverviewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
+        yield* AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
+          Stream.filter(
+            (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
+          ),
+          Stream.runHead,
+        );
+        yield* idle;
+        const settingsOpen = [...queries];
+
+        yield* settledView(registry, manager);
+
+        expect({ settingsOpen, pageOpen: queries.slice(settingsOpen.length) }).toEqual({
+          settingsOpen: ["overview"],
+          pageOpen: ["records", "import-grants"],
+        });
       }).pipe(Effect.scoped),
   );
 
