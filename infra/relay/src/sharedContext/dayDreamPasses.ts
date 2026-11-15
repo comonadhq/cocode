@@ -2,7 +2,7 @@ import { type EnvironmentId, NonNegativeInt } from "@cocode/contracts";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import * as Routine from "@cocode/shared/sharedContext/routine";
-import { and, desc, eq, getColumns, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, gte, inArray, isNull, lte, type SQL, sql } from "drizzle-orm";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -231,20 +231,18 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
 
   const readBatchStarts = Effect.fn("relay.shared_context.pass_batch_starts")(function* (
     accountId: Sc.AccountId,
+    now: SQL,
   ) {
     const rows = yield* db
       .select({
         count: sql`count(*)::int`,
         firstMs: sql`floor(extract(epoch FROM min(${Runs.startedAt})) * 1000)::float8`,
         lastMs: sql`floor(extract(epoch FROM max(${Runs.startedAt})) * 1000)::float8`,
-        nowMs: sql`floor(extract(epoch FROM clock_timestamp()) * 1000)::float8`,
+        nowMs: sql`floor(extract(epoch FROM ${now}) * 1000)::float8`,
       })
       .from(Runs)
       .where(
-        and(
-          eq(Runs.accountId, accountId),
-          sql`${Runs.startedAt} > clock_timestamp() - interval '24 hours'`,
-        ),
+        and(eq(Runs.accountId, accountId), sql`${Runs.startedAt} > ${now} - interval '24 hours'`),
       )
       .pipe(
         Effect.mapError(failed("read-batch-starts")),
@@ -799,7 +797,11 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     scope: ClaimScope,
   ) {
     const nowEpochMs = Date.parse(write.relayNowIso);
-    const pace = Routine.paceGate((yield* readBatchStarts(write.accountId)).starts, nowEpochMs);
+    const { starts } = yield* readBatchStarts(
+      write.accountId,
+      sql`${write.relayNowIso}::timestamptz`,
+    );
+    const pace = Routine.paceGate(starts, nowEpochMs);
     if (pace.kind === "wait") return nothingDue(pace.untilEpochMs);
     let open = yield* readOpen(write.accountId);
     const live = open?.batch;
@@ -858,7 +860,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
 
   return {
     pace: Effect.fn("relay.shared_context.pass_pace")(function* (accountId: Sc.AccountId) {
-      const { starts, nowMs } = yield* readBatchStarts(accountId);
+      const { starts, nowMs } = yield* readBatchStarts(accountId, sql`statement_timestamp()`);
       return Routine.paceGate(starts, nowMs);
     }),
     claim: Effect.fn("relay.shared_context.pass_claim")(function* (

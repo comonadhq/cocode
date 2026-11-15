@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Statement from "effect/sql/Statement";
 
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import * as SharedContextLedger from "./SharedContextLedger.ts";
@@ -25,7 +26,7 @@ import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
-import { eq, sql } from "drizzle-orm";
+import { eq, getTableName, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
@@ -1862,6 +1863,90 @@ const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (
     plans: result._tag === "claimed" ? result.contextRecords.length : 0,
   };
 });
+
+interface PlanNode {
+  readonly "Actual Rows": number;
+  readonly "Actual Loops": number;
+  readonly "Rows Removed by Filter"?: number;
+  readonly "Rows Removed by Join Filter"?: number;
+  readonly "Rows Removed by Index Recheck"?: number;
+  readonly Plans?: ReadonlyArray<PlanNode>;
+}
+
+const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
+  "Actual Rows": Schema.Number,
+  "Actual Loops": Schema.Number,
+  "Rows Removed by Filter": Schema.optionalKey(Schema.Number),
+  "Rows Removed by Join Filter": Schema.optionalKey(Schema.Number),
+  "Rows Removed by Index Recheck": Schema.optionalKey(Schema.Number),
+  Plans: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<PlanNode> => PlanNode))),
+});
+
+const decodeExplained = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({ "QUERY PLAN": Schema.Tuple([Schema.Struct({ Plan: PlanNode })]) }),
+  ]),
+);
+
+const tuplesOf = (node: PlanNode): number =>
+  node["Actual Loops"] *
+    (node["Actual Rows"] +
+      (node["Rows Removed by Filter"] ?? 0) +
+      (node["Rows Removed by Join Filter"] ?? 0) +
+      (node["Rows Removed by Index Recheck"] ?? 0)) +
+  (node.Plans ?? []).reduce((sum, child) => sum + tuplesOf(child), 0);
+
+const planTuplesOf = Effect.fn("SharedContextLedgerTest.planTuplesOf")(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  table: string,
+) {
+  const tuples = yield* Ref.make<ReadonlyArray<readonly [string, number]>>([]);
+  const explain: Statement.Transformer = (statement, sql) => {
+    const [text, params] = statement.compile();
+    if (!text.startsWith("select ") || !text.includes(` from "${table}" `))
+      return Effect.succeed(statement);
+    return sql.unsafe(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, params).withoutTransform.pipe(
+      Effect.flatMap(decodeExplained),
+      Effect.flatMap(
+        ([
+          {
+            "QUERY PLAN": [{ Plan }],
+          },
+        ]) => Ref.update(tuples, (all) => [...all, [text, tuplesOf(Plan)] as const]),
+      ),
+      Effect.as(statement),
+      Effect.orDie,
+    );
+  };
+  const result = yield* read.pipe(Effect.provideService(Statement.CurrentTransformer, explain));
+  return { result, tuples: yield* Ref.get(tuples) };
+});
+
+const claimRunTuplesAt = Effect.fn("SharedContextLedgerTest.claimRunTuplesAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`pass-run-tuples-${size}`);
+  const db = yield* RelayDb.RelayDb;
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  yield* db.$client.unsafe("ANALYZE");
+  const { result, tuples } = yield* planTuplesOf(
+    f.ledger.claim(f.env, claimRequest),
+    getTableName(Tables.relayScRuns),
+  );
+  return { claimed: result._tag === "claimed" ? result.inputs.length : result._tag, tuples };
+});
+
+it.effect(
+  "[control:sc-pass-runs-work-bounded] the run reads of a claim, the pace reads before and under the lock among them, read the same plan tuples for 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* claimRunTuplesAt("small");
+      const large = yield* claimRunTuplesAt("large");
+      expect({ claimed: small.claimed, large }).toEqual({ claimed: 32, large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect(
   "[control:sc-pass-claim-reads-bounded] a claim reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs",

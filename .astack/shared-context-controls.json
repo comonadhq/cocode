@@ -948,7 +948,11 @@
     },
     {
       "criterion": "SC-CLAIM-READS-BOUNDED",
-      "controls": ["sc-pass-claim-reads-bounded", "sc-runnow-reads-bounded"]
+      "controls": [
+        "sc-pass-claim-reads-bounded",
+        "sc-runnow-reads-bounded",
+        "sc-pass-runs-work-bounded"
+      ]
     },
     {
       "criterion": "SC-PASS-RUNNOW-JOIN",
