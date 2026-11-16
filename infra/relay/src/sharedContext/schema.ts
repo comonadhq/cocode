@@ -5,6 +5,7 @@ import type {
   EntityRef,
   ImportSelection,
   InputOutcome,
+  PassState,
   PublicationReceipt,
   ControlReceipt,
   RecordAuthor,
@@ -124,6 +125,9 @@ export const relayScSources = pgTable.withRLS(
     state: varchar("state", { length: 16 }).notNull().$type<"staging" | "published" | "deleted">(),
     byteLength: bigint("byte_length", { mode: "number" }).notNull(),
     publishedAt: revision("published_at"),
+    publishedTime: timestamp("published_time", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
     deletedAt: revision("deleted_at"),
   },
   (table) => [
@@ -134,6 +138,9 @@ export const relayScSources = pgTable.withRLS(
     ),
     check("relay_sc_source_size_nonnegative", sql`${table.byteLength} >= 0`),
     index("idx_relay_sc_sources_stream").on(table.accountId, table.streamKey, table.rangeFirst),
+    index("idx_relay_sc_sources_published_time")
+      .on(table.accountId, table.publishedTime)
+      .where(sql`${table.state} = 'published'`),
   ],
 );
 
@@ -184,6 +191,9 @@ export const relayScRecords = pgTable.withRLS(
       table.sharedProjectId,
       table.kind,
     ),
+    index("idx_relay_sc_records_fingerprint")
+      .on(table.accountId, table.claimFingerprint)
+      .where(sql`${table.state} = 'active'`),
   ],
 );
 
@@ -212,7 +222,12 @@ export const relayScSuppressions = pgTable.withRLS(
     state: varchar("state", { length: 16 }).notNull().$type<"active" | "reversed">(),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.suppressionId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.suppressionId] }),
+    index("idx_relay_sc_suppressions_active_units")
+      .using("gin", table.unitIds.op("jsonb_path_ops"))
+      .where(sql`${table.state} = 'active'`),
+  ],
 );
 
 export const relayScDeletions = pgTable.withRLS(
@@ -278,10 +293,44 @@ export const relayScRuns = pgTable.withRLS(
     joinedRequests: integer("joined_requests").notNull().default(0),
     changedAt: revision("changed_at").notNull(),
     requestedAt: varchar("requested_at", { length: 64 }),
+    passId: varchar("pass_id", { length: 96 }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.runId] }),
     uniqueIndex("idx_relay_sc_runs_due").on(table.accountId, table.purpose, table.dueKey),
+    index("idx_relay_sc_runs_pass").on(table.accountId, table.passId),
+    index("idx_relay_sc_runs_started").on(table.accountId, table.startedAt),
+    index("idx_relay_sc_runs_open")
+      .on(table.accountId)
+      .where(sql`${table.state}->>'_tag' IN ('pending', 'claimed')`),
+  ],
+);
+
+export const relayScPasses = pgTable.withRLS(
+  "relay_sc_passes",
+  {
+    accountId: accountId(),
+    passId: varchar("pass_id", { length: 96 }).notNull(),
+    purpose: varchar("purpose", { length: 32 }).notNull().$type<"day-dream">(),
+    dueKey: varchar("due_key", { length: 96 }).notNull(),
+    nightKey: varchar("night_key", { length: 96 }).notNull(),
+    windowFrom: timestamp("window_from", { withTimezone: true, mode: "string" }).notNull(),
+    windowTo: timestamp("window_to", { withTimezone: true, mode: "string" }).notNull(),
+    total: integer("total").notNull(),
+    state: jsonb("state").notNull().$type<Encoded<typeof PassState>>(),
+    joinedRequests: integer("joined_requests").notNull().default(0),
+    requestedAt: varchar("requested_at", { length: 64 }).notNull(),
+    changedAt: revision("changed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.passId] }),
+    uniqueIndex("idx_relay_sc_passes_due").on(table.accountId, table.purpose, table.dueKey),
+    index("idx_relay_sc_passes_night").on(table.accountId, table.nightKey),
+    uniqueIndex("idx_relay_sc_passes_running")
+      .on(table.accountId)
+      .where(sql`${table.state}->>'_tag' = 'running'`),
+    check("relay_sc_pass_total_nonnegative", sql`${table.total} >= 0`),
   ],
 );
 
@@ -295,6 +344,9 @@ export const relayScRunInputs = pgTable.withRLS(
       "processed" | "failed" | "ineligible" | "cancelled"
     >(),
     outcomeReason: text("outcome_reason").$type<NonNullable<InputOutcome["reason"]>>(),
+    outcomeDetail: varchar("outcome_detail", { length: 16 }).$type<
+      NonNullable<InputOutcome["detail"]>
+    >(),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.runId, table.sourceUnitId] }),

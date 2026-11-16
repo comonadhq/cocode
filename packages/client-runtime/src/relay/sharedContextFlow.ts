@@ -26,6 +26,7 @@ import {
   receiptMessage,
   workScopePage,
   workScopeQuery,
+  type BatchLine,
   type PanelAction,
   type PanelForm,
 } from "./sharedContextPanel.ts";
@@ -83,6 +84,7 @@ export type Step =
       readonly title: string;
       readonly text: string;
       readonly confirm: PanelAction | null;
+      readonly lines: ReadonlyArray<BatchLine>;
       readonly destructive: boolean;
     }
   | { readonly kind: "scan"; readonly root: ProviderRootGrant };

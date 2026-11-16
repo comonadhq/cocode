@@ -36,6 +36,8 @@ export const DeletionId = TrimmedNonEmptyString.pipe(Schema.brand("DeletionId"))
 export type DeletionId = typeof DeletionId.Type;
 export const DayDreamRunId = TrimmedNonEmptyString.pipe(Schema.brand("DayDreamRunId"));
 export type DayDreamRunId = typeof DayDreamRunId.Type;
+export const DayDreamPassId = TrimmedNonEmptyString.pipe(Schema.brand("DayDreamPassId"));
+export type DayDreamPassId = typeof DayDreamPassId.Type;
 export const ImportGrantId = TrimmedNonEmptyString.pipe(Schema.brand("ImportGrantId"));
 export type ImportGrantId = typeof ImportGrantId.Type;
 export const ImportPreviewId = TrimmedNonEmptyString.pipe(Schema.brand("ImportPreviewId"));
@@ -534,7 +536,14 @@ export const InputOutcome = Schema.Struct({
       "output-too-large",
     ]),
   ),
-});
+  detail: Schema.optionalKey(Schema.Literal("too-large")),
+}).check(
+  Schema.makeFilter(
+    (outcome) =>
+      outcome.detail === undefined ||
+      (outcome.outcome === "ineligible" && outcome.reason === "budget"),
+  ),
+);
 export type InputOutcome = typeof InputOutcome.Type;
 
 export const DayDreamRun = Schema.Struct({
@@ -547,8 +556,51 @@ export const DayDreamRun = Schema.Struct({
   inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
   changedAt: Schema.optionalKey(AccountRevision),
   requestedAt: Schema.optionalKey(IsoDateTime),
+  passId: Schema.optionalKey(DayDreamPassId),
 });
 export type DayDreamRun = typeof DayDreamRun.Type;
+
+export const PassState = Schema.Union([
+  Schema.TaggedStruct("running", {}),
+  Schema.TaggedStruct("done", {}),
+  Schema.TaggedStruct("stopped", { reason: Schema.Literals(["no-progress", "replaced"]) }),
+  Schema.TaggedStruct("cancelled", {}),
+]);
+export type PassState = typeof PassState.Type;
+
+export const PassOutcomeCounts = Schema.Struct({
+  processed: NonNegativeInt,
+  failed: NonNegativeInt,
+  ineligible: NonNegativeInt,
+  cancelled: NonNegativeInt,
+});
+export type PassOutcomeCounts = typeof PassOutcomeCounts.Type;
+
+/** `total` counts only the captures that the pass can select at its start. */
+export const DayDreamPass = Schema.Struct({
+  passId: DayDreamPassId,
+  purpose: RunPurpose,
+  dueKey: TrimmedNonEmptyString,
+  state: PassState,
+  requestedAt: IsoDateTime,
+  total: NonNegativeInt,
+  outcomes: PassOutcomeCounts,
+  batches: NonNegativeInt,
+  joinedRequests: NonNegativeInt,
+  openBatch: Schema.optionalKey(Schema.Struct({ runId: DayDreamRunId, state: RunState })),
+  nextBatchAt: Schema.optionalKey(IsoDateTime),
+});
+export type DayDreamPass = typeof DayDreamPass.Type;
+
+export const DayDreamBatchLine = Schema.Struct({
+  runId: DayDreamRunId,
+  dueKey: TrimmedNonEmptyString,
+  requestedAt: Schema.optionalKey(IsoDateTime),
+  state: RunState,
+  inputCount: NonNegativeInt,
+  outcomes: PassOutcomeCounts,
+});
+export type DayDreamBatchLine = typeof DayDreamBatchLine.Type;
 
 export const ImportSelection = Schema.Struct({
   artifactKey: ArtifactKey,
@@ -714,7 +766,11 @@ export const ControlOutcome = Schema.Union([
   Schema.TaggedStruct("replayed", { originalRevision: AccountRevision }),
   Schema.TaggedStruct("rejected", { reason: ControlRejection }),
   Schema.TaggedStruct("deletion-accepted", { deletionId: DeletionId, state: DeletionState }),
-  Schema.TaggedStruct("run-joined", { runId: DayDreamRunId, state: RunState }),
+  Schema.TaggedStruct("run-joined", {
+    runId: DayDreamRunId,
+    state: RunState,
+    passId: Schema.optionalKey(DayDreamPassId),
+  }),
 ]);
 export type ControlOutcome = typeof ControlOutcome.Type;
 
@@ -780,7 +836,9 @@ export const AccountOverview = Schema.Struct({
   links: Schema.Array(ProjectLink),
   environments: Schema.Array(EnvironmentBindingView),
   runs: Schema.Array(DayDreamRun),
+  passes: Schema.optionalKey(Schema.Array(DayDreamPass)),
   olderRunCount: Schema.optionalKey(NonNegativeInt),
+  olderRunCountWithoutPass: Schema.optionalKey(NonNegativeInt),
   dueNow: Schema.optionalKey(Schema.Struct({ dueKey: TrimmedNonEmptyString, dueAt: IsoDateTime })),
   readAt: Schema.optionalKey(IsoDateTime),
   deletions: Schema.Array(Deletion),
@@ -805,6 +863,7 @@ export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("overview", {}),
   Schema.TaggedStruct("record", { recordId: RecordId }),
   Schema.TaggedStruct("run", { runId: DayDreamRunId }),
+  Schema.TaggedStruct("pass", { passId: DayDreamPassId }),
   Schema.TaggedStruct("import-grants", {
     environmentId: Schema.NullOr(EnvironmentId),
     after: Schema.NullOr(ImportGrantId),
@@ -843,6 +902,7 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("not-found", {}),
   Schema.TaggedStruct("overview", { overview: AccountOverview }),
   Schema.TaggedStruct("run", { run: DayDreamRun }),
+  Schema.TaggedStruct("pass", { pass: DayDreamPass, batches: Schema.Array(DayDreamBatchLine) }),
   Schema.TaggedStruct("record", { record: SharedRecord }),
   Schema.TaggedStruct("import-grants", {
     grants: Schema.Array(ImportGrant),

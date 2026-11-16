@@ -16,7 +16,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpClientError from "effect/http/HttpClientError";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
@@ -182,7 +181,7 @@ interface LoadedOverview {
 }
 
 interface LoadedRecords {
-  readonly account: LoadedOverview;
+  readonly overview: AccountOverview;
   readonly request: RecordsRequest;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly next: RecordId | null;
@@ -200,24 +199,36 @@ const settledAccount = (
 ): LoadedOverview | null =>
   AsyncResult.isSuccess(result) && !result.waiting ? result.value : null;
 
-const loadedPage = ([, records, imports]: readonly [
-  LoadedOverview | null,
-  LoadedRecords,
-  LoadedImports,
-]): LoadedAccount => ({
-  data: {
-    overview: records.account.overview,
-    records: records.records,
-    nextRecords: records.next,
-    contestedRecords: records.contested,
-    importGrants: imports.grants,
-    nextImportGrants: imports.next,
-  },
-  recordKinds: records.request.kinds,
-  recordsAfter: records.request.after,
-  importsAfter: imports.after,
-  checkedAt: records.account.checkedAt,
-});
+export type ListState =
+  | { readonly kind: "loaded" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly message: string };
+
+export interface AccountLists {
+  readonly records: ListState;
+  readonly imports: ListState;
+}
+
+const LOADED: ListState = { kind: "loaded" };
+
+const failureMessage = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return error instanceof Error ? error.message : "Could not load shared context. Try again.";
+};
+
+const currentFailure = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+  AsyncResult.isFailure(result) ? failureMessage(result.cause) : null;
+
+const settledFailure = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+  result.waiting ? null : currentFailure(result);
+
+const unloadedList = (
+  list: AsyncResult.AsyncResult<unknown, unknown>,
+  account: AsyncResult.AsyncResult<unknown, unknown>,
+): ListState => {
+  const message = settledFailure(list) ?? settledFailure(account);
+  return message === null ? { kind: "loading" } : { kind: "failed", message };
+};
 
 interface LoadedAccount {
   readonly data: SharedContextAccountData;
@@ -225,6 +236,71 @@ interface LoadedAccount {
   readonly recordsAfter: RecordId | null;
   readonly importsAfter: ImportGrantId | null;
   readonly checkedAt: DateTime.Utc;
+  readonly lists: AccountLists;
+}
+
+interface Refresh {
+  readonly refreshing: boolean;
+  readonly refreshError: string | null;
+}
+
+const sameReviewCount = (listed: AccountOverview, last: AccountOverview) =>
+  listed.reviewItems === last.reviewItems && listed.planProposals === last.planProposals;
+
+interface SessionLists {
+  readonly records: AsyncResult.AsyncResult<LoadedRecords, unknown>;
+  readonly lastRecords: LoadedRecords | undefined;
+  readonly request: RecordsRequest;
+  readonly imports: AsyncResult.AsyncResult<LoadedImports, unknown>;
+  readonly lastImports: LoadedImports | undefined;
+  readonly importsAfter: ImportGrantId | null;
+}
+
+function readyPage(
+  overview: LoadedOverview,
+  account: AsyncResult.AsyncResult<LoadedOverview | null, unknown>,
+  lists: SessionLists,
+): LoadedAccount & Refresh {
+  const shownRecords =
+    lists.lastRecords !== undefined &&
+    sameReviewCount(lists.lastRecords.overview, overview.overview)
+      ? lists.lastRecords
+      : undefined;
+  const shownImports = lists.lastImports;
+  const records = shownRecords ?? {
+    request: lists.request,
+    records: [],
+    next: null,
+    contested: NO_CONTESTED_RECORDS,
+  };
+  const imports = shownImports ?? { after: lists.importsAfter, grants: [], next: null };
+  return {
+    data: {
+      overview: overview.overview,
+      records: records.records,
+      nextRecords: records.next,
+      contestedRecords: records.contested,
+      importGrants: imports.grants,
+      nextImportGrants: imports.next,
+    },
+    recordKinds: records.request.kinds,
+    recordsAfter: records.request.after,
+    importsAfter: imports.after,
+    checkedAt: overview.checkedAt,
+    lists: {
+      records: shownRecords === undefined ? unloadedList(lists.records, account) : LOADED,
+      imports: shownImports === undefined ? unloadedList(lists.imports, account) : LOADED,
+    },
+    refreshing:
+      account.waiting ||
+      (AsyncResult.isSuccess(account) &&
+        ((shownRecords !== undefined && lists.records.waiting) ||
+          (shownImports !== undefined && lists.imports.waiting))),
+    refreshError:
+      currentFailure(account) ??
+      (shownRecords === undefined ? null : currentFailure(lists.records)) ??
+      (shownImports === undefined ? null : currentFailure(lists.imports)),
+  };
 }
 
 export type SharedContextAccountView =
@@ -236,12 +312,7 @@ export type SharedContextAccountView =
       readonly retrying: boolean;
     })
   | (SharedContextSessionView & { readonly kind: "disabled" })
-  | (SharedContextSessionView &
-      LoadedAccount & {
-        readonly kind: "ready";
-        readonly refreshing: boolean;
-        readonly refreshError: string | null;
-      });
+  | (SharedContextSessionView & LoadedAccount & Refresh & { readonly kind: "ready" });
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
@@ -250,6 +321,9 @@ export function createSharedContextAccountManager(
   runtime: Atom.AtomRuntime<ManagedRelayClient | SecureRandom.SecureRandom>,
 ) {
   const sessionKeys = new WeakMap<ManagedRelaySession, string>();
+  const lastOverviews = new WeakMap<ManagedRelaySession, LoadedOverview>();
+  const lastRecords = new WeakMap<ManagedRelaySession, LoadedRecords>();
+  const lastImports = new WeakMap<ManagedRelaySession, LoadedImports>();
   const pendingRequests = new WeakMap<ManagedRelaySession, Map<string, IdempotencyKey>>();
   let sequence = 0;
   const sessionKey = (session: ManagedRelaySession) => {
@@ -274,17 +348,28 @@ export function createSharedContextAccountManager(
           const result = yield* querySharedContextAccount(get.registry, session, {
             _tag: "overview",
           });
-          if (result._tag === "not-enabled") return null;
+          if (result._tag === "not-enabled") {
+            lastOverviews.delete(session);
+            lastRecords.delete(session);
+            lastImports.delete(session);
+            return null;
+          }
           if (result._tag !== "overview")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-          return {
+          const loaded = {
             overview: result.overview,
             checkedAt: yield* DateTime.now,
           } satisfies LoadedOverview;
+          lastOverviews.set(session, loaded);
+          return loaded;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
   );
+  const currentOverviewAtom = Atom.make((get) => {
+    const session = get(managedRelaySessionAtom);
+    return session === null ? null : get(overviewAtom(session));
+  });
   const recordsAtom = Atom.family((session: ManagedRelaySession) =>
     runtime
       .atom((get) => {
@@ -301,13 +386,15 @@ export function createSharedContextAccountManager(
           });
           if (result._tag !== "records")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-          return {
-            account,
+          const loaded = {
+            overview: account.overview,
             request,
             records: result.records,
             next: result.next,
             contested: yield* queryContestedRecords(get.registry, session, result.records),
           } satisfies LoadedRecords;
+          lastRecords.set(session, loaded);
+          return loaded;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
@@ -327,7 +414,13 @@ export function createSharedContextAccountManager(
           });
           if (result._tag !== "import-grants")
             return yield* new SharedContextSessionError({ reason: "unexpected-response" });
-          return { after, grants: result.grants, next: result.next } satisfies LoadedImports;
+          const loaded = {
+            after,
+            grants: result.grants,
+            next: result.next,
+          } satisfies LoadedImports;
+          lastImports.set(session, loaded);
+          return loaded;
         });
       })
       .pipe(Atom.setIdleTTL(0)),
@@ -342,42 +435,25 @@ export function createSharedContextAccountManager(
     };
     const account = get(overviewAtom(session));
     if (account._tag === "Success" && account.value === null) return { ...base, kind: "disabled" };
-    const result = AsyncResult.all([
-      account,
-      get(recordsAtom(session)),
-      get(importsAtom(session)),
-    ] as const);
-    switch (result._tag) {
-      case "Initial":
-        return { ...base, kind: "loading" };
-      case "Failure": {
-        const error = Cause.squash(result.cause);
-        const message =
-          error instanceof Error ? error.message : "Could not load shared context. Try again.";
-        const loaded = Option.getOrNull(AsyncResult.value(result));
-        return loaded === null
-          ? { ...base, kind: "failed", message, retrying: result.waiting }
-          : {
-              ...base,
-              ...loadedPage(loaded),
-              kind: "ready",
-              refreshing: result.waiting,
-              refreshError: message,
-            };
-      }
-      case "Success":
-        return {
+    const lists: SessionLists = {
+      records: get(recordsAtom(session)),
+      lastRecords: lastRecords.get(session),
+      request: get(recordsRequestAtom(session)),
+      imports: get(importsAtom(session)),
+      lastImports: lastImports.get(session),
+      importsAfter: get(importsAfterAtom(session)),
+    };
+    const overview = lastOverviews.get(session);
+    if (overview !== undefined)
+      return { ...base, ...readyPage(overview, account, lists), kind: "ready" };
+    return AsyncResult.isFailure(account)
+      ? {
           ...base,
-          ...loadedPage(result.value),
-          kind: "ready",
-          refreshing: result.waiting,
-          refreshError: null,
-        };
-      default: {
-        const unhandled: never = result;
-        return unhandled;
-      }
-    }
+          kind: "failed",
+          message: failureMessage(account.cause),
+          retrying: account.waiting,
+        }
+      : { ...base, kind: "loading" };
   });
   const control = createRuntimeCommand(runtime, {
     label: "shared-context:account-control",
@@ -430,6 +506,7 @@ export function createSharedContextAccountManager(
   };
   return {
     viewAtom,
+    currentOverviewAtom,
     control,
     query,
     refresh(registry: AtomRegistry.AtomRegistry) {

@@ -1,18 +1,19 @@
 import type { EnvironmentId } from "@cocode/contracts";
-import {
-  InputOutcome,
-  type AccountId,
-  type AccountOverview,
-  type DayDreamReadiness,
-  type DayDreamRun,
-  type EnvironmentBindingView,
-  type ImportGrant,
-  type ImportGrantId,
-  type ProviderRootGrant,
-  type ProviderRootKind,
-  type PublicationHold,
-  type PublicationRejection,
-  type UserControlCommand,
+import type {
+  AccountId,
+  AccountOverview,
+  AccountQuery,
+  DayDreamPass,
+  DayDreamReadiness,
+  DayDreamRun,
+  EnvironmentBindingView,
+  ImportGrant,
+  ImportGrantId,
+  ProviderRootGrant,
+  ProviderRootKind,
+  PublicationHold,
+  PublicationRejection,
+  UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
@@ -22,7 +23,12 @@ import {
   control,
   dayDreamWaitsFor,
   field,
-  outcomeCount,
+  liveBatch,
+  outcomeText,
+  passProgress,
+  passStatus,
+  PASS_STOPPED,
+  runCounts,
   runStatus,
   type PanelAction,
   type PanelChoice,
@@ -30,7 +36,7 @@ import {
 } from "../sharedContextPanel.ts";
 import { scheduleTimeZoneLabel } from "../../scheduledTaskTimeZone.ts";
 import { HELD_DATA_MEANING } from "../sharedContextFlow.ts";
-import type { SharedContextAccountData } from "../sharedContextState.ts";
+import type { ListState, SharedContextAccountData } from "../sharedContextState.ts";
 import type {
   ClearHeld,
   DayDream,
@@ -42,6 +48,7 @@ import type {
   Imports,
   LocalCheck,
   PageContext,
+  RunRow,
   Status,
   Tone,
 } from "./model.ts";
@@ -53,6 +60,7 @@ import {
   accountEnvironmentIds,
   formAction,
   importBlocker,
+  listView,
   named,
   paging,
   plural,
@@ -116,6 +124,7 @@ export function buildImports(
   data: SharedContextAccountData,
   context: PageContext,
   after: ImportGrantId | null,
+  state: ListState,
   names: Names,
 ): Imports {
   const overview = data.overview;
@@ -188,6 +197,7 @@ export function buildImports(
     uploaded: { label: "Imported", tone: "success" },
     revoked: { label: "Revoked", tone: "neutral" },
   } satisfies Record<ImportGrant["state"], Status>;
+  const list = listView(state, "import approvals");
   return {
     title: SECTION_TITLES.imports,
     meaning:
@@ -200,6 +210,7 @@ export function buildImports(
           ),
     addFolderHint: environments.length === 0 ? NO_ACCOUNT_ENVIRONMENT : null,
     folders: roots.map(folderRow),
+    list,
     grants: data.importGrants.map((grant) => ({
       key: grant.importGrantId,
       project: names.project(grant.sharedProjectId),
@@ -223,23 +234,19 @@ export function buildImports(
             }
           : null,
     })),
-    paging: paging("imports", after, data.nextImportGrants),
+    paging: list.kind === "loaded" ? paging("imports", after, data.nextImportGrants) : null,
     detectionLimit:
       "CoCode masks credentials it detects before upload. Detection can miss secrets, so check the reviewed text before you approve an import.",
     empty: roots.length === 0 ? "No approved folders." : null,
   };
 }
 
-const OUTCOME_WORDS = {
-  processed: "processed",
-  failed: "failed",
-  ineligible: "skipped",
-  cancelled: "cancelled",
-} satisfies Record<InputOutcome["outcome"], string>;
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function runTitle(run: DayDreamRun, formatTime: PageContext["formatTime"]): string {
+function runTitle(
+  run: Pick<DayDreamRun, "dueKey" | "requestedAt">,
+  formatTime: PageContext["formatTime"],
+): string {
   const requested = Option.match(
     run.requestedAt === undefined ? Option.none() : DateTime.make(run.requestedAt),
     { onNone: () => "", onSome: (at) => ` · ${formatTime(at)}` },
@@ -253,12 +260,72 @@ function runTitle(run: DayDreamRun, formatTime: PageContext["formatTime"]): stri
     : `Scheduled run · ${Number(night[3])} ${month} ${night[1]}`;
 }
 
-function runInputs(run: DayDreamRun): string {
-  const counts = InputOutcome.fields.outcome.literals.flatMap((outcome) => {
-    const count = outcomeCount(run, outcome);
-    return count === 0 ? [] : [`${count} ${OUTCOME_WORDS[outcome]}`];
-  });
-  return counts.length === 0 ? plural(run.inputCount, "input", "inputs") : counts.join(", ");
+const joinedRequests = (count: number) =>
+  count === 0 ? [] : [plural(count, "Run now request joined", "Run now requests joined")];
+
+const when = (context: PageContext, at: DateTime.Utc) =>
+  context.formatWhen?.(at) ?? `at ${context.formatTime(at)}`;
+
+function passNote(
+  pass: DayDreamPass,
+  overview: Pick<AccountOverview, "readAt" | "links">,
+  context: PageContext,
+): ReadonlyArray<string> {
+  const state = pass.state;
+  if (state._tag === "stopped") return [PASS_STOPPED[state.reason]];
+  if (state._tag !== "running" || liveBatch(pass, overview.readAt) !== null) return [];
+  const readAt = overview.readAt === undefined ? null : Date.parse(overview.readAt);
+  const next = Option.filter(
+    pass.nextBatchAt === undefined ? Option.none() : DateTime.make(pass.nextBatchAt),
+    (at) => readAt === null || DateTime.toEpochMillis(at) > readAt,
+  );
+  return [
+    Option.match(next, {
+      onNone: () => `Waiting for ${dayDreamWaitsFor(overview.links)}`,
+      onSome: (at) => `Next batch ${when(context, at)}`,
+    }),
+  ];
+}
+
+function dayDreamRows(
+  overview: AccountOverview,
+  context: PageContext,
+  names: Names,
+): ReadonlyArray<RunRow> {
+  const passes = overview.passes;
+  const runs =
+    passes === undefined ? overview.runs : overview.runs.filter((run) => run.passId === undefined);
+  const outcomes = (title: string, query: AccountQuery) =>
+    named(`Input outcomes: ${title}`, { kind: "query", label: "Input outcomes", query });
+  return [
+    ...(passes ?? []).map((pass): RunRow => {
+      const title = runTitle(pass, context.formatTime);
+      return {
+        key: pass.passId,
+        title,
+        status: passStatus(pass, overview.readAt, names.environment),
+        detail: [
+          passProgress(pass),
+          ...joinedRequests(pass.joinedRequests),
+          ...passNote(pass, overview, context),
+        ].join(" · "),
+        outcomes: outcomes(title, { _tag: "pass", passId: pass.passId }),
+      };
+    }),
+    ...runs.map((run): RunRow => {
+      const title = runTitle(run, context.formatTime);
+      return {
+        key: run.runId,
+        title,
+        status: runStatus(run, overview, names.environment),
+        detail: [
+          outcomeText(runCounts(run), run.inputCount),
+          ...joinedRequests(run.joinedRequests),
+        ].join(" · "),
+        outcomes: outcomes(title, { _tag: "run", runId: run.runId }),
+      };
+    }),
+  ];
 }
 
 function unavailableModel(
@@ -385,6 +452,11 @@ export function buildDayDream(
   const targets = environments.rows.flatMap((row) =>
     row.binding === "bound" && row.check.kind === "ready" ? [row.check.target] : [],
   );
+  const running =
+    routine.enabled && (overview.passes ?? []).some((pass) => pass.state._tag === "running")
+      ? "Day dream is running"
+      : null;
+  const olderRuns = overview.olderRunCountWithoutPass ?? overview.olderRunCount;
   const schedule = (enabled: boolean): UserControlCommand => ({
     _tag: "set-routine",
     enabled,
@@ -401,7 +473,7 @@ export function buildDayDream(
       {
         onNone: () => null,
         onSome: (at) =>
-          `Due at ${context.formatTime(at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
+          `Due ${when(context, at)} · waiting for ${dayDreamWaitsFor(overview.links)}`,
       },
     ),
     models:
@@ -454,34 +526,20 @@ export function buildDayDream(
           "At its scheduled time, an online environment runs day dream with that environment's default text generation model. Project overrides do not apply. Memories with clear support from your messages or repository files publish without review, and so do progress and work snapshots.",
         ),
     disable: routine.enabled ? control("Turn off day dream", schedule(false)) : null,
-    runNow: routine.enabled
-      ? control(
-          "Run now",
-          { _tag: "request-run-now", purpose: "day-dream" },
-          "Run day dream now? If a run is already open, this request joins it.",
-        )
-      : null,
-    runs: overview.runs.map((run) => {
-      const title = runTitle(run, context.formatTime);
-      return {
-        key: run.runId,
-        title,
-        status: runStatus(run, overview, names.environment),
-        detail:
-          run.joinedRequests === 0
-            ? runInputs(run)
-            : `${runInputs(run)} · ${plural(run.joinedRequests, "Run now request joined", "Run now requests joined")}`,
-        outcomes: named(`Input outcomes: ${title}`, {
-          kind: "query",
-          label: "Input outcomes",
-          query: { _tag: "run", runId: run.runId },
-        }),
-      };
-    }),
+    runNow:
+      routine.enabled && running === null
+        ? control(
+            "Run now",
+            { _tag: "request-run-now", purpose: "day-dream" },
+            "Run day dream now? If a run is already open, this request joins it.",
+          )
+        : null,
+    running,
+    runs: dayDreamRows(overview, context, names),
     olderRuns:
-      overview.olderRunCount === undefined || overview.olderRunCount === 0
+      olderRuns === undefined || olderRuns === 0
         ? null
-        : `${plural(overview.olderRunCount, "older run is", "older runs are")} not shown.`,
+        : `${plural(olderRuns, "older run is", "older runs are")} not shown.`,
   };
 }
 

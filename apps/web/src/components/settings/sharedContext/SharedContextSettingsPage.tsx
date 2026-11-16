@@ -13,7 +13,7 @@ import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useProjects, useQuietThreadShells } from "../../../state/entities";
-import { formatDayAwareTimestamp } from "../../../timestampFormat";
+import { formatUpcomingTimestamp } from "../../../timestampFormat";
 import { Button } from "../../ui/button";
 import {
   Empty,
@@ -95,8 +95,13 @@ function AccountState({ view }: { readonly view: AccountView }) {
       );
     case "loading":
       return (
-        <SettingsSection id={SECTION_IDS.summary} title={SharedContextPage.LABELS.page}>
-          <SettingsRow title={state.title} role="status" />
+        <SettingsSection
+          id={SECTION_IDS.summary}
+          title={SharedContextPage.LABELS.page}
+          variant="plain"
+          aria-busy
+        >
+          {null}
         </SettingsSection>
       );
     case "failed":
@@ -206,7 +211,11 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
     path: project.workspaceRoot,
   }));
   const formatTime = (at: DateTime.Utc) =>
-    formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat);
+    formatUpcomingTimestamp(DateTime.formatIso(at), timestampFormat);
+  const formatWhen = (at: DateTime.Utc) =>
+    DateTime.toDate(at).toDateString() === new Date(Date.now()).toDateString()
+      ? `at ${formatTime(at)}`
+      : formatTime(at);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const selected = requested ?? loaded;
   const page = SharedContextPage.buildPage(
@@ -218,6 +227,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
       checkTimes: { overviewLoadedAt: view.checkedAt, checkedAt: flowState.checks.checkedAt },
       failed: flowState.checks.failed,
       formatTime,
+      formatWhen,
       destination: (target) => {
         if (target._tag === "scheduled-task")
           return (
@@ -297,6 +307,7 @@ function ReadyPage({ view }: { readonly view: ReadyView }) {
         cursor={{
           onPage: (after) => sharedContextAccount.importsPage(registry, view.session, after),
         }}
+        onRetry={refresh}
         {...controls}
       />
     ),

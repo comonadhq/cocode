@@ -19,7 +19,13 @@ import { toJsonSchemaObject } from "@cocode/provider-core/server/textGenerationU
 import { stableStringify } from "@cocode/shared/relaySigning";
 import type { ParsedCandidate } from "@cocode/shared/sharedContext/authority";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
-import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
+import {
+  DAY_DREAM_BOUNDS,
+  EMPTY_BATCH_LOAD,
+  fitsBatch,
+  sameWorkScope,
+  workScopeIdentityOf,
+} from "@cocode/shared/sharedContext/routine";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -141,18 +147,13 @@ const hasSelectedEvidence = (
               manifest.origin.threadId === candidate.workScope.threadId)),
       );
     const canonical = scoped[0];
-    if (canonical === undefined || candidate.covers.length === 0) return false;
-    const branch = canonical.workScope?.branch ?? null;
-    const threadId =
-      canonical.workScope?.threadId ??
-      (canonical.origin._tag === "capture" ? canonical.origin.threadId : null);
+    const identity = canonical === undefined ? null : workScopeIdentityOf(canonical);
+    if (identity === null || candidate.covers.length === 0) return false;
     if (
-      candidate.workScope.branch !== branch ||
-      candidate.workScope.threadId !== threadId ||
+      !sameWorkScope(candidate.workScope, identity) ||
       scoped.some(
         (manifest) =>
-          manifest.workScope !== undefined &&
-          encodeJson(manifest.workScope) !== encodeJson(canonical.workScope),
+          manifest.workScope !== undefined && !sameWorkScope(manifest.workScope, identity),
       )
     )
       return false;
@@ -454,6 +455,7 @@ const make = Effect.gen(function* () {
       const selected: DistillInput[] = [];
       const selectedIndices = new Set<number>();
       const seen = new Set<string>();
+      let load = EMPTY_BATCH_LOAD;
       const outcomes: InputOutcome[] = inputs.map((input) => ({
         input: { sourceUnitId: input.manifest.sourceUnitId },
         outcome: "ineligible",
@@ -485,33 +487,11 @@ const make = Effect.gen(function* () {
           new Set(entries.map(({ input }) => input.manifest.sourceUnitId)).size !== entries.length
         )
           reason = "stale-revision";
-        let masked: DistillInput[] = [];
-        if (
-          reason === undefined &&
-          (selected.length + entries.length > DAY_DREAM_BOUNDS.maxInputsPerRun ||
-            entries.reduce((size, entry) => size + entry.input.maskedText.length, 0) >
-              DAY_DREAM_BOUNDS.maxInputBytes)
-        )
-          reason = "budget";
-        if (reason === undefined) {
-          const ordered = [...entries].sort(
-            (left, right) =>
-              (left.input.manifest.fragment?.index ?? 0) -
-              (right.input.manifest.fragment?.index ?? 0),
-          );
-          masked = ordered.map(({ input }) => ({
-            manifest: input.manifest,
-            maskedText: maskCredentials(input.maskedText, {
-              marks: input.manifest.masking,
-              detectors: [],
-            }).text,
-          }));
-          if (
-            encoder.encode(encodePrompt([...selected, ...masked], contextRecords)).length >
-            DAY_DREAM_BOUNDS.maxInputBytes
-          )
-            reason = "budget";
-        }
+        const capture = {
+          inputs: entries.length,
+          textBytes: entries.reduce((size, entry) => size + entry.input.manifest.byteLength, 0),
+        };
+        if (reason === undefined && !fitsBatch(load, capture)) reason = "budget";
         for (const { index, input } of entries) {
           seen.add(input.manifest.sourceUnitId);
           outcomes[index] =
@@ -524,7 +504,21 @@ const make = Effect.gen(function* () {
                 };
           if (reason === undefined) selectedIndices.add(index);
         }
-        if (reason === undefined) selected.push(...masked);
+        if (reason === undefined) {
+          selected.push(
+            ...entries.map(({ input }) => ({
+              manifest: input.manifest,
+              maskedText: maskCredentials(input.maskedText, {
+                marks: input.manifest.masking,
+                detectors: [],
+              }).text,
+            })),
+          );
+          load = {
+            inputs: load.inputs + capture.inputs,
+            textBytes: load.textBytes + capture.textBytes,
+          };
+        }
       }
       if (selected.length === 0) return { candidates: [], outcomes, failure: null };
       const remainingMs =

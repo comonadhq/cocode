@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/con
 import {
   AccountId,
   AccountOverview,
+  AccountQueryResult,
   ControlRequest,
   DayDreamReadiness,
   ExposureGrant,
@@ -114,6 +115,25 @@ const dayDreamRun = (
   ...patch,
 });
 
+type PassInput = NonNullable<OverviewInput["passes"]>[number];
+const dayDreamPass = (
+  passId: string,
+  state: PassInput["state"],
+  patch: Partial<PassInput> = {},
+): PassInput => ({
+  passId,
+  purpose: "day-dream",
+  dueKey: "Europe/London:2026-11-14",
+  state,
+  requestedAt: "2026-11-14T02:00:00.000Z",
+  total: 40,
+  outcomes: { processed: 12, failed: 1, ineligible: 3, cancelled: 0 },
+  batches: 3,
+  joinedRequests: 0,
+  ...patch,
+});
+const decodeQueryResult = Schema.decodeSync(AccountQueryResult);
+
 const place = (
   environmentId: EnvironmentId,
   name: string,
@@ -200,10 +220,12 @@ const runOutcomesHeading = (data: SharedContextAccountData) => {
   return previewResult({ _tag: "run", run }, data).text.split("\n")[0];
 };
 
-const firstPages: Page.PageCursors = { recordsAfter: null, importsAfter: null };
-const laterPages: Page.PageCursors = {
+const listsLoaded = { records: { kind: "loaded" }, imports: { kind: "loaded" } } as const;
+const firstPages: Page.PageLists = { recordsAfter: null, importsAfter: null, lists: listsLoaded };
+const laterPages: Page.PageLists = {
   recordsAfter: RecordId.make("record-0"),
   importsAfter: ImportGrantId.make("grant-0"),
+  lists: listsLoaded,
 };
 
 const session = createManagedRelaySession({
@@ -215,6 +237,7 @@ const relinkSteps =
   'Link it again in CoCode Connect: Settings → Sharing & access on its desktop app, or run "cocode connect link" on a command-line host.';
 
 const relayReadAt = "2026-11-14T10:30:00.000Z";
+const clock = (at: DateTime.Utc) => DateTime.formatIso(at).slice(11, 16);
 const receivedAtHead = { revision: 42, receivedAt: "2026-11-14T10:26:00.000Z" };
 const activeCheck = (
   mode: "snapshot-needed" | "reconciling" | "current" | "relay-unreachable",
@@ -1499,6 +1522,355 @@ describe("shared context page model", () => {
     expect(dayDream.olderRuns).toBe("3 older runs are not shown.");
   });
 
+  it("[control:sc-pass-page-row] SCP-PASS-ROW gives one row for each pass with its progress and state, hides its batches, holds Run now while a pass runs and says that a large capture was skipped", () => {
+    const routineOn = {
+      ...baseOverview.controls,
+      routine: { ...baseOverview.controls.routine, enabled: true },
+    };
+    const liveLease = {
+      _tag: "claimed",
+      environmentId: "env-a",
+      claimEpoch: 2,
+      leaseExpiresAt: "2026-11-14T10:40:00.000Z",
+    } as const;
+    const pending = { _tag: "pending", reason: "no-eligible-environment" } as const;
+    const running = dayDreamPass(
+      "pass-run",
+      { _tag: "running" },
+      {
+        dueKey: "manual:57",
+        requestedAt: "2026-11-14T10:00:00.000Z",
+        openBatch: { runId: "batch-3", state: liveLease },
+        nextBatchAt: relayReadAt,
+      },
+    );
+    const older = [
+      dayDreamPass(
+        "pass-done",
+        { _tag: "done" },
+        {
+          dueKey: "Europe/London:2026-11-13",
+          total: 40,
+          outcomes: { processed: 40, failed: 0, ineligible: 2, cancelled: 0 },
+          batches: 2,
+        },
+      ),
+      dayDreamPass(
+        "pass-barren",
+        { _tag: "stopped", reason: "no-progress" },
+        {
+          dueKey: "Europe/London:2026-11-12",
+          outcomes: { processed: 5, failed: 4, ineligible: 0, cancelled: 0 },
+          batches: 4,
+        },
+      ),
+      dayDreamPass(
+        "pass-replaced",
+        { _tag: "stopped", reason: "replaced" },
+        {
+          dueKey: "Europe/London:2026-11-11",
+          joinedRequests: 1,
+        },
+      ),
+      dayDreamPass(
+        "pass-off",
+        { _tag: "cancelled" },
+        {
+          dueKey: "Europe/London:2026-11-10",
+          outcomes: { processed: 0, failed: 0, ineligible: 0, cancelled: 6 },
+          batches: 1,
+        },
+      ),
+    ];
+    const batchRun = dayDreamRun("batch-3", liveLease, {
+      dueKey: "followup:pass-run:61",
+      requestedAt: "2026-11-14T10:20:00.000Z",
+      passId: "pass-run",
+    });
+    const legacyRun = dayDreamRun("run-legacy", { _tag: "published", publishedAt: 30 });
+    const today = (at: DateTime.Utc) => DateTime.formatIso(at).startsWith("2026-11-14");
+    const dayWords = context({
+      formatTime: (at) => (today(at) ? clock(at) : `tomorrow at ${clock(at)}`),
+      formatWhen: (at) => (today(at) ? `at ${clock(at)}` : `tomorrow at ${clock(at)}`),
+    });
+    const dayDreamOf = (overview: Partial<OverviewInput>, pageContext = context()) =>
+      Page.buildPage(
+        account({
+          readAt: relayReadAt,
+          controls: routineOn,
+          links: [link("checkout-a", "active")],
+          ...overview,
+        }),
+        pageContext,
+        "memories",
+        firstPages,
+      ).dayDream;
+    const shown = (overview: Partial<OverviewInput>, pageContext?: Page.PageContext) => {
+      const dayDream = dayDreamOf(overview, pageContext);
+      return {
+        rows: dayDream.runs.map((row) => [
+          row.title,
+          row.status.label,
+          row.status.tone,
+          row.detail,
+          row.outcomes.intent.kind === "query" ? row.outcomes.intent.query : null,
+        ]),
+        runNow: dayDream.runNow?.label ?? null,
+        running: dayDream.running,
+        olderRuns: dayDream.olderRuns,
+      };
+    };
+    const queued = (patch: Partial<PassInput>, pageContext?: Page.PageContext) =>
+      shown(
+        { passes: [dayDreamPass("pass-run", { _tag: "running" }, patch)], runs: [] },
+        pageContext,
+      ).rows[0];
+    const openLine = {
+      runId: "batch-3",
+      dueKey: "followup:pass-run:61",
+      requestedAt: "2026-11-14T10:20:00.000Z",
+      outcomes: { processed: 0, failed: 0, ineligible: 0, cancelled: 0 },
+    };
+    const batchesView = (
+      pass: PassInput,
+      open: { readonly state: typeof liveLease | typeof pending; readonly inputCount: number },
+    ) =>
+      previewResult(
+        decodeQueryResult({
+          _tag: "pass",
+          pass,
+          batches: [
+            { ...openLine, ...open },
+            {
+              runId: "batch-2",
+              dueKey: "followup:pass-run:59",
+              requestedAt: "2026-11-14T10:10:00.000Z",
+              state: { _tag: "published", publishedAt: 60 },
+              inputCount: 14,
+              outcomes: { processed: 10, failed: 1, ineligible: 3, cancelled: 0 },
+            },
+            {
+              runId: "batch-1",
+              dueKey: "manual:57",
+              requestedAt: "2026-11-14T10:00:00.000Z",
+              state: { _tag: "published", publishedAt: 58 },
+              inputCount: 2,
+              outcomes: { processed: 2, failed: 0, ineligible: 0, cancelled: 0 },
+            },
+          ],
+        }),
+        account({ readAt: relayReadAt, links: [link("checkout-a", "active")] }),
+      );
+    const passView = batchesView(running, { state: liveLease, inputCount: 32 });
+    const waitingView = batchesView(
+      dayDreamPass(
+        "pass-run",
+        { _tag: "running" },
+        { openBatch: { runId: "batch-3", state: pending } },
+      ),
+      { state: pending, inputCount: 0 },
+    );
+    const tooLarge = previewResult(
+      decodeQueryResult({
+        _tag: "run",
+        run: dayDreamRun(
+          "batch-2",
+          { _tag: "published", publishedAt: 60 },
+          {
+            passId: "pass-run",
+            inputOutcomes: [
+              {
+                input: { sourceUnitId: "unit-large" },
+                outcome: "ineligible",
+                reason: "budget",
+                detail: "too-large",
+              },
+              { input: { sourceUnitId: "unit-a" }, outcome: "processed" },
+              { input: { sourceUnitId: "unit-b" }, outcome: "ineligible", reason: "budget" },
+            ],
+          },
+        ),
+      }),
+      account(),
+    );
+    const progress = "12 of 40 processed, 1 failed, 3 skipped · 3 batches";
+
+    expect({
+      running: shown({
+        passes: [running, ...older],
+        runs: [batchRun, legacyRun],
+        olderRunCount: 30,
+        olderRunCountWithoutPass: 2,
+      }),
+      queued: [
+        queued({ nextBatchAt: "2026-11-14T10:31:00.000Z" }),
+        queued({ nextBatchAt: "2026-11-14T10:31:00.000Z" }, dayWords),
+        queued({ nextBatchAt: "2026-11-15T03:00:00.000Z" }, dayWords),
+        queued({
+          openBatch: { runId: "batch-3", state: { ...liveLease, leaseExpiresAt: relayReadAt } },
+          nextBatchAt: relayReadAt,
+        }),
+        queued({ openBatch: { runId: "batch-4", state: pending } }),
+      ],
+      done: shown({ passes: older.slice(0, 1), runs: [], olderRunCount: 4 }),
+    }).toEqual({
+      running: {
+        rows: [
+          [
+            "Run now · 2026-11-14T10:00:00.000Z",
+            "Running on MacBook Pro",
+            "info",
+            progress,
+            { _tag: "pass", passId: "pass-run" },
+          ],
+          [
+            "Scheduled run · 13 Nov 2026",
+            "Completed",
+            "success",
+            "40 of 40 processed, 2 skipped · 2 batches",
+            { _tag: "pass", passId: "pass-done" },
+          ],
+          [
+            "Scheduled run · 12 Nov 2026",
+            "Stopped",
+            "warning",
+            "5 of 40 processed, 4 failed · 4 batches · Its last batch processed nothing.",
+            { _tag: "pass", passId: "pass-barren" },
+          ],
+          [
+            "Scheduled run · 11 Nov 2026",
+            "Stopped",
+            "neutral",
+            `${progress} · 1 Run now request joined · The next night's pass replaced it.`,
+            { _tag: "pass", passId: "pass-replaced" },
+          ],
+          [
+            "Scheduled run · 10 Nov 2026",
+            "Cancelled",
+            "neutral",
+            "0 of 40 processed, 6 cancelled · 1 batch",
+            { _tag: "pass", passId: "pass-off" },
+          ],
+          [
+            "Scheduled run · 9 Nov 2026",
+            "Completed",
+            "success",
+            "12 inputs",
+            { _tag: "run", runId: "run-legacy" },
+          ],
+        ],
+        runNow: null,
+        running: "Day dream is running",
+        olderRuns: "2 older runs are not shown.",
+      },
+      queued: [
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Next batch at 2026-11-14T10:31:00.000Z`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Next batch at 10:31`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Next batch tomorrow at 03:00`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Waiting for an online environment with a ready model`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+        [
+          "Scheduled run · 14 Nov 2026",
+          "Queued",
+          "info",
+          `${progress} · Waiting for an online environment with a ready model`,
+          { _tag: "pass", passId: "pass-run" },
+        ],
+      ],
+      done: {
+        rows: [
+          [
+            "Scheduled run · 13 Nov 2026",
+            "Completed",
+            "success",
+            "40 of 40 processed, 2 skipped · 2 batches",
+            { _tag: "pass", passId: "pass-done" },
+          ],
+        ],
+        runNow: "Run now",
+        running: null,
+        olderRuns: "4 older runs are not shown.",
+      },
+    });
+    expect({
+      passView: {
+        ...passView,
+        lines: passView.lines.map((line) => [
+          line.title,
+          line.status.label,
+          line.detail,
+          line.open.name,
+          line.open.intent.kind === "query" ? line.open.intent.query : null,
+        ]),
+      },
+      waiting: waitingView.lines.map((line) => line.status),
+      tooLarge: tooLarge.text,
+    }).toEqual({
+      passView: {
+        title: "Day dream batches",
+        text: `Running\n${progress}`,
+        confirm: null,
+        lines: [
+          [
+            "Batch 3",
+            "Running",
+            "32 inputs",
+            "Input outcomes: Batch 3",
+            { _tag: "run", runId: "batch-3" },
+          ],
+          [
+            "Batch 2",
+            "Completed with failures",
+            "10 processed, 1 failed, 3 skipped",
+            "Input outcomes: Batch 2",
+            { _tag: "run", runId: "batch-2" },
+          ],
+          [
+            "Batch 1",
+            "Completed",
+            "2 processed",
+            "Input outcomes: Batch 1",
+            { _tag: "run", runId: "batch-1" },
+          ],
+        ],
+      },
+      waiting: [
+        { label: "Queued", tone: "info" },
+        { label: "Completed with failures", tone: "warning" },
+        { label: "Completed", tone: "success" },
+      ],
+      tooLarge: [
+        "Completed",
+        "Input 1: Skipped, because it is larger than 64 KB.",
+        "Input 2: Processed.",
+        "Input 3: Skipped, because the run reached its size limit.",
+      ].join("\n"),
+    });
+  });
+
   it.each([
     {
       name: "a project is linked",
@@ -1520,9 +1892,13 @@ describe("shared context page model", () => {
           ),
         ],
       });
-      const dayDream = Page.buildPage(data, context(), "memories", firstPages).dayDream;
+      const yesterday = context({
+        formatTime: (at) => `yesterday at ${clock(at)}`,
+        formatWhen: (at) => `yesterday at ${clock(at)}`,
+      });
+      const dayDream = Page.buildPage(data, yesterday, "memories", firstPages).dayDream;
       expect([dayDream.due, dayDream.runs[0]?.status.label, runOutcomesHeading(data)]).toEqual([
-        `Due at 2026-11-09T03:00:00.000Z · waiting for ${waiting}`,
+        `Due yesterday at 03:00 · waiting for ${waiting}`,
         `Waiting for ${waiting}`,
         `Waiting for ${waiting}`,
       ]);

@@ -31,7 +31,7 @@ import {
   type EnvironmentAccess,
   type FlowPorts,
 } from "./sharedContextFlow.ts";
-import { buildPage, type PageCursors } from "./sharedContextPage.ts";
+import { buildPage, type PageLists } from "./sharedContextPage.ts";
 import { capacityForm } from "./sharedContextPanel.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
@@ -86,7 +86,11 @@ const data: SharedContextAccountData = {
   contestedRecords: { kind: "loaded", records: [] },
   nextImportGrants: null,
 };
-const firstPages: PageCursors = { recordsAfter: null, importsAfter: null };
+const firstPages: PageLists = {
+  recordsAfter: null,
+  importsAfter: null,
+  lists: { records: { kind: "loaded" }, imports: { kind: "loaded" } },
+};
 const record = Schema.decodeSync(RecordRef)({ recordId: "record-a", revision: 1 });
 const recordScope = Schema.decodeSync(DeletionScope)({ _tag: "record", recordId: "record-a" });
 const receipt = (outcome: unknown) =>
@@ -289,6 +293,7 @@ describe("shared context flow", () => {
         command: { _tag: "decide-control-request", requestId: "request-a", decision: "accept" },
         destructive: true,
       },
+      lines: [],
       destructive: true,
     });
     expect(sent.queries).toEqual([

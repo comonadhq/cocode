@@ -4,6 +4,7 @@ This contract records the accepted shared-context behavior for executable tracea
 [ADR 0003](../docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md) records its ownership and architectural reasons.
 [ADR 0011](../docs/adr/0011-day-dream-uses-each-environments-text-generation-model.md) records how day dream picks its model.
 [ADR 0014](../docs/adr/0014-idle-shared-context-sync-follows-change.md) records idle sync, the sync cursor, the claim gate marker, the bounded page reads and the whole-account copy.
+[ADR 0015](../docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md) records how day dream works through recent captures in bounded passes.
 The criterion matrix must link every criterion to an implementation control.
 
 ## Account authority
@@ -169,7 +170,8 @@ A whole batch that publication rejects for a reason other than a stale claim or 
 [criterion:SC-OVERLAP] Nightly and manual requests share publication authority for overlapping unchanged work with the same purpose.
 
 [criterion:SC-FENCE] Publication rechecks claim, input eligibility, versions, controls, links, and routine enablement.
-Disablement revokes publication rights. Capture pause does not disable a separately enabled routine over retained eligible history.
+Disablement revokes publication rights. Capture pause does not disable a separately enabled routine.
+That routine still processes the eligible captures published in the 7 days before each day dream pass starts.
 
 [criterion:SC-COVERAGE] Per-input identities, revisions, and outcomes cover late completion and later turns independently of the model summary.
 Routine output cannot authorize itself as new evidence.
@@ -177,6 +179,68 @@ Routine output cannot authorize itself as new evidence.
 [criterion:SC-RUNNER] Day dream runs on an environment with that environment's text generation model, through the same selection and fallback as thread titles.
 Each run uses a fresh empty temporary directory and no checkout investigation.
 Every output passes strict schema, evidence, masking, and budget checks before publication.
+
+[criterion:SC-BUDGET-SHARED] The relay and the server decide the input budget with one function over manifest byte lengths.
+The server never marks a relay-selected input ineligible for budget.
+
+[criterion:SC-WORKSCOPE-IDENTITY] The server and the relay compare work scope identity, not the label. A renamed thread does not fail a batch.
+
+[criterion:SC-PASS-WINDOW] A pass selects only captures whose relay publish time is in the 7 days before the pass started.
+
+[criterion:SC-PASS-TOOLARGE] A capture over 65,536 bytes, or a capture with more than one fragment, gets one skip with detail too-large.
+It gets that skip also when a claim selects nothing. No later pass selects it. The page says that it is too large.
+Each run view and the overview send that skip with `InputOutcome.detail` too-large.
+
+[criterion:SC-PASS-ORDER] A pass selects the newest captures first. An input that failed on an earlier night comes after the inputs that no batch tried.
+
+[criterion:SC-PASS-RETRY] A failed input gets one attempt for each night key, also after Run now on the same night. A cancelled row is not an attempt.
+
+[criterion:SC-PASS-CADENCE] Batches of one account start 60 s apart or more, and 60 at most start in any 24 hours.
+A claim that must wait answers nothing-due with `nextDueAt` and reads only the pacing row before the account lock.
+
+[criterion:SC-PASS-STOP] A pass ends as done when its pool is empty, and as stopped when a batch processed nothing or the next night starts.
+It ends as cancelled when Day dream turns off. An account has one running pass at most, and the database refuses a second one.
+
+[criterion:SC-PASS-END-SETTLES] A pass that ends leaves no pending or claimed batch. A claim that writes nothing makes no new revision.
+
+[criterion:SC-PASS-RECLAIM-SCOPE] An environment that takes over an expired batch gets only published, unsuppressed inputs of projects that it links.
+The relay releases the other inputs and cancels an empty batch.
+
+[criterion:SC-PASS-NOCOPY] A batch holds 32 selected and 64 skip input rows at most over its life, and no claim makes a backlog run.
+A batch gets one skip page at most, at its first claim or as it closes with its pass. A takeover attaches no skip row.
+
+[criterion:SC-CLAIM-READS-BOUNDED] A claim and a Run now each read the same data rows at two account sizes.
+The sizes are 60 and 600 sources, 50 and 500 records, and 50 and 500 runs.
+A takeover claim, its renewal and its hydrate read the same data rows for 60 and 600 sources.
+
+[criterion:SC-PUBLISH-READS-BOUNDED] A run publication reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs.
+It also reads the same rows for 50 and 500 units of a covered stream after its covered prefix. Each candidate reads 5 record rows at most, by key.
+It reads no evidence for an input that already has its outcome. It follows copied sources through 2 levels and 96 copied sources at most.
+Each read source that copies other sources first gets an equal share of the 96 through both levels.
+The walk then gives the rest in turns, one copied source at a time, to the read sources that still need more.
+So a read source whose ancestry fits its share reads in full, whatever the source ids are.
+It takes 32 copied sources and 32 copied memories at most from each source that it reads.
+A source with more copies, and a copied source past these limits, count as suppressed.
+The relay refuses a candidate as suppressed evidence when its evidence depends on such a source. A candidate with no such dependency still publishes.
+It reads the same rows when a covered prefix or a cited echo reaches a copy hub of 57 or 597 sources.
+It also reads the same rows for a copy fan of 128 or 1024 sources.
+It publishes a candidate that cites a two-level echo beside a candidate that cites three echoes of 32 sources each, in either id order.
+It reads project links only for the projects of its read sources and candidates. It reads one row at most for each such project.
+It reads the same rows for 5 and 50 earlier links of the environment and 5 and 50 active links of other projects.
+It reads the same rows for 50 and 500 forgotten memories. It also reads the same rows for 50 and 500 active suppressions of one key.
+A key is a source that the publication reads, a source or memory that such a source copies, or the claim of a candidate.
+The publication reads only which of its keys an active suppression names. It reads one suppression row at most for each key, and no unit list of a suppression.
+
+[criterion:SC-RENEW-READS-BOUNDED] A claim renewal reads the same data rows for 50 and 500 runs.
+
+[criterion:SC-PASS-RUNNOW-JOIN] Run now during a pass joins it. When the pass has no open batch, the relay adds a pending wake batch and returns its run id.
+This holds also after the pass published a batch.
+
+[criterion:SC-PASS-QUERY-BOUNDED] The pass query returns one data row for each batch line.
+Beside those lines, it reads the same data rows for 5 and 50 batches.
+
+[criterion:SC-TURNON-NEXT-SLOT] When Day dream turns on or its schedule changes after the slot of that day, the first pass starts at the next slot.
+Run now still starts a pass at once.
 
 [criterion:SC-RETENTION] Sources remain until user deletion. Capacity accounting and explicit limits precede uploads.
 A capacity limit produces a visible held or failed result without buying capacity or discarding retained history.
@@ -230,15 +294,21 @@ A stored cursor from another binding, or for a revoked or relink-required enviro
 
 [criterion:SC-MIGRATION-ORDER] `pull` and `binding` succeed whether the sync cursor table exists or not.
 
-[criterion:SC-MIGRATION-ADDITIVE] The sync cursor migration adds one table and rewrites no table. The previous ledger runs on the migrated schema.
+[criterion:SC-MIGRATION-ADDITIVE] The sync cursor and day dream pass migrations add tables and columns and rewrite no table. Old-shape inserts still succeed.
+The pass backfill sets `published_time` to the last staged time of each source.
 
 [criterion:SC-ROLLOUT-OLDCLIENT] The overview returns the stored cursor in `EnvironmentBindingView.sync`, and `lastSyncedRevision` stays null.
+
+[criterion:SC-ROLLOUT-PASS-OLDCLIENT] Each day dream pass key is optional, so v0.1.15 payloads decode unchanged.
+The too-large detail appears only on an ineligible skip with reason budget. The v0.1.13 to v0.1.15 page model run is in the PR.
+The overview leaves out a pass batch that waits.
+It sends `dueNow` only when the pace is open and no batch of the running pass holds a live lease.
 
 [criterion:SC-ROLLOUT-NEWCLIENT] A new client that reads an overview without `sync`, `readAt` or `omitted` shows unknown sync state and every listed deletion.
 It shows the count of deletions that a new overview leaves out.
 
 [criterion:SC-DAYDREAM-GATE] The relay answers a claim without `claimGate` with nothing due and a `nextDueAt` one day after the relay time.
-It answers before it reads any account row. A claim with `claimGate` keeps the claim behavior of ADR 0013.
+It answers before it reads any account row. A claim with `claimGate` keeps the bounds of ADR 0013 and follows the pace and the passes of ADR 0015.
 It logs "relay shared context claim without claim gate" for each unmarked claim, so the day dream canary counts only marked claims.
 
 ## Shared context page
@@ -250,6 +320,17 @@ No dialog backdrop remains after the press, and every Settings control still tak
 
 [criterion:SCP-STATE] Each account view kind has its own title, and a refresh keeps the ready page.
 Capture, link, and deletion states have distinct labels in words, not only distinct tones.
+
+[criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
+The client keeps each overview of a relay session when it arrives, also one that only Settings read. A sign-out or a new relay session drops it.
+A page open and each refresh of an open page show the newest kept overview, also while a records or import read waits or fails.
+The kept records list shows beside it only when its overview has the same review and plan proposal counts. The kept import approvals show beside each overview.
+The page shows no loading row. Opening Settings starts one overview read and no records or import read.
+The page is ready from the overview alone. The records and the import approvals load and fail inside their own sections.
+
+[criterion:SCP-PASS-ROW] The page shows one row per pass with "N of M processed" and the batches under Input outcomes.
+A waiting batch shows "Queued", and Run now shows "Day dream is running" during a pass. The older-runs note counts no hidden batch.
+A queued pass that waits for the pace says when its next batch starts, and it names the day when that is not today.
 
 [criterion:SCP-OFFLINE] Account controls stay enabled when every environment is offline.
 An environment action shows the reason it is unavailable. An unpaired environment shows its relay label or a short identity, never a raw key.

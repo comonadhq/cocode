@@ -5,12 +5,16 @@ import {
   PublicationEnvelope,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
+import * as Statement from "effect/sql/Statement";
 
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
 import * as SharedContextLedger from "./SharedContextLedger.ts";
@@ -23,9 +27,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
+import { DAY_DREAM_BOUNDS, DAY_DREAM_PACE } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, getTableName, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
@@ -1053,6 +1057,1311 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+type CaptureFixture = Effect.Success<ReturnType<typeof setupCapture>>;
+type Claimed = Extract<Sc.ClaimResult, { readonly _tag: "claimed" }>;
+
+const MIDNIGHT_UTC = { localTime: "00:00", timeZone: "UTC" } as const;
+const DAY_MS = 86_400_000;
+const decodeIso = Schema.decodeUnknownEffect(Schema.String);
+
+interface PassSource {
+  readonly id: string;
+  readonly ageMs?: number;
+  readonly byteLength?: number;
+  readonly sourceClass?: Sc.SourceClass;
+  readonly fragments?: number;
+  readonly project?: Sc.SharedProjectId;
+  readonly copies?: ReadonlyArray<string>;
+  readonly copiesRecord?: string;
+}
+
+const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(function* (
+  f: CaptureFixture,
+  sources: ReadonlyArray<PassSource>,
+) {
+  const db = yield* RelayDb.RelayDb;
+  const base = yield* encodeSourceManifest(f.manifest);
+  yield* db.insert(Tables.relayScSources).values(
+    sources.map((source) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: source.id,
+        sharedProjectId: source.project ?? f.projectId,
+        streamKey: `${source.id}-stream`,
+        sourceClass: source.sourceClass ?? ("owner-input" as const),
+        byteLength: source.byteLength ?? base.byteLength,
+        ...(source.copies === undefined
+          ? {}
+          : { copiedSources: source.copies.map((sourceUnitId) => ({ sourceUnitId })) }),
+        ...(source.copiesRecord === undefined
+          ? {}
+          : { copiedFrom: [{ recordId: source.copiesRecord, revision: 1 }] }),
+        ...(source.fragments === undefined
+          ? {}
+          : {
+              fragment: {
+                group: Hex.encode(sha256(new TextEncoder().encode(source.id))),
+                index: 0,
+                count: source.fragments,
+              },
+            }),
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: manifest.sharedProjectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+        publishedTime: sql`clock_timestamp() - ${`${source.ageMs ?? 60_000} milliseconds`}::interval`,
+      };
+    }),
+  );
+});
+
+const setRoutine = (
+  f: CaptureFixture,
+  idempotencyKey: string,
+  enabled: boolean,
+  schedule: Sc.RoutineSchedule = MIDNIGHT_UTC,
+) =>
+  f.ledger.control(
+    f.actor,
+    control({ idempotencyKey, command: { _tag: "set-routine", enabled, schedule } }),
+  );
+
+const enableNightly = (f: CaptureFixture) => setRoutine(f, "routine", true);
+
+const runNow = (f: CaptureFixture, idempotencyKey: string) =>
+  f.ledger.control(
+    f.actor,
+    control({ idempotencyKey, command: { _tag: "request-run-now", purpose: "day-dream" } }),
+  );
+
+const claimedBy = Effect.fn("SharedContextLedgerTest.claimedBy")(function* (
+  f: CaptureFixture,
+  env: SharedContextLedger.BoundEnvironment = f.env,
+) {
+  const result = yield* f.ledger.claim(env, claimRequest);
+  if (result._tag !== "claimed")
+    throw new Error(`Expected a claimed batch, received ${result._tag}`);
+  return result;
+});
+
+const publishOutcomes = (
+  f: CaptureFixture,
+  claim: Claimed,
+  outcome: "processed" | "failed",
+  idempotencyKey: string,
+  env: SharedContextLedger.BoundEnvironment = f.env,
+) =>
+  f.ledger.publish(
+    env,
+    publication({
+      idempotencyKey,
+      batch: {
+        _tag: "run-result",
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+        candidates: [],
+        outcomes: claim.inputs.map((input) =>
+          outcome === "processed"
+            ? { input, outcome }
+            : { input, outcome, reason: "generation-failed" as const },
+        ),
+      },
+    }),
+  );
+
+const allowNextBatch = Effect.fn("SharedContextLedgerTest.allowNextBatch")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({ startedAt: sql`${Tables.relayScRuns.startedAt} - interval '1 day'` })
+    .where(eq(Tables.relayScRuns.accountId, accountId));
+});
+
+const clearNightlyWitness = Effect.fn("SharedContextLedgerTest.clearNightlyWitness")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScAccountControls)
+    .set({ lastNightlyDueKey: null })
+    .where(eq(Tables.relayScAccountControls.accountId, accountId));
+});
+
+const startNextNight = Effect.fn("SharedContextLedgerTest.startNextNight")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db
+    .update(Tables.relayScPasses)
+    .set({ nightKey: "UTC:2000-01-01" })
+    .where(eq(Tables.relayScPasses.accountId, accountId));
+  yield* clearNightlyWitness(accountId);
+  yield* allowNextBatch(accountId);
+});
+
+const expireLease = Effect.fn("SharedContextLedgerTest.expireLease")(function* (
+  accountId: string,
+  claim: Claimed,
+) {
+  const db = yield* RelayDb.RelayDb;
+  if (claim.run.state._tag !== "claimed") throw new Error("Expected a claimed run");
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({
+      state: { ...claim.run.state, leaseExpiresAt: "1970-01-01T00:00:00.000Z" },
+      leaseExpiresAt: "1970-01-01T00:00:00.000Z",
+    })
+    .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+  yield* allowNextBatch(accountId);
+});
+
+const inputRowsOf = Effect.fn("SharedContextLedgerTest.inputRowsOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  return yield* db
+    .select({
+      runId: Tables.relayScRunInputs.runId,
+      sourceUnitId: Tables.relayScRunInputs.sourceUnitId,
+      outcome: Tables.relayScRunInputs.outcome,
+      reason: Tables.relayScRunInputs.outcomeReason,
+      detail: Tables.relayScRunInputs.outcomeDetail,
+    })
+    .from(Tables.relayScRunInputs)
+    .where(eq(Tables.relayScRunInputs.accountId, accountId))
+    .orderBy(Tables.relayScRunInputs.sourceUnitId, Tables.relayScRunInputs.runId);
+});
+
+const runsOf = Effect.fn("SharedContextLedgerTest.runsOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  return yield* db
+    .select({
+      runId: Tables.relayScRuns.runId,
+      dueKey: Tables.relayScRuns.dueKey,
+      state: Tables.relayScRuns.state,
+    })
+    .from(Tables.relayScRuns)
+    .where(eq(Tables.relayScRuns.accountId, accountId))
+    .orderBy(Tables.relayScRuns.changedAt, Tables.relayScRuns.runId);
+});
+
+const passStatesOf = Effect.fn("SharedContextLedgerTest.passStatesOf")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  return (yield* db
+    .select({ state: Tables.relayScPasses.state })
+    .from(Tables.relayScPasses)
+    .where(eq(Tables.relayScPasses.accountId, accountId))
+    .orderBy(Tables.relayScPasses.requestedAt)).map((row) => row.state);
+});
+
+const relayIsoOf = Effect.fn("SharedContextLedgerTest.relayIsoOf")(function* (accountId: string) {
+  const db = yield* RelayDb.RelayDb;
+  const [head] = yield* db
+    .select({ updatedAt: Tables.relayScAccountHeads.updatedAt })
+    .from(Tables.relayScAccountHeads)
+    .where(eq(Tables.relayScAccountHeads.accountId, accountId));
+  if (head === undefined) throw new Error("Expected the account head");
+  return head.updatedAt;
+});
+
+const isoBefore = (iso: string, ms: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(Date.parse(iso) - ms));
+
+const ids = (inputs: ReadonlyArray<Sc.EvidenceRef>) => inputs.map((input) => input.sourceUnitId);
+
+const nextMidnightUtc = (iso: string) =>
+  DateTime.formatIso(DateTime.makeUnsafe(Date.parse(iso.slice(0, "YYYY-MM-DD".length)) + DAY_MS));
+
+const linkSecondEnvironment = Effect.fn("SharedContextLedgerTest.linkSecondEnvironment")(function* (
+  f: CaptureFixture,
+  name: string,
+) {
+  const envB: SharedContextLedger.BoundEnvironment = {
+    accountId: f.actor.accountId,
+    environmentId: environmentId(`${name}-env-b`),
+    credentialId: `${name}-credential-b`,
+    environmentPublicKey: `${name}-env-b-key`,
+  };
+  yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+  const created = yield* f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "project-b",
+      command: { _tag: "create-shared-project", name: "Project B" },
+    }),
+  );
+  const projectB = created.outcome._tag === "applied" ? created.outcome.refs[0] : undefined;
+  if (projectB?._tag !== "shared-project") throw new Error("Expected project B");
+  yield* f.ledger.control(
+    f.actor,
+    control({
+      idempotencyKey: "link-b",
+      command: {
+        _tag: "confirm-project-link",
+        environmentId: envB.environmentId,
+        localProjectId: "local-b",
+        sharedProjectId: projectB.sharedProjectId,
+        expectedGeneration: null,
+      },
+    }),
+  );
+  return { envB, projectB: projectB.sharedProjectId };
+});
+
+const seedLegacyOpenRun = Effect.fn("SharedContextLedgerTest.seedLegacyOpenRun")(function* (
+  accountId: string,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScRuns).values({
+    accountId,
+    runId: "legacy-run",
+    purpose: "day-dream",
+    dueKey: "manual:legacy",
+    state: { _tag: "pending", reason: "routine-disabled" },
+    changedAt: 1,
+  });
+  yield* db
+    .insert(Tables.relayScRunInputs)
+    .values({ accountId, runId: "legacy-run", sourceUnitId: "legacy-input" });
+});
+
+it.effect(
+  "[control:sc-pass-window] a pass selects captures published 6 days and exactly 7 days before it starts, never 8 days, by the publish time that the relay wrote",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-window");
+      const db = yield* RelayDb.RelayDb;
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* db
+        .update(Tables.relayScSources)
+        .set({ publishedTime: sql`${Tables.relayScSources.publishedTime} - interval '30 days'` })
+        .where(eq(Tables.relayScSources.sourceUnitId, f.manifest.sourceUnitId));
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "source", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      const publishedAt = yield* relayIsoOf(f.actor.accountId);
+      const [published] = yield* db
+        .select({
+          time: sql`to_char(${Tables.relayScSources.publishedTime} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        })
+        .from(Tables.relayScSources)
+        .where(eq(Tables.relayScSources.sourceUnitId, f.manifest.sourceUnitId));
+      yield* seedPassSources(f, [{ id: "window-6d" }, { id: "window-7d" }, { id: "window-8d" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const passStart = yield* relayIsoOf(f.actor.accountId);
+      for (const [id, days] of [
+        ["window-6d", 6],
+        ["window-7d", 7],
+        ["window-8d", 8],
+      ] as const)
+        yield* db
+          .update(Tables.relayScSources)
+          .set({ publishedTime: isoBefore(passStart, days * DAY_MS) })
+          .where(eq(Tables.relayScSources.sourceUnitId, id));
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        publishedTime: published?.time,
+        claimed: claim._tag === "claimed" ? ids(claim.inputs) : claim._tag,
+      }).toEqual({
+        publishedTime: publishedAt,
+        claimed: [f.manifest.sourceUnitId, "window-6d", "window-7d"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-too-large-terminal] a capture over 64 KiB, also of unknown class, and a 2-fragment capture get one too-large skip over two nights",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-too-large");
+      yield* seedPassSources(f, [
+        { id: "fits" },
+        { id: "large", byteLength: 70_000 },
+        { id: "large-unknown", byteLength: 70_000, sourceClass: "unknown" },
+        { id: "split-0", fragments: 2 },
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const night1 = yield* claimedBy(f);
+      yield* publishOutcomes(f, night1, "processed", "night-1");
+      yield* startNextNight(f.actor.accountId);
+      const night2 = yield* f.ledger.claim(f.env, claimRequest);
+      const skipped = (yield* inputRowsOf(f.actor.accountId)).filter(
+        (row) => row.sourceUnitId !== "fits",
+      );
+      expect({
+        night1: ids(night1.inputs),
+        night2: night2._tag,
+        skipped: skipped.map(({ sourceUnitId, outcome, reason, detail }) => ({
+          sourceUnitId,
+          outcome,
+          reason,
+          detail,
+        })),
+      }).toEqual({
+        night1: ["fits"],
+        night2: "nothing-due",
+        skipped: [
+          { sourceUnitId: "large", outcome: "ineligible", reason: "budget", detail: "too-large" },
+          {
+            sourceUnitId: "large-unknown",
+            outcome: "ineligible",
+            reason: "budget",
+            detail: "too-large",
+          },
+          { sourceUnitId: "split-0", outcome: "ineligible", reason: "budget", detail: "too-large" },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-too-large-only] [control:sc-pass-too-large-wire] a window that holds only a too-large capture gets one skip that the run query and the overview send with detail too-large, and the next night adds no row",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-too-large-only");
+      yield* seedPassSources(f, [{ id: "large", byteLength: 70_000 }]);
+      yield* enableNightly(f);
+      const requested = yield* runNow(f, "run");
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected the wake batch");
+      const { runId } = requested.outcome;
+      const night1 = yield* f.ledger.claim(f.env, claimRequest);
+      const afterNight1 = yield* inputRowsOf(f.actor.accountId);
+      const ran = yield* f.ledger.query(f.actor, { _tag: "run", runId });
+      const read = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (ran._tag !== "run" || read._tag !== "overview")
+        throw new Error("Expected the run and the overview");
+      yield* startNextNight(f.actor.accountId);
+      const night2 = yield* f.ledger.claim(f.env, claimRequest);
+      const afterNight2 = yield* inputRowsOf(f.actor.accountId);
+      const skip = { sourceUnitId: "large", outcome: "ineligible", reason: "budget" };
+      const wireSkip = [
+        {
+          input: { sourceUnitId: "large" },
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        },
+      ];
+      expect({
+        night1: night1._tag,
+        night2: night2._tag,
+        afterNight1: afterNight1.map(({ sourceUnitId, outcome, reason, detail }) => ({
+          sourceUnitId,
+          outcome,
+          reason,
+          detail,
+        })),
+        runQuery: ran.run.inputOutcomes,
+        overview: read.overview.runs.find((run) => run.runId === runId)?.inputOutcomes,
+        afterNight2: afterNight2.length,
+      }).toEqual({
+        night1: "nothing-due",
+        night2: "nothing-due",
+        afterNight1: [{ ...skip, detail: "too-large" }],
+        runQuery: wireSkip,
+        overview: wireSkip,
+        afterNight2: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-done-past-skip-page] a pass whose window holds no fit capture and more too-large captures than one skip page ends as done at its first claim",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-done-past-skips");
+      yield* seedPassSources(
+        f,
+        Array.from({ length: 65 }, (_, index) => ({
+          id: `large-${String(index).padStart(2, "0")}`,
+          byteLength: 70_000,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      const claimedAt = yield* relayIsoOf(f.actor.accountId);
+      expect({
+        claim,
+        passes: yield* passStatesOf(f.actor.accountId),
+        skipRows: (yield* inputRowsOf(f.actor.accountId)).length,
+      }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(claimedAt) },
+        passes: [{ _tag: "done" }],
+        skipRows: 64,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-newest-first] the first batch after a failed night takes untried captures newest first, and the failed input after them",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-newest");
+      const db = yield* RelayDb.RelayDb;
+      const untried = Array.from({ length: 40 }, (_, index) => ({
+        id: `untried-${String(index).padStart(2, "0")}`,
+        ageMs: (2 + index) * 60_000,
+      }));
+      yield* seedPassSources(f, [{ id: "failed-earlier", ageMs: 60_000 }, ...untried]);
+      yield* db.insert(Tables.relayScPasses).values({
+        accountId: f.actor.accountId,
+        passId: "earlier-pass",
+        purpose: "day-dream",
+        dueKey: "UTC:2000-01-01",
+        nightKey: "UTC:2000-01-01",
+        windowFrom: "1999-12-25T00:00:00.000Z",
+        windowTo: "2000-01-01T00:00:00.000Z",
+        total: 1,
+        state: { _tag: "done" },
+        requestedAt: "2000-01-01T00:00:00.000Z",
+        changedAt: 1,
+      });
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId: f.actor.accountId,
+        runId: "earlier-batch",
+        purpose: "day-dream",
+        dueKey: "UTC:2000-01-01",
+        state: { _tag: "published", publishedAt: 1 },
+        changedAt: 1,
+        passId: "earlier-pass",
+      });
+      yield* db.insert(Tables.relayScRunInputs).values({
+        accountId: f.actor.accountId,
+        runId: "earlier-batch",
+        sourceUnitId: "failed-earlier",
+        outcome: "failed",
+        outcomeReason: "generation-failed",
+      });
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const first = yield* claimedBy(f);
+      yield* publishOutcomes(f, first, "processed", "first");
+      yield* allowNextBatch(f.actor.accountId);
+      const second = yield* claimedBy(f);
+      expect({ first: ids(first.inputs), second: ids(second.inputs) }).toEqual({
+        first: untried.slice(0, 32).map((source) => source.id),
+        second: ["failed-earlier", ...untried.slice(32).map((source) => source.id)],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-failed-once-per-night] a failed input gets no second attempt on its night, also after Run now, and one attempt on the next night",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-retry");
+      yield* seedPassSources(f, [{ id: "fails" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const first = yield* claimedBy(f);
+      yield* publishOutcomes(f, first, "failed", "first");
+      yield* allowNextBatch(f.actor.accountId);
+      const sameNight = yield* f.ledger.claim(f.env, claimRequest);
+      yield* runNow(f, "run-again");
+      const afterRunNow = yield* f.ledger.claim(f.env, claimRequest);
+      yield* startNextNight(f.actor.accountId);
+      const nextNight = yield* f.ledger.claim(f.env, claimRequest);
+      const attempts = (yield* inputRowsOf(f.actor.accountId)).filter(
+        (row) => row.sourceUnitId === "fails",
+      );
+      expect({
+        sameNight: sameNight._tag,
+        afterRunNow: afterRunNow._tag,
+        nextNight: nextNight._tag === "claimed" ? ids(nextNight.inputs) : nextNight._tag,
+        attempts: attempts.length,
+      }).toEqual({
+        sameNight: "nothing-due",
+        afterRunNow: "nothing-due",
+        nextNight: ["fails"],
+        attempts: 2,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-cadence] a claim 10 s after a batch start answers nothing due at the start plus 60 s and reads one data row",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-cadence");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "first" }, { id: "second" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* claimedBy(f);
+      const [start] = yield* db
+        .update(Tables.relayScRuns)
+        .set({ startedAt: sql`clock_timestamp() - interval '10 seconds'` })
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId))
+        .returning({
+          iso: sql`to_char(${Tables.relayScRuns.startedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        });
+      const startIso = yield* decodeIso(start?.iso);
+      const { result, rows } = yield* dataRowsOf(f.ledger.claim(f.env, claimRequest));
+      expect({ result, rows }).toEqual({
+        result: { _tag: "nothing-due", nextDueAt: isoBefore(startIso, -60_000) },
+        rows: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-daily-cap] after 60 batch starts in 24 hours a claim answers nothing due 24 hours after the first start",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-daily-cap");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "waiting" }]);
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: 60 }, (_, index) => ({
+          accountId: f.actor.accountId,
+          runId: `capped-${String(index).padStart(2, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `followup:capped:${index}`,
+          state: { _tag: "published", publishedAt: 1 } as const,
+          changedAt: 1,
+          startedAt: sql`date_trunc('milliseconds', clock_timestamp()) - interval '23 hours' + ${`${index * 20} minutes`}::interval`,
+        })),
+      );
+      const [first] = yield* db
+        .select({
+          iso: sql`to_char(min(${Tables.relayScRuns.startedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      const firstIso = yield* decodeIso(first?.iso);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      expect(yield* f.ledger.claim(f.env, claimRequest)).toEqual({
+        _tag: "nothing-due",
+        nextDueAt: isoBefore(firstIso, -DAY_MS),
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-stop-no-progress] a batch that processes nothing stops its pass, and the next claim starts no batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-stop");
+      yield* seedPassSources(
+        f,
+        Array.from({ length: 33 }, (_, index) => ({
+          id: `stop-${String(index).padStart(2, "0")}`,
+          ageMs: (1 + index) * 60_000,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const barren = yield* claimedBy(f);
+      yield* publishOutcomes(f, barren, "failed", "barren");
+      yield* allowNextBatch(f.actor.accountId);
+      const next = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        next: next._tag,
+        runs: (yield* runsOf(f.actor.accountId)).length,
+        passes: yield* passStatesOf(f.actor.accountId),
+      }).toEqual({
+        next: "nothing-due",
+        runs: 1,
+        passes: [{ _tag: "stopped", reason: "no-progress" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-replaced] the next night's pass fails the inputs of an expired batch with timeout and cancels that batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-replaced");
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const expired = yield* claimedBy(f);
+      yield* expireLease(f.actor.accountId, expired);
+      yield* startNextNight(f.actor.accountId);
+      const next = yield* claimedBy(f);
+      const runs = yield* runsOf(f.actor.accountId);
+      expect({
+        nextIsNewBatch: next.run.runId !== expired.run.runId,
+        next: ids(next.inputs),
+        expired: runs.find((run) => run.runId === expired.run.runId)?.state,
+        expiredInputs: (yield* inputRowsOf(f.actor.accountId))
+          .filter((row) => row.runId === expired.run.runId)
+          .map(({ outcome, reason }) => ({ outcome, reason })),
+        passes: yield* passStatesOf(f.actor.accountId),
+      }).toEqual({
+        nextIsNewBatch: true,
+        next: ["held"],
+        expired: { _tag: "cancelled", remainingInputs: 0 },
+        expiredInputs: [{ outcome: "failed", reason: "timeout" }],
+        passes: [{ _tag: "stopped", reason: "replaced" }, { _tag: "running" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const uniqueViolationOf = (error: unknown): string | null => {
+  if (SqlError.isSqlError(error))
+    return error.reason._tag === "UniqueViolation" ? error.reason.constraint : null;
+  if (Cause.isCause(error)) return uniqueViolationOf(Cause.squash(error));
+  return Predicate.hasProperty(error, "cause") ? uniqueViolationOf(error.cause) : null;
+};
+
+it.effect(
+  "[control:sc-pass-second-running-refused] a nightly claim whose new pass meets a second running pass fails on the one-running-pass index and keeps neither pass",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-second-running");
+      const db = yield* RelayDb.RelayDb;
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      yield* db.$client.unsafe(
+        `CREATE FUNCTION sc_race_running_pass() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF pg_trigger_depth() = 1 THEN INSERT INTO relay_sc_passes (account_id, pass_id, purpose, due_key, night_key, window_from, window_to, total, state, requested_at, changed_at) VALUES (NEW.account_id, 'raced-pass', NEW.purpose, 'raced', NEW.night_key, NEW.window_from, NEW.window_to, 0, '{"_tag":"running"}', NEW.requested_at, NEW.changed_at); END IF; RETURN NEW; END $$`,
+      );
+      yield* db.$client.unsafe(
+        "CREATE TRIGGER sc_race_running_pass BEFORE INSERT ON relay_sc_passes FOR EACH ROW EXECUTE FUNCTION sc_race_running_pass()",
+      );
+      const claim = yield* f.ledger.claim(f.env, claimRequest).pipe(
+        Effect.match({
+          onSuccess: (result) => result._tag,
+          onFailure: (error) =>
+            error._tag === "SharedContextLedgerPersistenceError"
+              ? { operation: error.operation, uniqueIndex: uniqueViolationOf(error.cause) }
+              : error._tag,
+        }),
+      );
+      expect({ claim, passes: yield* passStatesOf(f.actor.accountId) }).toEqual({
+        claim: { operation: "start-pass", uniqueIndex: "idx_relay_sc_passes_running" },
+        passes: [],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-reclaim-scoped] an environment that takes over an expired batch gets only inputs of projects it links, and the others go back to the pool",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-reclaim");
+      const db = yield* RelayDb.RelayDb;
+      const { envB, projectB } = yield* linkSecondEnvironment(f, "pass-reclaim");
+      yield* seedPassSources(f, [
+        { id: "a1" },
+        { id: "a2" },
+        { id: "a3" },
+        { id: "b1", project: projectB },
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const byA = yield* claimedBy(f);
+      yield* db.insert(Tables.relayScSuppressions).values({
+        accountId: f.actor.accountId,
+        suppressionId: "suppress-a3",
+        recordId: "suppressed-memory",
+        recordRevision: 1,
+        unitIds: ["a3"],
+        claimFingerprint: "0".repeat(64),
+        state: "active",
+        changedAt: 1,
+      });
+      yield* expireLease(f.actor.accountId, byA);
+      const byB = yield* claimedBy(f, envB);
+      const lateA = yield* publishOutcomes(f, byA, "processed", "late-a");
+      const afterTakeover = yield* inputRowsOf(f.actor.accountId);
+      yield* publishOutcomes(f, byB, "processed", "b", envB);
+      yield* allowNextBatch(f.actor.accountId);
+      const againA = yield* claimedBy(f);
+      expect({
+        byA: ids(byA.inputs),
+        byB: ids(byB.inputs),
+        bIsNewBatch: byB.run.runId !== byA.run.runId,
+        expired: (yield* runsOf(f.actor.accountId)).find((run) => run.runId === byA.run.runId)
+          ?.state,
+        expiredInputs: afterTakeover
+          .filter((row) => row.runId === byA.run.runId)
+          .map(({ sourceUnitId, outcome, reason }) => ({ sourceUnitId, outcome, reason })),
+        lateA: lateA.items.map((item) => item.result),
+        againA: ids(againA.inputs),
+      }).toEqual({
+        byA: ["a1", "a2", "a3"],
+        byB: ["b1"],
+        bIsNewBatch: true,
+        expired: { _tag: "cancelled", remainingInputs: 0 },
+        expiredInputs: [{ sourceUnitId: "a3", outcome: "ineligible", reason: "suppressed" }],
+        lateA: [{ _tag: "rejected", reason: "stale-claim" }],
+        againA: ["a1", "a2"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-no-backlog-copy] a batch holds 32 selected and 64 skip rows at most over its life, also when another environment claims two skip pages and after a takeover, and no claim copies the backlog into a run",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-no-copy");
+      const { envB, projectB } = yield* linkSecondEnvironment(f, "pass-no-copy");
+      yield* seedPassSources(f, [
+        ...Array.from({ length: 100 }, (_, index) => ({
+          id: `large-${String(index).padStart(3, "0")}`,
+          byteLength: 70_000,
+        })),
+        ...Array.from({ length: 150 }, (_, index) => ({
+          id: `fit-${String(index).padStart(3, "0")}`,
+        })),
+        ...Array.from({ length: 130 }, (_, index) => ({
+          id: `b-large-${String(index).padStart(3, "0")}`,
+          byteLength: 70_000,
+          project: projectB,
+        })),
+      ]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* f.ledger.claim(envB, claimRequest);
+      yield* f.ledger.claim(envB, claimRequest);
+      const claim = yield* claimedBy(f);
+      yield* expireLease(f.actor.accountId, claim);
+      const takeover = yield* claimedBy(f);
+      const rows = yield* inputRowsOf(f.actor.accountId);
+      const batchOf = (runId: string) => {
+        const held = rows.filter((row) => row.runId === runId);
+        return {
+          selected: held.filter((row) => row.outcome === null).length,
+          skipped: held.filter((row) => row.detail === "too-large").length,
+        };
+      };
+      expect({
+        selected: claim.inputs.length,
+        takeover: {
+          sameBatch: takeover.run.runId === claim.run.runId,
+          inputs: takeover.inputs.length,
+        },
+        batches: (yield* runsOf(f.actor.accountId)).map((run) => batchOf(run.runId)),
+      }).toEqual({
+        selected: 32,
+        takeover: { sameBatch: true, inputs: 32 },
+        batches: [
+          { selected: 0, skipped: 64 },
+          { selected: 0, skipped: 64 },
+          { selected: 32, skipped: 64 },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-claim-writes-nothing] a claim for another environment's work and a claim after the pass is done keep the head revision",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-writes-nothing");
+      const { envB } = yield* linkSecondEnvironment(f, "pass-writes-nothing");
+      yield* seedPassSources(f, [{ id: "a-work" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* f.ledger.claim(envB, claimRequest);
+      yield* seedPassSources(f, [{ id: "a-late" }]);
+      const headBeforeB = (yield* f.ledger.binding(f.env, null)).head;
+      const forB = yield* f.ledger.claim(envB, claimRequest);
+      const headAfterB = (yield* f.ledger.binding(f.env, null)).head;
+      const byA = yield* claimedBy(f);
+      yield* publishOutcomes(f, byA, "processed", "a");
+      yield* allowNextBatch(f.actor.accountId);
+      yield* f.ledger.claim(f.env, claimRequest);
+      const headBeforeDone = (yield* f.ledger.binding(f.env, null)).head;
+      const afterDone = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        forB: forB._tag,
+        headAfterB: headAfterB - headBeforeB,
+        afterDone: afterDone._tag,
+        headAfterDone: (yield* f.ledger.binding(f.env, null)).head - headBeforeDone,
+      }).toEqual({
+        forB: "nothing-due",
+        headAfterB: 0,
+        afterDone: "nothing-due",
+        headAfterDone: 0,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+type AccountSize = "small" | "large";
+
+const seedAccountSize = Effect.fn("SharedContextLedgerTest.seedAccountSize")(function* (
+  f: CaptureFixture,
+  size: AccountSize,
+) {
+  const [sources, records, runs] = size === "small" ? [60, 50, 50] : [600, 500, 500];
+  const db = yield* RelayDb.RelayDb;
+  yield* seedPassSources(f, [
+    ...Array.from({ length: 40 }, (_, index) => ({
+      id: `recent-${String(index).padStart(3, "0")}`,
+      ageMs: (1 + index) * 60_000,
+    })),
+    ...Array.from({ length: sources - 40 }, (_, index) => ({
+      id: `old-${String(index).padStart(3, "0")}`,
+      ageMs: 9 * DAY_MS,
+    })),
+  ]);
+  yield* seedRecords(f.actor.accountId, [
+    seedRecord(uuidAt(0), projectBody("accepted-plan", f.projectId, "plan"), f.projectId, "active"),
+    ...Array.from({ length: records - 1 }, (_, index) =>
+      seedRecord(
+        uuidAt(index + 1),
+        scopedBody("memory", f.projectId, `memory ${index}`),
+        f.projectId,
+        index % 3 === 0 ? "active" : index % 3 === 1 ? "superseded" : "deleted",
+      ),
+    ),
+  ]);
+  yield* db.insert(Tables.relayScRuns).values(
+    Array.from({ length: runs }, (_, index) => ({
+      accountId: f.actor.accountId,
+      runId: `older-run-${String(index).padStart(3, "0")}`,
+      purpose: "day-dream" as const,
+      dueKey: `manual:older-${index}`,
+      state: { _tag: "published", publishedAt: 1 } as const,
+      changedAt: 1,
+      startedAt: sql`clock_timestamp() - interval '3 days'`,
+    })),
+  );
+});
+
+const claimRowsAt = Effect.fn("SharedContextLedgerTest.claimRowsAt")(function* (size: AccountSize) {
+  const f = yield* setupCapture(`pass-claim-rows-${size}`);
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const { result, rows } = yield* dataRowsOf(f.ledger.claim(f.env, claimRequest));
+  return {
+    rows,
+    claimed: result._tag === "claimed" ? result.inputs.length : result._tag,
+    plans: result._tag === "claimed" ? result.contextRecords.length : 0,
+  };
+});
+
+interface PlanNode {
+  readonly "Actual Rows": number;
+  readonly "Actual Loops": number;
+  readonly "Rows Removed by Filter"?: number;
+  readonly "Rows Removed by Join Filter"?: number;
+  readonly "Rows Removed by Index Recheck"?: number;
+  readonly Plans?: ReadonlyArray<PlanNode>;
+}
+
+const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
+  "Actual Rows": Schema.Number,
+  "Actual Loops": Schema.Number,
+  "Rows Removed by Filter": Schema.optionalKey(Schema.Number),
+  "Rows Removed by Join Filter": Schema.optionalKey(Schema.Number),
+  "Rows Removed by Index Recheck": Schema.optionalKey(Schema.Number),
+  Plans: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<PlanNode> => PlanNode))),
+});
+
+const decodeExplained = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({ "QUERY PLAN": Schema.Tuple([Schema.Struct({ Plan: PlanNode })]) }),
+  ]),
+);
+
+const tuplesOf = (node: PlanNode): number =>
+  node["Actual Loops"] *
+    ((node.Plans === undefined ? node["Actual Rows"] : 0) +
+      (node["Rows Removed by Filter"] ?? 0) +
+      (node["Rows Removed by Join Filter"] ?? 0) +
+      (node["Rows Removed by Index Recheck"] ?? 0)) +
+  (node.Plans ?? []).reduce((sum, child) => sum + tuplesOf(child), 0);
+
+const planTuplesOf = Effect.fn("SharedContextLedgerTest.planTuplesOf")(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  tables: ReadonlyArray<string>,
+) {
+  const tuples = yield* Ref.make<ReadonlyArray<readonly [string, number]>>([]);
+  const explain: Statement.Transformer = (statement, sql) => {
+    const [text, params] = statement.compile();
+    if (!text.startsWith("select ") || !tables.some((table) => text.includes(` from "${table}" `)))
+      return Effect.succeed(statement);
+    return sql.unsafe(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, params).withoutTransform.pipe(
+      Effect.flatMap(decodeExplained),
+      Effect.flatMap(
+        ([
+          {
+            "QUERY PLAN": [{ Plan }],
+          },
+        ]) => Ref.update(tuples, (all) => [...all, [text, tuplesOf(Plan)] as const]),
+      ),
+      Effect.as(statement),
+      Effect.orDie,
+    );
+  };
+  const result = yield* read.pipe(Effect.provideService(Statement.CurrentTransformer, explain));
+  return { result, tuples: yield* Ref.get(tuples) };
+});
+
+const claimRunTuplesAt = Effect.fn("SharedContextLedgerTest.claimRunTuplesAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`pass-run-tuples-${size}`);
+  const db = yield* RelayDb.RelayDb;
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  yield* db.$client.unsafe("ANALYZE");
+  const { result, tuples } = yield* planTuplesOf(f.ledger.claim(f.env, claimRequest), [
+    getTableName(Tables.relayScRuns),
+  ]);
+  return { claimed: result._tag === "claimed" ? result.inputs.length : result._tag, tuples };
+});
+
+it.effect(
+  "[control:sc-pass-runs-work-bounded] the run reads of a claim, the pace reads before and under the lock among them, read the same plan tuples for 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* claimRunTuplesAt("small");
+      const large = yield* claimRunTuplesAt("large");
+      expect({ claimed: small.claimed, large }).toEqual({ claimed: 32, large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const takeoverRowsAt = Effect.fn("SharedContextLedgerTest.takeoverRowsAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`pass-takeover-rows-${size}`);
+  const sources = size === "small" ? 60 : 600;
+  yield* seedPassSources(f, [{ id: "fit" }]);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const expired = yield* claimedBy(f);
+  yield* seedPassSources(
+    f,
+    Array.from({ length: sources - 1 }, (_, index) => ({
+      id: `large-${String(index).padStart(3, "0")}`,
+      byteLength: 70_000,
+    })),
+  );
+  yield* expireLease(f.actor.accountId, expired);
+  const claim = yield* dataRowsOf(claimedBy(f));
+  const { runId } = claim.result.run;
+  const renew = yield* dataRowsOf(
+    f.ledger.renewClaim(f.env, { runId, claimEpoch: claim.result.claimEpoch }),
+  );
+  const hydrate = yield* dataRowsOf(
+    f.ledger.hydrate(f.env, { refs: [{ _tag: "run", runId }], sourceBodies: "bounded" }),
+  );
+  return {
+    inputs: claim.result.run.inputCount,
+    rows: { claim: claim.rows, renew: renew.rows, hydrate: hydrate.rows },
+  };
+});
+
+it.effect(
+  "[control:sc-pass-claim-reads-bounded] a claim reads the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs, and a takeover claim, its renewal and its hydrate read the same data rows for 60 and 600 sources",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* claimRowsAt("small");
+      const large = yield* claimRowsAt("large");
+      const smallTakeover = yield* takeoverRowsAt("small");
+      const largeTakeover = yield* takeoverRowsAt("large");
+      expect({
+        small: small.claimed,
+        plans: small.plans,
+        large,
+        takeoverInputs: smallTakeover.inputs,
+        largeTakeover,
+      }).toEqual({
+        small: 32,
+        plans: 1,
+        large: small,
+        takeoverInputs: 1,
+        largeTakeover: smallTakeover,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const runNowRowsAt = Effect.fn("SharedContextLedgerTest.runNowRowsAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`runnow-rows-${size}`);
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  const start = yield* dataRowsOf(runNow(f, "start"));
+  const join = yield* dataRowsOf(runNow(f, "join"));
+  return {
+    rows: { start: start.rows, join: join.rows },
+    joinedStartedBatch:
+      start.result.outcome._tag === "run-joined" &&
+      join.result.outcome._tag === "run-joined" &&
+      join.result.outcome.runId === start.result.outcome.runId,
+  };
+});
+
+it.effect(
+  "[control:sc-runnow-reads-bounded] a Run now that starts a pass and one that joins it read the same data rows for 60 and 600 sources, 50 and 500 records and 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* runNowRowsAt("small");
+      const large = yield* runNowRowsAt("large");
+      expect({ joined: small.joinedStartedBatch, large }).toEqual({ joined: true, large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-runnow-empty] Run now with an empty pool ends its pass as done at the first claim and publishes the wake batch with 0 inputs",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-runnow-empty");
+      yield* enableNightly(f);
+      const requested = yield* runNow(f, "run");
+      if (requested.outcome._tag !== "run-joined") throw new Error("Expected a wake batch");
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      const claimedAt = yield* relayIsoOf(f.actor.accountId);
+      const { head } = yield* f.ledger.binding(f.env, null);
+      const wake = yield* f.ledger.query(f.actor, { _tag: "run", runId: requested.outcome.runId });
+      expect({
+        claim,
+        passes: yield* passStatesOf(f.actor.accountId),
+        wake:
+          wake._tag === "run"
+            ? { state: wake.run.state, inputCount: wake.run.inputCount }
+            : wake._tag,
+      }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(claimedAt) },
+        passes: [{ _tag: "done" }],
+        wake: { state: { _tag: "published", publishedAt: head }, inputCount: 0 },
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-runnow-join] Run now during a pass with no open batch adds one pending wake batch to that pass, also after the pass published a batch, and the next Run now joins that batch",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-runnow-join");
+      const db = yield* RelayDb.RelayDb;
+      const { projectB } = yield* linkSecondEnvironment(f, "pass-runnow-join");
+      yield* seedPassSources(f, [{ id: "b-work", project: projectB }]);
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      const nightly = yield* f.ledger.claim(f.env, claimRequest);
+      const first = yield* runNow(f, "first");
+      const second = yield* runNow(f, "second");
+      const passes = yield* db
+        .select({
+          passId: Tables.relayScPasses.passId,
+          joinedRequests: Tables.relayScPasses.joinedRequests,
+        })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      const batches = yield* db
+        .select({
+          runId: Tables.relayScRuns.runId,
+          passId: Tables.relayScRuns.passId,
+          joinedRequests: Tables.relayScRuns.joinedRequests,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.accountId, f.actor.accountId));
+      const g = yield* setupCapture("pass-runnow-join-after-batch");
+      yield* seedPassSources(
+        g,
+        Array.from({ length: 33 }, (_, index) => ({ id: `fit-${String(index).padStart(2, "0")}` })),
+      );
+      yield* enableNightly(g);
+      yield* runNow(g, "start");
+      const published = yield* claimedBy(g);
+      yield* publishOutcomes(g, published, "processed", "published");
+      const afterBatch = yield* runNow(g, "after-batch");
+      const pending = (yield* runsOf(g.actor.accountId)).filter(
+        (run) => run.state._tag === "pending",
+      );
+      const [gPass] = yield* db
+        .select({ passId: Tables.relayScPasses.passId })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, g.actor.accountId));
+      const passId = passes[0]?.passId;
+      const wake = batches[0]?.runId;
+      const pendingWake = { _tag: "pending", reason: "no-eligible-environment" };
+      const joined = { _tag: "run-joined", runId: wake, state: pendingWake, passId };
+      expect({
+        nightly: nightly._tag,
+        first: first.outcome,
+        second: second.outcome,
+        passes,
+        batches,
+        afterBatch: afterBatch.outcome,
+        pending: pending.length,
+      }).toEqual({
+        nightly: "nothing-due",
+        first: joined,
+        second: joined,
+        passes: [{ passId, joinedRequests: 2 }],
+        batches: [{ runId: wake, passId, joinedRequests: 1 }],
+        afterBatch: {
+          _tag: "run-joined",
+          runId: pending[0]?.runId,
+          state: pendingWake,
+          passId: gPass?.passId,
+        },
+        pending: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-cancelled-not-attempt] an input cancelled when day dream turns off is selected again by a Run now pass on the same night",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-cancelled");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "first");
+      const first = yield* claimedBy(f);
+      yield* setRoutine(f, "off", false);
+      yield* setRoutine(f, "on", true);
+      yield* runNow(f, "again");
+      yield* allowNextBatch(f.actor.accountId);
+      const again = yield* f.ledger.claim(f.env, claimRequest);
+      const nights = yield* db
+        .select({ nightKey: Tables.relayScPasses.nightKey })
+        .from(Tables.relayScPasses)
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      expect({
+        first: ids(first.inputs),
+        again: again._tag === "claimed" ? ids(again.inputs) : again._tag,
+        passes: nights.length,
+        nightKeys: new Set(nights.map((row) => row.nightKey)).size,
+      }).toEqual({ first: ["held"], again: ["held"], passes: 2, nightKeys: 1 });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-turnoff] turning day dream off cancels the running pass, its claimed batch and a legacy open run, and gives their unresolved inputs cancelled with reason disabled",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turnoff");
+      yield* seedPassSources(f, [{ id: "held" }]);
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const batch = yield* claimedBy(f);
+      yield* seedLegacyOpenRun(f.actor.accountId);
+      yield* setRoutine(f, "off", false);
+      const states = new Map(
+        (yield* runsOf(f.actor.accountId)).map((run) => [run.runId, run.state]),
+      );
+      expect({
+        passes: yield* passStatesOf(f.actor.accountId),
+        runs: states.size,
+        batch: states.get(batch.run.runId),
+        legacy: states.get("legacy-run"),
+        inputs: (yield* inputRowsOf(f.actor.accountId)).map(
+          ({ sourceUnitId, outcome, reason }) => ({ sourceUnitId, outcome, reason }),
+        ),
+      }).toEqual({
+        passes: [{ _tag: "cancelled" }],
+        runs: 2,
+        batch: { _tag: "cancelled", remainingInputs: 1 },
+        legacy: { _tag: "cancelled", remainingInputs: 1 },
+        inputs: [
+          { sourceUnitId: "held", outcome: "cancelled", reason: "disabled" },
+          { sourceUnitId: "legacy-input", outcome: "cancelled", reason: "disabled" },
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-turn-on-witness] day dream turned on after the slot of that day cancels a legacy open run and starts no pass before the next slot, and Run now still starts one at once",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turn-on");
+      yield* seedPassSources(f, [{ id: "recent" }]);
+      yield* seedLegacyOpenRun(f.actor.accountId);
+      yield* enableNightly(f);
+      const turnedOnAt = yield* relayIsoOf(f.actor.accountId);
+      const legacy = (yield* runsOf(f.actor.accountId)).find(
+        (run) => run.runId === "legacy-run",
+      )?.state;
+      const nightly = yield* f.ledger.claim(f.env, claimRequest);
+      const passesBeforeRunNow = yield* passStatesOf(f.actor.accountId);
+      yield* runNow(f, "run");
+      const manual = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        legacy,
+        nightly,
+        passesBeforeRunNow,
+        manual: manual._tag === "claimed" ? ids(manual.inputs) : manual._tag,
+      }).toEqual({
+        legacy: { _tag: "cancelled", remainingInputs: 1 },
+        nightly: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(turnedOnAt) },
+        passesBeforeRunNow: [],
+        manual: ["recent"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-turn-on-stale-runnow] turning day dream on stops a Run now pass of an earlier night, so no batch takes a capture from its old window before the next slot",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-turn-on-stale");
+      const db = yield* RelayDb.RelayDb;
+      yield* runNow(f, "while-off");
+      const requestedAt = yield* relayIsoOf(f.actor.accountId);
+      yield* db
+        .update(Tables.relayScPasses)
+        .set({
+          nightKey: "UTC:2000-01-01",
+          windowFrom: isoBefore(requestedAt, 20 * DAY_MS),
+          windowTo: isoBefore(requestedAt, 13 * DAY_MS),
+        })
+        .where(eq(Tables.relayScPasses.accountId, f.actor.accountId));
+      yield* seedPassSources(f, [{ id: "old", ageMs: 15 * DAY_MS }]);
+      yield* enableNightly(f);
+      const turnedOnAt = yield* relayIsoOf(f.actor.accountId);
+      const claim = yield* f.ledger.claim(f.env, claimRequest);
+      expect({ claim, passes: yield* passStatesOf(f.actor.accountId) }).toEqual({
+        claim: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(turnedOnAt) },
+        passes: [{ _tag: "stopped", reason: "replaced" }],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-pass-schedule-change] a time zone change after the slot of that day while day dream is on starts no second pass on that date",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("pass-schedule-change");
+      yield* seedPassSources(f, [{ id: "fails" }]);
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      const night = yield* claimedBy(f);
+      yield* publishOutcomes(f, night, "failed", "night");
+      yield* allowNextBatch(f.actor.accountId);
+      yield* setRoutine(f, "zone", true, { localTime: "00:00", timeZone: "Atlantic/Reykjavik" });
+      const changedAt = yield* relayIsoOf(f.actor.accountId);
+      const afterChange = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        afterChange,
+        passes: yield* passStatesOf(f.actor.accountId),
+        attempts: (yield* inputRowsOf(f.actor.accountId)).length,
+      }).toEqual({
+        afterChange: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(changedAt) },
+        passes: [{ _tag: "stopped", reason: "no-progress" }],
+        attempts: 1,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
 type RecordsQuery = Extract<Sc.AccountQuery, { readonly _tag: "records" }>;
 interface RecordsPage {
   readonly records: ReadonlyArray<Sc.SharedRecord>;
@@ -1438,17 +2747,111 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+const SEED_EPOCH_MS = Date.UTC(2026, 0, 1);
+const HOUR_MS = 3_600_000;
+const seedIso = (offsetMs: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(SEED_EPOCH_MS + offsetMs));
+
+interface SeededPass {
+  readonly passId: string;
+  readonly state: Sc.PassState;
+  readonly atMs: number;
+  readonly batches: number;
+  readonly wake: boolean;
+}
+
+const SEEDED_BATCH_INPUTS = [
+  { sourceUnitId: "unit-processed", outcome: "processed" },
+  { sourceUnitId: "unit-failed", outcome: "failed", outcomeReason: "generation-failed" },
+  {
+    sourceUnitId: "unit-skipped",
+    outcome: "ineligible",
+    outcomeReason: "budget",
+    outcomeDetail: "too-large",
+  },
+  { sourceUnitId: "unit-cancelled", outcome: "cancelled", outcomeReason: "disabled" },
+  { sourceUnitId: "unit-held" },
+] as const;
+
+const batchIdOf = (passId: string, index: number) =>
+  `${passId}-batch-${String(index).padStart(3, "0")}`;
+
+const seedPasses = Effect.fn("SharedContextLedgerTest.seedPasses")(function* (
+  accountId: string,
+  passes: ReadonlyArray<SeededPass>,
+) {
+  const db = yield* RelayDb.RelayDb;
+  yield* db.insert(Tables.relayScPasses).values(
+    passes.map((pass) => ({
+      accountId,
+      passId: pass.passId,
+      purpose: "day-dream" as const,
+      dueKey: `manual:${pass.passId}`,
+      nightKey: "UTC:2026-01-01",
+      windowFrom: seedIso(pass.atMs - 7 * DAY_MS),
+      windowTo: seedIso(pass.atMs),
+      total: 40,
+      state: pass.state,
+      joinedRequests: 1,
+      requestedAt: seedIso(pass.atMs),
+      changedAt: 1,
+    })),
+  );
+  const batchIds = passes.flatMap((pass) =>
+    Array.from({ length: pass.batches }, (_, index) => ({
+      pass,
+      runId: batchIdOf(pass.passId, index),
+      requestedAt: seedIso(pass.atMs + (index + 1) * 1000),
+    })),
+  );
+  yield* db.insert(Tables.relayScRuns).values([
+    ...batchIds.map(({ pass, runId, requestedAt }) => ({
+      accountId,
+      runId,
+      purpose: "day-dream" as const,
+      dueKey: `followup:${runId}`,
+      state: { _tag: "published", publishedAt: 1 } as const,
+      changedAt: 1,
+      requestedAt,
+      passId: pass.passId,
+    })),
+    ...passes
+      .filter((pass) => pass.wake)
+      .map((pass) => ({
+        accountId,
+        runId: `${pass.passId}-wake`,
+        purpose: "day-dream" as const,
+        dueKey: `manual:${pass.passId}`,
+        state: { _tag: "pending", reason: "no-eligible-environment" } as const,
+        changedAt: 1,
+        requestedAt: seedIso(pass.atMs + (pass.batches + 1) * 1000),
+        passId: pass.passId,
+      })),
+  ]);
+  if (batchIds.length > 0)
+    yield* db
+      .insert(Tables.relayScRunInputs)
+      .values(
+        batchIds.flatMap(({ runId }) =>
+          SEEDED_BATCH_INPUTS.map((input) => ({ accountId, runId, ...input })),
+        ),
+      );
+});
+
 const OVERVIEW_TABLES = [
-  "records",
-  "deletions",
-  "runs",
-  "deleted projects",
-  "unresolved run inputs",
-  "other accounts' sync cursors",
+  ["records", 50, 500],
+  ["deletions", 50, 500],
+  ["runs", 50, 500],
+  ["deleted projects", 50, 500],
+  ["unresolved run inputs", 50, 500],
+  ["other accounts' sync cursors", 50, 500],
+  ["passes", 50, 500],
+  ["batches per pass", 5, 50],
+  ["batches per pass while Day dream is on", 5, 50],
 ] as const;
 
 const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function* (
-  table: (typeof OVERVIEW_TABLES)[number],
+  table: (typeof OVERVIEW_TABLES)[number][0],
   count: number,
 ) {
   const f = yield* setupCapture(`overview-${table.replaceAll(" ", "-")}-${count}`);
@@ -1561,10 +2964,43 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
       );
       yield* f.ledger.binding(f.env, cursorOf(yield* f.ledger.binding(f.env, null)));
       break;
+    case "passes":
+      yield* seedPasses(
+        accountId,
+        Array.from({ length: count }, (_, index) => ({
+          passId: `pass-${String(index).padStart(4, "0")}`,
+          state: { _tag: "done" } as const,
+          atMs: index * HOUR_MS,
+          batches: 1,
+          wake: false,
+        })),
+      );
+      break;
+    case "batches per pass":
+    case "batches per pass while Day dream is on":
+      if (table === "batches per pass while Day dream is on") yield* enableNightly(f);
+      yield* seedPasses(
+        accountId,
+        Array.from({ length: 4 }, (_, index) => ({
+          passId: `pass-${index}`,
+          state: index === 3 ? ({ _tag: "running" } as const) : ({ _tag: "done" } as const),
+          atMs: index * HOUR_MS,
+          batches: count,
+          wake: index === 3,
+        })),
+      );
+      break;
   }
   const { result, rows } = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview" }));
   if (result._tag !== "overview") throw new Error(`Expected the overview, received ${result._tag}`);
   const overview = result.overview;
+  const batchesPerPass = overview.passes?.map((pass) => ({
+    passId: pass.passId,
+    batches: pass.batches,
+    outcomes: pass.outcomes,
+    openBatch: pass.openBatch,
+  }));
+  const nextBatchAt = overview.passes?.[0]?.nextBatchAt;
   return {
     rows,
     shape: {
@@ -1579,6 +3015,7 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
         shown: overview.runs.length,
         newest: overview.runs[0]?.runId,
         older: overview.olderRunCount,
+        olderWithoutPass: overview.olderRunCountWithoutPass,
       },
       "deleted projects": { projects: overview.sharedProjects.map((project) => project.name) },
       "unresolved run inputs": {
@@ -1588,12 +3025,59 @@ const overviewWith = Effect.fn("SharedContextLedgerTest.overviewWith")(function*
       "other accounts' sync cursors": {
         synced: overview.environments.map((environment) => environment.sync?.revision),
       },
+      passes: {
+        shown: overview.passes?.length,
+        newest: overview.passes?.[0],
+        oldestShown: overview.passes?.at(-1)?.passId,
+      },
+      "batches per pass": { passes: batchesPerPass, nextBatchAt },
+      "batches per pass while Day dream is on": {
+        passes: batchesPerPass,
+        nextBatchAt: nextBatchAt === overview.readAt ? "the overview read time" : nextBatchAt,
+      },
     }[table],
   };
 });
 
+const eachOutcome = (count: number) => ({
+  processed: count,
+  failed: count,
+  ineligible: count,
+  cancelled: count,
+});
+
+const passesWithBatches = (batches: number, wakeReason: Sc.RunPendingReason) => [
+  {
+    passId: "pass-3",
+    batches: batches + 1,
+    outcomes: eachOutcome(batches),
+    openBatch: { runId: "pass-3-wake", state: { _tag: "pending", reason: wakeReason } },
+  },
+  ...["pass-2", "pass-1", "pass-0"].map((passId) => ({
+    passId,
+    batches,
+    outcomes: eachOutcome(batches),
+    openBatch: undefined,
+  })),
+];
+
+const newestDonePass = (index: number) => {
+  const passId = `pass-${String(index).padStart(4, "0")}`;
+  return {
+    passId,
+    purpose: "day-dream",
+    dueKey: `manual:${passId}`,
+    state: { _tag: "done" },
+    requestedAt: seedIso(index * HOUR_MS),
+    total: 40,
+    outcomes: eachOutcome(1),
+    batches: 1,
+    joinedRequests: 1,
+  };
+};
+
 it.effect(
-  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table for 50 and 500 rows",
+  "[control:sc-overview-reads-bounded] the overview reads the same rows from each growing table at a small and a large size, passes and batches per pass among them",
   () =>
     Effect.gen(function* () {
       const skippedOutcomes = ["unit-0000", "unit-0001"].map((sourceUnitId) => ({
@@ -1602,33 +3086,33 @@ it.effect(
         reason: "echo-origin",
       }));
       const results = [];
-      for (const table of OVERVIEW_TABLES) {
-        const small = yield* overviewWith(table, 50);
-        const large = yield* overviewWith(table, 500);
+      for (const [table, smallCount, largeCount] of OVERVIEW_TABLES) {
+        const small = yield* overviewWith(table, smallCount);
+        const large = yield* overviewWith(table, largeCount);
         results.push({
           table,
-          extraRowsAt500: large.rows - small.rows,
-          at50: small.shape,
-          at500: large.shape,
+          extraRowsWhenLarge: large.rows - small.rows,
+          small: small.shape,
+          large: large.shape,
         });
       }
       expect(results).toEqual([
         {
           table: "records",
-          extraRowsAt500: 0,
-          at50: { reviewItems: 25, planProposals: 25 },
-          at500: { reviewItems: 250, planProposals: 250 },
+          extraRowsWhenLarge: 0,
+          small: { reviewItems: 25, planProposals: 25 },
+          large: { reviewItems: 250, planProposals: 250 },
         },
         {
           table: "deletions",
-          extraRowsAt500: 0,
-          at50: {
+          extraRowsWhenLarge: 0,
+          small: {
             shown: 50,
             newest: ["deletion-0049", "Deleted project 49"],
             labelled: 25,
             omitted: 0,
           },
-          at500: {
+          large: {
             shown: 50,
             newest: ["deletion-0499", "Deleted project 499"],
             labelled: 25,
@@ -1637,29 +3121,219 @@ it.effect(
         },
         {
           table: "runs",
-          extraRowsAt500: 0,
-          at50: { shown: 20, newest: "run-0049", older: 30 },
-          at500: { shown: 20, newest: "run-0499", older: 480 },
+          extraRowsWhenLarge: 0,
+          small: { shown: 20, newest: "run-0049", older: 30, olderWithoutPass: 30 },
+          large: { shown: 20, newest: "run-0499", older: 480, olderWithoutPass: 480 },
         },
         {
           table: "deleted projects",
-          extraRowsAt500: 0,
-          at50: { projects: ["overview-deleted-projects-50"] },
-          at500: { projects: ["overview-deleted-projects-500"] },
+          extraRowsWhenLarge: 0,
+          small: { projects: ["overview-deleted-projects-50"] },
+          large: { projects: ["overview-deleted-projects-500"] },
         },
         {
           table: "unresolved run inputs",
-          extraRowsAt500: 0,
-          at50: { inputCount: 52, outcomes: skippedOutcomes },
-          at500: { inputCount: 502, outcomes: skippedOutcomes },
+          extraRowsWhenLarge: 0,
+          small: { inputCount: 52, outcomes: skippedOutcomes },
+          large: { inputCount: 502, outcomes: skippedOutcomes },
         },
         {
           table: "other accounts' sync cursors",
-          extraRowsAt500: 0,
-          at50: { synced: [4] },
-          at500: { synced: [4] },
+          extraRowsWhenLarge: 0,
+          small: { synced: [4] },
+          large: { synced: [4] },
+        },
+        {
+          table: "passes",
+          extraRowsWhenLarge: 0,
+          small: { shown: 20, newest: newestDonePass(49), oldestShown: "pass-0030" },
+          large: { shown: 20, newest: newestDonePass(499), oldestShown: "pass-0480" },
+        },
+        {
+          table: "batches per pass",
+          extraRowsWhenLarge: 0,
+          small: { passes: passesWithBatches(5, "routine-disabled"), nextBatchAt: undefined },
+          large: { passes: passesWithBatches(50, "routine-disabled"), nextBatchAt: undefined },
+        },
+        {
+          table: "batches per pass while Day dream is on",
+          extraRowsWhenLarge: 0,
+          small: {
+            passes: passesWithBatches(5, "no-eligible-environment"),
+            nextBatchAt: "the overview read time",
+          },
+          large: {
+            passes: passesWithBatches(50, "no-eligible-environment"),
+            nextBatchAt: "the overview read time",
+          },
         },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-overview-hides-waiting-batch] the overview leaves out a pass batch that waits, keeps a published batch with its pass id, and counts the older runs with and without a pass",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("overview-waiting-batch");
+      const db = yield* RelayDb.RelayDb;
+      const accountId = f.actor.accountId;
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: 3 }, (_, index) => ({
+          accountId,
+          runId: `legacy-${index}`,
+          purpose: "day-dream" as const,
+          dueKey: `manual:legacy-${index}`,
+          state: { _tag: "cancelled", remainingInputs: 0 } as const,
+          changedAt: 1,
+          requestedAt: seedIso(index * 1000 - DAY_MS),
+        })),
+      );
+      yield* seedPasses(accountId, [
+        { passId: "pass-done", state: { _tag: "done" }, atMs: 0, batches: 22, wake: false },
+        {
+          passId: "pass-running",
+          state: { _tag: "running" },
+          atMs: HOUR_MS,
+          batches: 1,
+          wake: true,
+        },
+      ]);
+      const result = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (result._tag !== "overview") throw new Error("Expected the account overview");
+      const { overview } = result;
+      expect({
+        runs: overview.runs.map((run) => [run.runId, run.passId ?? null, run.state._tag]),
+        olderRunCount: overview.olderRunCount,
+        olderRunCountWithoutPass: overview.olderRunCountWithoutPass,
+        passes: overview.passes?.map((pass) => [
+          pass.passId,
+          pass.state._tag,
+          pass.openBatch?.runId ?? null,
+        ]),
+      }).toEqual({
+        runs: [
+          ["pass-running-batch-000", "pass-running", "published"],
+          ...Array.from({ length: 19 }, (_, index) => [
+            batchIdOf("pass-done", 21 - index),
+            "pass-done",
+            "published",
+          ]),
+        ],
+        olderRunCount: 6,
+        olderRunCountWithoutPass: 3,
+        passes: [
+          ["pass-running", "running", "pass-running-wake"],
+          ["pass-done", "done", null],
+        ],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const queriedPassId = Schema.decodeSync(Sc.DayDreamPassId)("pass-queried");
+
+const passQueryAt = Effect.fn("SharedContextLedgerTest.passQueryAt")(function* (
+  batches: number,
+  routine: "off" | "on",
+) {
+  const f = yield* setupCapture(`pass-query-${batches}-routine-${routine}`);
+  const db = yield* RelayDb.RelayDb;
+  const accountId = f.actor.accountId;
+  if (routine === "on") yield* enableNightly(f);
+  yield* seedPasses(accountId, [
+    { passId: "pass-other", state: { _tag: "done" }, atMs: 0, batches, wake: false },
+    { passId: "pass-queried", state: { _tag: "running" }, atMs: HOUR_MS, batches, wake: true },
+  ]);
+  const firstBatch = and(
+    eq(Tables.relayScRuns.accountId, accountId),
+    eq(Tables.relayScRuns.runId, batchIdOf("pass-queried", 0)),
+  );
+  yield* db
+    .update(Tables.relayScRuns)
+    .set({ startedAt: sql`clock_timestamp() - interval '10 seconds'` })
+    .where(firstBatch);
+  const [started] = yield* db
+    .select({
+      ms: sql<number>`floor(extract(epoch FROM ${Tables.relayScRuns.startedAt}) * 1000)::float8`,
+    })
+    .from(Tables.relayScRuns)
+    .where(firstBatch);
+  if (started === undefined) throw new Error("Expected the started batch");
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.query(f.actor, { _tag: "pass", passId: queriedPassId }),
+  );
+  return { result, rows, startedMs: started.ms };
+});
+
+const seededLine = (index: number) => ({
+  runId: batchIdOf("pass-queried", index),
+  dueKey: `followup:${batchIdOf("pass-queried", index)}`,
+  requestedAt: seedIso(HOUR_MS + (index + 1) * 1000),
+  state: { _tag: "published", publishedAt: 1 },
+  inputCount: SEEDED_BATCH_INPUTS.length,
+  outcomes: eachOutcome(1),
+});
+
+it.effect(
+  "[control:sc-pass-query-bounded] the pass query returns one line for each batch, beside those lines it reads the same data rows for 5 and 50 batches, and it gives the next batch time only while Day dream is on",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* passQueryAt(5, "off");
+      const waiting = { _tag: "pending", reason: "routine-disabled" };
+      expect(small.result).toEqual({
+        _tag: "pass",
+        pass: {
+          passId: "pass-queried",
+          purpose: "day-dream",
+          dueKey: "manual:pass-queried",
+          state: { _tag: "running" },
+          requestedAt: seedIso(HOUR_MS),
+          total: 40,
+          outcomes: eachOutcome(5),
+          batches: 6,
+          joinedRequests: 1,
+          openBatch: { runId: "pass-queried-wake", state: waiting },
+        },
+        batches: [
+          {
+            runId: "pass-queried-wake",
+            dueKey: "manual:pass-queried",
+            requestedAt: seedIso(HOUR_MS + 6000),
+            state: waiting,
+            inputCount: 0,
+            outcomes: eachOutcome(0),
+          },
+          ...[4, 3, 2, 1, 0].map(seededLine),
+        ],
+      });
+      if (small.result._tag !== "pass") throw new Error("Expected the pass detail");
+      const large = yield* passQueryAt(50, "off");
+      if (large.result._tag !== "pass") throw new Error("Expected the pass detail");
+      expect({
+        batches: large.result.pass.batches,
+        outcomes: large.result.pass.outcomes,
+        lines: large.result.batches.length,
+        rowsBesideLines: large.rows - large.result.batches.length,
+      }).toEqual({
+        batches: 51,
+        outcomes: eachOutcome(50),
+        lines: 51,
+        rowsBesideLines: small.rows - small.result.batches.length,
+      });
+      const on = yield* passQueryAt(5, "on");
+      if (on.result._tag !== "pass") throw new Error("Expected the pass detail");
+      expect({
+        openBatch: on.result.pass.openBatch,
+        nextBatchAt: on.result.pass.nextBatchAt,
+      }).toEqual({
+        openBatch: {
+          runId: "pass-queried-wake",
+          state: { _tag: "pending", reason: "no-eligible-environment" },
+        },
+        nextBatchAt: DateTime.formatIso(
+          DateTime.makeUnsafe(on.startedMs + DAY_DREAM_PACE.minBatchGapMs),
+        ),
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -2168,6 +3842,7 @@ it.effect(
           },
         }),
       );
+      yield* clearNightlyWitness(f.actor.accountId);
       const waiting = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (waiting._tag !== "overview") throw new Error("Expected the account overview");
       const day = waiting.overview.dueNow?.dueKey.slice("UTC:".length) ?? "missing";
@@ -2181,7 +3856,56 @@ it.effect(
       expect({
         dueNow: started.overview.dueNow,
         runs: started.overview.runs.map((run) => run.dueKey),
-      }).toEqual({ dueNow: undefined, runs: [`UTC:${day}`] });
+      }).toEqual({ dueNow: undefined, runs: [] });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([
+  {
+    name: "the daily cap holds the nightly start",
+    hold: Effect.fn("SharedContextLedgerTest.capHold")(function* (f: CaptureFixture) {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.insert(Tables.relayScRuns).values(
+        Array.from({ length: DAY_DREAM_PACE.maxBatchesPerDay }, (_, index) => ({
+          accountId: f.actor.accountId,
+          runId: `capped-${String(index).padStart(2, "0")}`,
+          purpose: "day-dream" as const,
+          dueKey: `followup:capped:${index}`,
+          state: { _tag: "published", publishedAt: 1 } as const,
+          changedAt: 1,
+          startedAt: sql`date_trunc('milliseconds', clock_timestamp()) - interval '23 hours' + ${`${index * 20} minutes`}::interval`,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+    }),
+    claim: "nothing-due",
+  },
+  {
+    name: "a Run now batch is held at the daily time",
+    hold: Effect.fn("SharedContextLedgerTest.batchHold")(function* (f: CaptureFixture) {
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      yield* claimedBy(f);
+      yield* clearNightlyWitness(f.actor.accountId);
+      yield* allowNextBatch(f.actor.accountId);
+    }),
+    claim: "claimed",
+  },
+])(
+  "[control:sc-overview-due-paced] the overview carries no due night while $name",
+  ({ name, hold, claim }) =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture(`due-paced-${claim}`);
+      yield* seedPassSources(f, [{ id: "waiting" }]);
+      yield* hold(f);
+      const claimed = yield* f.ledger.claim(f.env, claimRequest);
+      const read = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (read._tag !== "overview") throw new Error(`Expected the overview for ${name}`);
+      expect({ claim: claimed._tag, dueNow: read.overview.dueNow }).toEqual({
+        claim,
+        dueNow: undefined,
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -2343,6 +4067,66 @@ it.effect.each([
       ).toEqual([result]);
     }).pipe(Effect.provide(testLayer)),
 );
+
+const claimFreshSource = Effect.fn("SharedContextLedgerTest.claimFreshSource")(function* (
+  f: CaptureFixture,
+  source: { readonly sourceUnitId: string; readonly unit: number; readonly workScopeId?: string },
+) {
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected capture provenance");
+  const { head } = yield* f.ledger.binding(f.env, null);
+  const manifest = sourceManifest({
+    ...f.manifest,
+    sourceUnitId: source.sourceUnitId,
+    range: { first: source.unit, last: source.unit },
+    origin: { ...origin, policyRevision: head },
+    ...(source.workScopeId === undefined ? {} : { workScopeId: source.workScopeId }),
+  });
+  yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+  yield* f.ledger.publish(
+    f.env,
+    publication({
+      idempotencyKey: `${source.sourceUnitId}-source`,
+      batch: { _tag: "captured", items: [manifest] },
+    }),
+  );
+  yield* allowNextBatch(f.actor.accountId);
+  const earlierPassEnd = yield* f.ledger.claim(f.env, claimRequest);
+  if (earlierPassEnd._tag !== "nothing-due")
+    throw new Error(`Expected the earlier pass to end, received ${earlierPassEnd._tag}`);
+  yield* runNow(f, `${source.sourceUnitId}-run`);
+  return yield* claimedBy(f);
+});
+
+const publishMemories = (
+  f: CaptureFixture,
+  claimed: Claimed,
+  idempotencyKey: string,
+  memories: ReadonlyArray<{
+    readonly scope: typeof Sc.RecordScope.Encoded;
+    readonly claim: string;
+  }>,
+) =>
+  f.ledger.publish(
+    f.env,
+    publication({
+      idempotencyKey,
+      batch: {
+        _tag: "run-result",
+        runId: claimed.run.runId,
+        claimEpoch: claimed.claimEpoch,
+        candidates: memories.map(({ scope, claim }) => ({
+          _tag: "memory" as const,
+          scope,
+          claim,
+          certainty: "clear" as const,
+          evidence: claimed.inputs,
+          supersedes: null,
+        })),
+        outcomes: claimed.inputs.map((input) => ({ input, outcome: "processed" as const })),
+      },
+    }),
+  );
 
 it.effect(
   "publishes checked memories while preserving user plans and corrections [control:sc-publication-user-correction] [control:sc-ack-exact-revision] [control:sc-atomic-failure-injection] [control:sc-db-suppression-before-use]",
@@ -2665,6 +4449,8 @@ it.effect(
         f.env,
         publication({ idempotencyKey: "new-source", batch: { _tag: "captured", items: [next] } }),
       );
+      yield* allowNextBatch(f.actor.accountId);
+      yield* f.ledger.claim(f.env, claimRequest);
       yield* f.ledger.control(
         f.actor,
         control({
@@ -2758,11 +4544,92 @@ it.effect(
           reason: "echo-origin",
         },
       ]);
+      if (changed.outcome._tag !== "applied") throw new Error("Expected the changed correction");
+      const [changedCorrection] = changed.outcome.refs;
+      if (changedCorrection?._tag !== "record") throw new Error("Expected the changed correction");
+      const projectScope = { _tag: "project", sharedProjectId: f.projectId } as const;
+      const narrowed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "narrow-correction-to-other-work",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "work", sharedProjectId: f.projectId, workScopeId: "other-work" },
+            statement: "The other task uses a different claim.",
+            supersedes: { recordId: changedCorrection.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(narrowed.outcome._tag).toBe("applied");
+      const workClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "this-work-evidence",
+        unit: 2,
+        workScopeId: "this-work",
+      });
+      const thisWork = {
+        _tag: "work",
+        sharedProjectId: f.projectId,
+        workScopeId: "this-work",
+      } as const;
+      const workText = "This task keeps its own build flag.";
+      const scoped = yield* publishMemories(f, workClaim, "scoped-result", [
+        { scope: thisWork, claim: workText },
+        { scope: projectScope, claim: f.text },
+      ]);
+      expect(scoped.items.map((item) => item.result._tag)).toEqual(["published", "published"]);
+      const [workMemory, projectMemory] = scoped.items.map((item) => item.result);
+      if (workMemory?._tag !== "published" || workMemory.ref._tag !== "record")
+        throw new Error("Expected the published work memory");
+      if (projectMemory?._tag !== "published" || projectMemory.ref._tag !== "record")
+        throw new Error("Expected the published project memory");
+      const sameWork = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "same-work-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: thisWork,
+            statement: "This task now uses a different build flag.",
+            supersedes: { recordId: workMemory.ref.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(sameWork.outcome._tag).toBe("applied");
+      const sameWorkClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "same-work-evidence",
+        unit: 3,
+        workScopeId: "this-work",
+      });
+      const sameWorkDisputed = yield* publishMemories(f, sameWorkClaim, "same-work-result", [
+        { scope: thisWork, claim: workText },
+      ]);
+      expect(sameWorkDisputed.items.map((item) => item.result._tag)).toEqual(["review"]);
+      const personal = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "personal-correction",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "personal" },
+            statement: "The owner keeps a different claim in every project.",
+            supersedes: { recordId: projectMemory.ref.recordId, revision: 1 },
+          },
+        }),
+      );
+      expect(personal.outcome._tag).toBe("applied");
+      const personalClaim = yield* claimFreshSource(f, {
+        sourceUnitId: "personal-evidence",
+        unit: 4,
+      });
+      const disputed = yield* publishMemories(f, personalClaim, "personal-disputed-result", [
+        { scope: projectScope, claim: f.text },
+      ]);
+      expect(disputed.items.map((item) => item.result._tag)).toEqual(["review"]);
     }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
-  "waits for complete immutable fragment groups and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
+  "skips each fragment of a split capture once as too large, also a late one, and says when the next night is due [control:sc-coverage-late-input] [control:sc-claim-next-due]",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("fragments");
@@ -2815,13 +4682,27 @@ it.effect(
         f.env,
         publication({ idempotencyKey: "fragment-1", batch: { _tag: "captured", items: [second] } }),
       );
-      const ready = yield* f.ledger.claim(f.env, claimRequest);
-      if (ready._tag !== "claimed")
-        throw new Error("Expected complete source group after late arrival");
-      expect(ready.inputs).toEqual([
-        { sourceUnitId: first.sourceUnitId },
-        { sourceUnitId: second.sourceUnitId },
-      ]);
+      yield* runNow(f, "run-after-late-fragment");
+      const late = yield* f.ledger.claim(f.env, claimRequest);
+      expect({
+        late: late._tag,
+        outcomes: (yield* inputRowsOf(f.actor.accountId)).map(
+          ({ sourceUnitId, outcome, reason, detail }) => ({
+            sourceUnitId,
+            outcome,
+            reason,
+            detail,
+          }),
+        ),
+      }).toEqual({
+        late: "nothing-due",
+        outcomes: [first, second].map(({ sourceUnitId }) => ({
+          sourceUnitId,
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        })),
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -3279,6 +5160,8 @@ it.effect(
           sourceUnitId: `plan-source-${index}`,
           range: { first: index, last: index },
         });
+        yield* allowNextBatch(f.actor.accountId);
+        yield* f.ledger.claim(f.env, claimRequest);
         yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
         yield* f.ledger.publish(
           f.env,
@@ -3438,6 +5321,783 @@ it.effect(
           fromProposal: replacement,
         },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const PUBLISH_STREAM = "publish-work-stream";
+const COVERED_UNITS = 3;
+
+const publishFixtureAt = Effect.fn("SharedContextLedgerTest.publishFixtureAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`publish-rows-${size}`);
+  const db = yield* RelayDb.RelayDb;
+  yield* seedAccountSize(f, size);
+  yield* seedPassSources(f, [
+    { id: "evidence-memory", ageMs: 1_000 },
+    { id: "evidence-progress", ageMs: 2_000 },
+  ]);
+  const base = yield* encodeSourceManifest(f.manifest);
+  if (base.origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+  const workScope = {
+    workScopeId: "publish-work",
+    sharedProjectId: f.projectId,
+    environmentId: f.env.environmentId,
+    threadId: base.origin.threadId,
+    branch: "main",
+    label: "Publish work",
+  };
+  const laterUnits = size === "small" ? 50 : 500;
+  const forgottenMemories = size === "small" ? 50 : 500;
+  yield* db.insert(Tables.relayScSuppressions).values(
+    Array.from({ length: forgottenMemories }, (_, index) => ({
+      accountId: f.actor.accountId,
+      suppressionId: `forgotten-${index}`,
+      recordId: `forgotten-memory-${index}`,
+      recordRevision: 1,
+      unitIds: [`forgotten-unit-${index}`],
+      claimFingerprint: index.toString(16).padStart(64, "0"),
+      state: "active" as const,
+      changedAt: 1,
+    })),
+  );
+  yield* db.insert(Tables.relayScSources).values(
+    Array.from({ length: COVERED_UNITS + laterUnits }, (_, unit) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: `work-${String(unit).padStart(3, "0")}`,
+        streamKey: PUBLISH_STREAM,
+        range: { first: unit, last: unit },
+        workScopeId: workScope.workScopeId,
+        workScope,
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: manifest.sharedProjectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: unit,
+        rangeLast: unit,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+        publishedTime: sql`clock_timestamp() - ${`${unit < COVERED_UNITS ? 3_000 + unit : 9 * DAY_MS} milliseconds`}::interval`,
+      };
+    }),
+  );
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  return { ...f, workScope, claim: yield* claimedBy(f) };
+});
+
+const publishReadsOf = Effect.fn("SharedContextLedgerTest.publishReadsOf")(function* (
+  f: Effect.Success<ReturnType<typeof publishFixtureAt>>,
+) {
+  const memory = (claim: string, supersedes: typeof Sc.RecordRef.Encoded | null) =>
+    ({
+      _tag: "memory",
+      scope: { _tag: "project", sharedProjectId: f.projectId },
+      claim,
+      certainty: "clear",
+      evidence: [{ sourceUnitId: "evidence-memory" }],
+      supersedes,
+    }) as const;
+  const envelope = publication({
+    idempotencyKey: "result",
+    batch: {
+      _tag: "run-result",
+      runId: f.claim.run.runId,
+      claimEpoch: f.claim.claimEpoch,
+      candidates: [
+        memory("Keep retained captures for one week.", null),
+        memory("Keep retained captures for one week.", null),
+        memory("Replace the stored memory.", { recordId: uuidAt(1), revision: 1 }),
+        {
+          _tag: "working-snapshot",
+          workScope: f.workScope,
+          summary: "Publish work is in progress.",
+          covers: [{ streamKey: PUBLISH_STREAM, throughUnit: COVERED_UNITS - 1 }],
+          gaps: [],
+        },
+        {
+          _tag: "progress",
+          sharedProjectId: f.projectId,
+          planItemKey: "a",
+          state: "in-progress",
+          evidenceClass: "agent-self-report",
+          evidence: [{ sourceUnitId: "evidence-progress" }],
+        },
+      ],
+      outcomes: f.claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+    },
+  });
+  const { result, rows } = yield* dataRowsOf(
+    planTuplesOf(
+      f.ledger.publish(f.env, envelope),
+      [Tables.relayScRecords, Tables.relayScSources, Tables.relayScRuns].map(getTableName),
+    ),
+  );
+  const refs = result.result.items.map((item) =>
+    "ref" in item.result ? stableStringify(item.result.ref) : null,
+  );
+  return {
+    rows,
+    tuples: result.tuples,
+    results: result.result.items.map((item) => item.result._tag),
+    duplicateOfFirst: refs[1] === refs[0],
+  };
+});
+
+type EchoUse = "disconnected" | "skipped" | "cited";
+
+const echoPublicationAt = Effect.fn("SharedContextLedgerTest.echoPublicationAt")(function* (
+  size: AccountSize,
+  echo: EchoUse,
+) {
+  const f = yield* setupCapture(`publish-echo-ancestry-${size}-${echo}`);
+  const chain = (size === "small" ? 60 : 600) - 2;
+  const chainId = (index: number) => `chain-${String(index).padStart(3, "0")}`;
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    {
+      id: "echo",
+      sourceClass: "echo",
+      ...(echo === "disconnected" ? {} : { copies: [chainId(0)] }),
+    },
+    ...Array.from({ length: chain }, (_, index) => ({
+      id: chainId(index),
+      ageMs: 9 * DAY_MS,
+      ...(index === chain - 1 ? {} : { copies: [chainId(index + 1)] }),
+    })),
+  ]);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: "result",
+        batch: {
+          _tag: "run-result",
+          runId: claim.run.runId,
+          claimEpoch: claim.claimEpoch,
+          candidates:
+            echo === "cited"
+              ? [
+                  {
+                    _tag: "memory",
+                    scope: { _tag: "project", sharedProjectId: f.projectId },
+                    claim: "Keep echoed history out.",
+                    certainty: "clear",
+                    evidence: [{ sourceUnitId: "fit" }, { sourceUnitId: "echo" }],
+                    supersedes: null,
+                  },
+                ]
+              : [],
+          outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+        },
+      }),
+    ),
+  );
+  return { inputs: claim.run.inputCount, rows, items: result.items };
+});
+
+const echoPublicationsAt = Effect.fn("SharedContextLedgerTest.echoPublicationsAt")(function* (
+  size: AccountSize,
+) {
+  return {
+    disconnected: yield* echoPublicationAt(size, "disconnected"),
+    skipped: yield* echoPublicationAt(size, "skipped"),
+    cited: yield* echoPublicationAt(size, "cited"),
+  };
+});
+
+const repeatedSuppressionsAt = Effect.fn("SharedContextLedgerTest.repeatedSuppressionsAt")(
+  function* (size: AccountSize) {
+    const f = yield* setupCapture(`publish-repeated-suppressions-${size}`);
+    const db = yield* RelayDb.RelayDb;
+    const scope = { _tag: "project", sharedProjectId: f.projectId } as const;
+    const forgottenClaim = "The owner forgot this claim many times.";
+    const copiedMemory = uuidAt(2);
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      { id: "forgotten", ageMs: 9 * DAY_MS },
+      { id: "copy-of-memory", copiesRecord: copiedMemory, ageMs: 9 * DAY_MS },
+    ]);
+    const claimFingerprint = Hex.encode(
+      sha256(new TextEncoder().encode(stableStringify({ scope, claim: forgottenClaim }))),
+    );
+    const otherClaim = (index: number) => index.toString(16).padStart(64, "0");
+    yield* db.insert(Tables.relayScSuppressions).values(
+      Array.from({ length: size === "small" ? 50 : 500 }, (_, index) => [
+        {
+          suppressionId: `claim-${index}`,
+          recordId: uuidAt(1_000 + index),
+          unitIds: [`claim-evidence-${index}`],
+          claimFingerprint,
+        },
+        {
+          suppressionId: `unit-${index}`,
+          recordId: uuidAt(2_000 + index),
+          unitIds: ["forgotten", `unit-evidence-${index}`],
+          claimFingerprint: otherClaim(index),
+        },
+        {
+          suppressionId: `record-${index}`,
+          recordId: copiedMemory,
+          unitIds: [`record-evidence-${index}`],
+          claimFingerprint: otherClaim(index),
+        },
+      ])
+        .flat()
+        .map((suppression) => ({
+          ...suppression,
+          accountId: f.actor.accountId,
+          recordRevision: 1,
+          state: "active" as const,
+          changedAt: 1,
+        })),
+    );
+    const reversed = yield* Effect.forEach(["claim-0", "unit-0", "record-0"], (suppressionId) =>
+      f.ledger
+        .control(
+          f.actor,
+          control({
+            idempotencyKey: `reverse-${suppressionId}`,
+            command: { _tag: "reverse-suppression", suppressionId, expectedChangedAt: 1 },
+          }),
+        )
+        .pipe(Effect.map((reversal) => reversal.outcome._tag)),
+    );
+    yield* enableNightly(f);
+    yield* runNow(f, "run");
+    const claim = yield* claimedBy(f);
+    const memory = (text: string, evidence: ReadonlyArray<string>) =>
+      ({
+        _tag: "memory",
+        scope,
+        claim: text,
+        certainty: "clear",
+        evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+        supersedes: null,
+      }) as const;
+    const { result, rows } = yield* dataRowsOf(
+      f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              memory(forgottenClaim, ["fit"]),
+              memory("Keep the forgotten source out.", ["fit", "forgotten"]),
+              memory("Keep the copied memory out.", ["fit", "copy-of-memory"]),
+              memory("Keep fresh history.", ["fit"]),
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      ),
+    );
+    return {
+      reversed,
+      inputs: ids(claim.inputs),
+      rows,
+      results: result.items.map((item) =>
+        item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+      ),
+    };
+  },
+);
+
+const memoryCiting = (f: CaptureFixture, claim: string, evidence: ReadonlyArray<string>) =>
+  ({
+    _tag: "memory",
+    scope: { _tag: "project", sharedProjectId: f.projectId },
+    claim,
+    certainty: "clear",
+    evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+    supersedes: null,
+  }) as const;
+
+const runResultReadsOf = Effect.fn("SharedContextLedgerTest.runResultReadsOf")(function* (
+  f: CaptureFixture,
+  candidates: ReadonlyArray<typeof Sc.ModelCandidate.Encoded>,
+) {
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.publish(
+      f.env,
+      publication({
+        idempotencyKey: "result",
+        batch: {
+          _tag: "run-result",
+          runId: claim.run.runId,
+          claimEpoch: claim.claimEpoch,
+          candidates,
+          outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+        },
+      }),
+    ),
+  );
+  return {
+    inputs: claim.run.inputCount,
+    rows,
+    results: result.items.map((item) =>
+      item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+    ),
+  };
+});
+
+const COPY_HUB_STREAM = "copy-hub-stream";
+
+const copyHubPublicationAt = Effect.fn("SharedContextLedgerTest.copyHubPublicationAt")(function* (
+  size: AccountSize,
+  reach: "prefix" | "cited",
+) {
+  const f = yield* setupCapture(`publish-copy-hub-${size}-${reach}`);
+  const db = yield* RelayDb.RelayDb;
+  const Sources = Tables.relayScSources;
+  const leaves = Array.from(
+    { length: (size === "small" ? 60 : 600) - 3 },
+    (_, index) => `leaf-${String(index).padStart(3, "0")}`,
+  );
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    { id: "echo", sourceClass: "echo", copies: ["hub"] },
+    { id: "honest-echo", sourceClass: "echo", copies: ["leaf-000"] },
+    { id: "hub", sourceClass: "echo", copies: leaves, ageMs: 9 * DAY_MS },
+    ...leaves.map((id) => ({ id, ageMs: 9 * DAY_MS })),
+  ]);
+  const origin = f.manifest.origin;
+  if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+  const workScope = {
+    workScopeId: "copy-hub-work",
+    sharedProjectId: f.projectId,
+    environmentId: f.env.environmentId,
+    threadId: origin.threadId,
+    branch: "main",
+    label: "Copy hub work",
+  };
+  for (const [sourceUnitId, unit] of [
+    ["echo", 0],
+    ["fit", 1],
+  ] as const)
+    yield* db
+      .update(Sources)
+      .set({
+        streamKey: COPY_HUB_STREAM,
+        rangeFirst: unit,
+        rangeLast: unit,
+        manifest: sql`${Sources.manifest} || ${JSON.stringify({
+          streamKey: COPY_HUB_STREAM,
+          range: { first: unit, last: unit },
+          workScopeId: workScope.workScopeId,
+          workScope,
+        })}::jsonb`,
+      })
+      .where(and(eq(Sources.accountId, f.actor.accountId), eq(Sources.sourceUnitId, sourceUnitId)));
+  return yield* runResultReadsOf(f, [
+    reach === "cited"
+      ? memoryCiting(f, "Keep copied history out.", ["fit", "echo"])
+      : {
+          _tag: "working-snapshot",
+          workScope,
+          summary: "Copy hub work is in progress.",
+          covers: [{ streamKey: COPY_HUB_STREAM, throughUnit: 1 }],
+          gaps: [],
+        },
+    memoryCiting(f, "Keep echoed fresh history.", ["fit", "honest-echo"]),
+  ]);
+});
+
+const copyHubPublicationsAt = Effect.fn("SharedContextLedgerTest.copyHubPublicationsAt")(function* (
+  size: AccountSize,
+) {
+  return {
+    prefix: yield* copyHubPublicationAt(size, "prefix"),
+    cited: yield* copyHubPublicationAt(size, "cited"),
+  };
+});
+
+const copyFanPublicationAt = Effect.fn("SharedContextLedgerTest.copyFanPublicationAt")(function* (
+  size: AccountSize,
+) {
+  const f = yield* setupCapture(`publish-copy-fan-${size}`);
+  const mids = Array.from({ length: size === "small" ? 4 : 32 }, (_, mid) => ({
+    id: `mid-${String(mid).padStart(2, "0")}`,
+    leaves: Array.from(
+      { length: 32 },
+      (_, leaf) => `leaf-${String(mid).padStart(2, "0")}-${String(leaf).padStart(2, "0")}`,
+    ),
+  }));
+  yield* seedPassSources(f, [
+    { id: "fit" },
+    { id: "fan", sourceClass: "echo", copies: mids.map((mid) => mid.id) },
+    { id: "honest-echo", sourceClass: "echo", copies: ["fit"] },
+    ...mids.flatMap((mid) => [
+      { id: mid.id, sourceClass: "echo" as const, copies: mid.leaves, ageMs: 9 * DAY_MS },
+      ...mid.leaves.map((id) => ({ id, ageMs: 9 * DAY_MS })),
+    ]),
+  ]);
+  return yield* runResultReadsOf(f, [
+    memoryCiting(f, "Keep fanned history out.", ["fit", "fan"]),
+    memoryCiting(f, "Keep echoed fresh history.", ["fit", "honest-echo"]),
+  ]);
+});
+
+const copyTree = (
+  id: string,
+  widths: ReadonlyArray<number>,
+  source: Omit<PassSource, "id" | "copies">,
+): ReadonlyArray<PassSource> => {
+  const [width, ...deeper] = widths;
+  if (width === undefined) return [{ id, ...source }];
+  const children = Array.from({ length: width }, (_, index) => `${id}-${index}`);
+  return [
+    { id, ...source, copies: children },
+    ...children.flatMap((child) => copyTree(child, deeper, { ageMs: 9 * DAY_MS })),
+  ];
+};
+
+const WIDE_ECHOES = { "three-echoes": [[32], [32], [32]], "deep-echo": [[2, 32]] } as const;
+
+const copyTurnsPublicationAt = Effect.fn("SharedContextLedgerTest.copyTurnsPublicationAt")(
+  function* (honest: "a-honest" | "z-honest", wide: keyof typeof WIDE_ECHOES) {
+    const f = yield* setupCapture(`publish-copy-turns-${honest}-${wide}`);
+    const echoes = WIDE_ECHOES[wide].map((widths, index) => ({ id: `wide-${index}`, widths }));
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      ...echoes.flatMap((echo) => copyTree(echo.id, echo.widths, { sourceClass: "echo" })),
+      ...copyTree(honest, [1, 1], { sourceClass: "echo" }),
+    ]);
+    return yield* runResultReadsOf(f, [
+      memoryCiting(f, "Keep wide history out.", ["fit", ...echoes.map((echo) => echo.id)]),
+      memoryCiting(f, "Keep honest history.", ["fit", honest]),
+    ]);
+  },
+);
+
+const linkHistoryPublicationAt = Effect.fn("SharedContextLedgerTest.linkHistoryPublicationAt")(
+  function* (size: AccountSize) {
+    const f = yield* setupCapture(`publish-link-history-${size}`);
+    const db = yield* RelayDb.RelayDb;
+    const earlierProject = yield* decodeSharedProjectId("earlier-project");
+    yield* seedPassSources(f, [
+      { id: "fit" },
+      { id: "earlier", project: earlierProject, ageMs: 9 * DAY_MS },
+    ]);
+    yield* db.insert(Tables.relayScProjectLinks).values(
+      [
+        ...Array.from({ length: size === "small" ? 5 : 50 }, (_, index) => [
+          {
+            environmentId: f.env.environmentId,
+            localProjectId: `earlier-${index}`,
+            sharedProjectId: earlierProject,
+            state: index % 2 === 0 ? ("unlinked" as const) : ("replaced" as const),
+          },
+          {
+            environmentId: f.env.environmentId,
+            localProjectId: `other-${index}`,
+            sharedProjectId: `other-project-${index}`,
+            state: "active" as const,
+          },
+        ]).flat(),
+        {
+          environmentId: "other-environment",
+          localProjectId: "earlier",
+          sharedProjectId: earlierProject,
+          state: "active" as const,
+        },
+      ].map((link) => ({
+        ...link,
+        accountId: f.actor.accountId,
+        generation: 1,
+        captureEnabled: false,
+        changedAt: 1,
+      })),
+    );
+    return yield* runResultReadsOf(f, [
+      memoryCiting(f, "Keep linked history.", ["fit"]),
+      {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Keep unlinked history out.",
+        certainty: "clear",
+        evidence: [{ sourceUnitId: "fit" }, { sourceUnitId: "earlier" }],
+        supersedes: null,
+      },
+    ]);
+  },
+);
+
+it.effect(
+  "[control:sc-pass-publish-reads-bounded] a run publication reads the same data rows and plan tuples for 60 and 600 sources, 50 and 500 records, 50 and 500 runs, 50 and 500 forgotten memories and 50 and 500 later units of the covered stream, reads the same data rows for 50 and 500 active suppressions of one candidate claim, one read source and one copied memory and keeps each suppressed after one of its suppressions is reversed, reads no copy ancestry behind a skipped echo, reads the same data rows when a covered prefix or a cited echo reaches a copy hub of 57 and 597 sources and for a copy fan of 128 and 1024 sources, refuses each echo whose ancestry passes the copy bounds and publishes beside it a candidate that cites an echo inside them, and publishes a candidate that cites a two-level echo beside one that cites three echoes of 32 sources each, whichever echo sorts first, and beside one that cites an echo of 66 sources, and reads the same data rows for 5 and 50 earlier links of the environment and 5 and 50 active links of other projects, where a project that the environment linked earlier and another environment links now stays out of scope",
+  () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const smallFixture = yield* publishFixtureAt("small");
+      const largeFixture = yield* publishFixtureAt("large");
+      yield* db.$client.unsafe("ANALYZE");
+      const small = yield* publishReadsOf(smallFixture);
+      const large = yield* publishReadsOf(largeFixture);
+      const echoes = yield* echoPublicationsAt("small");
+      const largeEchoes = yield* echoPublicationsAt("large");
+      const repeated = yield* repeatedSuppressionsAt("small");
+      const largeRepeated = yield* repeatedSuppressionsAt("large");
+      const hubs = yield* copyHubPublicationsAt("small");
+      const largeHubs = yield* copyHubPublicationsAt("large");
+      const fan = yield* copyFanPublicationAt("small");
+      const largeFan = yield* copyFanPublicationAt("large");
+      const honestFirst = yield* copyTurnsPublicationAt("a-honest", "three-echoes");
+      const honestLast = yield* copyTurnsPublicationAt("z-honest", "three-echoes");
+      const deepBesideHonest = yield* copyTurnsPublicationAt("z-honest", "deep-echo");
+      const links = yield* linkHistoryPublicationAt("small");
+      const largeLinks = yield* linkHistoryPublicationAt("large");
+      const refusedBesideHonest = { inputs: 3, results: ["suppressed-evidence", "published"] };
+      expect({
+        results: small.results,
+        duplicateOfFirst: small.duplicateOfFirst,
+        large,
+        skippedEcho: echoes.skipped,
+        citedEcho: { inputs: echoes.cited.inputs, items: echoes.cited.items },
+        largeEchoes,
+        repeated: {
+          reversed: repeated.reversed,
+          inputs: repeated.inputs,
+          results: repeated.results,
+        },
+        largeRepeated,
+        hubs: {
+          prefix: { inputs: hubs.prefix.inputs, results: hubs.prefix.results },
+          cited: { inputs: hubs.cited.inputs, results: hubs.cited.results },
+        },
+        largeHubs,
+        fan: { inputs: fan.inputs, results: fan.results },
+        largeFan,
+        honestFirst: honestFirst.results,
+        honestLast,
+        deepBesideHonest: deepBesideHonest.results,
+        links: links.results,
+        largeLinks,
+      }).toEqual({
+        results: ["published", "duplicate", "published", "published", "published"],
+        duplicateOfFirst: true,
+        large: small,
+        skippedEcho: { inputs: 2, rows: echoes.disconnected.rows, items: [] },
+        citedEcho: {
+          inputs: 2,
+          items: [{ index: 0, result: { _tag: "rejected", reason: "suppressed-evidence" } }],
+        },
+        largeEchoes: echoes,
+        repeated: {
+          reversed: ["applied", "applied", "applied"],
+          inputs: ["fit"],
+          results: [
+            "suppressed-evidence",
+            "suppressed-evidence",
+            "suppressed-evidence",
+            "published",
+          ],
+        },
+        largeRepeated: repeated,
+        hubs: { prefix: refusedBesideHonest, cited: refusedBesideHonest },
+        largeHubs: hubs,
+        fan: refusedBesideHonest,
+        largeFan: fan,
+        honestFirst: ["suppressed-evidence", "published"],
+        honestLast: honestFirst,
+        deepBesideHonest: ["published", "published"],
+        links: ["published", "out-of-scope"],
+        largeLinks: links,
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const renewRowsAt = Effect.fn("SharedContextLedgerTest.renewRowsAt")(function* (size: AccountSize) {
+  const f = yield* setupCapture(`renew-rows-${size}`);
+  yield* seedAccountSize(f, size);
+  yield* enableNightly(f);
+  yield* runNow(f, "run");
+  const claim = yield* claimedBy(f);
+  const { result, rows } = yield* dataRowsOf(
+    f.ledger.renewClaim(f.env, { runId: claim.run.runId, claimEpoch: claim.claimEpoch }),
+  );
+  return { renewed: result._tag, rows };
+});
+
+it.effect(
+  "[control:sc-renew-reads-bounded] a claim renewal reads the same data rows for 50 and 500 runs",
+  () =>
+    Effect.gen(function* () {
+      const small = yield* renewRowsAt("small");
+      const large = yield* renewRowsAt("large");
+      expect({ renewed: small.renewed, large }).toEqual({ renewed: "renewed", large: small });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sc-workscope-rename-relay] a working snapshot publishes with the batch label when its support gives one work scope two labels",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("workscope-rename-relay");
+      const origin = f.manifest.origin;
+      if (origin._tag !== "capture") throw new Error("Expected a captured source fixture");
+      const workScope = {
+        workScopeId: "renamed-work",
+        sharedProjectId: f.projectId,
+        environmentId: f.env.environmentId,
+        threadId: origin.threadId,
+        branch: "main",
+      };
+      for (const [unit, label] of ["Task before rename", "Task after rename"].entries()) {
+        const manifest = sourceManifest({
+          ...f.manifest,
+          sourceUnitId: `renamed-${unit}`,
+          streamKey: "renamed-stream",
+          range: { first: unit, last: unit },
+          workScopeId: workScope.workScopeId,
+          workScope: { ...workScope, label },
+        });
+        yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest });
+        yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `renamed-${unit}`,
+            batch: { _tag: "captured", items: [manifest] },
+          }),
+        );
+      }
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* claimedBy(f);
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "snapshot",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              {
+                _tag: "working-snapshot",
+                workScope: { ...workScope, label: "Task after rename" },
+                summary: "The renamed task continues.",
+                covers: [{ streamKey: "renamed-stream", throughUnit: 1 }],
+                gaps: [],
+              },
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      );
+      const snapshots = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: f.projectId,
+        kinds: ["working-snapshot"],
+        after: null,
+        limit: 50,
+      });
+      if (snapshots._tag !== "records") throw new Error("Expected the stored snapshots");
+      expect({
+        results: result.items.map((item) => item.result._tag),
+        outcomes: (yield* inputRowsOf(f.actor.accountId)).map((row) => [
+          row.sourceUnitId,
+          row.outcome,
+        ]),
+        labels: snapshots.records.flatMap((record) =>
+          record.body._tag === "working-snapshot" ? [record.body.workScope.label] : [],
+        ),
+      }).toEqual({
+        results: ["published"],
+        outcomes: [["renamed-1", "processed"]],
+        labels: ["Task after rename"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "rejects a memory whose evidence copies a forgotten source through a copy outside the batch, whose evidence copies a forgotten memory, or whose claim the owner forgot, and publishes one with none of these",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("publish-copy-chain");
+      const db = yield* RelayDb.RelayDb;
+      const scope = { _tag: "project", sharedProjectId: f.projectId } as const;
+      const forgottenClaim = "The owner forgot this claim.";
+      yield* seedPassSources(f, [
+        { id: "forgotten" },
+        { id: "copy-of-forgotten", copies: ["forgotten"], ageMs: 9 * DAY_MS },
+        { id: "copy-of-copy", copies: ["copy-of-forgotten"] },
+        { id: "copy-of-memory", copiesRecord: uuidAt(2), ageMs: 9 * DAY_MS },
+        { id: "fresh", ageMs: 1_000 },
+      ]);
+      yield* db.insert(Tables.relayScSuppressions).values(
+        [
+          { recordId: uuidAt(1), unitIds: ["forgotten"], claimFingerprint: "1".repeat(64) },
+          { recordId: uuidAt(2), unitIds: ["memory-evidence"], claimFingerprint: "2".repeat(64) },
+          {
+            recordId: uuidAt(3),
+            unitIds: ["claim-evidence"],
+            claimFingerprint: Hex.encode(
+              sha256(new TextEncoder().encode(stableStringify({ scope, claim: forgottenClaim }))),
+            ),
+          },
+        ].map((suppression) => ({
+          ...suppression,
+          accountId: f.actor.accountId,
+          suppressionId: `suppress-${suppression.recordId}`,
+          recordRevision: 1,
+          state: "active" as const,
+          changedAt: 1,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run");
+      const claim = yield* claimedBy(f);
+      const memory = (text: string, evidence: ReadonlyArray<string>) =>
+        ({
+          _tag: "memory",
+          scope,
+          claim: text,
+          certainty: "clear",
+          evidence: evidence.map((sourceUnitId) => ({ sourceUnitId })),
+          supersedes: null,
+        }) as const;
+      const result = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "result",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              memory("Keep the copied source out.", ["fresh", "copy-of-copy"]),
+              memory("Keep the copied memory out.", ["fresh", "copy-of-memory"]),
+              memory(forgottenClaim, ["fresh"]),
+              memory("Keep fresh history.", ["fresh"]),
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      );
+      expect({
+        inputs: ids(claim.inputs),
+        results: result.items.map((item) =>
+          item.result._tag === "rejected" ? item.result.reason : item.result._tag,
+        ),
+      }).toEqual({
+        inputs: ["fresh"],
+        results: ["suppressed-evidence", "suppressed-evidence", "suppressed-evidence", "published"],
+      });
     }).pipe(Effect.provide(testLayer)),
 );
 

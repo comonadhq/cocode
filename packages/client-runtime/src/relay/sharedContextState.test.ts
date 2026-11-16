@@ -8,7 +8,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import {
   AccountQueryEnvelope,
@@ -23,6 +23,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import * as ManagedRelay from "./managedRelay.ts";
 import { createManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
+import { describeView } from "./sharedContextPage.ts";
 import { RECORD_FILTERS } from "./sharedContextPage/model.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import {
@@ -71,12 +72,12 @@ const receipt = Schema.decodeSync(ControlReceipt)({
   outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
-const overviewWith = (reviewItems: number) =>
+const overviewWith = (reviewItems: number, revision = 1) =>
   decodeResult({
     _tag: "overview",
     overview: {
       accountId: "account-a",
-      revision: 1,
+      revision,
       controls: {
         capturePaused: false,
         captureChangedAt: 1,
@@ -304,11 +305,24 @@ const viewWhere = <View extends SharedContextAccountView>(
     Effect.flatMap(Effect.fromOption),
   );
 
+const settledPage = (view: SharedContextAccountView): view is ReadyView =>
+  view.kind === "ready" &&
+  !view.refreshing &&
+  view.lists.records.kind !== "loading" &&
+  view.lists.imports.kind !== "loading";
+
 const settledView = (registry: AtomRegistry.AtomRegistry, manager: SharedContextAccountManager) =>
-  viewWhere(
-    registry,
-    manager,
-    (view): view is ReadyView => view.kind === "ready" && !view.refreshing,
+  viewWhere(registry, manager, settledPage);
+
+const settledOverview = (
+  registry: AtomRegistry.AtomRegistry,
+  manager: SharedContextAccountManager,
+) =>
+  AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
+    Stream.filter(
+      (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
+    ),
+    Stream.runHead,
   );
 
 const failedRefresh = (registry: AtomRegistry.AtomRegistry, manager: SharedContextAccountManager) =>
@@ -662,7 +676,7 @@ describe("shared context account state", () => {
         const unmount = registry.subscribe(
           manager.viewAtom,
           (view) => {
-            if (view.kind === "ready")
+            if (view.kind === "ready" && view.lists.records.kind === "loaded")
               pairs.push([view.data.overview.reviewItems, view.data.records.length]);
           },
           { immediate: true },
@@ -725,7 +739,7 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "shows a retry in progress and keeps the loaded page when a later filter fails to load",
+    "shows a failed first records read and its retry in the records list, and keeps the loaded page when a later filter fails to load",
     () =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
@@ -747,15 +761,25 @@ describe("shared context account state", () => {
         const failed = yield* viewWhere(
           registry,
           manager,
-          (view): view is Extract<SharedContextAccountView, { kind: "failed" }> =>
-            view.kind === "failed",
+          (view): view is ReadyView => settledPage(view) && view.lists.records.kind === "failed",
         );
-        expect([failed.message, failed.retrying]).toEqual([unreachable.message, false]);
+        expect([failed.lists, failed.refreshing, failed.refreshError]).toEqual([
+          {
+            records: { kind: "failed", message: unreachable.message },
+            imports: { kind: "loaded" },
+          },
+          false,
+          null,
+        ]);
 
         const answer = Promise.withResolvers<AccountQueryResult>();
         records = Effect.promise(() => answer.promise);
         manager.refresh(registry);
-        expect(registry.get(manager.viewAtom)).toMatchObject({ kind: "failed", retrying: true });
+        expect(registry.get(manager.viewAtom)).toMatchObject({
+          kind: "ready",
+          refreshing: true,
+          lists: { records: { kind: "loading" } },
+        });
         answer.resolve(correctionsResult("loaded"));
         yield* settledView(registry, manager);
 
@@ -818,6 +842,279 @@ describe("shared context account state", () => {
         const refreshed = yield* settledView(registry, manager);
         expect(queries.slice(5).toSorted()).toEqual(["import-grants", "overview", "records"]);
         expect(DateTime.toEpochMillis(refreshed.checkedAt)).toBe(3_600_000);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    {
+      name: "the relay answers",
+      visit: "page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "answers",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, ["review-a", "review-b"]],
+    },
+    {
+      name: "the relay fails",
+      visit: "page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "fails",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [unreachable.message, 1, 1, ["review-a"]],
+    },
+    {
+      name: "a new relay session starts",
+      visit: "page",
+      thenSettingsReviews: null,
+      newSession: true,
+      relay: "answers",
+      first: "loading",
+      settled: [null, 2, 2, ["review-a", "review-b"]],
+    },
+    {
+      name: "only Settings read the overview",
+      visit: "settings",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "answers",
+      first: [true, 1, 1, "loading"],
+      settled: [null, 2, 2, ["review-a", "review-b"]],
+    },
+    {
+      name: "Settings read a newer review count after a page visit",
+      visit: "page",
+      thenSettingsReviews: ["review-a", "review-b"],
+      newSession: false,
+      relay: "answers",
+      first: [true, 2, 2, "loading"],
+      settled: [null, 2, 3, ["review-a", "review-b"]],
+    },
+    {
+      name: "Settings read a newer overview with the same review count after a page visit",
+      visit: "page",
+      thenSettingsReviews: ["review-a"],
+      newSession: false,
+      relay: "answers",
+      first: [true, 1, 2, ["review-a"]],
+      settled: [null, 2, 3, ["review-a", "review-b"]],
+    },
+    {
+      name: "the open page refreshes while the records read waits",
+      visit: "open page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "holds records",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, "loading"],
+    },
+    {
+      name: "the open page refreshes and the records read fails",
+      visit: "open page",
+      thenSettingsReviews: null,
+      newSession: false,
+      relay: "fails records",
+      first: [true, 1, 1, ["review-a"]],
+      settled: [null, 2, 2, "failed"],
+    },
+  ] as const)(
+    "[control:sc-page-open-instant] SCP-PAGE-OPEN-INSTANT shows the newest overview of the relay session at once while it reads again when $name",
+    ({ visit, thenSettingsReviews, newSession, relay, first, settled }) =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const idle = Effect.callback<void>((resume) => {
+          registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
+        });
+        let reviews = ["review-a"];
+        let mode: typeof relay = "answers";
+        let overviewReads = 0;
+        const recordsAsked = Promise.withResolvers<void>();
+        const manager = accountManager(
+          client((input) => {
+            if (mode === "fails") return Effect.fail(unreachable);
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(overviewWith(reviews.length, ++overviewReads));
+              case "records":
+                if (mode === "answers") return Effect.succeed(reviewResult(reviews));
+                recordsAsked.resolve();
+                return mode === "holds records" ? Effect.never : Effect.fail(unreachable);
+              default:
+                return Effect.succeed(noGrants);
+            }
+          }),
+        );
+        const opened: Array<SharedContextAccountView> = [];
+        const openPage = Effect.gen(function* () {
+          const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
+            immediate: true,
+          });
+          yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        });
+        registry.set(managedRelaySessionAtom, accountSession());
+        if (visit === "open page") yield* openPage;
+        if (visit === "settings") yield* settledOverview(registry, manager);
+        else yield* settledView(registry, manager);
+        yield* idle;
+        if (thenSettingsReviews !== null) {
+          reviews = [...thenSettingsReviews];
+          yield* settledOverview(registry, manager);
+          yield* idle;
+        }
+
+        reviews = ["review-a", "review-b"];
+        mode = relay;
+        if (newSession) registry.set(managedRelaySessionAtom, accountSession());
+        const shownFrom = opened.length;
+        if (visit === "open page") manager.refresh(registry);
+        else yield* openPage;
+        const reopened: SharedContextAccountView =
+          relay === "holds records"
+            ? yield* Effect.promise(() => recordsAsked.promise).pipe(
+                Effect.map(() => registry.get(manager.viewAtom)),
+              )
+            : yield* viewWhere(
+                registry,
+                manager,
+                (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+                  settledPage(view) || (view.kind === "failed" && !view.retrying),
+              );
+
+        const shown = opened[shownFrom];
+        const page = (view: ReadyView) => [
+          view.data.overview.reviewItems,
+          view.data.overview.revision,
+          view.lists.records.kind === "loaded" ? shownIds(view) : view.lists.records.kind,
+        ];
+        expect({
+          first: shown?.kind === "ready" ? [shown.refreshing, ...page(shown)] : shown?.kind,
+          settled:
+            reopened.kind === "ready" ? [reopened.refreshError, ...page(reopened)] : reopened.kind,
+        }).toEqual({ first, settled });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-settings-open-overview-only] SCP-PAGE-OPEN-INSTANT a Settings open reads only the overview, and a page open in that visit reads no second overview",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const idle = Effect.callback<void>((resume) => {
+          registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
+        });
+        const queries: Array<AccountQuery["_tag"]> = [];
+        const manager = accountManager(
+          client((input) => {
+            queries.push(input.query._tag);
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(overviewResult);
+              case "records":
+                return Effect.succeed(reviewResult(["review-a"]));
+              default:
+                return Effect.succeed(noGrants);
+            }
+          }),
+        );
+        registry.set(managedRelaySessionAtom, accountSession());
+        const closeSettings = registry.mount(manager.currentOverviewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
+        yield* settledOverview(registry, manager);
+        yield* idle;
+        const settingsOpen = [...queries];
+
+        yield* settledView(registry, manager);
+
+        expect({ settingsOpen, pageOpen: queries.slice(settingsOpen.length) }).toEqual({
+          settingsOpen: ["overview"],
+          pageOpen: ["records", "import-grants"],
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sc-page-open-ready-from-overview] SCP-PAGE-OPEN-INSTANT opens ready from the overview that Settings read, while the records and import grants load and fail in their own lists",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        type Answer = Effect.Effect<AccountQueryResult, typeof unreachable>;
+        const records = Promise.withResolvers<Answer>();
+        const imports = Promise.withResolvers<Answer>();
+        const manager = accountManager(
+          client((input) => {
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(overviewWith(1));
+              case "records":
+                return Effect.flatten(Effect.promise(() => records.promise));
+              default:
+                return Effect.flatten(Effect.promise(() => imports.promise));
+            }
+          }),
+        );
+        registry.set(managedRelaySessionAtom, accountSession());
+        const closeSettings = registry.mount(manager.currentOverviewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
+        yield* settledOverview(registry, manager);
+        const shown = (view: ReadyView) => [
+          describeView(view, true).kind,
+          view.lists,
+          view.data.overview.reviewItems,
+          shownIds(view),
+          view.refreshError,
+        ];
+        const opened: Array<SharedContextAccountView> = [];
+        const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
+          immediate: true,
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const [first] = opened;
+        expect(first?.kind === "ready" ? shown(first) : first?.kind).toEqual([
+          "ready",
+          { records: { kind: "loading" }, imports: { kind: "loading" } },
+          1,
+          [],
+          null,
+        ]);
+
+        records.resolve(Effect.succeed(reviewResult(["review-a"])));
+        const listed = yield* viewWhere(
+          registry,
+          manager,
+          (view): view is ReadyView =>
+            view.kind === "ready" && view.lists.records.kind === "loaded",
+        );
+        imports.resolve(Effect.fail(unreachable));
+        const failed = yield* viewWhere(
+          registry,
+          manager,
+          (view): view is ReadyView =>
+            view.kind === "ready" && view.lists.imports.kind === "failed",
+        );
+
+        expect({ listed: shown(listed), failed: shown(failed) }).toEqual({
+          listed: [
+            "ready",
+            { records: { kind: "loaded" }, imports: { kind: "loading" } },
+            1,
+            ["review-a"],
+            null,
+          ],
+          failed: [
+            "ready",
+            {
+              records: { kind: "loaded" },
+              imports: { kind: "failed", message: unreachable.message },
+            },
+            1,
+            ["review-a"],
+            null,
+          ],
+        });
       }).pipe(Effect.scoped),
   );
 
@@ -949,8 +1246,7 @@ describe("shared context account state", () => {
                 registry,
                 manager,
                 (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
-                  (view.kind === "ready" && !view.refreshing) ||
-                  (view.kind === "failed" && !view.retrying),
+                  settledPage(view) || (view.kind === "failed" && !view.retrying),
               );
               return [
                 name,

@@ -3,6 +3,7 @@ import type * as DateTime from "effect/DateTime";
 import {
   SharedRecordKind,
   type ControlRequestId,
+  type DayDreamPassId,
   type DayDreamRunId,
   type DeletionId,
   type DeletionState,
@@ -80,6 +81,7 @@ export interface PageContext {
   };
   readonly failed: ReadonlyMap<EnvironmentId, string>;
   readonly formatTime: (at: DateTime.Utc) => string;
+  readonly formatWhen?: (at: DateTime.Utc) => string;
 }
 
 export type ViewState =
@@ -194,10 +196,15 @@ export interface RequestRow {
   readonly reject: RowAction;
 }
 
-export type PageCursors = Pick<
+export type PageLists = Pick<
   Extract<SharedContextAccountView, { readonly kind: "ready" }>,
-  "recordsAfter" | "importsAfter"
+  "recordsAfter" | "importsAfter" | "lists"
 >;
+
+export type ListView =
+  | { readonly kind: "loaded" }
+  | { readonly kind: "loading"; readonly title: string }
+  | ({ readonly kind: "failed" } & LoadFailure);
 
 export interface Paging<Cursor> {
   readonly first: { readonly label: string; readonly name: string } | null;
@@ -213,6 +220,7 @@ export interface Records {
     readonly label: string;
     readonly count: number | null;
   }>;
+  readonly list: ListView;
   readonly rows: ReadonlyArray<RecordRow>;
   readonly empty: string | null;
   readonly addMemory: PanelAction;
@@ -320,6 +328,7 @@ export interface Imports {
   readonly addFolder: ReadonlyArray<PanelAction>;
   readonly addFolderHint: string | null;
   readonly folders: ReadonlyArray<FolderRow>;
+  readonly list: ListView;
   readonly grants: ReadonlyArray<GrantRow>;
   readonly paging: Paging<ImportGrantId> | null;
   readonly detectionLimit: string;
@@ -361,6 +370,7 @@ export interface DayDream {
   readonly enable: PanelAction | null;
   readonly disable: PanelAction | null;
   readonly runNow: PanelAction | null;
+  readonly running: string | null;
   readonly runs: ReadonlyArray<RunRow>;
   readonly olderRuns: string | null;
 }
@@ -383,7 +393,7 @@ export interface CheckModels {
 }
 
 export interface RunRow {
-  readonly key: DayDreamRunId;
+  readonly key: DayDreamRunId | DayDreamPassId;
   readonly title: string;
   readonly status: Status;
   readonly detail: string;

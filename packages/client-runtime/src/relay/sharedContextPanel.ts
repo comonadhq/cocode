@@ -1,21 +1,27 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
+  InputOutcome,
   UserControlCommand,
   type AccountOverview,
   type AccountQuery,
   type AccountQueryResult,
   type ControlReceipt,
   type ControlRequest,
+  type DayDreamBatchLine,
+  type DayDreamPass,
   type DayDreamRun,
+  type DayDreamRunId,
   type DeletionScope,
   type ExposureTarget,
   type ImportGrantId,
   type ImportPreviewId,
-  type InputOutcome,
+  type PassOutcomeCounts,
+  type PassState,
   type ProviderRootGrant,
   type ProjectLink,
   type RecordRef,
   type RecordScope,
+  type RunState,
   type SharedProjectId,
   type SharedRecord,
   type SourceClass,
@@ -23,7 +29,7 @@ import {
 } from "@cocode/contracts/sharedContext";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type { Status } from "./sharedContextPage/model.ts";
+import type { RowAction, Status } from "./sharedContextPage/model.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -337,20 +343,54 @@ const SOURCE_CLASSES = {
   unknown: "Unknown source",
 } satisfies Record<SourceClass, string>;
 
-export const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
+export const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+const OUTCOME_WORDS = {
+  processed: "processed",
+  failed: "failed",
+  ineligible: "skipped",
+  cancelled: "cancelled",
+} satisfies Record<InputOutcome["outcome"], string>;
+
+const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
   run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
+
+export const runCounts = (run: DayDreamRun): PassOutcomeCounts => ({
+  processed: outcomeCount(run, "processed"),
+  failed: outcomeCount(run, "failed"),
+  ineligible: outcomeCount(run, "ineligible"),
+  cancelled: outcomeCount(run, "cancelled"),
+});
+
+export function outcomeText(counts: PassOutcomeCounts, inputCount: number): string {
+  const parts = InputOutcome.fields.outcome.literals.flatMap((outcome) =>
+    counts[outcome] === 0 ? [] : [`${counts[outcome]} ${OUTCOME_WORDS[outcome]}`],
+  );
+  return parts.length === 0 ? plural(inputCount, "input", "inputs") : parts.join(", ");
+}
 
 export const dayDreamWaitsFor = (links: ReadonlyArray<ProjectLink>) =>
   links.some((link) => link.state === "active")
     ? "an online environment with a ready model"
     : "a linked project";
 
-export function runStatus(
-  run: DayDreamRun,
+type ClaimedState = Extract<RunState, { readonly _tag: "claimed" }>;
+
+const leaseLive = (state: ClaimedState, readAt: string | undefined) =>
+  readAt === undefined || Date.parse(state.leaseExpiresAt) > Date.parse(readAt);
+
+const runningOn = (state: ClaimedState, environment?: (id: EnvironmentId) => string): Status => ({
+  label: environment === undefined ? "Running" : `Running on ${environment(state.environmentId)}`,
+  tone: "info",
+});
+
+function stateStatus(
+  state: RunState,
+  counts: PassOutcomeCounts,
   overview: Pick<AccountOverview, "readAt" | "links">,
   environment?: (id: EnvironmentId) => string,
 ): Status {
-  const state = run.state;
   switch (state._tag) {
     case "pending":
       return {
@@ -362,20 +402,13 @@ export function runStatus(
         tone: "warning",
       };
     case "claimed":
-      return overview.readAt !== undefined &&
-        Date.parse(state.leaseExpiresAt) <= Date.parse(overview.readAt)
-        ? { label: "Waiting to be picked up again", tone: "warning" }
-        : {
-            label:
-              environment === undefined
-                ? "Running"
-                : `Running on ${environment(state.environmentId)}`,
-            tone: "info",
-          };
+      return leaseLive(state, overview.readAt)
+        ? runningOn(state, environment)
+        : { label: "Waiting to be picked up again", tone: "warning" };
     case "published":
-      return outcomeCount(run, "failed") === 0
+      return counts.failed === 0
         ? { label: "Completed", tone: "success" }
-        : outcomeCount(run, "processed") === 0
+        : counts.processed === 0
           ? { label: "Failed", tone: "error" }
           : { label: "Completed with failures", tone: "warning" };
     case "cancelled":
@@ -385,6 +418,60 @@ export function runStatus(
       return unhandled;
     }
   }
+}
+
+export const runStatus = (
+  run: DayDreamRun,
+  overview: Pick<AccountOverview, "readAt" | "links">,
+  environment?: (id: EnvironmentId) => string,
+): Status => stateStatus(run.state, runCounts(run), overview, environment);
+
+const QUEUED: Status = { label: "Queued", tone: "info" };
+
+export const liveBatch = (pass: DayDreamPass, readAt: string | undefined) => {
+  const state = pass.openBatch?.state;
+  return state?._tag === "claimed" && leaseLive(state, readAt) ? state : null;
+};
+
+export const PASS_STOPPED = {
+  "no-progress": "Its last batch processed nothing.",
+  replaced: "The next night's pass replaced it.",
+} satisfies Record<Extract<PassState, { readonly _tag: "stopped" }>["reason"], string>;
+
+export function passStatus(
+  pass: DayDreamPass,
+  readAt: string | undefined,
+  environment?: (id: EnvironmentId) => string,
+): Status {
+  const state = pass.state;
+  switch (state._tag) {
+    case "running": {
+      const live = liveBatch(pass, readAt);
+      return live === null ? QUEUED : runningOn(live, environment);
+    }
+    case "done":
+      return pass.outcomes.failed === 0
+        ? { label: "Completed", tone: "success" }
+        : { label: "Completed with failures", tone: "warning" };
+    case "stopped":
+      return { label: "Stopped", tone: state.reason === "no-progress" ? "warning" : "neutral" };
+    case "cancelled":
+      return { label: "Cancelled", tone: "neutral" };
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+}
+
+export function passProgress(pass: DayDreamPass): string {
+  const counts = pass.outcomes;
+  const settled = InputOutcome.fields.outcome.literals.flatMap((outcome) =>
+    outcome === "processed" || counts[outcome] === 0
+      ? []
+      : [`${counts[outcome]} ${OUTCOME_WORDS[outcome]}`],
+  );
+  return `${[`${counts.processed} of ${pass.total} processed`, ...settled].join(", ")} · ${plural(pass.batches, "batch", "batches")}`;
 }
 
 export function progressText(
@@ -432,12 +519,27 @@ export function recordScopeName(
   }
 }
 
+export interface BatchLine {
+  readonly key: DayDreamRunId;
+  readonly title: string;
+  readonly status: Status;
+  readonly detail: string;
+  readonly open: RowAction;
+}
+
+interface Preview {
+  readonly title: string;
+  readonly text: string;
+  readonly confirm: PanelAction | null;
+  readonly lines: ReadonlyArray<BatchLine>;
+}
+
 export function previewResult(
   result: AccountQueryResult,
   data: SharedContextAccountData,
   request?: ReviewedRequest,
   known: ReadonlyArray<SharedRecord> = data.records,
-): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
+): Preview {
   const preview = accountPreview(result, data, known);
   if (request === undefined) return preview;
   const text = `Requested: ${request.change}.\n\n${preview.text}`;
@@ -517,11 +619,46 @@ function deletionIdentity(scope: DeletionScope): string {
   }
 }
 
+function batchLines(
+  batches: ReadonlyArray<DayDreamBatchLine>,
+  overview: Pick<AccountOverview, "readAt" | "links">,
+): ReadonlyArray<BatchLine> {
+  return batches.map((batch, index) => {
+    const title = `Batch ${batches.length - index}`;
+    return {
+      key: batch.runId,
+      title,
+      status:
+        batch.state._tag === "pending"
+          ? QUEUED
+          : stateStatus(batch.state, batch.outcomes, overview),
+      detail: outcomeText(batch.outcomes, batch.inputCount),
+      open: {
+        name: `Input outcomes: ${title}`,
+        intent: {
+          kind: "query",
+          label: "Input outcomes",
+          query: { _tag: "run", runId: batch.runId },
+        },
+      },
+    };
+  });
+}
+
+const NO_LINES: ReadonlyArray<BatchLine> = [];
+
+const outcomeReason = (outcome: InputOutcome) =>
+  outcome.detail === "too-large"
+    ? ", because it is larger than 64 KB"
+    : outcome.reason === undefined
+      ? ""
+      : `, because ${OUTCOME_REASONS[outcome.reason]}`;
+
 function accountPreview(
   result: AccountQueryResult,
   data: SharedContextAccountData,
   known: ReadonlyArray<SharedRecord>,
-): { readonly title: string; readonly text: string; readonly confirm: PanelAction | null } {
+): Preview {
   const find = (record: RecordRef) =>
     known.find((candidate) => candidate.recordId === record.recordId);
   const project = (id: SharedProjectId) =>
@@ -574,6 +711,7 @@ function accountPreview(
           undefined,
           true,
         ),
+        lines: NO_LINES,
       };
     }
     case "deletion-preview": {
@@ -612,6 +750,7 @@ function accountPreview(
           undefined,
           true,
         ),
+        lines: NO_LINES,
       };
     }
     case "source":
@@ -619,6 +758,7 @@ function accountPreview(
         title: "Source evidence",
         text: `${SOURCE_CLASSES[result.source.manifest.sourceClass]}\n${result.source.maskedText}`,
         confirm: null,
+        lines: NO_LINES,
       };
     case "record": {
       const body = result.record.body;
@@ -634,25 +774,41 @@ function accountPreview(
                 : body._tag === "review-item"
                   ? body.candidate
                   : progressText(body, data.records);
-      return { title: "Shared record", text, confirm: null };
+      return { title: "Shared record", text, confirm: null, lines: NO_LINES };
     }
     case "run":
       return {
         title: "Day dream input outcomes",
-        text: `${runStatus(result.run, data.overview).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcome.reason === undefined ? "" : `, because ${OUTCOME_REASONS[outcome.reason]}`}.`).join("\n")}`,
+        text: `${runStatus(result.run, data.overview).label}\n${result.run.inputOutcomes === undefined ? "Per-input details are not available yet." : result.run.inputOutcomes.map((outcome, index) => `Input ${index + 1}: ${OUTCOMES[outcome.outcome]}${outcomeReason(outcome)}.`).join("\n")}`,
         confirm: null,
+        lines: NO_LINES,
       };
+    case "pass": {
+      const pass = result.pass;
+      return {
+        title: "Day dream batches",
+        text: [
+          passStatus(pass, data.overview.readAt).label,
+          ...(pass.state._tag === "stopped" ? [PASS_STOPPED[pass.state.reason]] : []),
+          passProgress(pass),
+        ].join("\n"),
+        confirm: null,
+        lines: batchLines(result.batches, data.overview),
+      };
+    }
     case "not-found":
       return {
         title: "Item unavailable",
         text: "This item is no longer available. Refresh and try again.",
         confirm: null,
+        lines: NO_LINES,
       };
     case "not-enabled":
       return {
         title: "Shared context is off",
         text: "Turn on shared context before you continue.",
         confirm: null,
+        lines: NO_LINES,
       };
     case "overview":
     case "records":
@@ -662,6 +818,7 @@ function accountPreview(
         title: "Shared context",
         text: "Refresh the account view to see these changes.",
         confirm: null,
+        lines: NO_LINES,
       };
     default: {
       const unhandled: never = result;

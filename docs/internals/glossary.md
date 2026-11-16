@@ -111,6 +111,12 @@ Clients create one with "Add memory" or "Correct" and label it "Your memory".
 
 **Day dream**: An explicitly enabled routine that consolidates eligible shared sources into checked memories, progress, snapshots, or proposals.
 
+**Day dream pass**: One nightly or Run now request of day dream over the captures published in the 7 days before it started.
+It works through them in day dream batches, newest first, and ends as done, stopped, or cancelled.
+
+**Day dream batch**: A day dream run that carries a pass id and at most 32 selected inputs.
+It is not an `EnvironmentBatch`, which is the payload of one publication.
+
 **Publication claim**: Temporary shared authority that permits one eligible environment to submit a routine result at its current generation.
 
 **Publication receipt**: The durable result that binds one logical publication to its effects and per-input outcomes.

@@ -46,7 +46,7 @@ const BADGE_VARIANT = {
 const dangerous = (intent: SharedContextFlow.Intent) =>
   intent.kind === "clear-held" || SharedContextPage.isDangerous(intent);
 
-function StatusBadge({ status }: { readonly status: SharedContextPage.Status }) {
+export function StatusBadge({ status }: { readonly status: SharedContextPage.Status }) {
   return <Badge variant={BADGE_VARIANT[status.tone]}>{status.label}</Badge>;
 }
 
@@ -232,6 +232,25 @@ function PageButton({
     >
       {page.label}
     </Button>
+  );
+}
+
+function ListLoadRow({
+  list,
+  onRetry,
+}: {
+  readonly list: Exclude<SharedContextPage.ListView, { readonly kind: "loaded" }>;
+  readonly onRetry: () => void;
+}) {
+  return list.kind === "loading" ? (
+    <SettingsRow title={list.title} aria-busy />
+  ) : (
+    <SettingsRow
+      title={list.title}
+      description={list.detail}
+      role="alert"
+      control={<RetryButton failure={list} onRetry={onRetry} />}
+    />
   );
 }
 
@@ -542,7 +561,9 @@ export function RecordsSection({
           ))}
         </ToggleGroup>
       </div>
-      {failed !== null ? (
+      {records.list.kind !== "loaded" ? (
+        <ListLoadRow list={records.list} onRetry={onRetry} />
+      ) : failed !== null ? (
         <SettingsRow
           title={SharedContextPage.LABELS.filterFailed}
           control={<RetryButton failure={failed} onRetry={onRetry} />}
@@ -732,10 +753,12 @@ function FolderMenu({
 export function ImportsSection({
   imports,
   cursor,
+  onRetry,
   ...controls
 }: Controls & {
   readonly imports: SharedContextPage.Imports;
   readonly cursor: PageCursor<ImportGrantId>;
+  readonly onRetry: () => void;
 }) {
   return (
     <SettingsSection
@@ -775,6 +798,9 @@ export function ImportsSection({
           }
         />
       ))}
+      {imports.list.kind === "loaded" ? null : (
+        <ListLoadRow list={imports.list} onRetry={onRetry} />
+      )}
       {imports.grants.map((grant) => (
         <SettingsRow
           key={grant.key}
@@ -834,6 +860,11 @@ export function DayDreamSection({
         status={status.blocker}
         control={
           <>
+            {dayDream.running === null ? null : (
+              <Button size="xs" variant="outline" disabled>
+                {dayDream.running}
+              </Button>
+            )}
             {dayDream.runNow === null ? null : (
               <IntentButton intent={dayDream.runNow} {...controls} />
             )}
