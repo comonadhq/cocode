@@ -7,6 +7,8 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
+  type PublishedThemeWallpaperRevision,
+  type ThemeWallpaperMimeType,
 } from "@cocode/contracts";
 import { UNPUBLISHABLE_THEME_IDS } from "@cocode/shared/themePalettes";
 import * as Cause from "effect/Cause";
@@ -17,6 +19,7 @@ import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -25,6 +28,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "./config.ts";
+import { openThemeWallpaperFile } from "./assets/ThemeWallpaperStore.ts";
 
 const decodeEnvironmentThemeFileJsonExit = Schema.decodeUnknownExit(
   Schema.fromJsonString(EnvironmentThemeFile),
@@ -38,6 +42,13 @@ const MAX_THEME_FILES = 32;
 export const MAX_THEME_FILE_BYTES = 32 * 1024;
 const MAX_THEME_TOTAL_BYTES = 192 * 1024;
 
+const WALLPAPER_SUFFIXES: ReadonlyArray<readonly [string, ThemeWallpaperMimeType]> = [
+  [".webp", "image/webp"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+];
+
 interface PublishedThemes {
   readonly seq: number;
   readonly themes: ReadonlyArray<EnvironmentTheme>;
@@ -50,6 +61,10 @@ export class EnvironmentThemeService extends Context.Service<
 
     /** Subscribes before reading to retain changes during connection. */
     readonly streamChanges: Stream.Stream<ReadonlyArray<EnvironmentTheme>>;
+    readonly readWallpaper: (
+      id: EnvironmentThemeId,
+      revision: PublishedThemeWallpaperRevision,
+    ) => Effect.Effect<Uint8Array | null>;
   }
 >()("cocode/environmentTheme/EnvironmentThemeService") {}
 
@@ -89,7 +104,10 @@ export const readThemeFileGuarded = (filePath: string, maxBytes: number): string
   }
 };
 
-export const readPublishedThemes = Effect.fn(function* (themesDir: string) {
+export const readPublishedThemes = Effect.fn(function* (
+  themesDir: string,
+  wallpaperRevision?: (id: EnvironmentThemeId) => Effect.Effect<string | undefined>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const entries = yield* fs
     .readDirectory(themesDir)
@@ -148,7 +166,12 @@ export const readPublishedThemes = Effect.fn(function* (themesDir: string) {
       break;
     }
 
-    themes.push({ id, ...file });
+    const revision = yield* wallpaperRevision?.(id) ?? Effect.undefined;
+    themes.push({
+      id,
+      ...(revision === undefined ? {} : { wallpaperRevision: revision }),
+      ...file,
+    });
   }
   return themes;
 });
@@ -156,6 +179,7 @@ export const readPublishedThemes = Effect.fn(function* (themesDir: string) {
 const make = Effect.gen(function* () {
   const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   // Sequence numbers let subscribers drop queued events older than their initial snapshot.
   const changes = yield* PubSub.sliding<PublishedThemes>(1);
   const published = yield* Ref.make<PublishedThemes>({ seq: 0, themes: [] });
@@ -164,11 +188,33 @@ const make = Effect.gen(function* () {
   const watcherScope = yield* Scope.make("sequential");
   yield* Effect.addFinalizer(() => Scope.close(watcherScope, Exit.void));
 
+  type VerifiedWallpaper = Readonly<{ revision: string; valid: boolean }>;
+  let verifiedWallpapers = new Map<string, VerifiedWallpaper>();
   const refresh = refreshSemaphore.withPermits(1)(
     Effect.gen(function* () {
-      const themes = yield* readPublishedThemes(environmentThemesDir).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-      );
+      const directory = yield* fs
+        .realPath(environmentThemesDir)
+        .pipe(Effect.orElseSucceed(() => null));
+      const verified = new Map<string, VerifiedWallpaper>();
+      const themes = yield* readPublishedThemes(environmentThemesDir, (id) =>
+        Effect.gen(function* () {
+          if (directory === null) return undefined;
+          for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
+            const candidate = path.join(directory, `${id}${extension}`);
+            const file = yield* openThemeWallpaperFile(candidate);
+            if (file === null) continue;
+            const previous = verifiedWallpapers.get(candidate);
+            const valid =
+              previous?.revision === file.revision
+                ? previous.valid
+                : (yield* file.read)?.mimeType === mimeType;
+            verified.set(candidate, { revision: file.revision, valid });
+            if (valid) return file.revision;
+          }
+          return undefined;
+        }).pipe(Effect.scoped),
+      ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+      verifiedWallpapers = verified;
       // Compare the whole value so new fields cannot silently miss republishes.
       const [changed, next] = yield* Ref.modify(
         published,
@@ -199,6 +245,23 @@ const make = Effect.gen(function* () {
 
   return {
     current: Effect.map(refresh, (state) => state.themes),
+    readWallpaper: Effect.fn("EnvironmentTheme.readWallpaper")(function* (id, revision) {
+      const { themes } = yield* refresh;
+      if (!themes.some((theme) => theme.id === id && theme.wallpaperRevision === revision)) {
+        return null;
+      }
+      const directory = yield* fs
+        .realPath(environmentThemesDir)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (directory === null) return null;
+      for (const [extension, mimeType] of WALLPAPER_SUFFIXES) {
+        const file = yield* openThemeWallpaperFile(path.join(directory, `${id}${extension}`));
+        if (file?.revision !== revision) continue;
+        const image = yield* file.read;
+        if (image?.mimeType === mimeType) return image.bytes;
+      }
+      return null;
+    }, Effect.scoped),
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {

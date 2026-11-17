@@ -35,6 +35,10 @@
       "types": "./src/themePreview.ts",
       "import": "./src/themePreview.ts"
     },
+    "./themeWallpaperImage": {
+      "types": "./src/themeWallpaperImage.ts",
+      "import": "./src/themeWallpaperImage.ts"
+    },
     "./textDirection": {
       "types": "./src/textDirection.ts",
       "import": "./src/textDirection.ts"

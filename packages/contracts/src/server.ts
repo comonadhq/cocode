@@ -28,6 +28,7 @@ import { RuntimeMode } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ServerProviderUsageLimits, UsageLimitSourceSnapshots } from "./providerUsageLimits.ts";
 import { ServerSettings } from "./settings.ts";
+import { PublishedThemeWallpaperRevision } from "./themeWallpaper.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
   kind: Schema.Literal("keybindings.malformed-config"),
@@ -636,6 +637,7 @@ export type EnvironmentThemeFile = typeof EnvironmentThemeFile.Type;
 
 export const EnvironmentTheme = Schema.Struct({
   id: EnvironmentThemeId,
+  wallpaperRevision: Schema.optionalKey(PublishedThemeWallpaperRevision),
   ...environmentThemeFields,
 });
 export type EnvironmentTheme = typeof EnvironmentTheme.Type;

@@ -34,6 +34,7 @@ export type RuntimeMode = typeof RuntimeMode.Type;
 
 export const StartupPresentation = Schema.Literals(["browser", "headless"]);
 export type StartupPresentation = typeof StartupPresentation.Type;
+export const THEME_WALLPAPERS_DIRNAME = "theme-wallpapers";
 
 export interface ServerDerivedPaths {
   readonly stateDir: string;

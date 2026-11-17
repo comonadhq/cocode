@@ -77,6 +77,13 @@ import {
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
+import { EnvironmentThemeId } from "./server.ts";
+import {
+  PublishedThemeWallpaperRevision,
+  ThemeWallpaperId,
+  ThemeWallpaperMissing,
+  ThemeWallpaperRejected,
+} from "./themeWallpaper.ts";
 import {
   PullRequestDiffInput,
   PullRequestDiffResult,
@@ -808,6 +815,45 @@ export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<Environ
   { error: EnvironmentRequestInvalidError },
 ) {}
 
+const ThemeWallpaperBytes = Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array());
+const ThemeWallpaperAssetParams = Schema.Struct({ id: ThemeWallpaperId });
+const ThemeWallpaperErrors = [
+  ...EnvironmentScopedOperationErrors,
+  ThemeWallpaperMissing,
+  ThemeWallpaperRejected,
+] as const;
+
+export const EnvironmentThemeWallpapersHttpApi = HttpApiGroup.make("themeWallpapers").add(
+  HttpApiEndpoint.get("published", "/api/themes/wallpapers/published/:themeId/:revision", {
+    params: Schema.Struct({
+      themeId: EnvironmentThemeId,
+      revision: PublishedThemeWallpaperRevision,
+    }),
+    headers: OptionalBearerHeaders,
+    success: ThemeWallpaperBytes,
+    error: ThemeWallpaperErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+  HttpApiEndpoint.get("uploaded", "/api/themes/wallpapers/uploaded/:id", {
+    params: ThemeWallpaperAssetParams,
+    headers: OptionalBearerHeaders,
+    success: ThemeWallpaperBytes,
+    error: ThemeWallpaperErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+  HttpApiEndpoint.post("upload", "/api/themes/wallpapers/uploaded/:id", {
+    params: ThemeWallpaperAssetParams,
+    headers: OptionalBearerHeaders,
+    payload: ThemeWallpaperBytes,
+    success: HttpApiSchema.NoContent,
+    error: ThemeWallpaperErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+  HttpApiEndpoint.post("remove", "/api/themes/wallpapers/uploaded/:id/remove", {
+    params: ThemeWallpaperAssetParams,
+    headers: OptionalBearerHeaders,
+    success: HttpApiSchema.NoContent,
+    error: ThemeWallpaperErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+);
+
 export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
   .add(
     HttpApiEndpoint.get("cloudKeys", "/api/voice/cloud/keys", {
@@ -1038,6 +1084,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
+  .add(EnvironmentThemeWallpapersHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi) {}
