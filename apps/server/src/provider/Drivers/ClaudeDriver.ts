@@ -37,6 +37,10 @@ import { makeManagedServerProvider } from "@cocode/provider-core/server/managedP
 import * as ModelCatalog from "@cocode/provider-core/server/ModelCatalog";
 import { resolveClaudeModelCatalog } from "../ClaudeModelCatalog.ts";
 import {
+  makeClaudeCodeModelRoutes,
+  resolveClaudeModelSettingsKey,
+} from "../ClaudeCodeModelRoutes.ts";
+import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
@@ -146,6 +150,25 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
+    const customHome =
+      effectiveConfig.homePath.trim().length > 0 ||
+      processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+    const inheritedConfigDir = processEnv.CLAUDE_CONFIG_DIR?.trim();
+    const relativeConfigDir =
+      effectiveConfig.homePath.trim().length === 0 &&
+      Boolean(inheritedConfigDir && !path.isAbsolute(inheritedConfigDir));
+    const readModelScope = (cwd: string | null) =>
+      relativeConfigDir
+        ? Effect.undefined
+        : resolveClaudeModelSettingsKey({
+            settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+            cwd,
+            ...(customHome ? { customConfigDir: configDir } : {}),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+    const modelRoutes = yield* makeClaudeCodeModelRoutes(readModelScope);
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
         instanceId,
@@ -159,6 +182,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
         modelCatalog,
+        routeModelCatalog: modelRoutes.route,
       },
     ).pipe(
       Effect.mapError(
@@ -175,6 +199,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       effectiveConfig,
       processEnv,
       modelCatalog,
+      modelRoutes.route,
     );
 
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
@@ -183,7 +208,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+        Effect.gen(function* () {
+          const scope = yield* readModelScope(stateDir);
+          const capabilities = yield* probeClaudeCapabilities(
+            effectiveConfig,
+            processEnv,
+            stateDir,
+          );
+          const currentScope = yield* readModelScope(stateDir);
+          yield* modelRoutes.record(
+            capabilities.models ?? [],
+            scope === currentScope ? scope : undefined,
+          );
+          return capabilities;
+        }).pipe(
           Effect.flatMap((capabilities) =>
             ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath).pipe(
               Effect.map((workspaceId) => ({
@@ -279,7 +317,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.map(stampIdentity),
         ),
       checkProvider,
-      invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
+      invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+        Effect.andThen(modelRoutes.record([], undefined)),
+      ),
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>

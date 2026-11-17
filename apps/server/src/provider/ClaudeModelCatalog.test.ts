@@ -17,6 +17,7 @@ import {
   resolveClaudeModelSlug,
   resolveClaudeUpdateRequiredModels,
   scopeClaudeModelCatalog,
+  withClaudeCodeModelRoutes,
 } from "./ClaudeModelCatalog.ts";
 
 const manifest = (): ModelManifestData => ({
@@ -73,6 +74,28 @@ const catalogFromManifest = (data: ModelManifestData) =>
   resolveClaudeModelCatalog(resolveProviderCatalog(data, CLAUDE) ?? undefined);
 
 describe("Claude model catalog", () => {
+  it("keeps a provider-reported regional ID and a Bedrock alias for a dated model", () => {
+    const regional = "us.anthropic.claude-opus-4-6-v1:0";
+    const catalog = withClaudeCodeModelRoutes(BUNDLED_CLAUDE_MODEL_CATALOG, [
+      { value: "default", resolvedModel: "global.anthropic.claude-opus-4-6" },
+      { value: regional, resolvedModel: regional },
+      { value: "haiku", resolvedModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0" },
+    ]);
+    const instanceId = ProviderInstanceId.make("claude-bedrock-test");
+    assert.equal(
+      resolveClaudeCatalogApiModelId(catalog, { instanceId, model: "claude-haiku-4-5" }),
+      "haiku",
+    );
+    assert.equal(
+      resolveClaudeCatalogApiModelId(catalog, {
+        instanceId,
+        model: "claude-opus-4-6",
+        options: [{ id: "contextWindow", value: "1m" }],
+      }),
+      `${regional}[1m]`,
+    );
+  });
+
   it("resolves capacity from selected options and fixed catalog windows without guessing custom models", () => {
     const source = manifest();
     const profile = source.providers!.claudeAgent!.profiles.synthetic!;
