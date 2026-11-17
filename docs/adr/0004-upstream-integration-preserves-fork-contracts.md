@@ -634,6 +634,43 @@ The explicit stock setting and clear command map to `SetThemePreference`.
 [IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the identity rules.
 The [control matrix](../../.astack/integration-controls.json) links the provider, review, and palette tests.
 
+### D15. Retain files until the last reference ends
+
+A queued edit records file cleanup with its committed edit.
+A live descendant keeps ownership of inherited files even after deletion of earlier owners.
+An attachment lock protects both admission of a new reference and cleanup of the same file.
+A receipt replay adds no reference.
+
+[criterion:INT-ATTACHMENT-LIFETIME] Cleanup preserves files in live projections and files reserved for an accepted command.
+
+Cursor resumes a saved checkpoint through the provider SDK.
+It resends the original prompt only when the SDK proves the stopped prompt was dropped.
+
+[criterion:INT-CURSOR-CHECKPOINT] A native Cursor resume requires a checkpoint. Replay requires evidence of a dropped prompt.
+
+#### Formal claim
+
+The model has one file, an original thread, two descendant threads, one concurrent sender, and three checkpoint outcomes.
+One reservation models exclusive access during verification and publication.
+
+#### Category composition
+
+A command acquires its attachment locks before verifying storage and publishing the reference.
+The cleanup effect acquires the same locks before reading live owners and removing files.
+The provider adapter maps checkpoint evidence to SDK resume, original prompt replay, or refusal.
+These operations use the existing Effect composition. Equality compares file IDs and provider conversation IDs.
+
+#### Implementation correspondence
+
+The locked admission maps to `ReserveAttachment` and `CommitAttachment`.
+The projection owner lookup and cleanup map to `RemoveAttachment`.
+The Cursor adapter start maps to `RunCursorResume`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) states both invariants.
+The [control matrix](../../.astack/integration-controls.json) links the concurrent command, descendant, and provider tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

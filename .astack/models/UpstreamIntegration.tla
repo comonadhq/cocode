@@ -215,4 +215,6 @@ StoppedPromptReplayNeedsRefusal == IF branch = "products" THEN Products!StoppedP
 UnknownResumeStaysNative == IF branch = "products" THEN Products!UnknownResumeStaysNative ELSE TRUE
 CarriedFileHasRefusedOwner == IF branch = "products" THEN Products!CarriedFileHasRefusedOwner ELSE TRUE
 StockThemeIsExplicit == IF branch = "products" THEN Products!StockThemeIsExplicit ELSE TRUE
+LiveOrReservedAttachmentExists == IF branch = "products" THEN Products!LiveOrReservedAttachmentExists ELSE TRUE
+CursorResumeHasEvidence == IF branch = "products" THEN Products!CursorResumeHasEvidence ELSE TRUE
 =============================================================================

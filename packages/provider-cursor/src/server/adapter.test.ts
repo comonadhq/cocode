@@ -905,195 +905,197 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.effect("replays a dropped request and resumes a saved Cursor checkpoint", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-steer-" });
-      const sentMessages: Array<string> = [];
-      const resumedRuns: Array<number> = [];
-      const checkpoints = new Map<string, boolean>();
-      const runEnds: Array<Deferred.Deferred<"finished" | "cancelled">> = [];
-      const instanceId = ProviderInstanceId.make("cursor");
-      const threadId = ThreadId.make("cursor-steer-thread");
-      const modelSelection = { instanceId, model: "composer-2.5" };
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: workspace,
-      });
-      const adapter = yield* makeCursorAdapterV2({
-        instanceId,
-        environment: { HOME: workspace },
-      }).pipe(
-        Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
-          assertComplete: Effect.void,
-          open: () =>
-            Effect.succeed({
-              agentId: "native-cursor-steer",
-              listMessages: Effect.succeed([]),
-              close: Effect.void,
-              runCheckpointed: (runId) =>
-                Effect.succeed(
-                  checkpoints.get(runId ?? `native-cursor-run-${sentMessages.length}`),
-                ),
-              send: (input) =>
-                Effect.gen(function* () {
-                  if (input.resume === true) resumedRuns.push(sentMessages.length + 1);
-                  sentMessages.push(
-                    typeof input.message === "string" ? input.message : input.message.text,
-                  );
-                  const runId = `native-cursor-run-${sentMessages.length}`;
-                  checkpoints.set(runId, false);
-                  const ended = yield* Deferred.make<"finished" | "cancelled">();
-                  runEnds.push(ended);
-                  return {
-                    agentId: "native-cursor-steer",
-                    runId,
-                    wait: Deferred.await(ended).pipe(
-                      Effect.map((status) => ({
-                        id: runId,
-                        requestId: `native-request-${sentMessages.length}`,
-                        status,
-                        model: { id: "composer-2.5" },
-                        durationMs: 1,
-                      })),
-                    ),
-                    cancel: Deferred.succeed(ended, "cancelled"),
-                  };
-                }),
-            }),
-        }),
-        Effect.provide(TestProviderHost.layer({ cwd: workspace })),
-      );
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("cursor-steer-session"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const now = yield* DateTime.now;
-      const appThread = {
-        id: threadId,
-        projectId: ProjectId.make("cursor-steer-project"),
-        createdBy: "user" as const,
-        creationSource: "web" as const,
-        title: "Cursor steer",
-        providerInstanceId: instanceId,
-        modelSelection,
-        runtimeMode: "full-access" as const,
-        interactionMode: "default" as const,
-        branch: null,
-        worktreePath: null,
-        activeProviderThreadId: providerThread.id,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-        forkedFrom: null,
-        createdAt: now,
-        updatedAt: now,
-        archivedAt: null,
-        settledOverride: null,
-        settledAt: null,
-        lastVisitedAt: null,
-        deletedAt: null,
-      };
-      const turnInput = (runOrdinal: number, text: string) => ({
-        threadId,
-        providerThread,
-        modelSelection,
-        runtimePolicy,
-        runId: RunId.make(`cursor-steer-run-${runOrdinal}`),
-        runOrdinal,
-        providerTurnOrdinal: runOrdinal,
-        attemptId: RunAttemptId.make(`cursor-steer-attempt-${runOrdinal}`),
-        rootNodeId: NodeId.make(`cursor-steer-root-${runOrdinal}`),
-        appThread,
-        message: {
-          messageId: MessageId.make(`cursor-steer-message-${runOrdinal}`),
+  it.effect(
+    "[control:int-cursor-checkpoint] replays a dropped request and resumes a saved Cursor checkpoint",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-steer-" });
+        const sentMessages: Array<string> = [];
+        const resumedRuns: Array<number> = [];
+        const checkpoints = new Map<string, boolean>();
+        const runEnds: Array<Deferred.Deferred<"finished" | "cancelled">> = [];
+        const instanceId = ProviderInstanceId.make("cursor");
+        const threadId = ThreadId.make("cursor-steer-thread");
+        const modelSelection = { instanceId, model: "composer-2.5" };
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: workspace,
+        });
+        const adapter = yield* makeCursorAdapterV2({
+          instanceId,
+          environment: { HOME: workspace },
+        }).pipe(
+          Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
+            assertComplete: Effect.void,
+            open: () =>
+              Effect.succeed({
+                agentId: "native-cursor-steer",
+                listMessages: Effect.succeed([]),
+                close: Effect.void,
+                runCheckpointed: (runId) =>
+                  Effect.succeed(
+                    checkpoints.get(runId ?? `native-cursor-run-${sentMessages.length}`),
+                  ),
+                send: (input) =>
+                  Effect.gen(function* () {
+                    if (input.resume === true) resumedRuns.push(sentMessages.length + 1);
+                    sentMessages.push(
+                      typeof input.message === "string" ? input.message : input.message.text,
+                    );
+                    const runId = `native-cursor-run-${sentMessages.length}`;
+                    checkpoints.set(runId, false);
+                    const ended = yield* Deferred.make<"finished" | "cancelled">();
+                    runEnds.push(ended);
+                    return {
+                      agentId: "native-cursor-steer",
+                      runId,
+                      wait: Deferred.await(ended).pipe(
+                        Effect.map((status) => ({
+                          id: runId,
+                          requestId: `native-request-${sentMessages.length}`,
+                          status,
+                          model: { id: "composer-2.5" },
+                          durationMs: 1,
+                        })),
+                      ),
+                      cancel: Deferred.succeed(ended, "cancelled"),
+                    };
+                  }),
+              }),
+          }),
+          Effect.provide(TestProviderHost.layer({ cwd: workspace })),
+        );
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("cursor-steer-session"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const now = yield* DateTime.now;
+        const appThread = {
+          id: threadId,
+          projectId: ProjectId.make("cursor-steer-project"),
           createdBy: "user" as const,
           creationSource: "web" as const,
-          text,
-          attachments: [],
-        },
-      });
-      const resume = (ordinal: number) => {
-        const { message, ...input } = turnInput(ordinal, "");
-        return requirePresent(runtime.resumeTurn)({ ...input, messageId: message.messageId });
-      };
-      const interruptRunning = Effect.gen(function* () {
-        const running = Option.getOrThrow(
-          yield* runtime.events.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+          title: "Cursor steer",
+          providerInstanceId: instanceId,
+          modelSelection,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: providerThread.id,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        };
+        const turnInput = (runOrdinal: number, text: string) => ({
+          threadId,
+          providerThread,
+          modelSelection,
+          runtimePolicy,
+          runId: RunId.make(`cursor-steer-run-${runOrdinal}`),
+          runOrdinal,
+          providerTurnOrdinal: runOrdinal,
+          attemptId: RunAttemptId.make(`cursor-steer-attempt-${runOrdinal}`),
+          rootNodeId: NodeId.make(`cursor-steer-root-${runOrdinal}`),
+          appThread,
+          message: {
+            messageId: MessageId.make(`cursor-steer-message-${runOrdinal}`),
+            createdBy: "user" as const,
+            creationSource: "web" as const,
+            text,
+            attachments: [],
+          },
+        });
+        const resume = (ordinal: number) => {
+          const { message, ...input } = turnInput(ordinal, "");
+          return requirePresent(runtime.resumeTurn)({ ...input, messageId: message.messageId });
+        };
+        const interruptRunning = Effect.gen(function* () {
+          const running = Option.getOrThrow(
+            yield* runtime.events.pipe(
+              Stream.filter(
+                (event) =>
+                  event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+              ),
+              Stream.runHead,
             ),
-            Stream.runHead,
-          ),
+          );
+          assert(running.type === "provider_turn.updated");
+          yield* runtime.interruptTurn({ providerThread, providerTurnId: running.providerTurn.id });
+        });
+        const firstPrompt = "Write me a 1000 word story about a dog.";
+        const steerText = "No wait, a pig please.";
+
+        yield* runtime.startTurn(turnInput(1, firstPrompt));
+        yield* interruptRunning;
+        yield* runtime.startTurn(turnInput(2, steerText));
+
+        assert.lengthOf(sentMessages, 2);
+        const steered = requirePresent(sentMessages[1]);
+        assert.include(steered, steerText);
+        assert.include(
+          steered,
+          firstPrompt,
+          "the interrupted prompt is missing from the run that replaces it",
         );
-        assert(running.type === "provider_turn.updated");
-        yield* runtime.interruptTurn({ providerThread, providerTurnId: running.providerTurn.id });
-      });
-      const firstPrompt = "Write me a 1000 word story about a dog.";
-      const steerText = "No wait, a pig please.";
 
-      yield* runtime.startTurn(turnInput(1, firstPrompt));
-      yield* interruptRunning;
-      yield* runtime.startTurn(turnInput(2, steerText));
+        yield* Deferred.succeed(requirePresent(runEnds[1]), "finished");
+        yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal" && event.status === "completed"),
+          Stream.runHead,
+        );
+        yield* runtime.startTurn(turnInput(3, "Now a cow."));
+        assert.notInclude(
+          requirePresent(sentMessages[2]),
+          firstPrompt,
+          "a finished turn carries nothing forward",
+        );
 
-      assert.lengthOf(sentMessages, 2);
-      const steered = requirePresent(sentMessages[1]);
-      assert.include(steered, steerText);
-      assert.include(
-        steered,
-        firstPrompt,
-        "the interrupted prompt is missing from the run that replaces it",
-      );
+        yield* interruptRunning;
+        checkpoints.delete("native-cursor-run-3");
+        const unknown = yield* Effect.flip(resume(4));
+        assert(unknown._tag === "ProviderAdapterTurnStartError");
+        assert.instanceOf(unknown.cause, ProviderAdapter.ProviderResumeUnsupportedError);
+        assert.lengthOf(sentMessages, 3);
 
-      yield* Deferred.succeed(requirePresent(runEnds[1]), "finished");
-      yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal" && event.status === "completed"),
-        Stream.runHead,
-      );
-      yield* runtime.startTurn(turnInput(3, "Now a cow."));
-      assert.notInclude(
-        requirePresent(sentMessages[2]),
-        firstPrompt,
-        "a finished turn carries nothing forward",
-      );
+        checkpoints.set("native-cursor-run-3", false);
+        yield* resume(4);
+        assert.strictEqual(sentMessages[3], sentMessages[2]);
+        assert.deepEqual(resumedRuns, []);
 
-      yield* interruptRunning;
-      checkpoints.delete("native-cursor-run-3");
-      const unknown = yield* Effect.flip(resume(4));
-      assert(unknown._tag === "ProviderAdapterTurnStartError");
-      assert.instanceOf(unknown.cause, ProviderAdapter.ProviderResumeUnsupportedError);
-      assert.lengthOf(sentMessages, 3);
+        checkpoints.set("native-cursor-run-4", true);
+        yield* interruptRunning;
+        yield* resume(5);
+        assert.strictEqual(sentMessages[4], "");
 
-      checkpoints.set("native-cursor-run-3", false);
-      yield* resume(4);
-      assert.strictEqual(sentMessages[3], sentMessages[2]);
-      assert.deepEqual(resumedRuns, []);
+        yield* interruptRunning;
+        yield* resume(6);
+        assert.deepEqual(resumedRuns, [5, 6]);
 
-      checkpoints.set("native-cursor-run-4", true);
-      yield* interruptRunning;
-      yield* resume(5);
-      assert.strictEqual(sentMessages[4], "");
-
-      yield* interruptRunning;
-      yield* resume(6);
-      assert.deepEqual(resumedRuns, [5, 6]);
-
-      yield* interruptRunning;
-      yield* runtime.startTurn(turnInput(7, "Make it shorter."));
-      assert.notInclude(requirePresent(sentMessages[6]), "Now a cow.");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+        yield* interruptRunning;
+        yield* runtime.startTurn(turnInput(7, "Make it shorter."));
+        assert.notInclude(requirePresent(sentMessages[6]), "Now a cow.");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+        ),
       ),
-    ),
   );
 
   it.effect("projects Cursor directory trees and lint diagnostics as file search results", () =>

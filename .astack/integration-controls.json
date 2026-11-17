@@ -1214,6 +1214,14 @@
     {
       "criterion": "INT-THEME-SELECTION",
       "controls": ["int-theme-stock-choice", "int-theme-seed-overlays"]
+    },
+    {
+      "criterion": "INT-ATTACHMENT-LIFETIME",
+      "controls": ["int-attachment-last-owner", "int-attachment-admission-race"]
+    },
+    {
+      "criterion": "INT-CURSOR-CHECKPOINT",
+      "controls": ["int-cursor-checkpoint"]
     }
   ],
   "exemptions": [

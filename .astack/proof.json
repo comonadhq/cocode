@@ -4,6 +4,76 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "patches/@cursor__sdk@1.3.1.patch",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "patches/@cursor__sdk@1.2.0.patch",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/CursorAgentSdk.ts",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/CursorAgentSdk.test.ts",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "packages/provider-cursor/package.json",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "apps/server/package.json",
+      "obligation": "INT-CURSOR-CHECKPOINT",
+      "modelRefs": ["CursorResumeHasEvidence"]
+    },
+    {
+      "path": "apps/server/src/provider/userInputAttachments.test.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionImporter.test.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadCommandExecutor.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ResourceCleanupService.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/AttachmentClaims.ts",
+      "obligation": "INT-ATTACHMENT-LIFETIME",
+      "modelRefs": ["LiveOrReservedAttachmentExists"]
+    },
+    {
       "path": "apps/web/src/themePalette.ts",
       "obligation": "INT-THEME-SELECTION",
       "modelRefs": ["StockThemeIsExplicit"]
@@ -543,6 +613,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "KeyedWorkBoundedAndOrdered",
+        "LiveOrReservedAttachmentExists",
         "ReplayFillsMissingKeptHistory",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
@@ -567,7 +638,11 @@
     {
       "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
       "obligation": "INT-EFFECT-SETTLEMENT",
-      "modelRefs": ["SettlementOwnsExecutedWork", "StartFailureMatchesAttempt"]
+      "modelRefs": [
+        "LiveOrReservedAttachmentExists",
+        "SettlementOwnsExecutedWork",
+        "StartFailureMatchesAttempt"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/EffectWorker.test.ts",
@@ -624,12 +699,20 @@
     {
       "path": "packages/provider-cursor/src/server/adapter.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "CursorResumeHasEvidence",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "packages/provider-cursor/src/server/adapter.test.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "CursorResumeHasEvidence",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "packages/provider-acp-registry/src/server/adapter.ts",
@@ -796,6 +879,7 @@
       "obligation": "INT-QUEUED-INDEX-REPAIR",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "LiveOrReservedAttachmentExists",
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
         "ReplayFillsMissingKeptHistory",
@@ -1190,6 +1274,7 @@
         "CancellationNeverAnswered",
         "CarriedFileHasRefusedOwner",
         "KeyedWorkBoundedAndOrdered",
+        "LiveOrReservedAttachmentExists",
         "OwnerOnlyCancellation",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
@@ -1234,12 +1319,12 @@
     {
       "path": "pnpm-lock.yaml",
       "obligation": "INT-RELEASE-PEERS",
-      "modelRefs": ["ExclusionsStayOut", "ReleasePeersCompatible"]
+      "modelRefs": ["CursorResumeHasEvidence", "ExclusionsStayOut", "ReleasePeersCompatible"]
     },
     {
       "path": "pnpm-workspace.yaml",
       "obligation": "INT-RELEASE-PEERS",
-      "modelRefs": ["ExclusionsStayOut", "ReleasePeersCompatible"]
+      "modelRefs": ["CursorResumeHasEvidence", "ExclusionsStayOut", "ReleasePeersCompatible"]
     },
     {
       "path": "scripts/**",
@@ -1538,6 +1623,14 @@
       {
         "name": "The stock palette has an explicit environment preference.",
         "modelRef": "StockThemeIsExplicit"
+      },
+      {
+        "name": "A queued, live or reserved attachment remains in storage.",
+        "modelRef": "LiveOrReservedAttachmentExists"
+      },
+      {
+        "name": "Cursor resumes saved work and replays only a known dropped prompt.",
+        "modelRef": "CursorResumeHasEvidence"
       }
     ],
     "adrs": [
@@ -1596,6 +1689,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D14"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D15"
       }
     ],
     "controls": {
@@ -1688,7 +1785,9 @@
         "INT-KEYED-REACTIONS",
         "INT-PULL-REQUEST-FILE",
         "INT-NATIVE-RESUME",
-        "INT-THEME-SELECTION"
+        "INT-THEME-SELECTION",
+        "INT-ATTACHMENT-LIFETIME",
+        "INT-CURSOR-CHECKPOINT"
       ]
     }
   },
@@ -2359,6 +2458,34 @@
           "symbol": "writeDefaultTheme"
         },
         "modelAction": "SetThemePreference"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ThreadCommandExecutor.ts",
+          "symbol": "withAttachmentLocks"
+        },
+        "modelAction": "ReserveAttachment"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "admittedAttachments"
+        },
+        "modelAction": "CommitAttachment"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ResourceCleanupService.ts",
+          "symbol": "cleanupAttachments"
+        },
+        "modelAction": "RemoveAttachment"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-cursor/src/server/adapter.ts",
+          "symbol": "startTurn"
+        },
+        "modelAction": "RunCursorResume"
       }
     ],
     "omitted": [
@@ -2431,7 +2558,8 @@
       "Runtime recovery covers two repair starting states, five row identities, and three preflight responses.",
       "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim.",
       "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots.",
-      "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file."
+      "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file.",
+      "The lifetime branch within the product branch has two fork edges, one concurrent sender, and one file."
     ],
     "fairness": [],
     "invariants": [
@@ -2536,19 +2664,21 @@
       "StoppedPromptReplayNeedsRefusal",
       "UnknownResumeStaysNative",
       "CarriedFileHasRefusedOwner",
-      "StockThemeIsExplicit"
+      "StockThemeIsExplicit",
+      "LiveOrReservedAttachmentExists",
+      "CursorResumeHasEvidence"
     ],
     "properties": []
   },
   "negative": {
     "file": ".astack/models/IntegrationDeferredProducts.tla",
-    "action": "ServeFilePatch",
-    "original": "IF state.beforeRead = state.requested /\\ state.afterRead = state.requested /\\ state.fits",
-    "replacement": "IF state.beforeRead = state.requested /\\ state.fits",
-    "defect": "A withheld file patch from a changed review head is served.",
+    "action": "RemoveAttachment",
+    "original": "IF state.queued \\/ (state.refs \\cap state.live) # {}",
+    "replacement": "IF state.queued",
+    "defect": "Cleanup can remove an attachment while a live owner still references it.",
     "expect": {
       "kind": "invariant",
-      "name": "PatchMatchesBoundedRevision"
+      "name": "LiveOrReservedAttachmentExists"
     }
   },
   "limits": [
@@ -2579,6 +2709,7 @@
     "Runtime recovery abstracts SQLite transaction execution, exact SQL query plans, and the staged subprocess.",
     "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress.",
     "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior.",
-    "The product model abstracts external provider state, cache eviction, authentication and theme color generation."
+    "The product model abstracts external provider state, cache eviction, authentication and theme color generation.",
+    "The attachment lifetime branch abstracts storage durability, the lock implementation, and cleanup progress after its admission check."
   ]
 }
