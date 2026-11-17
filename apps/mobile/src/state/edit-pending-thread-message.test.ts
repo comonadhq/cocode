@@ -2,21 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommandId, EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 
-const state = vi.hoisted(() => ({
-  dispatching: null as string | null,
-  held: {} as Record<string, true>,
-  draft: { text: "Existing draft", attachments: [] as { id: string }[] },
-  confirm: vi.fn(async () => true),
-  remove: vi.fn(async () => true),
-  flush: vi.fn(async () => {}),
-}));
+const state = vi.hoisted(() => {
+  const dispatching: Record<string, string> = {};
+  return {
+    dispatching,
+    held: {} as Record<string, true>,
+    draft: { text: "Existing draft", attachments: [] as { id: string }[] },
+    confirm: vi.fn(async () => true),
+    remove: vi.fn(async () => true),
+    flush: vi.fn(async () => {}),
+  };
+});
 vi.mock("./atom-registry", () => ({
   appAtomRegistry: {
     get: (atom: string) => (atom === "dispatching" ? state.dispatching : state.held),
   },
 }));
 vi.mock("./use-thread-outbox", () => ({
-  dispatchingQueuedMessageIdAtom: "dispatching",
+  dispatchingQueuedMessageIdsAtom: "dispatching",
   editingQueuedMessageIdsAtom: "editing",
   holdEditingQueuedMessage: (id: string) => {
     state.held[id] = true;
@@ -67,7 +70,7 @@ const message: QueuedThreadMessage = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  state.dispatching = null;
+  state.dispatching = {};
   state.held = {};
   state.draft = { text: "Existing draft", attachments: [] };
   state.confirm.mockResolvedValue(true);
@@ -90,7 +93,7 @@ describe("editing a pending message", () => {
     expect(state.held).toEqual({});
   });
   it("does not reclaim a message already being dispatched", async () => {
-    state.dispatching = message.messageId;
+    state.dispatching = { [message.messageId]: "env:thread" };
     expect(await editPendingThreadMessage(message)).toBe(false);
     expect(state.confirm).not.toHaveBeenCalled();
     expect(state.draft.text).toBe("Existing draft");

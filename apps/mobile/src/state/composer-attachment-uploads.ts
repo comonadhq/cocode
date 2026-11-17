@@ -23,7 +23,7 @@ import {
 import { appAtomRegistry } from "./atom-registry";
 import { environmentServerConfigsAtom } from "./server";
 import { flattenQueuedThreadMessages, threadOutboxManager } from "./thread-outbox";
-import { dispatchingQueuedMessageIdAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
   ComposerDraftPersistenceError,
   type ComposerDraft,
@@ -191,7 +191,8 @@ export function createComposerAttachmentUploadWorker(
               const canRecord = () =>
                 mayUpload() &&
                 !appAtomRegistry.get(editingQueuedMessageIdsAtom)[message.messageId] &&
-                appAtomRegistry.get(dispatchingQueuedMessageIdAtom) !== message.messageId &&
+                appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)[message.messageId] ===
+                  undefined &&
                 appAtomRegistry
                   .get(threadOutboxManager.queuedMessagesByThreadKeyAtom)
                   [threadKey]?.some((current) => current === message) === true;

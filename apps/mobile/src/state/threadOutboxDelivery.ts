@@ -53,7 +53,6 @@ import {
   confirmThreadOutboxMessageQueued,
   threadOutboxManager,
   threadOutboxRevision,
-  updateThreadOutboxMessage,
 } from "./thread-outbox";
 import { removeThreadOutboxMessage } from "./thread-outbox-removal";
 import {
@@ -84,7 +83,7 @@ import {
   waitForComposerDraftsLoaded,
 } from "./use-composer-drafts";
 import {
-  dispatchingQueuedMessageIdAtom,
+  dispatchingQueuedMessageIdsAtom,
   editingQueuedMessageIdsAtom,
   retryingQueuedMessageIdsAtom,
   threadOutboxShellStatusesAtom,
@@ -166,14 +165,20 @@ function setQueuedMessageRetrying(queuedMessageId: MessageId, retrying: boolean)
   );
 }
 
-function beginDispatchingQueuedMessage(queuedMessageId: MessageId): void {
+function beginDispatchingQueuedMessage(threadKey: string, queuedMessageId: MessageId): void {
   setQueuedMessageRetrying(queuedMessageId, false);
-  appAtomRegistry.set(dispatchingQueuedMessageIdAtom, queuedMessageId);
+  const current = appAtomRegistry.get(dispatchingQueuedMessageIdsAtom);
+  appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, {
+    ...current,
+    [queuedMessageId]: threadKey,
+  });
 }
 
 function finishDispatchingQueuedMessage(queuedMessageId: MessageId): void {
-  const current = appAtomRegistry.get(dispatchingQueuedMessageIdAtom);
-  appAtomRegistry.set(dispatchingQueuedMessageIdAtom, current === queuedMessageId ? null : current);
+  const { [queuedMessageId]: current, ...others } = appAtomRegistry.get(
+    dispatchingQueuedMessageIdsAtom,
+  );
+  if (current !== undefined) appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, others);
 }
 
 function findThread(
@@ -201,7 +206,10 @@ function settingsCommandId(message: QueuedThreadMessage, setting: string): Comma
   return CommandId.make(`${message.commandId}:${setting}`);
 }
 
-export async function prepareQueuedMessageAttachments(queuedMessage: QueuedThreadMessage): Promise<
+export async function prepareQueuedMessageAttachments(
+  queuedMessage: QueuedThreadMessage,
+  signal?: AbortSignal,
+): Promise<
   | {
       readonly status: "ready";
       readonly prepared: PreparedTurnAttachments;
@@ -210,10 +218,13 @@ export async function prepareQueuedMessageAttachments(queuedMessage: QueuedThrea
     }
   | { readonly status: "abandoned" }
 > {
-  if (!(await confirmThreadOutboxMessageQueued(queuedMessage))) {
+  const hasAccess = () =>
+    !signal?.aborted &&
+    readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope);
+  if (signal?.aborted || !(await confirmThreadOutboxMessageQueued(queuedMessage))) {
     return { status: "abandoned" };
   }
-  if (!readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope)) {
+  if (!hasAccess()) {
     return { status: "abandoned" };
   }
   const revision = threadOutboxRevision(queuedMessage.messageId);
@@ -226,12 +237,15 @@ export async function prepareQueuedMessageAttachments(queuedMessage: QueuedThrea
     environmentId: queuedMessage.environmentId,
     attachments: queuedMessage.attachments,
     supportsImageUploads: true,
+    ...(signal === undefined ? {} : { signal }),
     persistUploadedReferences: async (draftAttachments) => {
-      if (appAtomRegistry.get(editingQueuedMessageIdsAtom)[queuedMessage.messageId]) {
+      const canUpdate = () =>
+        hasAccess() && !appAtomRegistry.get(editingQueuedMessageIdsAtom)[queuedMessage.messageId];
+      if (!canUpdate()) {
         return "abandon";
       }
       const updatedMessage = { ...queuedMessage, attachments: draftAttachments };
-      if (!(await updateThreadOutboxMessage(updatedMessage, revision))) {
+      if (!(await threadOutboxManager.update(updatedMessage, revision, canUpdate))) {
         return "abandon";
       }
       persistedMessage = updatedMessage;
@@ -241,6 +255,7 @@ export async function prepareQueuedMessageAttachments(queuedMessage: QueuedThrea
   });
   if (
     result.status === "abandoned" ||
+    !hasAccess() ||
     !isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)
   ) {
     return { status: "abandoned" };
@@ -601,7 +616,7 @@ const deliveryInputsAtom = Atom.make((get) => {
     }
   }
   return {
-    dispatchingQueuedMessageId: get(dispatchingQueuedMessageIdAtom),
+    dispatchingQueuedMessageIds: get(dispatchingQueuedMessageIdsAtom),
     editingQueuedMessageIds: get(editingQueuedMessageIdsAtom),
     queuedMessagesByThreadKey: get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
     shellStatuses: get(threadOutboxShellStatusesAtom),
@@ -677,17 +692,24 @@ interface ThreadOutboxRetry {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-/**
- * Delivers queued thread messages one at a time. A drain pass runs whenever its inputs
- * change (outbox, locks, shells, projects, configs, connections, scopes) and when a retry
- * backoff expires. `dispatchingQueuedMessageIdAtom` is the single in-flight slot; clearing
- * it re-runs the drain for the next message.
- */
 export function createThreadOutboxDelivery(): {
   readonly drain: () => void;
   readonly dispose: () => void;
 } {
   let disposed = false;
+  const activeDeliveries = new Map<
+    string,
+    {
+      readonly environmentId: EnvironmentId;
+      readonly controller: AbortController;
+    }
+  >();
+  const claim = (threadKey: string, message: QueuedThreadMessage): AbortSignal => {
+    const controller = new AbortController();
+    activeDeliveries.set(threadKey, { environmentId: message.environmentId, controller });
+    beginDispatchingQueuedMessage(threadKey, message.messageId);
+    return controller.signal;
+  };
   const retries = new Map<MessageId, ThreadOutboxRetry>();
   // Existing-thread turns the server accepted but whose outbox removal has
   // not landed; the next pass retries only the removal, never the send.
@@ -732,7 +754,7 @@ export function createThreadOutboxDelivery(): {
 
   // A delivery that throws backs off like any failure. Releasing the slot
   // without a retry would re-run the drain straight into the same message.
-  const settle = (messageId: MessageId, delivery: Promise<boolean>): void => {
+  const settle = (threadKey: string, messageId: MessageId, delivery: Promise<boolean>): void => {
     void delivery
       .then(
         (sent) => (sent ? clearRetry(messageId) : scheduleRetry(messageId)),
@@ -741,7 +763,10 @@ export function createThreadOutboxDelivery(): {
           scheduleRetry(messageId);
         },
       )
-      .finally(() => finishDispatchingQueuedMessage(messageId));
+      .finally(() => {
+        activeDeliveries.delete(threadKey);
+        finishDispatchingQueuedMessage(messageId);
+      });
   };
 
   // An over-cap draft blocks recovery until the user changes its attachments;
@@ -787,8 +812,10 @@ export function createThreadOutboxDelivery(): {
   const sendQueuedMessage = async (
     queuedMessage: QueuedThreadMessage,
     thread: EnvironmentThreadShell,
+    signal: AbortSignal,
   ): Promise<boolean> => {
     const hasAccess = () =>
+      !signal.aborted &&
       readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope);
     if (!hasAccess()) return true;
     const serverConfig = appAtomRegistry.get(
@@ -844,7 +871,7 @@ export function createThreadOutboxDelivery(): {
     let deliveryRevision: number;
     if (!hasAccess()) return true;
     try {
-      const preparedResult = await prepareQueuedMessageAttachments(queuedMessage);
+      const preparedResult = await prepareQueuedMessageAttachments(queuedMessage, signal);
       if (preparedResult.status === "abandoned") {
         return true;
       }
@@ -975,8 +1002,10 @@ export function createThreadOutboxDelivery(): {
     queuedMessage: QueuedThreadMessage,
     creation: QueuedThreadCreation,
     projectCwd: string,
+    signal: AbortSignal,
   ): Promise<boolean> => {
     const hasAccess = () =>
+      !signal.aborted &&
       readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope);
     if (!hasAccess()) return true;
     const modelSelection = queuedMessage.modelSelection;
@@ -1008,7 +1037,7 @@ export function createThreadOutboxDelivery(): {
     let persistedMessage: QueuedThreadMessage;
     let deliveryRevision: number;
     try {
-      const preparedResult = await prepareQueuedMessageAttachments(queuedMessage);
+      const preparedResult = await prepareQueuedMessageAttachments(queuedMessage, signal);
       if (preparedResult.status === "abandoned") {
         return true;
       }
@@ -1164,7 +1193,7 @@ export function createThreadOutboxDelivery(): {
 
   function drainPass(): void {
     const {
-      dispatchingQueuedMessageId,
+      dispatchingQueuedMessageIds,
       editingQueuedMessageIds,
       queuedMessagesByThreadKey,
       shellStatuses,
@@ -1174,9 +1203,10 @@ export function createThreadOutboxDelivery(): {
       connectedEnvironments,
       operableEnvironments,
     } = appAtomRegistry.get(deliveryInputsAtom);
-    if (dispatchingQueuedMessageId !== null) {
-      return;
+    for (const { controller, environmentId } of activeDeliveries.values()) {
+      if (!operableEnvironments.has(environmentId)) controller.abort();
     }
+    const occupiedThreads = new Set(Object.values(dispatchingQueuedMessageIds));
 
     const queuedMessageIds = new Set(
       Object.values(queuedMessagesByThreadKey)
@@ -1201,6 +1231,7 @@ export function createThreadOutboxDelivery(): {
     }
 
     for (const [threadKey, queuedMessages] of Object.entries(queuedMessagesByThreadKey)) {
+      if (occupiedThreads.has(threadKey)) continue;
       const nextQueuedMessage = queuedMessages[0];
       if (!nextQueuedMessage) {
         continue;
@@ -1213,15 +1244,16 @@ export function createThreadOutboxDelivery(): {
         if (retryNotBefore(messageId) > Date.now()) {
           continue;
         }
-        beginDispatchingQueuedMessage(messageId);
+        claim(threadKey, nextQueuedMessage);
         settle(
+          threadKey,
           messageId,
           removeAcknowledgedExistingThreadMessage(
             nextQueuedMessage,
             acknowledgedExistingThreadMessageIds,
           ),
         );
-        return;
+        continue;
       }
       if (editingQueuedMessageIds[messageId]) {
         continue;
@@ -1332,16 +1364,17 @@ export function createThreadOutboxDelivery(): {
       }
       if (dispatchStep.step === "restore") {
         const attachmentError = dispatchStep.reason;
-        beginDispatchingQueuedMessage(messageId);
+        const signal = claim(threadKey, nextQueuedMessage);
         settle(
+          threadKey,
           messageId,
           confirmThreadOutboxMessageQueued(nextQueuedMessage).then((queued) =>
-            !queued || appAtomRegistry.get(editingQueuedMessageIdsAtom)[messageId]
+            !queued || signal.aborted || appAtomRegistry.get(editingQueuedMessageIdsAtom)[messageId]
               ? true
               : restoreQueuedMessage(nextQueuedMessage, attachmentError),
           ),
         );
-        return;
+        continue;
       }
       const creationProjectCwd =
         creation !== undefined
@@ -1358,7 +1391,7 @@ export function createThreadOutboxDelivery(): {
         }
       }
 
-      beginDispatchingQueuedMessage(messageId);
+      const signal = claim(threadKey, nextQueuedMessage);
       const removeQueuedMessage = (warning: string) =>
         removeThreadOutboxMessage(nextQueuedMessage).then(
           () => true,
@@ -1374,7 +1407,7 @@ export function createThreadOutboxDelivery(): {
         );
       // Confirm durability before sending; optimistic enqueue can still roll back on write failure.
       const delivery = confirmThreadOutboxMessageQueued(nextQueuedMessage).then((queued) => {
-        if (!queued) {
+        if (!queued || signal.aborted) {
           return true;
         }
         // Re-check editor ownership after confirmation; return true to defer without failure backoff.
@@ -1403,14 +1436,13 @@ export function createThreadOutboxDelivery(): {
             : removeQueuedMessage("[thread-outbox] failed to remove message for a missing thread")
           : creation !== undefined
             ? creationProjectCwd !== null
-              ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
+              ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd, signal)
               : removeQueuedMessage("[thread-outbox] dropped pending task for a missing project")
             : thread !== undefined
-              ? sendQueuedMessage(nextQueuedMessage, thread)
+              ? sendQueuedMessage(nextQueuedMessage, thread, signal)
               : Promise.resolve(false);
       });
-      settle(messageId, delivery);
-      return;
+      settle(threadKey, messageId, delivery);
     }
   }
 
@@ -1427,6 +1459,7 @@ export function createThreadOutboxDelivery(): {
     drain,
     dispose: () => {
       disposed = true;
+      for (const { controller } of activeDeliveries.values()) controller.abort();
       stopDraining();
       stopCollectingOutcomes();
       for (const retry of retries.values()) clearTimeout(retry.timer);
