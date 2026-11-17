@@ -2420,7 +2420,7 @@ describe("CursorAdapterV2", () => {
     assert.notInclude(logged, "secret-cursor-mcp-token");
   });
 
-  it("admits Cursor project settings only for unrestricted full access", () => {
+  it("[control:int-cursor-settings] admits Cursor project settings only for unrestricted full access", () => {
     const input = {
       modelSelection: { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2.5" },
       threadId: ThreadId.make("cursor-project-settings"),

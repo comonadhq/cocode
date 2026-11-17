@@ -24,8 +24,9 @@ Dpop == INSTANCE IntegrationDpop WITH state <- state
 IssueBinding == INSTANCE IntegrationIssueBinding WITH state <- state
 Credentials == INSTANCE IntegrationCredentialDestination WITH state <- state
 Recovery == INSTANCE IntegrationRuntimeRecovery WITH state <- state
+Boundaries == INSTANCE IntegrationDeferredBoundaries WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -49,6 +50,7 @@ Init == branch \in Branches
              [] branch = "issueBinding" -> IssueBinding!Init
              [] branch = "credentials" -> Credentials!Init
              [] branch = "recovery" -> Recovery!Init
+             [] branch = "boundaries" -> Boundaries!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -72,6 +74,7 @@ Next == UNCHANGED branch
              [] branch = "issueBinding" -> IssueBinding!Next
              [] branch = "credentials" -> Credentials!Next
              [] branch = "recovery" -> Recovery!Next
+             [] branch = "boundaries" -> Boundaries!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -96,6 +99,7 @@ TypeOK == branch \in Branches
              [] branch = "issueBinding" -> IssueBinding!TypeOK
                [] branch = "credentials" -> Credentials!TypeOK
                [] branch = "recovery" -> Recovery!TypeOK
+               [] branch = "boundaries" -> Boundaries!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -187,4 +191,11 @@ QueuedInputReadsExact ==
   IF branch = "recovery" THEN Recovery!QueuedInputReadsExact ELSE TRUE
 LauncherRequiresPreflight ==
   IF branch = "recovery" THEN Recovery!LauncherRequiresPreflight ELSE TRUE
+UninstallRequiresSpawn == IF branch = "recovery" THEN Recovery!UninstallRequiresSpawn ELSE TRUE
+OriginAdmittedBeforeEffects == IF branch = "boundaries" THEN Boundaries!OriginAdmittedBeforeEffects ELSE TRUE
+RetryMatchesAuthority == IF branch = "boundaries" THEN Boundaries!RetryMatchesAuthority ELSE TRUE
+ApprovalStaysAnswerable == IF branch = "boundaries" THEN Boundaries!ApprovalStaysAnswerable ELSE TRUE
+WorkspaceSettingsMatchPolicy == IF branch = "boundaries" THEN Boundaries!WorkspaceSettingsMatchPolicy ELSE TRUE
+StoppedResponseBelongsToCaller == IF branch = "boundaries" THEN Boundaries!StoppedResponseBelongsToCaller ELSE TRUE
+SettlementOwnsExecutedWork == IF branch = "boundaries" THEN Boundaries!SettlementOwnsExecutedWork ELSE TRUE
 =============================================================================

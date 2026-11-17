@@ -434,12 +434,17 @@ An older runtime can use its own pre-upgrade database backup if it rejects the c
 
 [criterion:INT-CLI-UPDATE-PREFLIGHT] The installed launcher keeps its target until the staged runtime confirms database compatibility.
 
+The Windows uninstaller reports scheduled cleanup after the detached shell starts.
+
+[criterion:INT-UNINSTALL-SPAWN] Failure to start the cleanup shell becomes an uninstall error.
+
 #### Formal claim
 
 Two index states can require repair. One lacks an index and the other has the original index.
 The model admits five bounded payload identities and an exact queued input read.
 The update branch has one staged runtime and three preflight replies.
 The model treats loss of the preflight process as an unavailable reply.
+The uninstall branch has one detached shell and a spawn or error result.
 
 #### Category composition
 
@@ -455,12 +460,76 @@ The contract adds no composition operator, functor, or monad.
 The indexed read maps to `ReadQueuedInput`.
 `runStagedServicePreflight` maps to `CheckStagedRuntime`.
 `repointLauncher` maps to `PublishLauncher`.
+`awaitDetachedSpawn` allows `ReportUninstallScheduled` when the shell starts.
 The model abstracts SQLite transactions and subprocess execution.
 
 #### Verification
 
 [IntegrationRuntimeRecovery](../../.astack/models/IntegrationRuntimeRecovery.tla) models both paths.
 The [control matrix](../../.astack/integration-controls.json) links migration and CLI tests.
+
+### D12. Enforce authority at each execution boundary
+
+MCP HTTP admits the request origin before authentication and CORS.
+An originless client still needs authentication.
+An admitted browser preflight receives headers without running authentication.
+An unsettled launch retry retains its project and workspace and uses the current mode ceiling.
+A settled receipt can return the accepted result without dispatching again.
+
+[criterion:INT-MCP-ORIGIN] A refused browser origin receives no CORS headers and does not reach authentication.
+
+[criterion:INT-MCP-LAUNCH-RETRY] A launch retry keeps its accepted workspace identity and obeys the current mode ceiling.
+
+Devin plan approval uses the answerable permission options.
+Cursor only loads project settings in unrestricted full access.
+Fx applies the native mode required by the runtime policy.
+Claude investigation reads user settings.
+OpenCode native slash commands preserve arguments and file parts.
+
+[criterion:INT-PROVIDER-APPROVAL] An approval can select only an available allowed option. Project settings require the applicable runtime policy.
+
+Stopping an ACP runtime cancels the active MCP response readers that it owns.
+Both SSE and JSON release the reader when its consumer stops.
+
+[criterion:INT-MCP-STOP] An interrupted response releases its body. Only its runtime can stop it.
+
+When SQLite locks a settlement write, the worker parks the settlement under the existing claim.
+The worker can admit other work between scheduled attempts.
+Recovering a settlement does not repeat the provider start.
+
+[criterion:INT-EFFECT-SETTLEMENT] Recovering a locked settlement retains the claim and the outcome of the executed work.
+
+#### Formal claim
+
+The branches model five origins, two response owners, and two transport formats.
+Retry inputs carry three identity or policy facts and one receipt flag.
+Provider approval uses four bounded native options and one setting-source flag.
+The settlement branch uses one claim, one execution result, and one lock flag.
+
+#### Category composition
+
+The transport checks origin before the authentication effect.
+Launch retry reads the accepted identity and current policy before the command dispatch effect.
+The provider adapter maps an advertised permission request to an allowed option or cancellation.
+The MCP response stream scopes the reader to the call.
+The effect worker retains the settlement decision across database writes.
+Equality compares admission, selected option, reader ownership, and the persisted result.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+`layerMcpOrigin` maps to `AdmitOrigin`.
+`launch` maps to `RetryLaunch`.
+`selectPermissionOption` maps to `SelectApproval`.
+`cursorAllowsProjectSettings` maps to `LoadWorkspaceSettings`.
+`responsePayloads` scopes the reader for `StopResponse`.
+`settleClaim` maps to `WriteSettlement`.
+
+#### Verification
+
+[IntegrationDeferredBoundaries](../../.astack/models/IntegrationDeferredBoundaries.tla) models the owner and admission rules.
+The [control matrix](../../.astack/integration-controls.json) links runtime and transport regression tests.
+The model does not establish CORS parsing, readiness timing, or provider protocol translation.
 
 ## Alternatives considered
 

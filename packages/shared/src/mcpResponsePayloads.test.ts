@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 import { responsePayloads } from "./mcpResponsePayloads.ts";
 
 it.effect.each(["text/event-stream", "application/json"])(
-  "cancels and unlocks a stalled %s body when the consumer stops",
+  "[control:int-mcp-response-reader] cancels and unlocks a stalled %s body when the consumer stops",
   (contentType) =>
     Effect.gen(function* () {
       const reading = Promise.withResolvers<void>();

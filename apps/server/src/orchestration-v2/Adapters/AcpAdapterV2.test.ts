@@ -1143,127 +1143,130 @@ const optionValues = (question: OrchestrationV2UserInputQuestion | undefined) =>
   question?.options.map((option) => option.value ?? option.label);
 
 describe("AcpAdapterV2", () => {
-  it.live("Stop releases the response for an outstanding MCP call", () =>
-    Effect.gen(function* () {
-      const responseStarted = yield* Deferred.make<NodeHttp.ServerResponse>();
-      const promptStarted = yield* Deferred.make<void>();
-      const server = yield* Effect.acquireRelease(
-        Effect.promise(
-          () =>
-            new Promise<NodeHttp.Server>((resolve) => {
-              const server = NodeHttp.createServer((_request, response) => {
-                response.writeHead(200, { "content-type": "text/event-stream" });
-                response.write('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\n');
-                Deferred.doneUnsafe(responseStarted, Effect.succeed(response));
-              });
-              server.listen(0, "127.0.0.1", () => resolve(server));
+  it.live(
+    "[control:int-acp-stop-response] Stop releases the response for an outstanding MCP call",
+    () =>
+      Effect.gen(function* () {
+        const responseStarted = yield* Deferred.make<NodeHttp.ServerResponse>();
+        const promptStarted = yield* Deferred.make<void>();
+        const server = yield* Effect.acquireRelease(
+          Effect.promise(
+            () =>
+              new Promise<NodeHttp.Server>((resolve) => {
+                const server = NodeHttp.createServer((_request, response) => {
+                  response.writeHead(200, { "content-type": "text/event-stream" });
+                  response.write('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\n');
+                  Deferred.doneUnsafe(responseStarted, Effect.succeed(response));
+                });
+                server.listen(0, "127.0.0.1", () => resolve(server));
+              }),
+          ),
+          (server) =>
+            Effect.sync(() => {
+              server.closeAllConnections();
+              server.close();
             }),
-        ),
-        (server) =>
-          Effect.sync(() => {
-            server.closeAllConnections();
-            server.close();
-          }),
-      );
-      const address = server.address();
-      if (address === null || typeof address === "string")
-        throw new Error("Expected a TCP address");
-      type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
-      let connect: Parameters<Runtime["handleMcpConnect"]>[0] | undefined;
-      let message: Parameters<Runtime["handleMcpMessage"]>[0] | undefined;
-      const instanceId = ProviderInstanceId.make("acp-test-stop-mcp");
-      const threadId = ThreadId.make("thread-acp-stop-mcp");
-      const ids = yield* IdAllocator.IdAllocatorV2;
-      yield* (yield* McpProviderSessions.McpProviderSessions).set({
-        environmentId: EnvironmentId.make("environment-acp-stop-mcp"),
-        threadId,
-        providerSessionId: "mcp-session-acp-stop-mcp",
-        providerInstanceId: instanceId,
-        endpoint: `http://127.0.0.1:${address.port}/mcp`,
-        authorizationHeader: "Bearer stop-test",
-        browserToolsAvailable: false,
-      });
-      const adapter = yield* makeAcpAdapterV2({
-        instanceId,
-        flavor: {
-          driver: ACP_TEST_DRIVER,
-          capabilities: AcpProviderCapabilitiesV2,
-          interruptPromptOnCancel: true,
-          makeRuntime: makeMockRuntime({
-            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-            mockAgentPath: yield* bundledMockAgentPath,
-            environment: { COCODE_ACP_HANG_PROMPT_FOREVER: "1" },
-            wrapRuntime: (runtime) => ({
-              ...runtime,
-              handleMcpConnect: (handler) => {
-                connect = handler;
-                return runtime.handleMcpConnect(handler);
-              },
-              handleMcpMessage: (handler) => {
-                message = handler;
-                return runtime.handleMcpMessage(handler);
-              },
-              prompt: (...args) =>
-                Deferred.succeed(promptStarted, undefined).pipe(
-                  Effect.andThen(runtime.prompt(...args)),
-                ),
+        );
+        const address = server.address();
+        if (address === null || typeof address === "string")
+          throw new Error("Expected a TCP address");
+        type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
+        let connect: Parameters<Runtime["handleMcpConnect"]>[0] | undefined;
+        let message: Parameters<Runtime["handleMcpMessage"]>[0] | undefined;
+        const instanceId = ProviderInstanceId.make("acp-test-stop-mcp");
+        const threadId = ThreadId.make("thread-acp-stop-mcp");
+        const ids = yield* IdAllocator.IdAllocatorV2;
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-acp-stop-mcp"),
+          threadId,
+          providerSessionId: "mcp-session-acp-stop-mcp",
+          providerInstanceId: instanceId,
+          endpoint: `http://127.0.0.1:${address.port}/mcp`,
+          authorizationHeader: "Bearer stop-test",
+          browserToolsAvailable: false,
+        });
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            interruptPromptOnCancel: true,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              environment: { COCODE_ACP_HANG_PROMPT_FOREVER: "1" },
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                handleMcpConnect: (handler) => {
+                  connect = handler;
+                  return runtime.handleMcpConnect(handler);
+                },
+                handleMcpMessage: (handler) => {
+                  message = handler;
+                  return runtime.handleMcpMessage(handler);
+                },
+                prompt: (...args) =>
+                  Deferred.succeed(promptStarted, undefined).pipe(
+                    Effect.andThen(runtime.prompt(...args)),
+                  ),
+              }),
             }),
+          },
+          selfInvocation: yield* resolveSelfInvocation(),
+          clientTerminals: {},
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" };
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-stop-mcp"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const turn = yield* runtime
+          .startTurn(
+            makeTurnInput({
+              threadId,
+              providerThread,
+              instanceId,
+              runtimePolicy,
+              now: yield* DateTime.now,
+            }),
+          )
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(promptStarted);
+        const { connectionId } = yield* requirePresent(connect)(
+          { serverId: "cocode" },
+          { requestId: "test-mcp-connect", method: "mcp/connect" },
+        );
+        const call = yield* requirePresent(message)(
+          { connectionId, method: "tools/list" },
+          { requestId: "test-mcp-message", method: "mcp/message" },
+        ).pipe(Effect.result, Effect.forkScoped);
+        const reply = yield* Deferred.await(responseStarted);
+        yield* runtime.interruptTurn({
+          providerThread,
+          providerTurnId: ids.derive.providerTurn({
+            driver: ACP_TEST_DRIVER,
+            nativeTurnId: acpScopedNativeId(instanceId, "mock-session-1:turn:1"),
           }),
-        },
-        selfInvocation: yield* resolveSelfInvocation(),
-        clientTerminals: {},
-      });
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: process.cwd(),
-      });
-      const modelSelection = { instanceId, model: "default" };
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-acp-stop-mcp"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const turn = yield* runtime
-        .startTurn(
-          makeTurnInput({
-            threadId,
-            providerThread,
-            instanceId,
-            runtimePolicy,
-            now: yield* DateTime.now,
-          }),
-        )
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(promptStarted);
-      const { connectionId } = yield* requirePresent(connect)(
-        { serverId: "cocode" },
-        { requestId: "test-mcp-connect", method: "mcp/connect" },
-      );
-      const call = yield* requirePresent(message)(
-        { connectionId, method: "tools/list" },
-        { requestId: "test-mcp-message", method: "mcp/message" },
-      ).pipe(Effect.result, Effect.forkScoped);
-      const reply = yield* Deferred.await(responseStarted);
-      yield* runtime.interruptTurn({
-        providerThread,
-        providerTurnId: ids.derive.providerTurn({
-          driver: ACP_TEST_DRIVER,
-          nativeTurnId: acpScopedNativeId(instanceId, "mock-session-1:turn:1"),
-        }),
-      });
-      reply.end('data: {"jsonrpc":"2.0","id":1,"result":{"tools":[]}}\n\n');
-      const result = yield* Fiber.join(call);
-      assert.equal(result._tag, "Failure");
-      if (result._tag === "Failure") assert.include(result.failure.message, "MCP call was stopped");
-      yield* Fiber.join(turn);
-    }).pipe(Effect.provide(layerTest)),
+        });
+        reply.end('data: {"jsonrpc":"2.0","id":1,"result":{"tools":[]}}\n\n');
+        const result = yield* Fiber.join(call);
+        assert.equal(result._tag, "Failure");
+        if (result._tag === "Failure")
+          assert.include(result.failure.message, "MCP call was stopped");
+        yield* Fiber.join(turn);
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.live("keeps a completed tool's status when its linked ACP terminal streams output", () =>

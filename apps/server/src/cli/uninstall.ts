@@ -19,6 +19,7 @@ import {
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
 import * as CliService from "./service.ts";
 import { findWindowsShim } from "./update.ts";
 
@@ -256,20 +257,20 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     if (platform === "win32") {
       const runtimeDir = plan.runtimeDir;
       const comspec = environment["ComSpec"] ?? environment["COMSPEC"] ?? "cmd.exe";
-      yield* Effect.try({
-        try: () => {
-          const child = NodeChildProcess.spawn(
-            comspec,
-            ["/d", "/c", `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${runtimeDir}"`],
-            { detached: true, stdio: "ignore", windowsHide: true },
-          );
-          child.unref();
-        },
-        catch: () =>
-          new CliUninstallError({
-            reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
-          }),
-      });
+      yield* awaitDetachedSpawn(() =>
+        NodeChildProcess.spawn(
+          comspec,
+          ["/d", "/c", `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${runtimeDir}"`],
+          { detached: true, stdio: "ignore", windowsHide: true },
+        ),
+      ).pipe(
+        Effect.mapError(
+          () =>
+            new CliUninstallError({
+              reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
+            }),
+        ),
+      );
       yield* Console.log(`${runtimeDir} will be removed once cocode exits.`);
     } else {
       yield* fs

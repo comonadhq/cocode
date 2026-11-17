@@ -9,19 +9,32 @@ export type WindowsVerbatimSpawner = (
   args: ReadonlyArray<string>,
 ) => Effect.Effect<void, Error>;
 
-const spawnDetachedVerbatim: WindowsVerbatimSpawner = (command, args) =>
+export const awaitDetachedSpawn = (spawn: () => NodeChildProcess.ChildProcess) =>
   Effect.callback<void, Error>((resume) => {
-    const child = NodeChildProcess.spawn(command, args, {
+    try {
+      const child = spawn();
+      child.once("error", (error) => resume(Effect.fail(error)));
+      child.once("spawn", () => {
+        child.unref();
+        resume(Effect.void);
+      });
+    } catch (cause) {
+      resume(
+        Effect.fail(
+          cause instanceof Error ? cause : new Error("Could not spawn the shell", { cause }),
+        ),
+      );
+    }
+  });
+
+const spawnDetachedVerbatim: WindowsVerbatimSpawner = (command, args) =>
+  awaitDetachedSpawn(() =>
+    NodeChildProcess.spawn(command, args, {
       detached: true,
       stdio: "ignore",
       windowsVerbatimArguments: true,
-    });
-    child.once("error", (error) => resume(Effect.fail(error)));
-    child.once("spawn", () => {
-      child.unref();
-      resume(Effect.void);
-    });
-  });
+    }),
+  );
 
 export const WindowsVerbatimSpawn = Context.Reference<WindowsVerbatimSpawner>(
   "cocode/process/WindowsVerbatimSpawn",

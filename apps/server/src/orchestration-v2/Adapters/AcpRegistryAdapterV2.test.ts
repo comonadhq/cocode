@@ -2323,105 +2323,112 @@ describe("AcpRegistryAdapterV2", () => {
       offersSafeApproval: true,
       outcome: { outcome: "selected", optionId: "plan_accept_edits" },
     },
-  ] as const)("Devin $title", ({ decision, offersSafeApproval, outcome }) =>
-    Effect.gen(function* () {
-      const replies = yield* Queue.unbounded<unknown>();
-      const session = yield* openClaudeReplaySession(
-        [
-          ...claudeFrames.open.map((entry) =>
-            entry.type === "emit_inbound" && entry.frame.method === "initialize"
-              ? {
-                  ...entry,
-                  frame: {
-                    ...entry.frame,
-                    result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
-                  },
-                }
-              : entry,
-          ),
-          {
-            type: "expect_outbound",
-            frame: { kind: "request", method: "session/prompt", params: "<any>" },
-          },
-          {
-            type: "emit_inbound",
-            frame: {
-              kind: "request",
-              method: "session/request_permission",
-              params: {
-                sessionId: CLAUDE_ROOT_SESSION,
-                toolCall: { toolCallId: "exit-plan", title: "Exit plan mode" },
-                options: [
-                  {
-                    optionId: "plan_bypass",
-                    name: "Yes, implement plan and bypass permissions",
-                    kind: "allow_once",
-                  },
-                  ...(offersSafeApproval
-                    ? [
-                        {
-                          optionId: "plan_accept_edits",
-                          name: "Yes, implement plan and accept edits",
-                          kind: "allow_once",
-                        },
-                      ]
-                    : []),
-                  { optionId: "reject_once", name: "No, plan needs changes", kind: "reject_once" },
-                ],
+  ] as const)(
+    "[control:int-devin-approval] Devin $title",
+    ({ decision, offersSafeApproval, outcome }) =>
+      Effect.gen(function* () {
+        const replies = yield* Queue.unbounded<unknown>();
+        const session = yield* openClaudeReplaySession(
+          [
+            ...claudeFrames.open.map((entry) =>
+              entry.type === "emit_inbound" && entry.frame.method === "initialize"
+                ? {
+                    ...entry,
+                    frame: {
+                      ...entry.frame,
+                      result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+                    },
+                  }
+                : entry,
+            ),
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/prompt", params: "<any>" },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "request",
+                method: "session/request_permission",
+                params: {
+                  sessionId: CLAUDE_ROOT_SESSION,
+                  toolCall: { toolCallId: "exit-plan", title: "Exit plan mode" },
+                  options: [
+                    {
+                      optionId: "plan_bypass",
+                      name: "Yes, implement plan and bypass permissions",
+                      kind: "allow_once",
+                    },
+                    ...(offersSafeApproval
+                      ? [
+                          {
+                            optionId: "plan_accept_edits",
+                            name: "Yes, implement plan and accept edits",
+                            kind: "allow_once",
+                          },
+                        ]
+                      : []),
+                    {
+                      optionId: "reject_once",
+                      name: "No, plan needs changes",
+                      kind: "reject_once",
+                    },
+                  ],
+                },
               },
             },
-          },
-          {
-            type: "expect_outbound",
-            frame: {
-              kind: "response",
-              method: "session/request_permission",
-              result: { outcome: "<any>" },
+            {
+              type: "expect_outbound",
+              frame: {
+                kind: "response",
+                method: "session/request_permission",
+                result: { outcome: "<any>" },
+              },
             },
-          },
-          {
-            type: "emit_inbound",
-            frame: {
-              kind: "response",
-              method: "session/prompt",
-              result: { stopReason: "end_turn" },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/prompt",
+                result: { stopReason: "end_turn" },
+              },
             },
-          },
-          claudeFrames.closeRequest,
-          claudeFrames.closed,
-        ],
-        undefined,
-        false,
-        "devin",
-        { replies, runtimeMode: decision === null ? "full-access" : "approval-required" },
-      );
-      yield* session.runtime.startTurn(session.turnInput(1)).pipe(Effect.forkScoped);
-      if (decision === null) {
+            claudeFrames.closeRequest,
+            claudeFrames.closed,
+          ],
+          undefined,
+          false,
+          "devin",
+          { replies, runtimeMode: decision === null ? "full-access" : "approval-required" },
+        );
+        yield* session.runtime.startTurn(session.turnInput(1)).pipe(Effect.forkScoped);
+        if (decision === null) {
+          assert.deepEqual(yield* Queue.take(replies), outcome);
+          assert.equal((yield* session.terminal).status, "completed");
+          return;
+        }
+        const visible = yield* session.until(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
+        );
+        const item = visible.at(-1);
+        if (item?.type !== "turn_item.updated" || item.turnItem.type !== "approval_request") {
+          throw new Error("Missing approval request");
+        }
+        yield* session.runtime.respondToRuntimeRequest({
+          requestId: item.turnItem.requestId,
+          decision,
+        });
         assert.deepEqual(yield* Queue.take(replies), outcome);
         assert.equal((yield* session.terminal).status, "completed");
-        return;
-      }
-      const visible = yield* session.until(
-        (event) => event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
-      );
-      const item = visible.at(-1);
-      if (item?.type !== "turn_item.updated" || item.turnItem.type !== "approval_request") {
-        throw new Error("Missing approval request");
-      }
-      yield* session.runtime.respondToRuntimeRequest({
-        requestId: item.turnItem.requestId,
-        decision,
-      });
-      assert.deepEqual(yield* Queue.take(replies), outcome);
-      assert.equal((yield* session.terminal).status, "completed");
-      assert.deepEqual(item.turnItem.options, [
-        { decision: "cancel", label: "Cancel" },
-        { decision: "decline", label: "No, plan needs changes" },
-        ...(offersSafeApproval
-          ? [{ decision: "accept", label: "Yes, implement plan and accept edits" } as const]
-          : []),
-      ]);
-    }).pipe(Effect.provide(layerTest)),
+        assert.deepEqual(item.turnItem.options, [
+          { decision: "cancel", label: "Cancel" },
+          { decision: "decline", label: "No, plan needs changes" },
+          ...(offersSafeApproval
+            ? [{ decision: "accept", label: "Yes, implement plan and accept edits" } as const]
+            : []),
+        ]);
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("replaces streamed root tool output with a later content list", () =>

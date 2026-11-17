@@ -4,6 +4,191 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/shared/src/nodeSqliteClient.ts",
+      "obligation": "INT-EFFECT-SETTLEMENT",
+      "modelRefs": ["SettlementOwnsExecutedWork"]
+    },
+    {
+      "path": "packages/shared/src/nodeSqliteClient.test.ts",
+      "obligation": "INT-EFFECT-SETTLEMENT",
+      "modelRefs": ["SettlementOwnsExecutedWork"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+      "obligation": "INT-EFFECT-SETTLEMENT",
+      "modelRefs": ["SettlementOwnsExecutedWork"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectWorker.test.ts",
+      "obligation": "INT-EFFECT-SETTLEMENT",
+      "modelRefs": ["SettlementOwnsExecutedWork"]
+    },
+    {
+      "path": "packages/shared/src/mcpResponsePayloads.ts",
+      "obligation": "INT-MCP-STOP",
+      "modelRefs": ["StoppedResponseBelongsToCaller"]
+    },
+    {
+      "path": "packages/shared/src/mcpResponsePayloads.test.ts",
+      "obligation": "INT-MCP-STOP",
+      "modelRefs": ["StoppedResponseBelongsToCaller"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/mcpOverAcpBridge.ts",
+      "obligation": "INT-MCP-STOP",
+      "modelRefs": ["StoppedResponseBelongsToCaller"]
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.test.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-fx/src/server/adapter.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/workspaceMcpServers.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/adapter.test.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/adapter.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/testing/ClaudeTextGeneration.fixture.mjs",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/cursor_transcript.ndjson",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only/cursor_transcript.ndjson",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/todo_list/cursor_transcript.ndjson",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/subagent/cursor_transcript.ndjson",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/proposed_plan/cursor_transcript.ndjson",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/FxAdapterV2.test.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
+      "obligation": "INT-PROVIDER-APPROVAL",
+      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/handlers.test.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+      "obligation": "INT-MCP-LAUNCH-RETRY",
+      "modelRefs": ["RetryMatchesAuthority"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredBoundaries.tla",
+      "obligation": "INT-MCP-ORIGIN",
+      "modelRefs": ["OriginAdmittedBeforeEffects"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
+      "obligation": "INT-MCP-ORIGIN",
+      "modelRefs": ["OriginAdmittedBeforeEffects"]
+    },
+    {
+      "path": "apps/server/src/httpCors.ts",
+      "obligation": "INT-MCP-ORIGIN",
+      "modelRefs": ["OriginAdmittedBeforeEffects"]
+    },
+    {
+      "path": "apps/server/src/http.ts",
+      "obligation": "INT-MCP-ORIGIN",
+      "modelRefs": ["OriginAdmittedBeforeEffects"]
+    },
+    {
+      "path": "apps/server/src/process/windowsVerbatimSpawn.ts",
+      "obligation": "INT-UNINSTALL-SPAWN",
+      "modelRefs": ["UninstallRequiresSpawn"]
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.test.ts",
+      "obligation": "INT-UNINSTALL-SPAWN",
+      "modelRefs": ["UninstallRequiresSpawn"]
+    },
+    {
+      "path": "apps/server/src/cli/uninstall.ts",
+      "obligation": "INT-UNINSTALL-SPAWN",
+      "modelRefs": ["UninstallRequiresSpawn"]
+    },
+    {
       "path": "apps/server/src/cloud/selfUpdate.ts",
       "obligation": "INT-CLI-UPDATE-PREFLIGHT",
       "modelRefs": ["LauncherRequiresPreflight"]
@@ -251,7 +436,7 @@
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
+      "modelRefs": ["OriginAdmittedBeforeEffects", "TypeOK"]
     },
     {
       "path": "apps/server/src/observability/RpcInstrumentation.ts",
@@ -261,7 +446,12 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
       "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+      "modelRefs": [
+        "AuthorshipAuthority",
+        "IndependentEvidence",
+        "PastSelection",
+        "StoppedResponseBelongsToCaller"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
@@ -296,7 +486,14 @@
     {
       "path": "packages/provider-acp/src/server/adapter.ts",
       "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "AuthorshipAuthority",
+        "IndependentEvidence",
+        "PastSelection",
+        "StoppedResponseBelongsToCaller",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx",
@@ -681,6 +878,34 @@
       {
         "name": "A replacement launcher requires a ready reply for its exact staged runtime.",
         "modelRef": "LauncherRequiresPreflight"
+      },
+      {
+        "name": "Uninstall only reports scheduled cleanup after successful spawn.",
+        "modelRef": "UninstallRequiresSpawn"
+      },
+      {
+        "name": "Origin admission precedes browser CORS and authentication.",
+        "modelRef": "OriginAdmittedBeforeEffects"
+      },
+      {
+        "name": "A new retry dispatch uses the accepted identity and current mode limit.",
+        "modelRef": "RetryMatchesAuthority"
+      },
+      {
+        "name": "Devin can answer only with an available allowed native option.",
+        "modelRef": "ApprovalStaysAnswerable"
+      },
+      {
+        "name": "Cursor project settings load only when the active mode permits them.",
+        "modelRef": "WorkspaceSettingsMatchPolicy"
+      },
+      {
+        "name": "A runtime's stop cancels only the active responses it owns.",
+        "modelRef": "StoppedResponseBelongsToCaller"
+      },
+      {
+        "name": "The worker retains the outcome of executed work while its claim waits to settle.",
+        "modelRef": "SettlementOwnsExecutedWork"
       }
     ],
     "adrs": [
@@ -727,6 +952,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D11"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D12"
       }
     ],
     "controls": {
@@ -806,7 +1035,13 @@
         "INT-ISSUE-BINDING",
         "INT-CREDENTIAL-DESTINATION",
         "INT-QUEUED-INDEX-REPAIR",
-        "INT-CLI-UPDATE-PREFLIGHT"
+        "INT-CLI-UPDATE-PREFLIGHT",
+        "INT-UNINSTALL-SPAWN",
+        "INT-MCP-ORIGIN",
+        "INT-MCP-LAUNCH-RETRY",
+        "INT-PROVIDER-APPROVAL",
+        "INT-MCP-STOP",
+        "INT-EFFECT-SETTLEMENT"
       ]
     }
   },
@@ -977,7 +1212,9 @@
       "A token exchange checks its proof. A protected request also consumes its proof.",
       "An edited settings destination can only use a fresh credential or an explicitly authorized new reference.",
       "Installed migration history stays fixed while a pending or existing queued-input index becomes guarded.",
-      "The CLI launcher remains at the current build until the staged runtime returns a ready response about the selected database."
+      "The CLI launcher remains at the current build until the staged runtime returns a ready response about the selected database.",
+      "MCP launch retry retains the accepted workspace and applies the current mode ceiling to dispatch.",
+      "The effect worker can try the settlement again while retaining the result of already executed work."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -1359,6 +1596,55 @@
           "symbol": "repointLauncher"
         },
         "modelAction": "PublishLauncher"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/process/windowsVerbatimSpawn.ts",
+          "symbol": "awaitDetachedSpawn"
+        },
+        "modelAction": "ReportUninstallScheduled"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/McpHttpServer.ts",
+          "symbol": "layerMcpOrigin"
+        },
+        "modelAction": "AdmitOrigin"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+          "symbol": "launch"
+        },
+        "modelAction": "RetryLaunch"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-acp/src/server/adapter.ts",
+          "symbol": "selectPermissionOption"
+        },
+        "modelAction": "SelectApproval"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-cursor/src/server/adapter.ts",
+          "symbol": "cursorAllowsProjectSettings"
+        },
+        "modelAction": "LoadWorkspaceSettings"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/mcpResponsePayloads.ts",
+          "symbol": "responsePayloads"
+        },
+        "modelAction": "StopResponse"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+          "symbol": "settleClaim"
+        },
+        "modelAction": "WriteSettlement"
       }
     ],
     "omitted": [
@@ -1403,10 +1689,11 @@
       ".astack/models/IntegrationDpop.tla",
       ".astack/models/IntegrationIssueBinding.tla",
       ".astack/models/IntegrationCredentialDestination.tla",
-      ".astack/models/IntegrationRuntimeRecovery.tla"
+      ".astack/models/IntegrationRuntimeRecovery.tla",
+      ".astack/models/IntegrationDeferredBoundaries.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-two independent branches.",
+      "The root selects one of twenty-three independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1425,7 +1712,8 @@
       "The DPoP branch models two routes, one abstract proof, existing replay state, and at most one write.",
       "Issue binding checks one project, two scopes, an authorization decision, and read or write intent.",
       "The credential branch has two destinations, five credential inputs, two independent grants, and four settings or probe operations.",
-      "Runtime recovery covers two repair starting states, five row identities, and three preflight responses."
+      "Runtime recovery covers two repair starting states, five row identities, and three preflight responses.",
+      "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim."
     ],
     "fairness": [],
     "invariants": [
@@ -1514,19 +1802,26 @@
       "NamedCredentialRequiresProvider",
       "ProjectionRowsRetained",
       "QueuedInputReadsExact",
-      "LauncherRequiresPreflight"
+      "LauncherRequiresPreflight",
+      "UninstallRequiresSpawn",
+      "OriginAdmittedBeforeEffects",
+      "RetryMatchesAuthority",
+      "ApprovalStaysAnswerable",
+      "WorkspaceSettingsMatchPolicy",
+      "StoppedResponseBelongsToCaller",
+      "SettlementOwnsExecutedWork"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationRuntimeRecovery.tla",
-    "action": "PublishLauncher",
-    "original": "/\\ state.checked /\\ state.preflight = \"ready\"",
-    "replacement": "/\\ state.checked",
-    "defect": "The CLI switches to a staged runtime after a refused database preflight.",
+    "file": ".astack/models/IntegrationDeferredBoundaries.tla",
+    "action": "AdmitOrigin",
+    "original": "/\\ state.origin # \"refused\"",
+    "replacement": "/\\ TRUE",
+    "defect": "A refused browser origin reaches CORS or authentication.",
     "expect": {
       "kind": "invariant",
-      "name": "LauncherRequiresPreflight"
+      "name": "OriginAdmittedBeforeEffects"
     }
   },
   "limits": [
@@ -1554,6 +1849,7 @@
     "The DPoP branch abstracts cryptographic verification, credential release and expiration, and redundant network deliveries.",
     "Issue binding models a canonical scope and admission. Real provider permissions, workspaces, and tracker availability remain API concerns.",
     "Credential destination models grant checks and abstract values. It does not model secret resolution, URL parsing, or network redirects.",
-    "Runtime recovery abstracts SQLite transaction execution, exact SQL query plans, and the staged subprocess."
+    "Runtime recovery abstracts SQLite transaction execution, exact SQL query plans, and the staged subprocess.",
+    "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress."
   ]
 }

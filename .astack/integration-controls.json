@@ -75,7 +75,14 @@
     "apps/server/src/serverSettings.test.ts",
     "apps/server/src/auth/RpcAuthorization.test.ts",
     "apps/server/src/persistence/Migrations.test.ts",
-    "apps/server/src/cli/update.test.ts"
+    "apps/server/src/cli/update.test.ts",
+    "apps/server/src/cli/uninstall.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts",
+    "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
+    "packages/provider-cursor/src/server/adapter.test.ts",
+    "packages/shared/src/mcpResponsePayloads.test.ts",
+    "apps/server/src/orchestration-v2/EffectWorker.test.ts"
   ],
   "links": [
     {
@@ -1148,6 +1155,30 @@
     {
       "criterion": "INT-CLI-UPDATE-PREFLIGHT",
       "controls": ["int-cli-update-preflight"]
+    },
+    {
+      "criterion": "INT-UNINSTALL-SPAWN",
+      "controls": ["int-uninstall-spawn"]
+    },
+    {
+      "criterion": "INT-MCP-ORIGIN",
+      "controls": ["int-mcp-origin"]
+    },
+    {
+      "criterion": "INT-MCP-LAUNCH-RETRY",
+      "controls": ["int-mcp-retry-project"]
+    },
+    {
+      "criterion": "INT-PROVIDER-APPROVAL",
+      "controls": ["int-devin-approval", "int-cursor-settings"]
+    },
+    {
+      "criterion": "INT-MCP-STOP",
+      "controls": ["int-acp-stop-response", "int-mcp-response-reader"]
+    },
+    {
+      "criterion": "INT-EFFECT-SETTLEMENT",
+      "controls": ["int-effect-settlement"]
     }
   ],
   "exemptions": [

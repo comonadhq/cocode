@@ -1916,7 +1916,7 @@ it.effect("rejects a server-allocated launch replay with a mismatching thread id
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("refuses a launch retry with a different project", () => {
+it.effect("[control:int-mcp-retry-project] refuses a launch retry with a different project", () => {
   const harness = makeHarness();
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
