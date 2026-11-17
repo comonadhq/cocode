@@ -1,4 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
+import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 
 import { assert, it, vi } from "@effect/vitest";
 import {
@@ -46,6 +47,7 @@ import * as Statement from "effect/sql/Statement";
 import { projectThreadAwarenessV2 } from "@cocode/shared/agentAwareness";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { runMigrations } from "../persistence/Migrations.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
@@ -275,6 +277,62 @@ const addRolledBackRecoveryCandidate = Effect.fn("addRolledBackRecoveryCandidate
 
   return threadId;
 });
+
+it.effect("lists active shell rows when upgraded metadata is malformed", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 98 });
+    const broken = yield* addRolledBackRecoveryCandidate("bad-shell-json");
+    const partial = yield* addRolledBackRecoveryCandidate("bad-shell-metadata");
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{old'
+      WHERE thread_id = ${broken}`;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+      json_set(payload_json, '$.lineage.rootThreadId', 71,
+        '$.lineage.parentThreadId', 51, '$.settledAt', 'invalid',
+        '$.pinnedAt', 123, '$.snoozedUntil', 'invalid', '$.pullRequests', json('["bad link"]'))
+      WHERE thread_id = ${partial}`;
+    const applied = yield* runMigrations({ toMigrationInclusive: 99 });
+    const read = traceSqlStatements();
+    const index = yield* store.listActiveShellIndex().pipe(Effect.withTracer(read.tracer));
+    assert.deepEqual(applied, [[99, "ActiveShellIndexIndexes"]]);
+    assert.deepEqual(
+      index.map(({ id, lineage, settledAt, pinnedAt, snoozedUntil }) => ({
+        id,
+        root: lineage.rootThreadId,
+        parent: lineage.parentThreadId,
+        settledAt,
+        pinnedAt,
+        snoozedUntil,
+      })),
+      [broken, partial].map((id) => ({
+        id,
+        root: id,
+        parent: null,
+        settledAt: null,
+        pinnedAt: null,
+        snoozedUntil: null,
+      })),
+    );
+    assert.deepEqual(
+      yield* sql`SELECT payload_json FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${broken}`,
+      [{ payload_json: "{old" }],
+    );
+    const query = read.statements.find((statement) =>
+      statement.includes("FROM orchestration_v2_projection_threads t"),
+    );
+    assert.isDefined(query);
+    const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`);
+    assert.include(plan.map((row) => row.detail).join("\n"), "projection_threads_active_shell_idx");
+  }).pipe(
+    Effect.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+      ),
+    ),
+  ),
+);
 
 it.effect("routes full projection reads to readers and retains uncommitted writer state", () =>
   Effect.gen(function* () {

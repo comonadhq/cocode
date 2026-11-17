@@ -78,6 +78,7 @@ describe("V2 preview upgrade", () => {
         [96, "QueuedTurnInputIndexJsonValid"],
         [97, "TurnItemMessageOrdinalIndex"],
         [98, "TurnItemInlineWorkOutput"],
+        [99, "ActiveShellIndexIndexes"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -199,6 +200,7 @@ describe("V2 preview upgrade", () => {
         [96, "QueuedTurnInputIndexJsonValid"],
         [97, "TurnItemMessageOrdinalIndex"],
         [98, "TurnItemInlineWorkOutput"],
+        [99, "ActiveShellIndexIndexes"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
