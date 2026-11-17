@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -31,7 +32,9 @@ import {
 import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
+  resolveClaudeHomePath,
 } from "../provider/Drivers/ClaudeHome.ts";
+import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -51,6 +54,22 @@ const CLAUDE_INVESTIGATION_DENIED = ["Bash(git * --output*)", "Bash(git * -o *)"
 const NO_SESSION_PERSISTENCE = "--no-session-persistence";
 // Claude Code before 2.0.63 exits with this on stderr; those runs retry without the flag.
 const NO_SESSION_PERSISTENCE_REJECTED = `error: unknown option '${NO_SESSION_PERSISTENCE}'`;
+
+const ClaudeTextGenerationRouting = Schema.Struct({
+  availableModels: Schema.optional(Schema.Array(Schema.String)),
+  availableModelsMatch: Schema.optional(Schema.Literals(["prefix", "exact"])),
+  env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  modelOverrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
+const decodeClaudeTextGenerationRouting = Schema.decodeUnknownEffect(ClaudeTextGenerationRouting);
+const ROUTING_ENV_PREFIXES = ["ANTHROPIC_", "AWS_", "CLOUD_ML_", "GOOGLE_", "VERTEX_"];
+const ROUTING_ENV_NAMES = new Set([
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+  "MAX_THINKING_TOKENS",
+]);
 
 const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
@@ -100,7 +119,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
+  const settingsDirectory = yield* resolveClaudeHomePath(claudeSettings, claudeEnvironment);
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
   );
@@ -186,7 +207,32 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
+    const { env, ...routing } = yield* readClaudeLaunchArgSettings({
+      settings: claudeSettings,
+      cwd: settingsDirectory,
+      fileSystem,
+      path,
+    }).pipe(
+      Effect.flatMap((launch) => decodeClaudeTextGenerationRouting(launch ?? {})),
+      Effect.mapError(
+        () =>
+          new TextGenerationError({
+            operation,
+            detail: "Could not read Claude instance routing settings.",
+          }),
+      ),
+    );
+    const routingEnv = Object.fromEntries(
+      Object.entries(env ?? {}).filter(
+        ([key]) =>
+          ROUTING_ENV_NAMES.has(key) ||
+          (ROUTING_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+            !/TELEMETRY|ANALYTICS/i.test(key)),
+      ),
+    );
     const settings = {
+      ...routing,
+      ...(Object.keys(routingEnv).length === 0 ? {} : { env: routingEnv }),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -201,6 +247,25 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,
     ) {
+      const settingsArgument =
+        Object.keys(routingEnv).length === 0
+          ? settingsJson
+          : yield* Effect.gen(function* () {
+              const directory = yield* fileSystem.makeTempDirectoryScoped({
+                prefix: "cocode-claude-settings-",
+              });
+              const settingsPath = path.join(directory, "settings.json");
+              yield* fileSystem.writeFileString(settingsPath, settingsJson, { mode: 0o600 });
+              return settingsPath;
+            }).pipe(
+              Effect.mapError(
+                () =>
+                  new TextGenerationError({
+                    operation,
+                    detail: "Could not prepare Claude instance routing settings.",
+                  }),
+              ),
+            );
       const workingDirectory =
         operation === "generateThreadTitle"
           ? yield* fileSystem
@@ -224,7 +289,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection),
           ...(cliEffort ? ["--effort", cliEffort] : []),
           "--settings",
-          settingsJson,
+          settingsArgument,
           ...(investigate
             ? [
                 "--tools",
