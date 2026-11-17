@@ -3386,7 +3386,57 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
         });
       });
     yield* Effect.forEach(Object.values(seededToolCalls), writeToolCall);
+    const nativeSubagentRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
+    const nativeSubagentIds = yield* Effect.forEach(providerThreads, (providerThread, index) =>
+      Effect.gen(function* () {
+        const nativeItemId = `background-agent-${index}`;
+        const id = idAllocator.derive.nodeFromProviderItem({ driver: CODEX_DRIVER, nativeItemId });
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "subagent.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id,
+                threadId,
+                runId: nativeSubagentRunId,
+                parentNodeId: idAllocator.derive.rootNode({ runId: nativeSubagentRunId }),
+                origin: "provider_native",
+                createdBy: "agent",
+                driver: CODEX_DRIVER,
+                providerInstanceId: modelSelection.instanceId,
+                providerThreadId: providerThread.id,
+                childThreadId: null,
+                nativeTaskRef: {
+                  driver: CODEX_DRIVER,
+                  nativeId: nativeItemId,
+                  strength: "strong",
+                },
+                prompt: "Check the background output",
+                title: "Background agent",
+                model: null,
+                status: "running",
+                result: null,
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        return id;
+      }),
+    );
     yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+    const nativeSubagentStatuses = Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const projection = yield* projectionStore.getThreadProjection(threadId);
+      return nativeSubagentIds.map(
+        (id) => projection.subagents.find((subagent) => subagent.id === id)?.status,
+      );
+    });
     const toolCallStatus = (id: OrchestrationV2TurnItem["id"]) =>
       Effect.gen(function* () {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -3422,6 +3472,7 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
       writeToolCall,
       toolCalls,
       toolCallStatus,
+      nativeSubagentStatuses,
     };
   });
 
@@ -3432,8 +3483,15 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
       const state = yield* Ref.make(emptyState);
       const effect = Effect.gen(function* () {
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const { threadId, providerSessionId, rosters, toolCalls, seededToolCalls, writeToolCall } =
-          yield* openSessionWithBackgroundCommand("provider-session-manager-detach-roster");
+        const {
+          threadId,
+          providerSessionId,
+          rosters,
+          toolCalls,
+          seededToolCalls,
+          writeToolCall,
+          nativeSubagentStatuses,
+        } = yield* openSessionWithBackgroundCommand("provider-session-manager-detach-roster");
         const runtime = Option.getOrThrow(yield* manager.get(providerSessionId));
         const subscription = yield* runtime.subscribeEvents!;
         const consuming = yield* Deferred.make<void>();
@@ -3500,6 +3558,7 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
           otherSession: "running",
           replacement: "running",
         });
+        assert.deepEqual(yield* nativeSubagentStatuses, ["interrupted", "running"]);
       });
 
       yield* effect.pipe(

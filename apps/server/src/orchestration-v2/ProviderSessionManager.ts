@@ -59,6 +59,10 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@cocode/provider-core/server/failure";
+import {
+  endOrphanedNativeSubagent,
+  endRunlessRootTurns,
+} from "@cocode/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -934,7 +938,13 @@ export const layerWithOptions = (
                 threadId,
                 providerSessionId,
                 providerThreadId: providerThread.id,
+                providerInstanceId: providerThread.providerInstanceId,
                 driver: providerThread.driver,
+                onlyProviderThreadForInstance: projection.providerThreads.every(
+                  (candidate) =>
+                    candidate.id === providerThread.id ||
+                    candidate.providerInstanceId !== providerThread.providerInstanceId,
+                ),
                 taskIds: new Set(
                   (providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
                 ),
@@ -1050,6 +1060,99 @@ export const layerWithOptions = (
         });
       });
 
+      const writeReleasedSubagentEvents = Effect.fn(
+        "ProviderSessionManager.writeReleasedSubagentEvents",
+      )(function* (released: ReleasedProviderThread, releasedAt: DateTime.Utc) {
+        const { threadId, providerSessionId, providerThreadId, providerInstanceId, driver } =
+          released;
+        const readCutOff = Effect.gen(function* () {
+          const { subagents, turnItems } = yield* projectionStore.getThreadRecords(
+            threadId,
+            ["subagents", "turnItems"],
+            {
+              omitSettledSubagents: true,
+              turnItemTypes: ["subagent"],
+              turnItemStatuses: activeTurnItemStatuses,
+            },
+          );
+          const candidates = subagents.filter(
+            (subagent) =>
+              subagent.origin === "provider_native" &&
+              subagent.driver === driver &&
+              subagent.providerInstanceId === providerInstanceId &&
+              isOrchestrationV2WorkActive(subagent.status) &&
+              !DateTime.isGreaterThan(subagent.startedAt ?? subagent.updatedAt, releasedAt),
+          );
+          if (candidates.length === 0) return { subagents: [], turnItems, nodes: [] };
+          const { nodes } = yield* projectionStore.getThreadRecords(threadId, ["nodes"], {
+            nodeIds: candidates.flatMap((subagent) => [subagent.id, subagent.parentNodeId]),
+          });
+          const parentThreads = new Map(nodes.map((node) => [node.id, node.providerThreadId]));
+          const cutOff = candidates.filter((subagent) => {
+            const item = turnItems.find(
+              (candidate) => candidate.type === "subagent" && candidate.subagentId === subagent.id,
+            );
+            const owner =
+              item?.providerThreadId ??
+              parentThreads.get(subagent.parentNodeId) ??
+              subagent.providerThreadId;
+            return owner === null
+              ? released.onlyProviderThreadForInstance
+              : owner === providerThreadId;
+          });
+          return { subagents: cutOff, turnItems, nodes };
+        });
+        let pending = yield* readCutOff;
+        for (let pass = 0; pass < 3 && pending.subagents.length > 0; pass++) {
+          for (const subagent of pending.subagents) {
+            const now = yield* DateTime.now;
+            const allocateEventId = () =>
+              idAllocator.allocate.event({ threadId, providerSessionId });
+            const events = yield* endOrphanedNativeSubagent({
+              projection: pending,
+              subagentId: subagent.id,
+              status: "interrupted",
+              now,
+              emitted: [],
+              allocateEventId,
+            });
+            if (subagent.childThreadId !== null) {
+              const child = yield* projectionStore
+                .getThreadRecords(subagent.childThreadId, ["nodes", "providerTurns", "turnItems"], {
+                  turnItemRunIds: [null],
+                  turnItemStatuses: activeTurnItemStatuses,
+                })
+                .pipe(
+                  Effect.catchTags({
+                    ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+                  }),
+                );
+              if (child !== null) {
+                events.push(
+                  ...(yield* endRunlessRootTurns({
+                    threadId: subagent.childThreadId,
+                    providerInstanceId: subagent.providerInstanceId,
+                    projection: child,
+                    status: "interrupted",
+                    now,
+                    emitted: events,
+                    allocateEventId,
+                  })),
+                );
+              }
+            }
+            yield* eventSink.writeIfSubagentUnchanged({ expected: subagent, events });
+          }
+          pending = yield* readCutOff;
+        }
+        if (pending.subagents.length === 0) return;
+        yield* Effect.logWarning("orchestration-v2.provider-session-release-subagent-conflict", {
+          providerSessionId,
+          providerThreadId,
+          openSubagents: pending.subagents.length,
+        });
+      });
+
       const writeReleasedBackgroundWorkEvents = (
         released: ReadonlyArray<ReleasedProviderThread>,
         releasedAt: DateTime.Utc,
@@ -1059,6 +1162,7 @@ export const layerWithOptions = (
           (providerThread) =>
             writeReleasedRosterEvents(providerThread).pipe(
               Effect.andThen(writeReleasedToolCallEvents(providerThread, releasedAt)),
+              Effect.andThen(writeReleasedSubagentEvents(providerThread, releasedAt)),
             ),
           { discard: true },
         );
@@ -1269,7 +1373,10 @@ export const layerWithOptions = (
                   }
                   const afterDrain = Effect.forEach(
                     releasedProviderThreads,
-                    (thread) => writeReleasedToolCallEvents(thread, releasedAt),
+                    (thread) =>
+                      writeReleasedToolCallEvents(thread, releasedAt).pipe(
+                        Effect.andThen(writeReleasedSubagentEvents(thread, releasedAt)),
+                      ),
                     { discard: true },
                   ).pipe(logReleaseFailure(input.providerSessionId));
                   if (input.gracefulSubscribers === true) {
