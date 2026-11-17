@@ -89,6 +89,7 @@ export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
 const isSshCommandError = Schema.is(SshCommandError);
 
 const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
+  if (SshDeviceHost.isSshConnectError(error.cause)) return error.cause.message;
   const windows = SshDeviceHost.isSshWindowsHostError(error.cause) ? error.cause : null;
   const cause = windows ? windows.cause : error.cause;
   if (
@@ -1394,7 +1395,10 @@ export const make = Effect.gen(function* () {
         return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));
       }).pipe(
         Effect.mapError((error) =>
-          error._tag === "DeviceHostError" && SshDeviceHost.isSshWindowsHostError(error.cause)
+          error._tag === "DeviceHostError" &&
+          (isSshCommandError(error.cause) ||
+            SshDeviceHost.isSshConnectError(error.cause) ||
+            SshDeviceHost.isSshWindowsHostError(error.cause))
             ? new DeviceHostUnavailableError({
                 hostId: host.id,
                 hostLabel: host.label,
@@ -1418,8 +1422,9 @@ export const make = Effect.gen(function* () {
           (cause) =>
             new DeviceOperationError({
               operation: "update device tool",
-              reason: "command_failed",
-              // Only the exit code goes into the shown message; npm's stderr can carry registry credentials.
+              reason:
+                cause.reason === "npm_not_found" ? "package_manager_missing" : "command_failed",
+              // npm's stderr can carry registry credentials; expose only the reason and exit code.
               ...(cause.exitCode !== undefined ? { exitCode: cause.exitCode } : {}),
               cause,
             }),

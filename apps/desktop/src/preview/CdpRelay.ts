@@ -1,4 +1,4 @@
-// Electron allows one debugger per webContents; share the manager's attachment.
+import * as Predicate from "effect/Predicate";
 
 export interface CdpRelayTarget {
   readonly send: (
@@ -10,6 +10,8 @@ export interface CdpRelayTarget {
   ) => Promise<unknown>;
   readonly sessionDetached?: (owner: string) => void;
   readonly receivesScreencast: (owner: string | undefined) => boolean;
+  /** Acknowledges a native screencast frame, letting Chromium send the next one. */
+  readonly ackScreencastFrame: (frameId: number) => void;
   /** The page's own CDP target id; Playwright keys the main frame by it. */
   readonly targetId: () => Promise<string>;
   readonly url: () => string;
@@ -32,10 +34,11 @@ interface CdpCommand {
 }
 
 const isCommand = (value: unknown): value is CdpCommand =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as { id?: unknown }).id === "number" &&
-  typeof (value as { method?: unknown }).method === "string";
+  Predicate.isObject(value) &&
+  typeof value["id"] === "number" &&
+  typeof value["method"] === "string" &&
+  (value["params"] === undefined || Predicate.isObject(value["params"])) &&
+  (value["sessionId"] === undefined || typeof value["sessionId"] === "string");
 
 // CDP values are plain JSON data, so their serialized size can be bounded before
 // JSON.stringify allocates it. A string counts at its length unless it holds a
@@ -102,6 +105,22 @@ export function createCdpRelayConnection(
   let downloadEventsEnabled = false;
   /** Relay-created page sessions share one real debugger; child frame sessions retain their own ids. */
   const sessions = new Map<string, "browser" | "page">([[PAGE_SESSION_ID, "page"]]);
+  // Each page session holds one unacknowledged frame and keeps the newest one skipped meanwhile.
+  const unackedFrames = new Map<string, number>();
+  const skippedFrames = new Map<string, Record<string, unknown>>();
+  // Chromium keeps a few frames in flight and reuses one frame id per run, so pacing it means
+  // leaving frames every session is busy for unacknowledged and releasing one per consumer ack.
+  const heldNativeFrames: Array<number> = [];
+  const releaseHeldFramesWithoutHolders = () => {
+    if (skippedFrames.size === 0)
+      for (const frameId of heldNativeFrames.splice(0)) target.ackScreencastFrame(frameId);
+  };
+  const sendFrame = (sessionId: string, params: Record<string, unknown>) => {
+    const frameId = params["sessionId"];
+    if (typeof frameId !== "number") return;
+    unackedFrames.set(sessionId, frameId);
+    send({ method: "Page.screencastFrame", params, sessionId });
+  };
   let sessionSequence = 0;
   const newSession = (kind: "browser" | "page") => {
     const sessionId = `cocode-preview-${kind}-${++sessionSequence}`;
@@ -169,6 +188,9 @@ export function createCdpRelayConnection(
         const sessionId = command.params?.["sessionId"];
         if (typeof sessionId === "string" && sessionId !== PAGE_SESSION_ID) {
           sessions.delete(sessionId);
+          unackedFrames.delete(sessionId);
+          skippedFrames.delete(sessionId);
+          releaseHeldFramesWithoutHolders();
           target.sessionDetached?.(sessionId);
         }
         return {};
@@ -191,16 +213,35 @@ export function createCdpRelayConnection(
 
   let runtimeReset: Promise<unknown> | undefined;
 
-  const pageCommand = (command: CdpCommand): Promise<unknown> => {
-    const child = sessions.get(command.sessionId!) === "page" ? undefined : command.sessionId;
-    const owner =
-      child === undefined && command.sessionId !== PAGE_SESSION_ID ? command.sessionId : undefined;
+  const pageCommand = (command: CdpCommand, sessionId: string): Promise<unknown> => {
+    const child = sessions.get(sessionId) === "page" ? undefined : sessionId;
+    const owner = child === undefined && sessionId !== PAGE_SESSION_ID ? sessionId : undefined;
     // Child frames/workers pause on auto-attach until resumed; only the main page can skip this command.
     if (command.method === "Runtime.runIfWaitingForDebugger" && child === undefined) {
       return Promise.resolve({});
     }
     // Playwright asks for this on every page; the host emulates focus only while it is in use.
     if (command.method === "Emulation.setFocusEmulationEnabled") return Promise.resolve({});
+    if (command.method === "Page.screencastFrameAck" && child === undefined) {
+      // A restart keeps the slot too, or restarting would let frames past an unacknowledged one.
+      if (unackedFrames.get(sessionId) === command.params?.["sessionId"]) {
+        unackedFrames.delete(sessionId);
+        const skipped = skippedFrames.get(sessionId);
+        skippedFrames.delete(sessionId);
+        if (
+          skipped !== undefined &&
+          target.receivesScreencast(sessionId === PAGE_SESSION_ID ? undefined : sessionId)
+        )
+          sendFrame(sessionId, skipped);
+        const released = heldNativeFrames.shift();
+        if (released !== undefined) target.ackScreencastFrame(released);
+      }
+      return Promise.resolve({});
+    }
+    if (command.method === "Page.stopScreencast" && child === undefined) {
+      skippedFrames.delete(sessionId);
+      releaseHeldFramesWithoutHolders();
+    }
     // The shared debugger keeps Runtime enabled after an earlier connection, and a repeated
     // enable reports no existing contexts; Playwright waits for them, so reset once per connection.
     if (command.method === "Runtime.enable" && child === undefined) {
@@ -225,7 +266,7 @@ export function createCdpRelayConnection(
       const result =
         command.sessionId === undefined || sessions.get(command.sessionId) === "browser"
           ? browserCommand(command)
-          : pageCommand(command);
+          : pageCommand(command, command.sessionId);
       const route = command.sessionId === undefined ? {} : { sessionId: command.sessionId };
       // Reply as commands finish so slow commands cannot block later replies.
       void result.then(
@@ -261,15 +302,30 @@ export function createCdpRelayConnection(
         send({ method, params, sessionId });
         return;
       }
-      for (const [id, kind] of sessions) {
-        if (kind !== "page") continue;
-        if (
-          method === "Page.screencastFrame" &&
-          !target.receivesScreencast(id === PAGE_SESSION_ID ? undefined : id)
-        )
-          continue;
-        send({ method, params, sessionId: id });
+      if (method === "Page.screencastFrame") {
+        if (!Predicate.isObject(params)) return;
+        const frame = params;
+        const frameId = frame["sessionId"];
+        if (typeof frameId !== "number") return;
+        let held = false;
+        let delivered = false;
+        for (const [id, kind] of sessions) {
+          if (kind !== "page") continue;
+          if (!target.receivesScreencast(id === PAGE_SESSION_ID ? undefined : id)) continue;
+          if (unackedFrames.has(id)) {
+            skippedFrames.set(id, frame);
+            held = true;
+          } else {
+            sendFrame(id, frame);
+            delivered = true;
+          }
+        }
+        if (held && !delivered) heldNativeFrames.push(frameId);
+        else target.ackScreencastFrame(frameId);
+        return;
       }
+      for (const [id, kind] of sessions)
+        if (kind === "page") send({ method, params, sessionId: id });
     },
   };
 }

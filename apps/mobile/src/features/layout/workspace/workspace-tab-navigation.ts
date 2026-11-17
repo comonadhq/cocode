@@ -1,4 +1,5 @@
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
+import * as Predicate from "effect/Predicate";
 import {
   SETTINGS_PAGE_TARGETS,
   type SettingsPageTarget,
@@ -13,6 +14,7 @@ type RouteLike = {
 };
 type ThreadSelection = NonNullable<WorkspaceSelections["threads"]>;
 type PullRequestSelection = NonNullable<WorkspaceSelections["pullRequests"]>;
+type IssueSelection = NonNullable<WorkspaceSelections["issues"]>;
 
 export const DEFAULT_SETTINGS_PAGE = "SettingsEnvironments" satisfies SettingsPageTarget;
 
@@ -30,6 +32,7 @@ export function rememberedSettingsPage(selections: WorkspaceSelections): Setting
 export interface WorkspaceSelectionCheck {
   readonly thread: (selection: ThreadSelection) => boolean;
   readonly pullRequest: (selection: PullRequestSelection) => boolean;
+  readonly issue: (selection: IssueSelection) => boolean;
 }
 
 function stringParam(params: object | undefined, key: string) {
@@ -71,6 +74,38 @@ function samePullRequest(
   );
 }
 
+function issueSelection(params: object | undefined): Omit<IssueSelection, "key"> | undefined {
+  if (
+    !Predicate.isObject(params) ||
+    typeof params.environmentId !== "string" ||
+    typeof params.projectId !== "string" ||
+    typeof params.tracker !== "string" ||
+    typeof params.scope !== "string" ||
+    typeof params.issueKey !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    environmentId: params.environmentId,
+    projectId: params.projectId,
+    tracker: params.tracker,
+    scope: params.scope,
+    issueKey: params.issueKey,
+    ...(typeof params.host === "string" ? { host: params.host } : {}),
+  };
+}
+
+function sameIssue(left: IssueSelection | undefined, right: Omit<IssueSelection, "key">) {
+  return (
+    left?.environmentId === right.environmentId &&
+    left.projectId === right.projectId &&
+    left.tracker === right.tracker &&
+    left.scope === right.scope &&
+    left.issueKey === right.issueKey &&
+    left.host === right.host
+  );
+}
+
 export function workspaceSelectionsIn(
   routes: readonly RouteLike[],
   previous: WorkspaceSelections,
@@ -105,6 +140,11 @@ export function workspaceSelectionsIn(
   ) {
     next = { ...next, pullRequests: { ...pullRequest, key: pullRequestRoute?.key } };
   }
+  const issueRoute = routes.findLast((route) => route.name === "Issue");
+  const issue = issueSelection(issueRoute?.params);
+  if (issue && (!sameIssue(next.issues, issue) || next.issues?.key !== issueRoute?.key)) {
+    next = { ...next, issues: { ...issue, key: issueRoute?.key } };
+  }
   const list = routes.findIndex((route) => route.name === "Settings");
   const page = list < 0 ? undefined : routes[list + 1];
   if (
@@ -117,7 +157,10 @@ export function workspaceSelectionsIn(
   return next;
 }
 
-function identityOf({ key: _key, ...identity }: PullRequestSelection) {
+function identityOf<Selection extends { readonly key?: string }>({
+  key: _key,
+  ...identity
+}: Selection) {
   return identity;
 }
 
@@ -131,7 +174,7 @@ function keyed<Route extends RouteLike>(route: Route): Route & { readonly key: s
 
 function detailRoute(
   state: { readonly routes: readonly RouteLike[] },
-  tab: "threads" | "pullRequests",
+  tab: "threads" | "pullRequests" | "issues",
   selections: WorkspaceSelections,
   check: WorkspaceSelectionCheck,
   seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object,
@@ -160,6 +203,16 @@ function detailRoute(
         name: "Thread",
         params: { environmentId: thread.environmentId, threadId: thread.threadId },
       }
+    );
+  }
+  if (tab === "issues") {
+    const issue = selections.issues;
+    if (!issue || !check.issue(issue)) return undefined;
+    return (
+      state.routes.find((route) => {
+        const shown = route.name === "Issue" ? issueSelection(route.params) : undefined;
+        return shown !== undefined && sameIssue(issue, shown);
+      }) ?? { key: issue.key, name: "Issue", params: identityOf(issue) }
     );
   }
   const pullRequest = selections.pullRequests;

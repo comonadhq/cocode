@@ -29,6 +29,7 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as NodeOS from "node:os";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -158,12 +159,6 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
     return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a CoCode server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
-
-const resolveDirectPairingBaseUrl = (state: PersistedServerRuntimeState): string =>
-  state.devUrl ??
-  resolveHeadlessConnectionString(state.host, state.port, {
-    privateNetworkOnly: state.privateNetworkOnly,
-  });
 
 export class DevServerNotProxiableError extends Schema.TaggedError<DevServerNotProxiableError>()(
   "DevServerNotProxiableError",
@@ -519,6 +514,7 @@ export const pairCommand = Command.make("pair", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const cliLogLevel = yield* GlobalFlag.LogLevel;
+      const platform = yield* HostProcess.Platform;
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
@@ -528,7 +524,6 @@ export const pairCommand = Command.make("pair", {
       // before any local layer opens (and migrates) that database.
       const serverProtocolVersion = target.descriptor.orchestrationProtocolVersion ?? 1;
       if (serverProtocolVersion !== ORCHESTRATION_PROTOCOL_VERSION) {
-        const platform = yield* HostProcess.Platform;
         const baseDirArgs =
           explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0
             ? ` --base-dir ${hostShellWord(platform, explicitBaseDir)}`
@@ -550,7 +545,14 @@ export const pairCommand = Command.make("pair", {
         pairingBaseUrl = resolved.baseUrl;
         notes.push(...resolved.notes);
       } else {
-        pairingBaseUrl = resolveDirectPairingBaseUrl(target.state);
+        const { devUrl, host, port, privateNetworkOnly } = target.state;
+        pairingBaseUrl =
+          devUrl ??
+          resolveHeadlessConnectionString(host, port, {
+            interfaces: NodeOS.networkInterfaces(),
+            platform,
+            privateNetworkOnly,
+          });
         if (isLoopbackHost(new URL(pairingBaseUrl).hostname)) {
           notes.push(
             "This URL is only reachable from this machine. To reach it from your other devices, run `cocode up`, or re-run with --tailscale.",

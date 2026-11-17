@@ -587,6 +587,7 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
       "invalid_payload",
       "settings_failed",
       "hub_rejected",
+      "package_manager_missing",
     ]),
     exitCode: Schema.optional(Schema.Number),
     cause: Schema.Defect(),
@@ -599,6 +600,8 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
       invalid_payload: "The device request could not be encoded.",
       settings_failed: "Could not read or save device settings.",
       hub_rejected: "The device hub could not complete the request.",
+      package_manager_missing:
+        "Device support needs npm, which is not on the CoCode server's PATH. Install npm (it comes with Node.js from nodejs.org), restart CoCode, then retry.",
     }[this.reason];
     return `Device ${this.operation} failed: ${explanation}`;
   }

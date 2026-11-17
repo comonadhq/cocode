@@ -49,13 +49,14 @@ describe("excluded upstream selection", () => {
     expect(editor).not.toMatch(/\bonDragEvent\b|\bdropImages\b|\brequestDragAndDropPermissions\b/u);
   });
 
-  it("[control:int-selection-deferred-r4] leaves the deferred MCP wizard, Kiro and the Windows installer out", () => {
+  it("[control:int-selection-deferred-r4] keeps excluded upstream integrations out", () => {
     for (const path of [
       "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx",
       "apps/web/src/components/mcp/mcpGate.ts",
       "packages/provider-kiro",
       "apps/mobile/assets/context-chip-icons/provider-kiro.png",
       "scripts/install.ps1",
+      "apps/server/src/mcp/toolkits/theme",
     ]) {
       expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
     }

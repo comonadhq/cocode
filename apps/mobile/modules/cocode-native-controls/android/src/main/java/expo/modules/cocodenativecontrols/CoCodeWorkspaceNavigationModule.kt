@@ -124,7 +124,7 @@ class CoCodeWorkspaceNavigationView(
   private val onTabSelected by EventDispatcher()
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
-  var tabs by mutableStateOf(listOf("threads", "pullRequests", "usage", "settings"))
+  var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var selectedTab by mutableStateOf("threads")
   var rail by mutableStateOf(false)
   var dark by mutableStateOf(false)
@@ -363,6 +363,7 @@ class CoCodeWorkspaceNavigationView(
   private fun tabTitle(tab: String) = when (tab) {
     "threads" -> "Chats"
     "pullRequests" -> "Pulls"
+    "issues" -> "Issues"
     "usage" -> "Usage"
     else -> "Settings"
   }
@@ -375,6 +376,7 @@ class CoCodeWorkspaceNavigationView(
     when (tab) {
       "threads" -> R.drawable.cocode_chats
       "pullRequests" -> R.drawable.cocode_pull_requests
+      "issues" -> R.drawable.cocode_issues
       "usage" -> R.drawable.cocode_usage
       else -> R.drawable.cocode_settings
     }

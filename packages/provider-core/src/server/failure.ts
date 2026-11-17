@@ -15,6 +15,7 @@ import * as Cause from "effect/Cause";
 
 import * as IdAllocator from "./IdAllocator.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(
@@ -39,6 +40,12 @@ export const MAX_PROVIDER_FAILURE_MESSAGE_LENGTH = 4_096;
 const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
+
+// Gateways answer an oversized body with a 413 page; resending the same history fails identically.
+const REQUEST_TOO_LARGE_STATUS = /^\s*(?:(?:API Error|Error|HTTP|status)(?:\s*:)?\s*)?413\b/iu;
+const REQUEST_TOO_LARGE_REASON = /\b(?:Request Entity|Payload|Content) Too Large\b/u;
+const REQUEST_TOO_LARGE_MESSAGE =
+  "This thread's request is too large for the provider (HTTP 413), so retrying fails the same way. Start a fresh session with /clear, or continue in a new thread.";
 
 const PROVIDER_FAILURE_CATEGORIES: Partial<
   Record<string, { readonly summary: string; readonly guidance: string }>
@@ -98,8 +105,8 @@ function curatedCauseMessages(cause: unknown): {
         cause = Cause.squash(cause);
         continue;
       }
-      if (typeof cause !== "object") break;
-      const tag = (cause as Record<string, unknown>)._tag;
+      if (!Predicate.isObject(cause)) break;
+      const tag = cause["_tag"];
       switch (tag) {
         case "ContextHandoffBudgetError":
           return { known: new ContextHandoffBudgetError().message, category: categoryMessage() };
@@ -124,7 +131,7 @@ function curatedCauseMessages(cause: unknown): {
         case "CodexAppServerRequestError": {
           const rejection = stringField(cause, "message");
           if (
-            (cause as Record<string, unknown>).method === "thread/goal/set" &&
+            cause["method"] === "thread/goal/set" &&
             rejection !== undefined &&
             CODEX_GOAL_VALIDATION_MESSAGE.test(rejection)
           ) {
@@ -148,6 +155,14 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
           };
         }
+        // ACP reserves -32000 for auth_required; the agent's own text is not shown.
+        case "AcpRequestError":
+          if (cause["code"] !== -32000) break;
+          return {
+            known:
+              "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
+            category: categoryMessage(),
+          };
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:
@@ -273,8 +288,12 @@ export function makeProviderFailure(input: {
   readonly resetAt?: string | null;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
-  const rawMessage =
-    input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE;
+  const requestTooLarge =
+    input.message !== undefined &&
+    (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const rawMessage = requestTooLarge
+    ? REQUEST_TOO_LARGE_MESSAGE
+    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
   const code =
@@ -284,7 +303,7 @@ export function makeProviderFailure(input: {
     class: input.class ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
-    retryable: input.retryable ?? null,
+    retryable: requestTooLarge ? false : (input.retryable ?? null),
     ...(input.class === "usage_limit" &&
     input.resetAt != null &&
     Number.isFinite(Date.parse(input.resetAt))

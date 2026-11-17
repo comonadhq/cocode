@@ -27,6 +27,9 @@ model. DPoP binds a token to a client's proof key; an invalid proof must fail
 rather than fall back to bearer authentication. The OAuth token-exchange
 vocabulary gives these grants a familiar meaning.
 
+Standalone issue tracker tokens use stable keys in the environment’s secret store
+so they survive server upgrades. Project bindings identify the tracker and scope.
+
 ### Guest links are not sessions
 
 A [guest link](../user/guest-links.md) gives one browser read access to one

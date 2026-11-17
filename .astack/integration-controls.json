@@ -3,11 +3,15 @@
   "specs": [
     "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
     "docs/adr/0001-questionnaire-identities-and-wording.md",
-    ".astack/shared-context-contract.md"
+    ".astack/shared-context-contract.md",
+    "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md"
   ],
   "tests": [
     ".astack/integration-migrations.test.ts",
     ".astack/integration-selection.test.ts",
+    "apps/server/src/auth/http.test.ts",
+    "apps/server/src/persistence/Migrations/094_RepairStaleTitleRegeneration.test.ts",
     ".github/scripts/pr-size.test.cjs",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
     "apps/server/src/device/DeviceService.test.ts",
@@ -64,12 +68,22 @@
     "apps/web/src/components/auth/ApproveAgentSurface.browser.test.tsx",
     "apps/web/src/components/settings/mcp/OutsideAgentsSettings.browser.test.tsx",
     "scripts/release-smoke.ts",
-    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+    "apps/server/src/issue/IssueService.test.ts",
+    "apps/server/src/persistence/IssueTrackerBindings.test.ts"
   ],
   "links": [
     {
+      "criterion": "INT-DPOP-REPLAY",
+      "controls": ["int-dpop-exchange"]
+    },
+    {
       "criterion": "INT-MIGRATION-IDENTITY",
-      "controls": ["int-migrations-installed-identities", "int-migrations-installed-files"]
+      "controls": [
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int-migrations-stale-title"
+      ]
     },
     {
       "criterion": "INT-EVENT-SOURCE",
@@ -980,6 +994,139 @@
     {
       "criterion": "SCP-ROW-LOCK",
       "controls": ["sc-ios-row-lock"]
+    },
+    {
+      "criterion": "SCP-URL",
+      "controls": [
+        "sc-entry-sidebar-clickable",
+        "sc-entry-old-links",
+        "sc-flow-no-backdrop",
+        "sc-flow-failed-preview"
+      ]
+    },
+    {
+      "criterion": "SC-PULL-READS-BOUNDED",
+      "controls": ["sc-pull-reads-bounded"]
+    },
+    {
+      "criterion": "SC-CLAIM-WRITES-BOUNDED",
+      "controls": ["sc-claim-writes-bounded"]
+    },
+    {
+      "criterion": "SC-ROUTINE-CLAIM-RETRY",
+      "controls": ["sc-routine-claim-retry", "sc-routine-claim-gating"]
+    },
+    {
+      "criterion": "SCP-PAGE-OPEN-INSTANT",
+      "controls": [
+        "sc-page-open-instant",
+        "sc-settings-open-overview-only",
+        "sc-page-open-ready-from-overview"
+      ]
+    },
+    {
+      "criterion": "SCP-PASS-ROW",
+      "controls": ["sc-pass-page-row"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "controls": [
+        "sc-pass-wire-expand",
+        "sc-overview-hides-waiting-batch",
+        "sc-overview-due-paced"
+      ]
+    },
+    {
+      "criterion": "SC-BUDGET-SHARED",
+      "controls": ["sc-budget-shared"]
+    },
+    {
+      "criterion": "SC-WORKSCOPE-IDENTITY",
+      "controls": ["sc-workscope-rename", "sc-workscope-rename-relay"]
+    },
+    {
+      "criterion": "SC-PASS-WINDOW",
+      "controls": ["sc-pass-window"]
+    },
+    {
+      "criterion": "SC-PASS-TOOLARGE",
+      "controls": [
+        "sc-pass-too-large-terminal",
+        "sc-pass-too-large-only",
+        "sc-pass-page-row",
+        "sc-pass-too-large-wire"
+      ]
+    },
+    {
+      "criterion": "SC-PASS-ORDER",
+      "controls": ["sc-pass-newest-first"]
+    },
+    {
+      "criterion": "SC-PASS-RETRY",
+      "controls": ["sc-pass-failed-once-per-night", "sc-pass-cancelled-not-attempt"]
+    },
+    {
+      "criterion": "SC-PASS-CADENCE",
+      "controls": ["sc-pass-cadence", "sc-pass-daily-cap", "sc-pass-pace-race"]
+    },
+    {
+      "criterion": "SC-PASS-STOP",
+      "controls": [
+        "sc-pass-stop-no-progress",
+        "sc-pass-replaced",
+        "sc-pass-turnoff",
+        "sc-pass-done-past-skip-page",
+        "sc-pass-one-running",
+        "sc-pass-second-running-refused"
+      ]
+    },
+    {
+      "criterion": "SC-PASS-END-SETTLES",
+      "controls": ["sc-pass-claim-writes-nothing", "sc-pass-runnow-empty"]
+    },
+    {
+      "criterion": "SC-PASS-RECLAIM-SCOPE",
+      "controls": ["sc-pass-reclaim-scoped"]
+    },
+    {
+      "criterion": "SC-PASS-NOCOPY",
+      "controls": ["sc-pass-no-backlog-copy"]
+    },
+    {
+      "criterion": "SC-CLAIM-READS-BOUNDED",
+      "controls": [
+        "sc-pass-claim-reads-bounded",
+        "sc-runnow-reads-bounded",
+        "sc-pass-runs-work-bounded"
+      ]
+    },
+    {
+      "criterion": "SC-PUBLISH-READS-BOUNDED",
+      "controls": ["sc-pass-publish-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RENEW-READS-BOUNDED",
+      "controls": ["sc-renew-reads-bounded"]
+    },
+    {
+      "criterion": "SC-PASS-RUNNOW-JOIN",
+      "controls": ["sc-pass-runnow-join"]
+    },
+    {
+      "criterion": "SC-PASS-QUERY-BOUNDED",
+      "controls": ["sc-pass-query-bounded"]
+    },
+    {
+      "criterion": "SC-TURNON-NEXT-SLOT",
+      "controls": [
+        "sc-pass-turn-on-witness",
+        "sc-pass-schedule-change",
+        "sc-pass-turn-on-stale-runnow"
+      ]
+    },
+    {
+      "criterion": "INT-ISSUE-BINDING",
+      "controls": ["int-issue-write-scope", "int-issue-binding-upgrade"]
     }
   ],
   "exemptions": [
@@ -987,21 +1134,6 @@
       "control": "sc-legacy-credential-backfill",
       "kind": "regression",
       "reason": "ADR 0008 governs it through the credential backfill controls matrix."
-    },
-    {
-      "control": "sc-pull-reads-bounded",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
-    },
-    {
-      "control": "sc-claim-writes-bounded",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
-    },
-    {
-      "control": "sc-routine-claim-retry",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
     }
   ]
 }

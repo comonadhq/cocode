@@ -1,12 +1,12 @@
-import type {
-  EditorId,
+import {
+  type EditorId,
   EnvironmentId,
-  PreviewAnnotationPayload,
-  ProjectId,
-  ResolvedKeybindingsConfig,
-  ScopedThreadRef,
-  ThreadLinkedPullRequest,
-  ThreadPullRequestLink,
+  type PreviewAnnotationPayload,
+  type ProjectId,
+  type ResolvedKeybindingsConfig,
+  type ScopedThreadRef,
+  type ThreadLinkedPullRequest,
+  type ThreadPullRequestLink,
 } from "@cocode/contracts";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import { lazy, Suspense } from "react";
@@ -14,11 +14,16 @@ import SideChatPane from "./SideChatPane";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import type { ShortcutMatchContext } from "../../keybindings";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
-import { type RightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import {
+  issueSurfaceReference,
+  type RightPanelSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
 } from "../PersistentThreadTerminals";
+import { IssueDetailPanel } from "../issue/IssueDetailPanel";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
@@ -77,6 +82,7 @@ export function RightPanelSurfaceContent(props: {
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
   readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
+  readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
 }) {
@@ -171,6 +177,36 @@ export function RightPanelSurfaceContent(props: {
         />
       );
     }
+    case "issue":
+      if (!props.pullRequest.capabilityKnown) return <PullRequestDetailGhost />;
+      if (!props.issuesSupported) {
+        return (
+          <PullRequestsUnavailableState
+            title="Issues unavailable"
+            error="Update this environment's CoCode server to browse issues."
+          />
+        );
+      }
+      return (
+        <IssueDetailPanel
+          key={surface.id}
+          environmentId={
+            surface.environmentId === undefined
+              ? props.environmentId
+              : EnvironmentId.make(surface.environmentId)
+          }
+          reference={issueSurfaceReference(surface)}
+          threadRef={threadRef}
+          onSelectPullRequest={(reference) => {
+            useRightPanelStore.getState().openPullRequest(threadRef, {
+              projectId: reference.projectId,
+              repository: reference.repository,
+              number: reference.number,
+              ...(reference.host ? { host: reference.host } : {}),
+            });
+          }}
+        />
+      );
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
     case "side-chat":

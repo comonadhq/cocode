@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthMcpApprovalDetails,
@@ -234,6 +235,19 @@ it.live("registers loopback and https clients and never redirects for an unverif
         expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
       }
 
+      for (const malformed of [
+        { client_name: 42, redirect_uris: [REDIRECT] },
+        { redirect_uris: REDIRECT },
+      ]) {
+        const response = yield* handler(postJson("/oauth/mcp/register", malformed));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(yield* json<{ error: string }>(response)).toMatchObject({
+          error: "invalid_client_metadata",
+          error_description: "The client registration metadata is invalid.",
+        });
+      }
+
       const registered = yield* register(handler);
       expect(registered.status).toBe(201);
       const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
@@ -255,6 +269,17 @@ it.live("registers loopback and https clients and never redirects for an unverif
       );
       expect(unregistered.status).toBe(400);
       expect(unregistered.headers.get("location")).toBeNull();
+
+      for (const resource of [`${ORIGIN}/mcp#section`, `${ORIGIN}/mcp#`]) {
+        const wrongTarget = yield* handler(
+          at(
+            `/oauth/mcp/authorize?${new URLSearchParams({ ...authorizeParams(clientId), resource })}`,
+          ),
+        );
+        expect(wrongTarget.status).toBe(302);
+        const location = new URL(requirePresent(wrongTarget.headers.get("location")), ORIGIN);
+        expect(location.searchParams.get("error"), resource).toBe("invalid_target");
+      }
 
       const query = new URLSearchParams(authorizeParams(clientId)).toString();
       const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));

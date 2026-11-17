@@ -18,12 +18,14 @@ Questionnaire and shared-context code exists only in CoCode, so a textual merge 
 
 ### D1. Installed migration identities never change
 
-Installed databases hold migrations 77 to 84.
-These include the fork migrations and four earlier upstream operations.
+Installed databases hold migrations 77 to 93.
+These include the fork migrations and previously imported operations.
 Each upstream operation that collides takes a later unique number.
 Installed names, numbers, and files stay as they are.
 
-[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 84 keep their installed names and files, and every upstream operation takes a later unique ID.
+[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 93 keep their installed names and files, and every upstream operation takes a later unique ID.
+
+[criterion:INT-ISSUE-BINDING] The schema allows at most one tracker binding per project. An issue write requires a granted scope and a matching project binding.
 
 ### D2. One event transaction owns events, headers, and receipts
 
@@ -81,10 +83,10 @@ The workspace pins the existing compatible pair at that runtime consumer and kee
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Twelve branches state integration contracts.
+Thirteen branches state integration contracts.
 
-- Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
-  Each new upstream ID maps to its unique fork ID with an offset of four.
+- The model fixes 17 installed identities in slots 77 to 93.
+  It assigns upstream operation 96 to CoCode slot 94.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
 - Capture: two events, three wire forms, and one durable cursor.
 - Questionnaire: two requests with two owners and two options, where labels can collide.
@@ -154,6 +156,13 @@ The existing typed witness covers the persistence arrows.
 The notebook browser control exercises the existing component seam.
 Notebook equality compares rendered content, reserved mount height, measured natural height, and mounted iframe count.
 The finite model covers only the two height observations.
+
+`checkRequestDpopProof` maps a request and proof expectations to a thumbprint and an Effect that consumes the proof.
+The check reads the clock and verifies request binding.
+`verifyRequestDpopProof` runs the check and then consumes the proof before it returns the thumbprint.
+Consumption writes to the secret store. The token endpoint uses the check result.
+Observable equality compares the authorization result and replay writes.
+The artifact relation uses no custom composition laws.
 
 #### Implementation correspondence
 
@@ -344,6 +353,34 @@ The model does not establish HTTP failure detection or eventual user approval.
 `Begin`, `Copy`, and `Open` represent app setup. `SwitchEnvironment` cannot retarget a pending handoff.
 The implementation controls exercise real OAuth HTTP routes, signed relay request fixtures, and browser interactions.
 The model abstracts cryptographic proof validation and third-party app behavior.
+
+### D9. Token exchange leaves replay state untouched
+
+The token endpoint checks the DPoP proof and uses its key thumbprint for the issued credential.
+The bootstrap credential has its own consumption and expiry rules.
+Protected requests require a fresh proof and record its replay marker before they proceed.
+
+[criterion:INT-DPOP-REPLAY] Token exchanges leave replay state untouched. Protected requests consume a valid proof before they proceed.
+
+#### Formal claim
+
+The model has two routes and one proof.
+The proof can be valid or invalid, and a replay marker can already exist.
+The exchange action preserves the marker count.
+The protected action adds one marker only when the proof passes and has no marker.
+
+#### Implementation correspondence
+
+`checkRequestDpopProof` corresponds to `CheckProof`.
+The token handler corresponds to `Exchange`.
+`verifyRequestDpopProof` consumes the proof on the protected route.
+The model abstracts signature validation and bootstrap credential availability.
+
+#### Verification
+
+[IntegrationDpop](../../.astack/models/IntegrationDpop.tla) runs in [UpstreamIntegration.cfg](../../.astack/models/UpstreamIntegration.cfg).
+The [control matrix](../../.astack/integration-controls.json) links an HTTP exchange test.
+The test checks acceptance, refusal, and the replay store writes.
 
 ## Alternatives considered
 

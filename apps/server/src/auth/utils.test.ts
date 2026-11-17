@@ -1,3 +1,4 @@
+import * as Headers from "effect/http/Headers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveAuthClientMetadata, resolveSessionCookieName } from "./utils.ts";
@@ -6,14 +7,14 @@ describe("deriveAuthClientMetadata", () => {
   it("labels Electron user agents as Electron instead of Chrome", () => {
     const metadata = deriveAuthClientMetadata({
       request: {
-        headers: {
+        headers: Headers.fromInput({
           "user-agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) cocode/0.0.15 Chrome/136.0.7103.93 Electron/36.3.2 Safari/537.36",
-        },
+        }),
         source: {
           remoteAddress: "::ffff:127.0.0.1",
         },
-      } as never,
+      },
     });
 
     expect(metadata).toMatchObject({
@@ -22,6 +23,29 @@ describe("deriveAuthClientMetadata", () => {
       ipAddress: "127.0.0.1",
       os: "macOS",
     });
+  });
+
+  it("records the forwarded client address of a request proxied by Tailscale Serve", () => {
+    const metadata = deriveAuthClientMetadata({
+      request: {
+        headers: Headers.fromInput({
+          "x-forwarded-for": "100.64.0.2",
+          "x-forwarded-host": "host-a.tailnet-name.ts.net",
+          "x-forwarded-proto": "https",
+        }),
+        source: { remoteAddress: "127.0.0.1" },
+      },
+    });
+
+    expect(metadata.ipAddress).toBe("100.64.0.2");
+
+    const direct = deriveAuthClientMetadata({
+      request: {
+        headers: Headers.fromInput({ "x-forwarded-for": "100.64.0.2" }),
+        source: { remoteAddress: "192.168.1.20" },
+      },
+    });
+    expect(direct.ipAddress).toBe("192.168.1.20");
   });
 
   it.each([
@@ -47,7 +71,7 @@ describe("deriveAuthClientMetadata", () => {
     ],
   ])("labels %s by its own browser token", (_name, userAgent, browser) => {
     const metadata = deriveAuthClientMetadata({
-      request: { headers: { "user-agent": userAgent }, source: {} } as never,
+      request: { headers: Headers.fromInput({ "user-agent": userAgent }), source: {} },
     });
 
     expect(metadata.browser).toBe(browser);
@@ -56,14 +80,14 @@ describe("deriveAuthClientMetadata", () => {
   it("applies client-presented display identity without replacing transport metadata", () => {
     const metadata = deriveAuthClientMetadata({
       request: {
-        headers: {
+        headers: Headers.fromInput({
           "user-agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.7103.93 Electron/36.3.2 Safari/537.36",
-        },
+        }),
         source: {
           remoteAddress: "::ffff:192.168.213.72",
         },
-      } as never,
+      },
       presented: {
         label: "CoCode Mobile",
         deviceType: "mobile",

@@ -830,7 +830,7 @@ function spanStyle(pen: string, palette: ReadonlyArray<string>): TerminalSpanSty
       background !== undefined &&
       (foreground === undefined || contrastRatio(foreground, background) < 3)
     ) {
-      color = luminance(background) > 0.35 ? "#1f2328" : "#ffffff";
+      color = luminance(background) > 0.3 ? "#1f2328" : "#ffffff";
     }
   }
   const textDecorationLine = attributes.underline
@@ -889,7 +889,7 @@ export function terminalOutputSpans(
   return spans;
 }
 
-const SGR_PATTERN = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
+const SGR_PATTERN = new RegExp(`${ESC}\\[[0-9;:]*m`, "gu");
 
 export function terminalOutputPlainText(text: string): string {
   return text.replace(SGR_PATTERN, "");

@@ -609,6 +609,73 @@ it("routes only exact same-thread background items inherited from settled runs",
   );
 });
 
+it("routes an earlier run's plan rows to this thread's active root turn only", () => {
+  const threadId = ThreadId.make("thread:earlier-plan-routing");
+  const priorRunId = RunId.make("run:earlier-plan-routing:prior");
+  const rootTurnId = ProviderTurnId.make("provider-turn:earlier-plan-routing:current");
+  const identity: RunExecutionService.ProviderEventRouteIdentity = {
+    threadId,
+    runId: RunId.make("run:earlier-plan-routing:current"),
+    attemptId: RunAttemptId.make("attempt:earlier-plan-routing:current"),
+    providerThreadId: ProviderThreadId.make("provider-thread:earlier-plan-routing"),
+  };
+  const active = RunExecutionService.makeProviderEventRoutingState({
+    identity,
+    providerTurnId: rootTurnId,
+  });
+  const planRow = {
+    type: "turn_item.updated",
+    driver,
+    turnItem: {
+      id: TurnItemId.make("turn-item:earlier-plan-routing"),
+      threadId,
+      runId: priorRunId,
+      type: "todo_list",
+    },
+  } as ProviderAdapter.ProviderAdapterV2Event;
+  const plan = {
+    type: "plan.updated",
+    driver,
+    plan: { threadId, runId: priorRunId },
+  } as ProviderAdapter.ProviderAdapterV2Event;
+  const otherThreadPlan = {
+    type: "plan.updated",
+    driver,
+    plan: { threadId: ThreadId.make("thread:earlier-plan-routing:other"), runId: priorRunId },
+  } as ProviderAdapter.ProviderAdapterV2Event;
+  const ordinaryRow = {
+    type: "turn_item.updated",
+    driver,
+    turnItem: {
+      id: TurnItemId.make("turn-item:earlier-plan-routing:tool"),
+      threadId,
+      runId: priorRunId,
+      type: "reasoning",
+    },
+  } as ProviderAdapter.ProviderAdapterV2Event;
+  const [, ended] = RunExecutionService.routeProviderEvent(
+    {
+      type: "turn.terminal",
+      driver,
+      providerThreadId: identity.providerThreadId,
+      providerTurnId: rootTurnId,
+      runOrdinal: 2,
+      status: "completed",
+      failure: null,
+      threadDisposition: "reusable",
+    },
+    identity,
+    active,
+  );
+
+  assert.isTrue(RunExecutionService.routeProviderEvent(planRow, identity, active)[0]);
+  assert.isTrue(RunExecutionService.routeProviderEvent(plan, identity, active)[0]);
+  assert.isFalse(RunExecutionService.routeProviderEvent(otherThreadPlan, identity, active)[0]);
+  assert.isFalse(RunExecutionService.routeProviderEvent(ordinaryRow, identity, active)[0]);
+  assert.isFalse(RunExecutionService.routeProviderEvent(planRow, identity, ended)[0]);
+  assert.isFalse(RunExecutionService.routeProviderEvent(plan, identity, ended)[0]);
+});
+
 it("selects only live background items from non-completed settled prior runs", () => {
   const threadId = ThreadId.make("thread:inherited-background-selection");
   const otherThreadId = ThreadId.make("thread:inherited-background-selection:other");
@@ -2806,6 +2873,21 @@ it.effect.each([
     }),
 );
 
+it.effect("keeps a provider's stop reason on a completed run", () =>
+  Effect.gen(function* () {
+    const reason = "sessionStart hook (user): Plugin guard blocked this session.";
+    const { written } = yield* captureRootRunTermination({
+      key: "completed-stop-reason",
+      shouldFinalizeRun: () => Effect.succeed(true),
+      events: (ids) => Stream.make({ ...rootTerminalEvent(ids, "completed"), reason }),
+    });
+    assert.deepEqual(
+      written.map((item) => (item.type === "system_notice" ? item.message : item.type)),
+      [reason],
+    );
+  }),
+);
+
 it.effect("records a finished run as failed when its ownership check cannot be read", () =>
   Effect.gen(function* () {
     const { observed } = yield* captureRootRunTermination({
@@ -3699,12 +3781,33 @@ function backgroundTurnItemEvent(
       id: itemId ?? ids.itemId,
       threadId: ids.threadId,
       runId: ids.runId,
+      nodeId: ids.rootNodeId,
+      providerThreadId: ids.providerThreadId,
       providerTurnId: ids.rootProviderTurnId,
+      nativeItemRef: null,
+      parentItemId: null,
       ordinal,
-      type,
+      title: null,
       status,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe(0),
+      ...(type === "subagent"
+        ? {
+            type,
+            subagentId: ids.subagentNodeId,
+            origin: "provider_native",
+            driver,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            childThreadId: ids.childThreadId,
+            prompt: "",
+            result: null,
+          }
+        : type === "dynamic_tool"
+          ? { type, toolName: null, input: {} }
+          : { type, input: "sleep 300" }),
     },
-  } as ProviderAdapter.ProviderAdapterV2Event;
+  };
 }
 
 function backgroundTurnItemEventForRun(
@@ -3729,12 +3832,16 @@ function subagentEvent(
     type: "subagent.updated",
     driver,
     subagent: {
-      id: ids.subagentNodeId,
-      threadId: ids.threadId,
-      runId: ids.runId,
+      ...makeRunOwnedSubagentFixture({
+        ids,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        childThreadId: ids.childThreadId,
+        driver,
+        status: "running",
+      }),
       status,
     },
-  } as ProviderAdapter.ProviderAdapterV2Event;
+  };
 }
 
 function makeRunOwnedSubagentFixture(input: {
@@ -3837,7 +3944,7 @@ function makeLinkedChildTurnItemFixture(input: {
       ...base,
       type: "assistant_message",
       messageId: MessageId.make(`${input.ids.childItemId}:message`),
-      text: "partial response",
+      text: heldChildText,
       streaming: true,
     };
   }
@@ -4330,11 +4437,8 @@ function childAssistantSnapshot(
   return {
     type: "turn_item.updated",
     driver,
-    turnItem: {
-      ...makeLinkedChildTurnItemFixture({ ids, driver, type: "assistant_message" }),
-      text: heldChildText,
-    },
-  } as ProviderAdapter.ProviderAdapterV2Event;
+    turnItem: makeLinkedChildTurnItemFixture({ ids, driver, type: "assistant_message" }),
+  };
 }
 
 function linkedSubagentEvent(
@@ -4498,7 +4602,7 @@ function streamedMessageEvent(input: {
       createdAt: now,
       updatedAt: now,
     },
-  } as ProviderAdapter.ProviderAdapterV2Event;
+  } satisfies ProviderAdapter.ProviderAdapterV2Event;
 }
 
 it.effect("drops a child's held text once the child is handed to another run", () =>

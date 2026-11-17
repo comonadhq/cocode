@@ -6,7 +6,10 @@ import { linkRequestTargetName } from "@cocode/client-runtime/link-request";
 import { turnItemIsWorkspacePreparation } from "@cocode/client-runtime/state/turn-item-presentation";
 import type { ThreadCheckpointSummary } from "@cocode/client-runtime/state/thread-checkpoints";
 import { formatSubagentDisplayTitle } from "@cocode/client-runtime/state/subagent-display";
-import { isLiveSubagentTurnItem } from "@cocode/client-runtime/state/subagentRuntime";
+import {
+  isLiveSubagentTurnItem,
+  waitingOnSubagentsLabel,
+} from "@cocode/client-runtime/state/subagentRuntime";
 import { extractToolActivityPresentation } from "@cocode/client-runtime/work-log/tool-presentation";
 import {
   turnItemDetailRevision,
@@ -552,11 +555,11 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return isJavaScriptReplTool(item.toolName) ? "code" : "wrench";
     case "subagent":
       return "hammer";
+    case "system_notice":
+      return item.level === "info" ? "zap" : "warning";
     case "run_interrupt_request":
     case "run_interrupt_result":
       return "stop";
-    case "system_notice":
-      return "warning";
     case "error":
       return item.failure.class === "usage_limit"
         ? item.status === "completed"
@@ -748,7 +751,9 @@ function toWorkLogEntry(
     case "file_change":
       return {
         ...common,
-        changedFiles: item.changes?.map((change) => change.path) ?? [item.fileName],
+        changedFiles: item.changes?.length
+          ? item.changes.map((change) => change.path)
+          : [item.fileName],
         toolTitle: title ?? "File change",
         toolData: item,
       };
@@ -1791,11 +1796,12 @@ export function deriveThreadFeedPresentation(
           row.activities[0]?.projectedItem.item.status === "running"),
     )
   ) {
+    const waitingOn = activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
     result.push(
       thinkingRow(
         activeWorkStartedAt,
         activeRunId,
-        zen ? liveAnswerPreview(feed) : null,
+        waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn) : zen ? liveAnswerPreview(feed) : null,
         latestRun?.providerStartingLabel,
       ),
     );
@@ -1901,6 +1907,19 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
 }
 
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
+
+/** Reads the feed before tool visibility filters it, so hidden newer parent work still counts. */
+function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId): number {
+  let running = 0;
+  for (let index = feed.length - 1; index >= 0; index -= 1) {
+    const entry = feed[index];
+    if (entry?.type !== "activity-group" || entry.runId !== runId) break;
+    const items = entry.activities.map((activity) => activity.projectedItem.item);
+    if (items.some((item) => item.type !== "subagent")) break;
+    running += items.filter(isLiveSubagentTurnItem).length;
+  }
+  return running;
+}
 
 function thinkingRow(
   createdAt: string,

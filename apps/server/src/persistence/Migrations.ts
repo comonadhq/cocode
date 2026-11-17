@@ -101,6 +101,8 @@ import Migration0090 from "./Migrations/090_QueuedTurnInputIndex.ts";
 import Migration0091 from "./Migrations/091_ProjectionProjectsCustomTitle.ts";
 import Migration0092 from "./Migrations/092_TurnItemTypeStatusIndex.ts";
 import Migration0093 from "./Migrations/093_ShellThreadReadIndexes.ts";
+import Migration0094 from "./Migrations/094_RepairStaleTitleRegeneration.ts";
+import Migration0095 from "./Migrations/095_IssueTrackerBindings.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -197,6 +199,8 @@ const migrationEntries = [
   [91, "ProjectionProjectsCustomTitle", Migration0091],
   [92, "TurnItemTypeStatusIndex", Migration0092],
   [93, "ShellThreadReadIndexes", Migration0093],
+  [94, "RepairStaleTitleRegeneration", Migration0094],
+  [95, "IssueTrackerBindings", Migration0095],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -282,10 +286,11 @@ export interface RunMigrationsOptions {
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
-  if (yield* hasPendingMigrations()) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
+  const hasPending = yield* hasPendingMigrations();
+  if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
-  const previewMigrations = includesV2 ? yield* reconcileV2PreviewMigration() : [];
+  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }

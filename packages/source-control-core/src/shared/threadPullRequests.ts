@@ -4,6 +4,7 @@ import type {
   ThreadPullRequestKey,
   ThreadPullRequestLink,
 } from "@cocode/contracts";
+import { canonicalRepositoryPath } from "@cocode/shared/git";
 import { visibleThreadPullRequests } from "@cocode/shared/threadPullRequests";
 
 import type { SourceControlDefinitionRegistry } from "./definition.ts";
@@ -73,7 +74,8 @@ export function makeThreadPullRequests(
     const parsed = key.url === undefined ? null : parse(key.url);
     const authority =
       key.authority ??
-      (parsed?.repository === key.repository.trim().toLowerCase() && parsed.number === key.number
+      (parsed?.repository === canonicalRepositoryPath(key.repository.trim()) &&
+      parsed.number === key.number
         ? parsed.authority
         : undefined);
     const canonical = registry.canonicalRepositoryKey(

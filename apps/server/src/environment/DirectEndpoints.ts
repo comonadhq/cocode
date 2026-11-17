@@ -1,4 +1,5 @@
 import type { ServerDirectEndpoint } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   buildTailscaleHttpsBaseUrl,
   probeTailscaleHttpsEndpoint,
@@ -19,7 +20,7 @@ import { formatHostForUrl, isTailnetHost, isWildcardHost } from "@cocode/shared/
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
-import { isLoopbackHost, isPrivateNetworkAddress, VIRTUAL_INTERFACE } from "../startupAccess.ts";
+import { isLoopbackHost, isPrivateNetworkAddress, isVirtualInterface } from "../startupAccess.ts";
 
 type NetworkInterfacesMap = ReturnType<typeof NodeOS.networkInterfaces>;
 
@@ -35,6 +36,7 @@ export class DirectEndpoints extends Context.Service<
 >()("cocode/environment/DirectEndpoints") {}
 
 // Credentials travel over HTTP; public IPs leak them and hostnames can resolve differently per client.
+// Wildcard binds stay IPv4: the private-network listener check accepts only IPv4 peers.
 const isAdvertisableAddress = (address: string): boolean =>
   NodeNet.isIPv4(address) && !address.startsWith("127.") && isPrivateNetworkAddress(address);
 
@@ -50,24 +52,29 @@ export function resolveBoundEndpoints(input: {
   readonly host: string | undefined;
   readonly port: number;
   readonly interfaces: NetworkInterfacesMap;
+  readonly platform: NodeJS.Platform;
   /** A cloud VM's private network is its provider's, which no client shares. */
   readonly onCloudVm?: boolean;
 }): ReadonlyArray<ServerDirectEndpoint> {
-  if (isLoopbackHost(input.host)) return [];
+  const { host, platform } = input;
+  if (host === undefined || isLoopbackHost(host)) return [];
   const tailscaleAddresses = new Set(
     Object.entries(input.interfaces).flatMap(([name, entries = []]) =>
       isTailscaleInterface(name, entries) ? entries.map((entry) => entry.address) : [],
     ),
   );
-  const addresses = isWildcardHost(input.host)
+  const addresses = isWildcardHost(host)
     ? Object.entries(input.interfaces)
-        .flatMap(([name, entries]) => (VIRTUAL_INTERFACE.test(name) ? [] : (entries ?? [])))
+        .flatMap(([name, entries]) => (isVirtualInterface(name, platform) ? [] : (entries ?? [])))
         .filter(
           (entry) =>
             !entry.internal && entry.family === "IPv4" && isAdvertisableAddress(entry.address),
         )
         .map((entry) => entry.address)
-    : [input.host!].filter(isAdvertisableAddress);
+    : [host].filter(
+        (address) =>
+          isAdvertisableAddress(address) || (NodeNet.isIPv6(address) && isTailnetHost(address)),
+      );
   return [...new Set(addresses)]
     .filter((address) => !input.onCloudVm || tailscaleAddresses.has(address))
     .map((address) => ({
@@ -105,6 +112,7 @@ const probeCloudMetadata = Effect.callback<boolean>((resume) => {
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
   const config = yield* ServerConfig.ServerConfig;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
@@ -124,6 +132,7 @@ export const make = Effect.gen(function* () {
         host: config.host,
         port: config.port,
         interfaces: NodeOS.networkInterfaces(),
+        platform,
         onCloudVm: yield* onCloudVm,
       }),
     ];

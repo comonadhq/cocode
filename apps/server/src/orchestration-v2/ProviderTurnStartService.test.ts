@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
@@ -19,6 +20,7 @@ import {
   RunId,
   ThreadId,
   ProjectId,
+  type Project,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
 } from "@cocode/contracts";
@@ -33,6 +35,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import {
@@ -66,6 +69,33 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
+const testProject = (id: ProjectId, workspaceRoot: string): Project => ({
+  id,
+  title: id,
+  workspaceRoot,
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: "2026-11-17T12:00:00.000Z",
+  updatedAt: "2026-11-17T12:00:00.000Z",
+  deletedAt: null,
+});
+
+const worktreeTestConfig = (worktreesDir: string) =>
+  Layer.effect(
+    ServerConfig.ServerConfig,
+    Effect.map(ServerConfig.ServerConfig, (config) => ({
+      ...config,
+      worktreesDir,
+    })),
+  ).pipe(
+    Layer.provide(
+      ServerConfig.layerTest("/tmp/cocode-home", "/tmp/cocode-home").pipe(
+        Layer.provide(
+          Layer.merge(Path.layer, FileSystem.layerNoop({ makeDirectory: () => Effect.void })),
+        ),
+      ),
+    ),
+  );
 // fs.realpath applies `..` and `.` before following symlinks.
 const normalize = (target: string) => {
   const parts: Array<string> = [];
@@ -76,11 +106,7 @@ const normalize = (target: string) => {
   return `/${parts.join("/")}`;
 };
 const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
-  Layer.mergeAll(
-    Path.layer,
-    Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
-  );
+  Layer.mergeAll(Path.layer, worktreeTestConfig(worktreesDir), ServerSettings.layerTest());
 
 function startWithMissingWorktree(
   worktreePath: string,
@@ -137,7 +163,9 @@ function startWithMissingWorktree(
   );
   const startRootRun = vi.fn(() => Effect.void);
   const pruneWorktrees = vi.fn(() => Effect.void);
-  const createWorktree = vi.fn(() => Effect.succeed({} as never));
+  const createWorktree = vi.fn(() =>
+    Effect.succeed({ worktree: { path: worktreePath, refName: "feature/restore" } }),
+  );
   const listLocalBranchNames = vi.fn(() => Effect.succeed(["feature/restore"]));
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
@@ -320,11 +348,123 @@ effectIt.effect("restores a missing worktree before a send only under the worksp
   }).pipe(Effect.provide(layerRestoreLeaseTest)),
 );
 
+effectIt.effect("restores into a leftover worktree folder that cannot itself be removed", () => {
+  const worktreePath = `${managedWorktreesDir}/project/feature-restore`;
+  // Windows refuses to remove a folder that is still some process's cwd.
+  const remove = vi.fn((target: string) =>
+    target === worktreePath
+      ? Effect.fail(
+          PlatformError.systemError({
+            _tag: "Busy",
+            module: "FileSystem",
+            method: "remove",
+            pathOrDescriptor: target,
+          }),
+        )
+      : Effect.void,
+  );
+  const createWorktree = vi.fn(() => Effect.succeed({} as never));
+  return Effect.gen(function* () {
+    const { restore } = yield* ThreadWorktreeRestore;
+    yield* restore({
+      id: ThreadId.make("thread_leftover_restore"),
+      projectId: ProjectId.make("project_leftover_restore"),
+      worktreePath,
+      branch: "feature/restore",
+    });
+    expect(remove).toHaveBeenCalledWith(`${worktreePath}/node_modules`, { recursive: true });
+    expect(createWorktree).toHaveBeenCalledTimes(1);
+  }).pipe(
+    Effect.provide(
+      layerThreadWorktreeRestore.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(FileSystem.FileSystem, {
+              exists: (target: string) => Effect.succeed(!target.endsWith("/.git")),
+              readDirectory: () => Effect.succeed(["node_modules"]),
+              stat: () => Effect.succeed({ type: "Directory" }),
+              realPath: (target: string) => Effect.succeed(normalize(target)),
+              remove,
+            } as never),
+            layerWorktreeLocation(),
+            Layer.mock(GitWorkflow.GitWorkflowService)({
+              pruneWorktrees: () => Effect.void,
+              createWorktree,
+              listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
+            }),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (id) =>
+                Effect.succeedSome(testProject(id, "/tmp/provider-turn-start-project")),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
+it.each([
+  {
+    label: "directly in the scratch root",
+    folder: "/tmp/cocode-home/scratch/notes",
+    recreated: true,
+  },
+  {
+    label: "below another folder",
+    folder: "/tmp/cocode-home/scratch/notes/deep",
+    recreated: false,
+  },
+  {
+    label: "in another project",
+    folder: "/tmp/elsewhere/notes",
+    workspaceRoot: "/tmp/elsewhere",
+    recreated: false,
+  },
+])("recreates a pruned No project folder only $label", async (input) => {
+  const makeDirectory = vi.fn(() => Effect.void);
+  await Effect.gen(function* () {
+    const { restore } = yield* ThreadWorktreeRestore;
+    yield* restore({
+      id: ThreadId.make("thread_scratch_restore"),
+      projectId: ProjectId.make("project_scratch_restore"),
+      worktreePath: input.folder,
+      branch: null,
+    });
+  }).pipe(
+    Effect.provide(
+      layerThreadWorktreeRestore.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(FileSystem.FileSystem, {
+              exists: () => Effect.succeed(false),
+              realPath: (target: string) => Effect.succeed(target),
+              makeDirectory,
+            } as never),
+            Path.layer,
+            worktreeTestConfig(managedWorktreesDir),
+            ServerSettings.layerTest(),
+            Layer.mock(GitWorkflow.GitWorkflowService)({}),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () =>
+                Effect.succeedSome({
+                  workspaceRoot: input.workspaceRoot ?? "/tmp/cocode-home/scratch",
+                } as never),
+            }),
+          ),
+        ),
+      ),
+    ),
+    Effect.runPromise,
+  );
+  expect(makeDirectory).toHaveBeenCalledTimes(input.recreated ? 1 : 0);
+});
+
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly freshContext?: boolean;
   readonly sharedContext?: Partial<SharedContext.SharedContext["Service"]>;
   readonly nativeGoals?: boolean;
+  readonly canForkWhileSourceRunning?: boolean;
   readonly goalDriver?: "opencode" | "antigravity";
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
@@ -835,11 +975,15 @@ function makeLocalCommandHarness(input: {
     id: providerSessionId,
     driver: providerThread.driver,
     providerInstanceId: newInstanceId,
-    status: "ready",
+    status: "ready" as const,
     cwd: "/tmp/native-account-command",
     model: null,
     capabilities: {
       ...CodexProviderCapabilitiesV2,
+      threads: {
+        ...CodexProviderCapabilitiesV2.threads,
+        canForkWhileSourceRunning: input.canForkWhileSourceRunning,
+      },
       turns: {
         ...CodexProviderCapabilitiesV2.turns,
         ...(input.nativeGoals === undefined ? {} : { supportsNativeGoals: input.nativeGoals }),
@@ -869,7 +1013,7 @@ function makeLocalCommandHarness(input: {
     forkThread,
     startTurn,
   };
-  const open = vi.fn(() =>
+  const open = vi.fn<ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]>(() =>
     input.sideChat !== undefined || input.freshContext === true
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
@@ -960,10 +1104,16 @@ function makeLocalCommandHarness(input: {
       Effect.succeed({
         cwd: thread.worktreePath ?? "/tmp/native-account-command",
         runtimeMode: thread.runtimeMode,
-      } as never),
+        interactionMode: thread.interactionMode,
+      }),
   );
   const createWorktree = vi.fn<GitWorkflow.GitWorkflowService["Service"]["createWorktree"]>(() =>
-    Effect.succeed({} as never),
+    Effect.succeed({
+      worktree: {
+        path: input.worktreePath ?? `${managedWorktreesDir}/feature-restore`,
+        refName: "feature/restore",
+      },
+    }),
   );
   const getThreadRecords = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThreadRecords"]>((id) =>
     Effect.succeed(id === parentThreadId ? parentRecords : projection),
@@ -1042,10 +1192,10 @@ function makeLocalCommandHarness(input: {
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
         Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({
-              workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
-            } as never),
+          getById: (id) =>
+            Effect.succeedSome(
+              testProject(id, input.workspaceRoot ?? "/tmp/native-account-project"),
+            ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadRecords,
@@ -1098,6 +1248,7 @@ function makeLocalCommandHarness(input: {
     createWorktree,
     open,
     fallbackEnsureThread,
+    providerSession,
     writeIfRunCurrent,
     startRootRun,
     startTurn,
@@ -1329,7 +1480,7 @@ effectIt.effect(
           failReadsAfterRunning: true,
         });
         const open = harness.open.getMockImplementation()!;
-        harness.open.mockImplementation(() =>
+        harness.open.mockImplementation((input) =>
           Effect.gen(function* () {
             expect(yield* git(worktreePath, ["branch", "--show-current"])).toBe("feature/restore");
             expect(yield* git(worktreePath, ["rev-parse", "HEAD"])).toBe(expected.tip);
@@ -1347,7 +1498,7 @@ effectIt.effect(
               ).toBe(expected.upstream);
             }
             expect(yield* branchConfig("cocode-merge-base")).toBe(expected.base);
-            return yield* open();
+            return yield* open(input);
           }).pipe(Effect.orDie),
         );
 
@@ -1521,13 +1672,21 @@ effectIt.effect.each([
     transferStatus: "resolved_portable",
     handoffIds: ["side-chat-fork-context"],
   },
+  {
+    nativeForkFrom: "busy",
+    canForkWhileSourceRunning: true,
+    forks: true,
+    transferStatus: "consumed",
+    handoffIds: [],
+  },
 ] as const)(
-  "runs a planned native side chat fork when the parent is $nativeForkFrom",
-  ({ nativeForkFrom, forks, transferStatus, handoffIds }) =>
+  "runs a planned native side chat fork when the parent is $nativeForkFrom (fork while running: $canForkWhileSourceRunning)",
+  ({ nativeForkFrom, forks, transferStatus, handoffIds, ...capability }) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({
         text: "What is the main thread doing?",
         sideChat: { contextRun: "current", nativeForkFrom },
+        ...capability,
       });
 
       yield* harness.start;
@@ -1583,6 +1742,50 @@ effectIt.effect.each([
 
     expect(harness.interruptTurn).not.toHaveBeenCalled();
     expect(harness.projection().runs.at(-1)?.status).toBe("running");
+  }),
+);
+
+effectIt.effect("leaves delegated children to their own runs when the parent starts a turn", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      previousTurn: { runStatus: "completed", turnStatus: "completed" },
+    });
+    const projection = harness.projection();
+    const completedChild = (origin: "provider_native" | "app_owned") => ({
+      id: NodeId.make(`node:${origin}`),
+      threadId: projection.thread.id,
+      runId: requirePresent(projection.runs[0]).id,
+      parentNodeId: NodeId.make(`node:${origin}:parent`),
+      origin,
+      createdBy: "agent" as const,
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerThreadId: ProviderThreadId.make(`provider-thread:${origin}`),
+      childThreadId: ThreadId.make(`thread:${origin}`),
+      nativeTaskRef: null,
+      prompt: "work",
+      title: null,
+      model: null,
+      status: "completed" as const,
+      result: "done",
+      startedAt: null,
+      completedAt: null,
+      updatedAt: projection.updatedAt,
+    });
+    harness.setProjection({
+      ...projection,
+      subagents: [completedChild("provider_native"), completedChild("app_owned")],
+    });
+
+    yield* harness.start;
+
+    // A delegated child thread has its own run on the shared session; a parent run that also
+    // owns it ingests every one of the child's later items a second time.
+    expect(harness.startRootRun.mock.calls[0]?.[0]).toMatchObject({
+      relatedThreadIds: [ThreadId.make("thread:provider_native")],
+      relatedProviderThreadIds: [ProviderThreadId.make("provider-thread:provider_native")],
+    });
   }),
 );
 
@@ -1666,15 +1869,20 @@ effectIt.effect.each(["cleanup-first", "startup-first"])(
         failReadsAfterRunning: true,
       });
       harness.createWorktree.mockImplementation(() =>
-        fileSystem.makeDirectory(worktreePath).pipe(Effect.as({} as never), Effect.orDie),
+        fileSystem
+          .makeDirectory(worktreePath, { recursive: true })
+          .pipe(
+            Effect.as({ worktree: { path: worktreePath, refName: "feature/restore" } }),
+            Effect.orDie,
+          ),
       );
       const open = harness.open.getMockImplementation()!;
-      harness.open.mockImplementation(() =>
+      harness.open.mockImplementation((input) =>
         Effect.gen(function* () {
           expect(yield* fileSystem.exists(worktreePath).pipe(Effect.orDie)).toBe(true);
           yield* Deferred.succeed(openEntered, undefined);
           if (order === "startup-first") yield* Deferred.await(release);
-          return yield* open();
+          return yield* open(input);
         }),
       );
       let cleanupEntered = false;
@@ -1792,8 +2000,8 @@ effectIt.effect.each([
         failReadsAfterRunning: true,
       });
       const open = harness.open.getMockImplementation()!;
-      harness.open.mockImplementation(() =>
-        Effect.sync(() => order.push("provider session opened")).pipe(Effect.andThen(open())),
+      harness.open.mockImplementation((input) =>
+        Effect.sync(() => order.push("provider session opened")).pipe(Effect.andThen(open(input))),
       );
       const restore = yield* withCheckpointRestoreReservation(
         fileSystem,
@@ -1860,19 +2068,32 @@ effectIt.effect.each([
     const ensureThread = vi.fn(() => Effect.succeed(providerThread));
     const resumeThread = vi.fn(() => Effect.succeed(providerThread));
     const forkThread = vi.fn(() => Effect.succeed(providerThread));
+    const providerSession = harness.providerSession;
+    const unexpected = () => Effect.die(new Error("The replaced attempt reached the provider."));
     harness.open.mockReturnValue(
       (boundary === "session opening" ? gate : Effect.void).pipe(
         Effect.as({
+          instanceId: providerThread.providerInstanceId,
           driver: providerThread.driver,
+          providerSessionId: providerSession.id,
+          providerSession,
+          events: Stream.empty,
           ensureThread,
           resumeThread,
           forkThread,
-        } as never),
+          startTurn: unexpected,
+          steerTurn: unexpected,
+          interruptTurn: unexpected,
+          respondToRuntimeRequest: unexpected,
+          readThreadSnapshot: unexpected,
+          rollbackThread: unexpected,
+        }),
       ),
     );
     if (boundary === "policy resolution") {
-      harness.resolveRuntimePolicy.mockReturnValue(
-        gate.pipe(Effect.as({ cwd: "/tmp/native-account-command" } as never)),
+      const resolve = requirePresent(harness.resolveRuntimePolicy.getMockImplementation());
+      harness.resolveRuntimePolicy.mockImplementation((input) =>
+        gate.pipe(Effect.andThen(resolve(input))),
       );
     }
 

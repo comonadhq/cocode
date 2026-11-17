@@ -4,6 +4,8 @@ import {
   type GrepCursor,
   type GrepOptions,
   type GrepResult,
+  type MixedItem,
+  type WatchBatchCallback,
   type WatchEvent,
 } from "@ff-labs/fff-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -11,6 +13,7 @@ import { afterEach, expect, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import { ChildProcessSpawner } from "effect/process";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -26,6 +29,22 @@ const testLayer = VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer));
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+const acquireTestFinder = (cwd: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const created = FileFinder.create({
+        basePath: cwd,
+        disableMmapCache: true,
+        disableContentIndexing: true,
+        aiMode: false,
+      });
+      if (!created.ok) throw new Error(created.error);
+      const finder = created.value;
+      return { finder, close: finder.destroy.bind(finder) };
+    }),
+    ({ close }) => Effect.sync(close),
+  ).pipe(Effect.map(({ finder }) => finder));
 
 function fileItem(relativePath: string): FileItem {
   return {
@@ -239,7 +258,189 @@ it.effect("continues whole-word searches after a filtered grep page", () =>
   ).pipe(Effect.provide(testLayer)),
 );
 
-function fakeSymlinkFinder(
+it.live("answers content searches with git grep while a slow content index builds", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const vcsProcess = yield* VcsProcess.VcsProcess;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-content-warmup-" });
+    yield* vcsProcess.run({ operation: "test.gitInit", command: "git", args: ["init"], cwd });
+    yield* vcsProcess.run({
+      operation: "test.gitConfig",
+      command: "git",
+      args: ["config", "submodule.recurse", "true"],
+      cwd,
+    });
+    yield* fileSystem.writeFileString(path.join(cwd, ".gitignore"), "ignored.txt\n");
+    yield* fileSystem.makeDirectory(path.join(cwd, "src"));
+    yield* fileSystem.writeFileString(
+      path.join(cwd, "src/a.ts"),
+      "const Needle = 1;\r\nneedles(a.b);\nnone\n",
+    );
+    yield* fileSystem.writeFileString(path.join(cwd, "ignored.txt"), "needle\n");
+    // fff leaves out what `.ignore` excludes, so git results must leave it out too.
+    yield* fileSystem.writeFileString(path.join(cwd, ".ignore"), "out/\n");
+    yield* fileSystem.makeDirectory(path.join(cwd, "out/deep"), { recursive: true });
+    yield* fileSystem.writeFileString(path.join(cwd, "out/deep/g.txt"), "needle\n");
+
+    let isWarmupComplete = false;
+    const grep = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        items: [],
+        totalMatched: 0,
+        totalFilesSearched: 0,
+        totalFiles: 0,
+        filteredFileCount: 0,
+        nextCursor: null,
+      } satisfies GrepResult,
+    }));
+    const finder = yield* acquireTestFinder(cwd);
+    const noPcreFinder = yield* acquireTestFinder(cwd);
+    for (const testFinder of [finder, noPcreFinder]) {
+      vi.spyOn(testFinder, "destroy").mockImplementation(() => {});
+      vi.spyOn(testFinder, "getScanProgressAsync").mockImplementation(async () => ({
+        ok: true,
+        value: { isScanning: false, isWatcherReady: true, scannedFilesCount: 0, isWarmupComplete },
+      }));
+      vi.spyOn(testFinder, "watch").mockReturnValue({ ok: true, value: () => {} });
+      vi.spyOn(testFinder, "grepAsync").mockImplementation(grep);
+    }
+    vi.spyOn(finder, "waitForIndexReady").mockResolvedValue({ ok: true, value: false });
+    vi.spyOn(noPcreFinder, "waitForIndexReady").mockResolvedValue({ ok: true, value: true });
+    vi.spyOn(FileFinder, "create")
+      .mockReturnValueOnce({ ok: true, value: finder })
+      .mockReturnValueOnce({ ok: true, value: noPcreFinder })
+      .mockReturnValueOnce({ ok: true, value: noPcreFinder })
+      .mockReturnValueOnce({ ok: true, value: noPcreFinder });
+
+    const searchIndex = yield* WorkspaceSearchIndex.make(cwd, "content");
+    const search = (input: Partial<Parameters<typeof searchIndex.searchContents>[0]>) =>
+      searchIndex.searchContents({
+        query: "needle",
+        limit: 10,
+        caseSensitive: false,
+        wholeWord: false,
+        useRegex: false,
+        ...input,
+      });
+
+    expect(yield* search({})).toEqual({
+      matches: [
+        {
+          path: "src/a.ts",
+          lineNumber: 1,
+          lineContent: "const Needle = 1;",
+          matchRanges: [{ start: 6, end: 12 }],
+        },
+        {
+          path: "src/a.ts",
+          lineNumber: 2,
+          lineContent: "needles(a.b);",
+          matchRanges: [{ start: 0, end: 6 }],
+        },
+      ],
+      truncated: false,
+    });
+    expect((yield* search({ caseSensitive: true, wholeWord: true })).matches).toEqual([]);
+    expect((yield* search({ query: "a.b" })).matches.map((match) => match.matchRanges)).toEqual([
+      [{ start: 8, end: 11 }],
+    ]);
+    expect(
+      (yield* search({ query: "ne+dles?", useRegex: true })).matches.map(
+        (match) => match.matchRanges,
+      ),
+    ).toEqual([[{ start: 6, end: 12 }], [{ start: 0, end: 7 }]]);
+    expect(
+      (yield* search({ query: "[a-z]e", useRegex: true })).matches.map(
+        (match) => match.matchRanges,
+      ),
+    ).toEqual([
+      [{ start: 4, end: 6 }],
+      [
+        { start: 6, end: 8 },
+        { start: 10, end: 12 },
+      ],
+      [
+        { start: 0, end: 2 },
+        { start: 4, end: 6 },
+      ],
+      [{ start: 2, end: 4 }],
+    ]);
+    const invalid = yield* search({ query: "a.b(", useRegex: true });
+    expect(invalid.matches).toEqual([]);
+    expect(invalid.regexFallbackError).toBeDefined();
+    expect(yield* search({ limit: 1 })).toMatchObject({ truncated: true });
+    expect(grep).not.toHaveBeenCalled();
+
+    // When git cannot give regex results or their ranges, fff answers once ready instead.
+    const failingGitIndex = (
+      failingArgument: string,
+      stderr: string,
+      output: { readonly exitCode: number; readonly stdout: string } = {
+        exitCode: 128,
+        stdout: "",
+      },
+    ) =>
+      WorkspaceSearchIndex.make(cwd, "content").pipe(
+        Effect.provideService(
+          VcsProcess.VcsProcess,
+          VcsProcess.VcsProcess.of({
+            run: (input) =>
+              input.args.includes(failingArgument)
+                ? Effect.succeed({
+                    exitCode: ChildProcessSpawner.ExitCode(output.exitCode),
+                    stdout: output.stdout,
+                    stderr,
+                    stdoutTruncated: output.exitCode === 0,
+                    stderrTruncated: false,
+                  })
+                : vcsProcess.run(input),
+          }),
+        ),
+      );
+    const regexInput = {
+      query: "ne+dles?",
+      limit: 10,
+      caseSensitive: false,
+      wholeWord: true,
+      useRegex: true,
+    };
+    const noPcreIndex = yield* failingGitIndex(
+      "-P",
+      "fatal: cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE\n",
+    );
+    expect((yield* noPcreIndex.searchContents(regexInput)).regexFallbackError).toBeUndefined();
+    expect(grep).toHaveBeenCalledTimes(1);
+    const noRangesIndex = yield* failingGitIndex("-o", "fatal: unexpected failure\n");
+    yield* noRangesIndex.searchContents(regexInput);
+    expect(grep).toHaveBeenCalledTimes(2);
+    // Ranges output cut off after line 1: line 2 is left out and the result says so.
+    const cutRangesIndex = yield* failingGitIndex("-o", "", {
+      exitCode: 0,
+      stdout: "src/a.ts\u00001\u00007\u0000Needle\nsrc/a.ts\u00002",
+    });
+    expect(yield* cutRangesIndex.searchContents(regexInput)).toEqual({
+      matches: [
+        {
+          path: "src/a.ts",
+          lineNumber: 1,
+          lineContent: "const Needle = 1;",
+          matchRanges: [{ start: 6, end: 12 }],
+        },
+      ],
+      truncated: true,
+    });
+
+    isWarmupComplete = true;
+    yield* search({});
+    expect(grep).toHaveBeenCalledTimes(3);
+    expect(finder.destroy).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+const fakeSymlinkFinder = Effect.fn("WorkspaceSearchIndex.test.fakeSymlinkFinder")(function* (
+  cwd: string,
   directories: ReadonlyArray<string>,
   options: {
     readonly indexed?: ReadonlyArray<{
@@ -249,7 +450,8 @@ function fakeSymlinkFinder(
     readonly watchFailures?: number;
   } = {},
 ) {
-  const watchers: Array<(events: ReadonlyArray<WatchEvent>) => void> = [];
+  const finder = yield* acquireTestFinder(cwd);
+  const watchers: WatchBatchCallback[] = [];
   let watchFailures = options.watchFailures ?? 0;
   // fff's pageIndex is an offset into the results, not a page number.
   const directorySearch = vi.fn(
@@ -259,50 +461,76 @@ function fakeSymlinkFinder(
       return {
         ok: true as const,
         value: {
-          items: items.map((relativePath) => ({ relativePath })),
+          items: items.map(directoryItem),
           totalMatched: directories.length,
+          totalDirs: directories.length,
+          scores: [],
         },
       };
     },
   );
-  const indexedItems = (options.indexed ?? []).map((entry) => ({
-    type: entry.kind,
-    item: { relativePath: entry.path, fileName: entry.path.split("/").at(-1) },
-  }));
-  const finder = {
-    destroy: vi.fn(),
-    waitForIndexReady: vi.fn(async () => ({ ok: true as const, value: true })),
-    // fff's isScanning waits on the picker lock on the JS thread.
-    isScanning: () => {
-      throw new Error("isScanning must not run on the JS thread");
+  const indexedItems = (options.indexed ?? []).map((entry): MixedItem =>
+    entry.kind === "file"
+      ? { type: "file", item: fileItem(entry.path) }
+      : { type: "directory", item: directoryItem(entry.path) },
+  );
+  const indexedFiles = indexedItems.flatMap((entry) => (entry.type === "file" ? [entry.item] : []));
+  vi.spyOn(finder, "waitForIndexReady").mockResolvedValue({ ok: true, value: true });
+  vi.spyOn(finder, "isScanning").mockImplementation(() => {
+    throw new Error("isScanning must not run on the JS thread");
+  });
+  vi.spyOn(finder, "getScanProgressAsync").mockResolvedValue({
+    ok: true,
+    value: {
+      isScanning: false,
+      isWatcherReady: true,
+      scannedFilesCount: 0,
+      isWarmupComplete: true,
     },
-    getScanProgressAsync: async () => ({
-      ok: true as const,
-      value: { isScanning: false },
-    }),
-    watch: (callback: (events: ReadonlyArray<WatchEvent>) => void) => {
-      if (watchFailures > 0) {
-        watchFailures -= 1;
-        throw new Error("File system watcher is not ready");
-      }
-      watchers.push(callback);
-      return { ok: true as const, value: () => undefined };
+  });
+  const watch = (callbackOrPattern: string | WatchBatchCallback, callback?: WatchBatchCallback) => {
+    if (watchFailures > 0) {
+      watchFailures -= 1;
+      throw new Error("File system watcher is not ready");
+    }
+    const listener = typeof callbackOrPattern === "function" ? callbackOrPattern : callback;
+    if (listener === undefined) throw new Error("The watcher needs a callback.");
+    watchers.push(listener);
+    return { ok: true as const, value: () => {} };
+  };
+  vi.spyOn(finder, "watch").mockImplementation(watch);
+  vi.spyOn(finder, "directorySearchAsync").mockImplementation(directorySearch);
+  vi.spyOn(finder, "fileSearchAsync").mockResolvedValue({
+    ok: true,
+    value: {
+      items: indexedFiles,
+      scores: [],
+      totalMatched: indexedFiles.length,
+      totalFiles: indexedFiles.length,
     },
-    directorySearchAsync: directorySearch,
-    fileSearchAsync: async () => {
-      const items = indexedItems.flatMap((entry) => (entry.type === "file" ? [entry.item] : []));
-      return { ok: true as const, value: { items, scores: [], totalMatched: items.length } };
+  });
+  vi.spyOn(finder, "mixedSearchAsync").mockResolvedValue({
+    ok: true,
+    value: {
+      items: indexedItems,
+      scores: [],
+      totalMatched: indexedItems.length,
+      totalFiles: indexedFiles.length,
+      totalDirs: indexedItems.length - indexedFiles.length,
     },
-    mixedSearchAsync: async () => ({
-      ok: true as const,
-      value: { items: indexedItems, totalMatched: indexedItems.length },
-    }),
-  } as unknown as FileFinder;
+  });
   vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
   return {
     directorySearch,
-    notifyWatchers: (events: ReadonlyArray<WatchEvent>) =>
-      watchers.forEach((watcher) => watcher(events)),
+    notifyWatchers: (events: WatchEvent[]) => watchers.forEach((watcher) => watcher(events)),
+  };
+});
+
+function directoryItem(relativePath: string) {
+  return {
+    relativePath,
+    dirName: relativePath.slice(relativePath.lastIndexOf("/") + 1),
+    maxAccessFrecency: 0,
   };
 }
 
@@ -319,7 +547,7 @@ it.effect("reads symlinks again after the watcher reports a change", () =>
       const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-outside-" });
       yield* fileSystem.writeFileString(path.join(cwd, "a.ts"), "");
       yield* fileSystem.symlink("a.ts", path.join(cwd, "old-link.ts"));
-      const { directorySearch, notifyWatchers } = fakeSymlinkFinder([]);
+      const { directorySearch, notifyWatchers } = yield* fakeSymlinkFinder(cwd, []);
 
       const searchIndex = yield* WorkspaceSearchIndex.make(cwd);
       const concurrent = yield* Effect.all(
@@ -358,7 +586,7 @@ it.effect("answers from the last symlink scan while a slow rescan runs", () =>
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-symlink-stale-" });
       yield* fileSystem.writeFileString(path.join(cwd, "a.ts"), "");
       yield* fileSystem.symlink("a.ts", path.join(cwd, "old-link.ts"));
-      const { notifyWatchers } = fakeSymlinkFinder([]);
+      const { notifyWatchers } = yield* fakeSymlinkFinder(cwd, []);
       const gate = yield* Deferred.make<void>();
       let holdIgnoreChecks = false;
       const vcsProcess = yield* VcsProcess.VcsProcess;
@@ -395,7 +623,7 @@ it.effect("keeps symlinks once the watcher subscribes after starting late", () =
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-symlink-watch-" });
       yield* fileSystem.writeFileString(path.join(cwd, "a.ts"), "");
       yield* fileSystem.symlink("a.ts", path.join(cwd, "link.ts"));
-      const { directorySearch } = fakeSymlinkFinder([], { watchFailures: 2 });
+      const { directorySearch } = yield* fakeSymlinkFinder(cwd, [], { watchFailures: 2 });
 
       const searchIndex = yield* WorkspaceSearchIndex.make(cwd);
       const scansAfterRound: number[] = [];
@@ -424,7 +652,7 @@ it.effect(
         yield* fileSystem.makeDirectory(path.join(cwd, "src"));
         yield* fileSystem.symlink("src", path.join(cwd, "src-link"));
         yield* fileSystem.symlink(outside, path.join(cwd, "outside-link"));
-        fakeSymlinkFinder([], {
+        yield* fakeSymlinkFinder(cwd, [], {
           indexed: [
             { path: "outside-link", kind: "file" },
             { path: "src-link", kind: "file" },
@@ -464,7 +692,7 @@ it.effect("finds symlinks in folders past the first page of the index", () =>
       yield* fileSystem.writeFileString(path.join(cwd, "late/a.ts"), "");
       yield* fileSystem.symlink("a.ts", path.join(cwd, "late/link.ts"));
       const firstPage = Array.from({ length: 1_000 }, (_, index) => `missing-${index}`);
-      const { directorySearch } = fakeSymlinkFinder([...firstPage, "late"]);
+      const { directorySearch } = yield* fakeSymlinkFinder(cwd, [...firstPage, "late"]);
 
       const searchIndex = yield* WorkspaceSearchIndex.make(cwd);
 

@@ -19,9 +19,13 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   @keyframes cocode-tree-spin { to { transform: rotate(360deg); } }
 `;
 
-export function pierreTreeStyle(colorScheme: "light" | "dark"): CSSProperties {
+export function pierreTreeStyle(
+  colorScheme: "light" | "dark",
+): CSSProperties & Record<`--trees-${string}`, string> {
   return {
     colorScheme,
-    ["--trees-fg-override" as string]: "var(--contrast-foreground)",
+    "--trees-fg-override": "var(--contrast-foreground)",
+    "--trees-fg-muted-override": "var(--contrast-muted-foreground)",
+    "--trees-status-ignored-override": "var(--contrast-muted-foreground)",
   };
 }

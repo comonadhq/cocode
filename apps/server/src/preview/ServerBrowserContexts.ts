@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Owns Playwright resources and their idle timer outside the Effect runtime.
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts";
 import { constVoid } from "effect/Function";
+import * as Predicate from "effect/Predicate";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -13,6 +14,44 @@ import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 const requirePlaywright = NodeModule.createRequire(import.meta.url);
 const loadPlaywright = () =>
   requirePlaywright("playwright-core") as typeof import("playwright-core");
+
+const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
+
+interface CdpSession {
+  send(method: string, params?: object): Promise<unknown>;
+  createChildSession(...args: ReadonlyArray<unknown>): CdpSession;
+}
+
+function isCdpSession(value: unknown): value is CdpSession {
+  return (
+    Predicate.isObject(value) &&
+    typeof value["send"] === "function" &&
+    typeof value["createChildSession"] === "function"
+  );
+}
+
+const stubWorkerBadges = (client: Browser | BrowserContext) => {
+  if (!Predicate.hasProperty(client, "_connection")) return;
+  const connection = client._connection;
+  if (!Predicate.isObject(connection) || typeof connection["toImpl"] !== "function") return;
+  const impl: unknown = connection["toImpl"](client);
+  if (!Predicate.isObject(impl)) return;
+  const browser = impl["_browser"];
+  const root = (Predicate.isObject(browser) ? browser["_session"] : undefined) ?? impl["_session"];
+  if (!isCdpSession(root)) return;
+  const createChildSession = root.createChildSession.bind(root);
+  root.createChildSession = (...args) => {
+    const session = createChildSession(...args);
+    const send = session.send.bind(session);
+    session.send = (method, params) => {
+      if (method === "Runtime.runIfWaitingForDebugger") {
+        void send("Runtime.evaluate", { expression: BADGE_STUB }).catch(constVoid);
+      }
+      return send(method, params);
+    };
+    return session;
+  };
+};
 
 interface Options {
   readonly profilesDir: string;
@@ -126,6 +165,7 @@ export class ServerBrowserContexts {
         const browser = await this.launch(executable, (executablePath) =>
           chromium.launch({ ...options, executablePath }),
         );
+        stubWorkerBadges(browser);
         browser.on("disconnected", () => {
           if (this.browser === launched) this.browser = undefined;
         });
@@ -205,13 +245,15 @@ export class ServerBrowserContexts {
     await NodeFSP.mkdir(directory, { recursive: true });
     const { executable, ...options } = await this.launchOptions();
     const { chromium } = loadPlaywright();
-    return this.launch(executable, (executablePath) =>
+    const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(directory, {
         ...options,
         ...contextOptions,
         executablePath,
       }),
     );
+    stubWorkerBadges(context);
+    return context;
   }
 
   private profileDirectory(profileId: string) {
@@ -237,7 +279,8 @@ export class ServerBrowserContexts {
 
   async connectDesktopPage(endpoint: string) {
     const { chromium } = loadPlaywright();
-    const browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
+    // Only a same-machine desktop backend gets the browser channel, so uploads can pass file paths.
+    const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
       await browser.close().catch(constVoid);

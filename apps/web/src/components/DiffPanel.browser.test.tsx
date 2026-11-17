@@ -1,3 +1,5 @@
+import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
@@ -6,6 +8,7 @@ import {
   ProjectId,
   RunId,
   ThreadId,
+  TurnItemId,
   type ClientSettings,
   type ReviewBranchCommitsResult,
   type ReviewDiffPreviewResult,
@@ -25,20 +28,28 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 type ResultAtom<A> = Atom.Atom<AsyncResult.AsyncResult<A, Error>>;
 
-const state = vi.hoisted(() => ({
-  thread: null as ReturnType<typeof makeThreadFixture> | null,
-  threadRef: null as ScopedThreadRef | null,
-  previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
-  patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
-  diffFilesCollapsed: false,
-  config: null as unknown as Atom.Atom<null>,
-  status: null as unknown as ResultAtom<VcsStatusResult>,
-  localRefs: null as unknown as ResultAtom<VcsListRefsResult>,
-  remoteRefs: null as unknown as ResultAtom<VcsListRefsResult>,
-  commits: null as unknown as ResultAtom<ReviewBranchCommitsResult>,
-  checkpoints: [] as unknown[],
-  checkpointDiff: null as { diff: string } | null,
-}));
+const state = vi.hoisted(() => {
+  const project: { workspaceRoot: string; repositoryIdentity: { rootPath: string } | null } = {
+    workspaceRoot: "/project",
+    repositoryIdentity: null,
+  };
+  return {
+    thread: null as ReturnType<typeof makeThreadFixture> | null,
+    threadRef: null as ScopedThreadRef | null,
+    previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
+    patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
+    diffFilesCollapsed: false,
+    project,
+    toolCallItem: null as unknown,
+    config: null as unknown as Atom.Atom<null>,
+    status: null as unknown as ResultAtom<VcsStatusResult>,
+    localRefs: null as unknown as ResultAtom<VcsListRefsResult>,
+    remoteRefs: null as unknown as ResultAtom<VcsListRefsResult>,
+    commits: null as unknown as ResultAtom<ReviewBranchCommitsResult>,
+    checkpoints: [] as unknown[],
+    checkpointDiff: null as { diff: string } | null,
+  };
+});
 
 vi.mock("~/state/server", () => ({
   serverEnvironment: { configValueAtom: () => state.config },
@@ -61,7 +72,7 @@ vi.mock("~/state/vcs", () => ({
 }));
 vi.mock("~/state/entities", () => ({
   useQuietThreadShell: () => state.thread,
-  useProject: () => ({ workspaceRoot: "/project", repositoryIdentity: null }),
+  useProject: () => state.project,
   useThreadCheckpointSummaries: () => state.checkpoints,
   useQuietThreadVisibleTurnItems: () => [],
 }));
@@ -81,7 +92,11 @@ vi.mock("~/hooks/useTheme", () => ({
 }));
 vi.mock("~/state/queries", () => ({
   useCheckpointDiff: () => ({ data: state.checkpointDiff, error: null, isPending: false }),
-  useTurnItemDetail: () => ({ data: null, error: null, isPending: false }),
+  useTurnItemDetail: () => ({
+    data: state.toolCallItem ? { item: state.toolCallItem } : null,
+    error: null,
+    isPending: false,
+  }),
   useDebouncedValue: <A,>(value: A) => value,
 }));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => async () => {} }));
@@ -129,6 +144,8 @@ function setup(failedBaseRef: string | null) {
   };
   reset();
   state.diffFilesCollapsed = false;
+  state.project = { workspaceRoot: "/project", repositoryIdentity: null };
+  state.toolCallItem = null;
   state.checkpoints = [];
   state.checkpointDiff = null;
   const patch = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewSource, Error>>(
@@ -301,4 +318,73 @@ it("says a turn diff cut off at the server's size limit is incomplete", async ()
   await expect
     .element(screen.getByText("This preview exceeds the size limit. Changes shown are incomplete."))
     .toBeVisible();
+});
+
+// Paths as git's numstat reports them; the parsed patch keeps their edge whitespace.
+it.each([
+  { path: " leading.ts", name: " leading.ts" },
+  { path: "src/trailing.ts ", name: "src/trailing.ts " },
+])("reveals the turn file $path picked from the changed files", async ({ path, name }) => {
+  using context = setup("origin/orphan");
+  state.diffFilesCollapsed = true;
+  state.checkpoints = [
+    {
+      runId: "run",
+      checkpointTurnCount: 1,
+      checkpointRef: "ref",
+      status: "ready",
+      files: [],
+      assistantMessageId: null,
+      completedAt: "2026-01-01T00:00:00Z",
+    },
+  ];
+  state.checkpointDiff = {
+    diff: `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\t\n@@ -0,0 +1 @@\n+revealed\n`,
+  };
+  useDiffPanelStore.getState().selectTurn(context.threadRef, RunId.make("run"), path);
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: `Collapse ${name}`, exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+});
+
+it("opens a file from a tool call's diff by the path its agent recorded", async () => {
+  using context = setup("origin/orphan");
+  // A local thread in a project that is the repository's apps/web folder.
+  state.thread = { ...requirePresent(state.thread), worktreePath: null };
+  state.project = { workspaceRoot: "/repo/apps/web", repositoryIdentity: { rootPath: "/repo" } };
+  const status = AsyncResult.getOrThrow(context.registry.get(state.status));
+  state.status = Atom.make(
+    AsyncResult.success({ ...status, workingTree: { ...status.workingTree, rootPath: "/repo" } }),
+  );
+  // Claude's Edit can record a path relative to the workspace, unlike the repository's diffs.
+  state.toolCallItem = {
+    type: "file_change",
+    fileName: "src/a.ts",
+    diffStr: "--- src/a.ts\n+++ src/a.ts\n@@ -1 +1 @@\n-before\n+after\n",
+  };
+  useDiffPanelStore.getState().selectToolCall(context.threadRef, {
+    threadId: context.threadRef.threadId,
+    itemId: TurnItemId.make("edit"),
+    revision: "1",
+  });
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div className="flex h-[600px] flex-col">
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  await userEvent.click(screen.getByText("src/a.ts", { exact: true }));
+  await vi.waitFor(() =>
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
+    ).toMatchObject({ activeSurfaceId: "file:src/a.ts" }),
+  );
 });

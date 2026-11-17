@@ -177,7 +177,7 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
     `font-src data: ${resources}`.trim(),
     `media-src data: blob: ${resources}`.trim(),
     `connect-src ${list(csp?.connectDomains, "'none'")}`,
-    `frame-src ${list(csp?.frameDomains, "'none'")}`,
+    `frame-src blob: ${csp?.frameDomains?.join(" ") ?? ""}`.trim(),
     "object-src 'none'",
     `base-uri ${list(csp?.baseUriDomains, "'none'")}`,
     "form-action 'none'",

@@ -40,3 +40,12 @@ keep the two in step.
 Enter sends, so the fence handling in `handleKeyDown` must run before the send
 handler: checked afterwards, a fence never opens and a newline inside one sends
 the draft.
+
+## Native composer
+
+On iOS, rebuilding attributed text for a chip that only moved can run autocorrect
+behind the caret. Replacing text after an undo also clears UIKit’s redo history.
+Compare the rendered chip content before rebuilding the editor.
+
+Reanimated can apply transforms several frames before layout measurements reflect
+them. The compact composer calculates fit before moving the editor.

@@ -104,8 +104,10 @@ const virtualInterface = (address: string) => [
 ];
 
 describe("resolveBoundEndpoints", () => {
+  const bound = { host: "0.0.0.0", port: 3773, interfaces: INTERFACES, platform: "linux" } as const;
+
   it("lists every external IPv4 address for a wildcard bind, tagging the tailnet one", () => {
-    expect(resolveBoundEndpoints({ host: "0.0.0.0", port: 3773, interfaces: INTERFACES })).toEqual([
+    expect(resolveBoundEndpoints(bound)).toEqual([
       { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
       { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
     ]);
@@ -117,11 +119,12 @@ describe("resolveBoundEndpoints", () => {
       docker0: virtualInterface("172.17.0.1"),
       "br-3f2a1b": virtualInterface("172.18.0.1"),
       virbr0: virtualInterface("192.168.122.1"),
+      "ve-cocode": virtualInterface("172.20.0.1"),
       "vEthernet (WSL)": virtualInterface("172.24.0.1"),
       bridge100: virtualInterface("192.168.64.1"),
       vmbr0: virtualInterface("192.168.1.20"),
     };
-    expect(resolveBoundEndpoints({ host: "0.0.0.0", port: 3773, interfaces })).toEqual([
+    expect(resolveBoundEndpoints({ ...bound, interfaces })).toEqual([
       { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
       { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
       { kind: "lan", httpBaseUrl: "http://192.168.1.20:3773/" },
@@ -135,7 +138,7 @@ describe("resolveBoundEndpoints", () => {
       CloudflareWARP: vpnInterface("100.96.0.1"),
       utun7: vpnInterface("100.85.0.1"),
     };
-    expect(resolveBoundEndpoints({ host: "0.0.0.0", port: 3773, interfaces })).toEqual([
+    expect(resolveBoundEndpoints({ ...bound, interfaces })).toEqual([
       { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
       { kind: "tailnet", httpBaseUrl: "http://100.70.1.2:3773/" },
       { kind: "lan", httpBaseUrl: "http://100.96.0.1:3773/" },
@@ -145,31 +148,34 @@ describe("resolveBoundEndpoints", () => {
 
   it("never reports a host name, which can resolve to another machine per client", () => {
     for (const host of ["server.local", "devbox", "devbox.home.arpa"]) {
-      expect(resolveBoundEndpoints({ host, port: 3773, interfaces: INTERFACES })).toEqual([]);
+      expect(resolveBoundEndpoints({ ...bound, host })).toEqual([]);
     }
   });
 
   it("never reports a public address, which would carry the credential over plain HTTP", () => {
-    expect(
-      resolveBoundEndpoints({ host: "203.0.113.20", port: 3773, interfaces: INTERFACES }),
-    ).toEqual([]);
+    expect(resolveBoundEndpoints({ ...bound, host: "203.0.113.20" })).toEqual([]);
   });
 
   it("reports only the tailnet address on a cloud VM, whose private network no client shares", () => {
     expect(
       resolveBoundEndpoints({
-        host: "0.0.0.0",
-        port: 3773,
-        interfaces: INTERFACES,
+        ...bound,
         onCloudVm: true,
       }),
     ).toEqual([{ kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" }]);
   });
 
-  it("never reports an IPv4-mapped host, which can name the client's own loopback", () => {
+  it("reports an explicit bind to Tailscale's IPv6 address as the tailnet route", () => {
     expect(
-      resolveBoundEndpoints({ host: "::ffff:127.0.0.1", port: 3773, interfaces: INTERFACES }),
-    ).toEqual([]);
+      resolveBoundEndpoints({
+        ...bound,
+        host: "fd7a:115c:a1e0::1",
+      }),
+    ).toEqual([{ kind: "tailnet", httpBaseUrl: "http://[fd7a:115c:a1e0::1]:3773/" }]);
+  });
+
+  it("never reports an IPv4-mapped host, which can name the client's own loopback", () => {
+    expect(resolveBoundEndpoints({ ...bound, host: "::ffff:127.0.0.1" })).toEqual([]);
   });
 });
 

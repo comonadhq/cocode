@@ -20,8 +20,10 @@ PrSize == INSTANCE IntegrationPrSize WITH state <- state
 McpApproval == INSTANCE IntegrationMcpApproval WITH state <- state
 McpHandoff == INSTANCE IntegrationMcpHandoff WITH state <- state
 Notebook == INSTANCE IntegrationNotebookReserve WITH state <- state
+Dpop == INSTANCE IntegrationDpop WITH state <- state
+IssueBinding == INSTANCE IntegrationIssueBinding WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -41,6 +43,8 @@ Init == branch \in Branches
              [] branch = "mcpApproval" -> McpApproval!Init
              [] branch = "mcpHandoff" -> McpHandoff!Init
              [] branch = "notebook" -> Notebook!Init
+             [] branch = "dpop" -> Dpop!Init
+             [] branch = "issueBinding" -> IssueBinding!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -60,6 +64,8 @@ Next == UNCHANGED branch
              [] branch = "mcpApproval" -> McpApproval!Next
              [] branch = "mcpHandoff" -> McpHandoff!Next
              [] branch = "notebook" -> Notebook!Next
+             [] branch = "dpop" -> Dpop!Next
+             [] branch = "issueBinding" -> IssueBinding!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -80,6 +86,8 @@ TypeOK == branch \in Branches
              [] branch = "mcpApproval" -> McpApproval!TypeOK
              [] branch = "mcpHandoff" -> McpHandoff!TypeOK
              [] branch = "notebook" -> Notebook!TypeOK
+             [] branch = "dpop" -> Dpop!TypeOK
+             [] branch = "issueBinding" -> IssueBinding!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -158,4 +166,7 @@ ApprovalSessionBound == IF branch = "mcpApproval" THEN McpApproval!ApprovalSessi
 ApprovalNeedsChoice == IF branch = "mcpApproval" THEN McpApproval!ApprovalNeedsChoice ELSE TRUE
 NotebookPendingReserve == IF branch = "notebook" THEN Notebook!NotebookPendingReserve ELSE TRUE
 NotebookMeasuredNaturalHeight == IF branch = "notebook" THEN Notebook!NotebookMeasuredNaturalHeight ELSE TRUE
+CredentialExchangeNoWrite == IF branch = "dpop" THEN Dpop!CredentialExchangeNoWrite ELSE TRUE
+ProtectedAccessConsumesProof == IF branch = "dpop" THEN Dpop!ProtectedAccessConsumesProof ELSE TRUE
+IssueWriteMatchesScope == IF branch = "issueBinding" THEN IssueBinding!IssueWriteMatchesScope ELSE TRUE
 =============================================================================

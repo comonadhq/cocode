@@ -1,7 +1,7 @@
 import {
   PullRequestListInput,
   SourceControlProviderKind,
-  type EnvironmentId,
+  EnvironmentId,
   type ProjectId,
   type PullRequestProviderSummary,
 } from "@cocode/contracts";
@@ -188,6 +188,32 @@ describe("one server per repository", () => {
     expect(plain(assignment)).toEqual({ "env-2": ["a2"] });
   });
 
+  it("lets a reachable server list a repository an unreachable one also holds", () => {
+    const assignment = assignProjectsToEnvironments(
+      [
+        project("a1", "env-1", "github.com/acme/app"),
+        project("b1", "env-1", "github.com/acme/tools"),
+        project("a2", "env-2", "github.com/acme/app"),
+      ],
+      envs("env-1", "env-2"),
+      "env-1" as EnvironmentId,
+      undefined,
+      new Set(envs("env-1")),
+    );
+    expect(plain(assignment)).toEqual({ "env-1": ["b1"], "env-2": ["a2"] });
+    const unreadableHost = assignProjectsToEnvironments(
+      [
+        project("a1", "env-1", "github.com/acme/app"),
+        project("a2", "env-2", "github.com/acme/app"),
+      ],
+      envs("env-1", "env-2"),
+      "env-1" as EnvironmentId,
+      new Map([[EnvironmentId.make("env-2"), hostAvailability(new Map([["github.com", false]]))]]),
+      new Set(envs("env-1")),
+    );
+    expect(plain(unreadableHost)).toEqual({ "env-2": ["a2"] });
+  });
+
   it("falls back from an unreadable host without moving other repositories", () => {
     const assignment = assignProjectsToEnvironments(
       [
@@ -337,7 +363,7 @@ describe("one server per repository", () => {
         project("a2", "env-2", "github.com/acme/app"),
       ],
       envs("env-1", "env-2"),
-      "env-1" as EnvironmentId,
+      EnvironmentId.make("env-1"),
     );
     expect(plain(assignment)).toEqual({ "env-1": ["a1", "a1-wt"] });
   });
@@ -349,7 +375,7 @@ describe("one server per repository", () => {
         project("a2", "env-2", "GIT.example.com/team/app"),
       ],
       envs("env-1", "env-2"),
-      "env-1" as EnvironmentId,
+      EnvironmentId.make("env-1"),
     );
     expect(plain(assignment)).toEqual({ "env-1": ["a1"] });
   });

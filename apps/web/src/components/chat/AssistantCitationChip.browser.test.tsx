@@ -13,7 +13,11 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import "~/index.css";
 import { act, render } from "../../../test/render";
 
-const mocks = vi.hoisted(() => ({ observeSource: vi.fn(), dispose: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  observeSource: vi.fn(),
+  dispose: vi.fn(),
+  speechAvailable: false,
+}));
 vi.mock(import("./AssistantCitationSource"), async (importOriginal) => ({
   ...(await importOriginal()),
   observeAssistantCitationCommentSource: mocks.observeSource,
@@ -34,7 +38,7 @@ vi.mock(import("~/speech/useTextFieldSpeech"), async (importOriginal) => {
       const [open, setOpen] = useState(false);
       return {
         ...speech,
-        available: true,
+        available: mocks.speechAvailable,
         start: async () => setOpen(true),
         setup: { ...speech.setup, open, setOpen },
       };
@@ -57,7 +61,8 @@ const citation = {
 };
 
 // The mocked source observer is shared, so every test starts by resetting it.
-function setup() {
+function setup(speechAvailable = false) {
+  mocks.speechAvailable = speechAvailable;
   mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
   mocks.dispose.mockClear();
   const source = document.createElement("p");
@@ -167,6 +172,19 @@ describe("citation comment caret", () => {
     await userEvent.keyboard("!");
     expect(input.value).toBe(`${comment}!`);
   });
+
+  it("saves with Tab then Enter after typing a comment", async () => {
+    using _source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(undefined, onSave);
+    await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
+
+    await userEvent.keyboard("agreed");
+    await userEvent.keyboard("{Tab}");
+    await userEvent.keyboard("{Enter}");
+
+    expect(onSave).toHaveBeenCalledWith("agreed");
+  });
 });
 
 describe("citation comment popup position", () => {
@@ -238,7 +256,7 @@ describe("citation comment popup position", () => {
 });
 
 it("keeps a citation draft while its voice setup dialog opens and closes", async () => {
-  using source = setup();
+  using source = setup(true);
   const onSave = vi.fn(() => true);
   await using _screen = await mount(source.sourceAnchor, onSave);
   const field = page.getByRole("textbox", { name: "Comment on selected text" });
