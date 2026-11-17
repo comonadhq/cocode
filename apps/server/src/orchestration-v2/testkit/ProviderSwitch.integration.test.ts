@@ -1997,11 +1997,23 @@ describe("orchestration v2 provider switching", () => {
         detail: "Claude provider query ended before the turn could start.",
       }),
     ],
-  ] as const)("keeps the native session after turns refused for %s", ([, refusalCause]) =>
+    [
+      "background work after history injection",
+      new ClaudeBackgroundWorkBlocksQueryReplacementError(),
+      "inject",
+    ],
+    [
+      "a lost acknowledgement while carrying a refused image",
+      new ClaudeBackgroundWorkBlocksQueryReplacementError(),
+      "unknown",
+    ],
+  ] as const)("recovers the next turn after %s", ([, refusalCause, mode]) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("refused-start-keeps-native");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
       const refuseStarts = yield* Ref.make(0);
+      const failStartOnce = yield* Ref.make(false);
       const generation = yield* Ref.make(0);
       const registry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
@@ -2013,12 +2025,29 @@ describe("orchestration v2 provider switching", () => {
           capturedTurns,
           refuseStarts,
           refusalCause,
+          failStartOnce,
           nativeThreadGeneration: generation,
+          ...(mode === "inject" ? { injectedHistory } : {}),
         }),
       ]);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const originalImage: ChatAttachment = {
+          type: "image",
+          id: "refused-start-image",
+          name: "screenshot.png",
+          mimeType: "image/png",
+          sizeBytes: 100_000,
+        };
+        const secondImage = { ...originalImage, id: "refused-second-image" };
+        const currentImage = { ...originalImage, id: "current-image" };
+        const newAttachments = [currentImage, secondImage];
+        const attachmentsByOrdinal = new Map([
+          [2, [originalImage]],
+          [3, [secondImage]],
+          [4, newAttachments],
+        ]);
         const run = Effect.fn("run")(function* (ordinal: number) {
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -2028,7 +2057,7 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             text: `Request ${ordinal}`,
-            attachments: [],
+            attachments: attachmentsByOrdinal.get(ordinal) ?? [],
             modelSelection: CLAUDE_MODEL_SELECTION,
             dispatchMode: { type: "start_immediately" },
           });
@@ -2059,17 +2088,27 @@ describe("orchestration v2 provider switching", () => {
           worktreePath: null,
         });
         assert.equal(yield* run(1), "completed");
-        yield* Ref.set(refuseStarts, 2);
+        yield* Ref.set(refuseStarts, mode === "unknown" ? 1 : 2);
         assert.equal(yield* run(2), "failed");
+        if (mode === "unknown") yield* Ref.set(failStartOnce, true);
         assert.equal(yield* run(3), "failed");
         assert.equal(yield* run(4), "completed");
+        assert.equal(yield* run(5), "completed");
 
         const turns = yield* Ref.get(capturedTurns);
-        assert.equal(turns.length, 2);
-        assert.equal(yield* Ref.get(generation), 1);
-        assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
-        assert.include(turns[1]?.text, "Request 2");
-        assert.include(turns[1]?.text, "Request 3");
+        assert.equal(turns.length, 3);
+        if (mode !== "unknown") {
+          assert.equal(yield* Ref.get(generation), 1);
+          assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
+          const delivered = `${turns[1]?.text}${JSON.stringify(yield* Ref.get(injectedHistory))}`;
+          assert.include(delivered, "Request 2");
+          assert.include(delivered, "Request 3");
+        }
+        assert.deepEqual(
+          turns[1]?.attachments,
+          mode === "unknown" ? newAttachments : [originalImage, secondImage, currentImage],
+        );
+        assert.deepEqual(turns[2]?.attachments, []);
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(

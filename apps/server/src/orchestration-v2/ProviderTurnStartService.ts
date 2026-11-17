@@ -11,6 +11,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  getProviderAttachmentLimitError,
   isCompactionCommandMessage,
   parseGoalCommand,
   RunId,
@@ -42,7 +43,11 @@ import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.
 import * as EventSink from "./EventSink.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
-import { manualContinuationSource } from "./manualContinuation.ts";
+import {
+  attemptPromptDelivery,
+  currentPromptDelivery,
+  manualContinuationSource,
+} from "./manualContinuation.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
@@ -941,6 +946,86 @@ export const layer: Layer.Layer<
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
       const parsedGoalCommand = parseGoalCommand(providerMessage);
       const goalCommand = goalDriver && parsedGoalCommand !== null;
+      const nativeCommand =
+        isCompactionCommandMessage(providerMessage) ||
+        goalCommand ||
+        (parsedGoalCommand === null && /^\s*\/[a-z]/i.test(userText));
+      const recoveredAttachments =
+        nativeCommand || resumeUnknown || run.freshContext === true
+          ? []
+          : yield* Effect.gen(function* () {
+              const acceptedAttemptIds = new Set(
+                projection.providerTurns.map((turn) => turn.runAttemptId),
+              );
+              const attemptsByRun = Map.groupBy(projection.attempts, (source) => source.runId);
+              const missedMessages = projection.runs
+                .filter(
+                  (source) =>
+                    source.ordinal < run.ordinal &&
+                    source.providerThreadId === providerThread.id &&
+                    source.id !== unsentMessage?.runId &&
+                    (source.status === "failed" || source.status === "interrupted") &&
+                    currentPromptDelivery(
+                      source,
+                      attemptsByRun.get(source.id) ?? [],
+                      acceptedAttemptIds,
+                    ).kind === "unsent",
+                )
+                .toSorted((left, right) => left.ordinal - right.ordinal)
+                .map((source) => source.userMessageId);
+              if (missedMessages.length === 0) return [];
+              const reservedIds = new Set(
+                projection.attempts.flatMap((source) =>
+                  source.providerThreadId === providerThread.id &&
+                  attemptPromptDelivery(source, acceptedAttemptIds) !== "unsent"
+                    ? (source.replayedAttachmentIds ?? [])
+                    : [],
+                ),
+              );
+              const { messages } = yield* projectionStore.getThreadRecords(
+                input.threadId,
+                ["messages"],
+                {
+                  messageIds: missedMessages,
+                  messageRoles: ["user"],
+                },
+              );
+              const byId = new Map(messages.map((source) => [source.id, source]));
+              const missed = missedMessages.flatMap(
+                (messageId) => byId.get(messageId)?.attachments ?? [],
+              );
+              const sized = new Map(
+                providerMessage.attachments.map((attachment) => [attachment.id, attachment]),
+              );
+              const recovered = new Map<string, (typeof providerMessage.attachments)[number]>();
+              for (const attachment of missed) {
+                if (reservedIds.has(attachment.id) || recovered.has(attachment.id)) continue;
+                if (!sized.has(attachment.id)) {
+                  if (
+                    getProviderAttachmentLimitError([...sized.values(), attachment]) !== undefined
+                  )
+                    continue;
+                  sized.set(attachment.id, attachment);
+                }
+                recovered.set(attachment.id, attachment);
+              }
+              return [...recovered.values()];
+            });
+      const attachments =
+        recoveredAttachments.length === 0
+          ? providerMessage.attachments
+          : [
+              ...new Map(
+                [...recoveredAttachments, ...providerMessage.attachments].map((attachment) => [
+                  attachment.id,
+                  attachment,
+                ]),
+              ).values(),
+            ];
+      const replayedAttachmentIds = new Set([
+        ...recoveredAttachments.map((attachment) => attachment.id),
+        ...(unsentMessage?.attachments.map((attachment) => attachment.id) ?? []),
+      ]);
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -1114,7 +1199,7 @@ export const layer: Layer.Layer<
               tokenCap,
               modelContextWindow,
               userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
-              attachments: providerMessage.attachments,
+              attachments,
               providerThread: budgetProviderThread,
               nativeContextEstimate:
                 budgetProviderThread.contextUsage?.usedTokens === undefined
@@ -1700,6 +1785,9 @@ export const layer: Layer.Layer<
       };
       const runningAttempt: OrchestrationV2RunAttempt = {
         ...attempt,
+        ...(replayedAttachmentIds.size === 0
+          ? {}
+          : { replayedAttachmentIds: [...replayedAttachmentIds] }),
         ...(runningProviderThread.nativeThreadRef?.nativeId == null
           ? {}
           : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),
@@ -1843,8 +1931,6 @@ export const layer: Layer.Layer<
       });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
-          const nativeCommand =
-            compact || goalCommand || (parsedGoalCommand === null && /^\s*\/[a-z]/i.test(userText));
           const contextBudget = yield* budget;
           let injectedBytes = 0;
           const injectHistory = session.injectHistory;
@@ -1999,7 +2085,7 @@ export const layer: Layer.Layer<
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume, message: turnMessage, ...nativeInput } = startInput;
-          const prompted = context !== "" || resumeFellBack || turnMessage.attachments.length > 0;
+          const prompted = context !== "" || resumeFellBack || attachments.length > 0;
           const promptText = resume && userText === "" ? "Continue the stopped turn." : userText;
           const text = nativeCommand ? userText : withInlineContext(context, promptText);
           const operation =
@@ -2007,7 +2093,7 @@ export const layer: Layer.Layer<
               ? session.resumeTurn({ ...nativeInput, messageId: turnMessage.messageId })
               : start({
                   ...nativeInput,
-                  message: { ...turnMessage, text },
+                  message: { ...turnMessage, text, attachments },
                   ...(text === promptText
                     ? {}
                     : { inlineContextLength: text.length - promptText.length }),
@@ -2108,7 +2194,7 @@ export const layer: Layer.Layer<
           sideChatHandoff === undefined &&
           restartNote === "" &&
           !noteContinuation &&
-          !(resumeNative && (resumeFellBack || providerMessage.attachments.length > 0)) &&
+          !(resumeNative && (resumeFellBack || attachments.length > 0)) &&
           Option.isNone(sharedContext))
           ? session
           : makeDeliverySession(session, startWithHandoffs);
@@ -2152,7 +2238,7 @@ export const layer: Layer.Layer<
         message: {
           messageId: message.id,
           text: userText,
-          attachments: providerMessage.attachments,
+          attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,
           ...(message.scheduledTaskId === undefined

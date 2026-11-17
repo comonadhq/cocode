@@ -2,19 +2,56 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ProviderTurn,
 } from "@cocode/contracts";
 
-function promptWasNotSent(attempt: OrchestrationV2RunAttempt): boolean {
-  return attempt.startedAt === null || attempt.promptRefused === true;
+type StartedPrompt = {
+  readonly kind: "accepted" | "unknown";
+  readonly attempt?: OrchestrationV2RunAttempt;
+};
+
+export function attemptPromptDelivery(
+  attempt: OrchestrationV2RunAttempt,
+  acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
+): "accepted" | "unknown" | "unsent" {
+  if (attempt.providerTurnId !== null || acceptedAttemptIds.has(attempt.id)) return "accepted";
+  return attempt.startedAt === null || attempt.promptRefused === true ? "unsent" : "unknown";
+}
+
+export function currentPromptDelivery(
+  source: OrchestrationV2Run,
+  attempts: ReadonlyArray<OrchestrationV2RunAttempt>,
+  acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
+): StartedPrompt | { readonly kind: "unsent"; readonly steeringReplacement: boolean } {
+  const newestFirst = attempts.toSorted(
+    (left, right) => right.attemptOrdinal - left.attemptOrdinal,
+  );
+  const replacement = newestFirst.find((attempt) => attempt.reason === "steering_restart");
+  const currentAttempts = newestFirst.filter(
+    (attempt) => attempt.attemptOrdinal >= (replacement?.attemptOrdinal ?? 0),
+  );
+  const accepted = currentAttempts.find(
+    (attempt) => attemptPromptDelivery(attempt, acceptedAttemptIds) === "accepted",
+  );
+  if (accepted !== undefined) return { kind: "accepted", attempt: accepted };
+  const unknown = currentAttempts.find(
+    (attempt) => attemptPromptDelivery(attempt, acceptedAttemptIds) === "unknown",
+  );
+  if (unknown !== undefined) return { kind: "unknown", attempt: unknown };
+  if (
+    attempts.length === 0 &&
+    source.activeAttemptId !== null &&
+    acceptedAttemptIds.has(source.activeAttemptId)
+  ) {
+    return { kind: "accepted" };
+  }
+  if (attempts.length === 0 && source.startedAt !== null) return { kind: "unknown" };
+  return { kind: "unsent", steeringReplacement: replacement !== undefined };
 }
 
 export type ManualContinuationSource =
   | { readonly kind: "unsent"; readonly run: OrchestrationV2Run }
-  | {
-      readonly kind: "accepted" | "unknown";
-      readonly run: OrchestrationV2Run;
-      readonly attempt?: OrchestrationV2RunAttempt;
-    };
+  | (StartedPrompt & { readonly run: OrchestrationV2Run });
 
 export function manualContinuationSource(
   run: OrchestrationV2Run | undefined,
@@ -30,21 +67,13 @@ export function manualContinuationSource(
     visited.add(sourceId);
     const source = runs.get(sourceId);
     if (source === undefined) return undefined;
-    const attempts = (attemptsByRun.get(sourceId) ?? []).toSorted(
-      (left, right) => right.attemptOrdinal - left.attemptOrdinal,
+    const delivery = currentPromptDelivery(
+      source,
+      attemptsByRun.get(sourceId) ?? [],
+      acceptedAttempts,
     );
-    const replacement = attempts.find((attempt) => attempt.reason === "steering_restart");
-    const currentPromptAttempts = attempts.filter(
-      (attempt) => attempt.attemptOrdinal >= (replacement?.attemptOrdinal ?? 0),
-    );
-    const accepted = currentPromptAttempts.find(
-      (attempt) => attempt.providerTurnId !== null || acceptedAttempts.has(attempt.id),
-    );
-    if (accepted !== undefined) return { kind: "accepted", run: source, attempt: accepted };
-    const unknown = currentPromptAttempts.find((attempt) => !promptWasNotSent(attempt));
-    if (unknown !== undefined) return { kind: "unknown", run: source, attempt: unknown };
-    if (attempts.length === 0 && source.startedAt !== null) return { kind: "unknown", run: source };
-    if (source.manualContinuationOfRunId === undefined || replacement !== undefined) {
+    if (delivery.kind !== "unsent") return { ...delivery, run: source };
+    if (source.manualContinuationOfRunId === undefined || delivery.steeringReplacement) {
       return { kind: "unsent", run: source };
     }
     sourceId = source.manualContinuationOfRunId;

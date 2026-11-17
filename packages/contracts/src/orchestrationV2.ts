@@ -787,6 +787,7 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   // Provider-thread rows can be reused after recovery; retain the native input destination.
   nativeThreadId: Schema.optional(Schema.String),
   promptRefused: Schema.optional(Schema.Literal(true)),
+  replayedAttachmentIds: Schema.optional(Schema.Array(Schema.String)),
   runId: RunId,
   attemptOrdinal: PositiveInt,
   rootNodeId: NodeId,
