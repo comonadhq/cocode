@@ -608,6 +608,64 @@ it.effect(
     }),
 );
 
+it.effect("stops claiming at the settlement bound and resumes when a claim settles", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const commandId = CommandId.make("command:claim-bound");
+    const effects = Array.from({ length: 65 }, (_, index) => ({
+      id: `claim-bound-${index.toString().padStart(2, "0")}`,
+      commandId,
+      threadId: ThreadId.make(`thread:claim-bound-${index}`),
+      request: { type: "terminal.cleanup" as const },
+    }));
+    yield* outbox.enqueue(effects);
+    const locked = yield* Ref.make(true);
+    const lockError = new EffectOutbox.EffectOutboxError({
+      operation: "succeed",
+      cause: new SqlError.SqlError({
+        reason: new SqlError.LockTimeoutError({ cause: null }),
+      }),
+    });
+    const layerLockedOutbox = Layer.succeed(EffectOutbox.EffectOutboxV2, {
+      ...outbox,
+      succeed: (input) =>
+        Ref.get(locked).pipe(
+          Effect.flatMap((blocked) => (blocked ? Effect.fail(lockError) : outbox.succeed(input))),
+        ),
+    });
+    const layerExecutor = Layer.mock(EffectWorker.OrchestrationEffectExecutorV2)({
+      execute: () => Effect.void,
+    });
+    yield* Effect.gen(function* () {
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      assert.equal(yield* worker.drain(), 64);
+      const rows = yield* outbox.listByCommandId(commandId);
+      assert.lengthOf(
+        rows.filter(({ status }) => status === "running"),
+        64,
+      );
+      assert.lengthOf(
+        rows.filter(({ status }) => status === "pending"),
+        1,
+      );
+      assert.deepEqual(
+        yield* worker.nextClaimableAt(),
+        Option.some(DateTime.add(yield* DateTime.now, { milliseconds: 100 })),
+      );
+      yield* Ref.set(locked, false);
+      yield* TestClock.adjust("100 millis");
+      assert.equal(yield* worker.drain(), effects.length);
+      assert.isTrue(
+        (yield* outbox.listByCommandId(commandId)).every(({ status }) => status === "succeeded"),
+      );
+    }).pipe(
+      Effect.provide(
+        EffectWorker.layer.pipe(Layer.provide(Layer.merge(layerLockedOutbox, layerExecutor))),
+      ),
+    );
+  }).pipe(Effect.provide(EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)))),
+);
+
 it.effect.each(["settlement", "execution"] as const)(
   "does not start a provider again after a %s failure",
   (phase) =>
