@@ -13,6 +13,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import {
   GitCommandError,
+  VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
   type VcsSwitchRefInput,
@@ -38,6 +39,7 @@ import {
 } from "@cocode/contracts";
 import { isMissingExecutable } from "@cocode/source-control-core/server/discovery";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { quoteGitPatchPath } from "@cocode/shared/gitPatchPath";
 import {
   makeGitVcsDriverCore,
   PATCH_RENDER_PREFIX_ARGS,
@@ -461,6 +463,8 @@ export class GitVcsDriver extends Context.Service<
       input: VcsSwitchRefInput,
     ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
     readonly initRepo: (input: VcsInitInput) => Effect.Effect<void, GitCommandError>;
+    /** Drops cached refs after something outside this driver changed them, such as a clone into `cwd`. */
+    readonly invalidateRefs: (cwd: string) => Effect.Effect<void>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
   }
 >()("cocode/vcs/GitVcsDriver") {}
@@ -1076,8 +1080,42 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       const indexId = yield* random.uuidV4();
       const tempIndexPath = path.join(gitCommonDir, `cocode-checkpoint-index-${indexId}`);
       const hostEnv = yield* HostProcess.Environment;
+      // VcsProcess clears inherited object selectors, so every other command uses this store.
+      const sharedObjects = path.join(gitCommonDir, "objects");
+      const quotedObjects = quoteGitPatchPath(sharedObjects);
+      // Isolate bulk-checkin packs so cleanup cannot remove another Git writer's objects.
+      const privateObjects = yield* Effect.acquireRelease(
+        fileSystem
+          .makeTempDirectory({ directory: sharedObjects, prefix: "tmp_objdir-cocode-checkpoint-" })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new VcsCheckpointStorageError({
+                  operation,
+                  cwd: input.cwd,
+                  stage: "isolate",
+                  cause,
+                }),
+            ),
+          ),
+        (directory) =>
+          fileSystem.remove(directory, { recursive: true, force: true }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not remove private checkpoint objects", {
+                reason: cause.reason._tag,
+              }),
+            ),
+          ),
+      );
       const commitEnv: NodeJS.ProcessEnv = {
         GIT_INDEX_FILE: tempIndexPath,
+        GIT_OBJECT_DIRECTORY: privateObjects,
+        // A filter must not publish refs that depend on our disposable store.
+        GIT_QUARANTINE_PATH: privateObjects,
+        // Git accepts C-quoted alternate paths, including path-list separators.
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: quotedObjects.startsWith('"')
+          ? quotedObjects
+          : `"${quotedObjects}"`,
         GIT_AUTHOR_NAME: "CoCode",
         GIT_AUTHOR_EMAIL: "cocode@users.noreply.github.com",
         GIT_COMMITTER_NAME: "CoCode",
@@ -1379,6 +1417,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                   GIT_INDEX_FILE: undefined,
                   GIT_OBJECT_DIRECTORY: undefined,
                   GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+                  GIT_QUARANTINE_PATH: undefined,
                 };
                 const exclusions: Array<string> = [];
                 for (const entry of candidates) {
@@ -1573,13 +1612,96 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           });
         }
 
+        // Git writers have exited; bound publication by fanout directory.
+        yield* fileSystem.readDirectory(privateObjects).pipe(
+          Effect.flatMap((directories) =>
+            Effect.forEach(
+              directories.filter(
+                (directory) => directory === "pack" || /^[0-9a-f]{2}$/.test(directory),
+              ),
+              (directory) =>
+                Effect.gen(function* () {
+                  const source = path.join(privateObjects, directory);
+                  const destination = path.join(sharedObjects, directory);
+                  // Most fanouts already exist; avoid constructing an EEXIST error
+                  // for each of them on every capture. mkdir still handles the race.
+                  if (!(yield* fileSystem.exists(destination)))
+                    yield* fileSystem.makeDirectory(destination).pipe(
+                      Effect.andThen(
+                        Effect.gen(function* () {
+                          // Git has already applied core.sharedRepository to the source.
+                          // chmod bypasses umask, but never changes a pre-existing bucket.
+                          const { mode } = yield* fileSystem.stat(source);
+                          yield* fileSystem.chmod(destination, mode & 0o7777);
+                        }),
+                      ),
+                      Effect.catchIf(
+                        (cause) => cause.reason._tag === "AlreadyExists",
+                        () => Effect.void,
+                      ),
+                      Effect.uninterruptible,
+                    );
+                  const names = yield* fileSystem.readDirectory(source);
+                  // Per-object spans would swamp the capture span for large workspaces.
+                  const linkObject = Effect.fnUntraced(function* (name: string) {
+                    const from = path.join(source, name);
+                    const to = path.join(destination, name);
+                    yield* fileSystem.link(from, to).pipe(
+                      Effect.catchIf(
+                        (cause) =>
+                          cause.reason._tag === "PermissionDenied" ||
+                          cause.reason._tag === "Unknown",
+                        () =>
+                          Effect.gen(function* () {
+                            if (yield* fileSystem.exists(to)) return;
+                            // Git also falls back to rename without hardlinks; identical object names are interchangeable.
+                            yield* fileSystem.rename(from, to);
+                          }),
+                      ),
+                      Effect.catchIf(
+                        (cause) => cause.reason._tag === "AlreadyExists",
+                        () => Effect.void,
+                      ),
+                    );
+                  });
+                  if (directory !== "pack") {
+                    yield* Effect.forEach(
+                      names.filter((name) => /^(?:[0-9a-f]{38}|[0-9a-f]{62})$/.test(name)),
+                      linkObject,
+                      { discard: true },
+                    );
+                    return;
+                  }
+                  const files = new Set(names);
+                  for (const name of names) {
+                    if (!/^pack-(?:[0-9a-f]{40}|[0-9a-f]{64})\.pack$/.test(name)) continue;
+                    const base = name.slice(0, -5);
+                    if (!files.has(`${base}.idx`)) continue;
+                    yield* Effect.forEach(
+                      [".keep", ".promisor", ".rev", ".idx", ".pack"]
+                        .map((extension) => `${base}${extension}`)
+                        .filter((file) => files.has(file)),
+                      linkObject,
+                      { discard: true },
+                    ).pipe(Effect.uninterruptible);
+                  }
+                }),
+              { concurrency: 16, discard: true },
+            ),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new VcsCheckpointStorageError({ operation, cwd: input.cwd, stage: "publish", cause }),
+          ),
+        );
+
         yield* execute({
           operation,
           cwd: input.cwd,
           args: [...durableWrite, "update-ref", input.checkpointRef, commitOid],
         });
       }).pipe(Effect.ensuring(cleanupTempIndex));
-    }),
+    }, Effect.scoped),
 
     hasCheckpointRef: (input) =>
       resolveCheckpointCommit(input.cwd, input.checkpointRef).pipe(

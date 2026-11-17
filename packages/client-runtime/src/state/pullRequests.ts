@@ -642,7 +642,10 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     label: "environment-data:pull-requests:diff",
     persistence: persistQuery(PullRequestDiffResult),
     staleTimeMs: 60_000,
-    execute: loadDiff,
+    execute: ({
+      cacheHeadSha: _cacheHeadSha,
+      ...input
+    }: PullRequestDiffInput & { readonly cacheHeadSha?: string }) => loadDiff(input),
   });
   const diffFiles = Atom.family((key: string) => {
     const { environmentId, input, paths } = decodeDiffFilesKey(key);

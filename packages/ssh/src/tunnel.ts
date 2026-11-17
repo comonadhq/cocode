@@ -526,9 +526,9 @@ if ! cocode_runtime_ready; then
   cocode_fetch "$COCODE_RELEASE_BASE_URL/v$COCODE_ARCHIVE_VERSION/$COCODE_ARCHIVE" "$COCODE_STAGING/$COCODE_ARCHIVE" @@COCODE_ARCHIVE_DOWNLOAD_SECONDS@@
   COCODE_EXPECTED="$(grep " \\*\\{0,1\\}$COCODE_ARCHIVE$" "$COCODE_STAGING/SHA256SUMS" | cut -d' ' -f1)"
   if command -v sha256sum >/dev/null 2>&1; then
-    COCODE_ACTUAL="$(sha256sum "$COCODE_STAGING/$COCODE_ARCHIVE" | cut -d' ' -f1)"
+    COCODE_ACTUAL="$(sha256sum < "$COCODE_STAGING/$COCODE_ARCHIVE" | cut -d' ' -f1)"
   else
-    COCODE_ACTUAL="$(shasum -a 256 "$COCODE_STAGING/$COCODE_ARCHIVE" | cut -d' ' -f1)"
+    COCODE_ACTUAL="$(shasum -a 256 < "$COCODE_STAGING/$COCODE_ARCHIVE" | cut -d' ' -f1)"
   fi
   if [ -z "$COCODE_EXPECTED" ] || [ "$COCODE_ACTUAL" != "$COCODE_EXPECTED" ]; then
     printf 'Checksum mismatch for %s.\\n' "$COCODE_ARCHIVE" >&2; exit 1

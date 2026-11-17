@@ -11890,6 +11890,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           taskId: longRunning.taskId,
           kind: "monitor",
           description: "Monitor 0",
+          awaited: true,
           nativeItemId: "toolu_monitor_0",
           command: "sleep 8 && echo MONITOR_DONE",
           itemId: monitorItem.turnItem.id,

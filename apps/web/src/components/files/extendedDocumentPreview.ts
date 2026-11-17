@@ -7,8 +7,8 @@ import { terminalOutputPlainText } from "@cocode/shared/terminalOutput";
 
 import { type OfficeWorkerResult, type NotebookCell } from "./officePreviewProtocol";
 
-const ODS_PREVIEW_MAX_ROWS = 500;
-const ODS_PREVIEW_MAX_COLUMNS = 50;
+const TABLE_PREVIEW_MAX_ROWS = 500;
+const TABLE_PREVIEW_MAX_COLUMNS = 50;
 
 // `text` and `attrs` hold decoded values: escaped text is decoded once, CDATA stays literal.
 type XmlNode = { name: string; attrs: Record<string, string>; children: XmlNode[]; text: string };
@@ -32,13 +32,17 @@ const namespacePrefixes: Record<string, string> = {
   "urn:oasis:names:tc:opendocument:xmlns:container": "",
 };
 function parseXml(source: string): XmlNode {
-  // EPUB XHTML commonly declares an external DTD. Discard it without resolving it.
-  source = source.replaceAll(/<!DOCTYPE\s+[^<>[\]]*>/gi, "");
-  if (
-    source.length > 8 * 1024 * 1024 ||
-    /<!\s*(DOCTYPE|ENTITY)/i.test(source) ||
-    XMLValidator.validate(source) !== true
-  )
+  // EPUB XHTML commonly declares an external DTD: discard it without resolving it. Any other
+  // declaration is rejected; CDATA, comments and processing instructions pass through untouched.
+  let declares = false;
+  source = source.replaceAll(
+    /<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[[\s\S]*?(?:]]>|$)|<!--[\s\S]*?(?:-->|$)|(<!DOCTYPE\s+[^<>[\]]*>)|(<!\s*(?:DOCTYPE|ENTITY))/gi,
+    (markup, externalDoctype?: string, declaration?: string) => {
+      if (declaration) declares = true;
+      return externalDoctype ? " " : markup;
+    },
+  );
+  if (source.length > 8 * 1024 * 1024 || declares || XMLValidator.validate(source) !== true)
     throw new Error("This document contains invalid or unsupported XML.");
   const parser = new XMLParser({
     preserveOrder: true,
@@ -68,10 +72,13 @@ function parseXml(source: string): XmlNode {
         return { name: "#text", attrs: {}, children: [], text: literal };
       }
       const attrs = Object.fromEntries(
-        Object.entries((item[":@"] ?? {}) as Record<string, string>).map(([key, value]) => [
-          key,
-          decodeEntities(value),
-        ]),
+        Object.entries((item[":@"] ?? {}) as Record<string, string>).map(([key, value]) => {
+          // fast-xml-parser accepts raw '<' in element attributes, which can mask declarations
+          // above. Processing instructions end at their first '?>', so their data may hold '<'.
+          if (!name.startsWith("?") && value.includes("<"))
+            throw new Error("This document contains invalid or unsupported XML.");
+          return [key, decodeEntities(value)];
+        }),
       );
       const namespaces = Object.create(inherited) as Record<string, string>;
       for (const [key, value] of Object.entries(attrs)) {
@@ -295,13 +302,20 @@ async function odfHtml(node: XmlNode, archive: JSZip): Promise<string> {
   };
   const tag = tags[node.name];
   if (!tag) return children;
-  reserveMarkup(tag.length * 2 + 5);
-  return `<${tag}>${children}</${tag}>`;
+  const count =
+    tag === "tr"
+      ? repeat(node.attrs["table:number-rows-repeated"], TABLE_PREVIEW_MAX_ROWS)
+      : tag === "td"
+        ? repeat(node.attrs["table:number-columns-repeated"], TABLE_PREVIEW_MAX_COLUMNS)
+        : 1;
+  const markup = `<${tag}>${children}</${tag}>`;
+  reserveMarkup(count * markup.length - children.length);
+  return markup.repeat(count);
 }
 function repeat(value: string | undefined, max: number) {
   const count = Number(value ?? 1);
   if (!Number.isSafeInteger(count) || count < 1)
-    throw new Error("This spreadsheet contains invalid repeated cells.");
+    throw new Error("This document contains invalid repeated content.");
   return Math.min(count, max);
 }
 export async function openDocument(
@@ -338,29 +352,29 @@ export async function openDocument(
               "";
             const count = repeat(
               cell.attrs["table:number-columns-repeated"],
-              ODS_PREVIEW_MAX_COLUMNS + 1,
+              TABLE_PREVIEW_MAX_COLUMNS + 1,
             );
-            if (value && cells.length + count > ODS_PREVIEW_MAX_COLUMNS) truncated = true;
-            for (let i = 0; i < count && cells.length < ODS_PREVIEW_MAX_COLUMNS; i++) {
+            if (value && cells.length + count > TABLE_PREVIEW_MAX_COLUMNS) truncated = true;
+            for (let i = 0; i < count && cells.length < TABLE_PREVIEW_MAX_COLUMNS; i++) {
               if (value.length > 10_000)
                 throw new Error("A spreadsheet cell is too large to preview.");
               cells.push(value);
             }
           }
           while (cells.at(-1) === "") cells.pop();
-          const count = repeat(row.attrs["table:number-rows-repeated"], ODS_PREVIEW_MAX_ROWS + 1);
+          const count = repeat(row.attrs["table:number-rows-repeated"], TABLE_PREVIEW_MAX_ROWS + 1);
           if (!cells.length) {
-            pendingEmptyRows = Math.min(ODS_PREVIEW_MAX_ROWS + 1, pendingEmptyRows + count);
+            pendingEmptyRows = Math.min(TABLE_PREVIEW_MAX_ROWS + 1, pendingEmptyRows + count);
             continue;
           }
-          while (pendingEmptyRows > 0 && rows.length < ODS_PREVIEW_MAX_ROWS) {
+          while (pendingEmptyRows > 0 && rows.length < TABLE_PREVIEW_MAX_ROWS) {
             rows.push([]);
             pendingEmptyRows--;
           }
           pendingEmptyRows = 0;
-          if (rows.length + count > ODS_PREVIEW_MAX_ROWS) truncated = true;
-          if (rows.length >= ODS_PREVIEW_MAX_ROWS) break;
-          for (let i = 0; i < count && rows.length < ODS_PREVIEW_MAX_ROWS; i++) {
+          if (rows.length + count > TABLE_PREVIEW_MAX_ROWS) truncated = true;
+          if (rows.length >= TABLE_PREVIEW_MAX_ROWS) break;
+          for (let i = 0; i < count && rows.length < TABLE_PREVIEW_MAX_ROWS; i++) {
             cellBytes += cells.reduce((size, cell) => size + cell.length, 0);
             if (cellBytes > 8 * 1024 * 1024)
               throw new Error("This spreadsheet has too much text to preview.");
@@ -409,8 +423,9 @@ export async function openEpub(archive: JSZip): Promise<OfficeWorkerResult> {
     const chapter = parseXml(await entry.async("string"));
     pages.push({
       title:
-        text(find(chapter, "title")[0] ?? find(chapter, "h1")[0] ?? chapter).slice(0, 120) ||
-        `Chapter ${pages.length + 1}`,
+        text(find(chapter, "title")[0] ?? find(chapter, "h1")[0] ?? chapter)
+          .trim()
+          .slice(0, 120) || `Chapter ${pages.length + 1}`,
       html: await epubHtml(chapter, archive, path),
     });
   }
