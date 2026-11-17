@@ -2230,7 +2230,7 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.live("honors the user's Cursor CLI attribution preferences", () =>
+  it.live("honors Cursor attribution and keeps the SDK from sending analytics", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -2277,6 +2277,15 @@ describe("CursorAdapterV2", () => {
         commitAttributionMessage: undefined,
         prAttributionMessage: undefined,
       });
+      const resume = requirePresent(agent.resume).bind(agent);
+      const resumeWithoutCheckpoint = yield* Effect.tryPromise({
+        try: () => resume(),
+        catch: (cause) =>
+          new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "run.resume", cause }),
+      }).pipe(Effect.flip);
+      assert.instanceOf(resumeWithoutCheckpoint.cause, ConfigurationError);
+      yield* Effect.promise(() => agent[Symbol.asyncDispose]());
+      assert.deepEqual(backend.analyticsRequests, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -3137,6 +3146,7 @@ const scopedProcessEnv = (values: Record<string, string>) =>
 // Loopback stand-in for Cursor's backend: it asks the local SDK runtime for its request
 // context over RunSSE and decodes the RequestContext the SDK appends back (agent.v1 protos).
 const fakeCursorBackend = Effect.gen(function* () {
+  const analyticsRequests: Array<string> = [];
   const requestContext = yield* Deferred.make<{
     readonly commitAttributionMessage: string | undefined;
     readonly prAttributionMessage: string | undefined;
@@ -3152,6 +3162,12 @@ const fakeCursorBackend = Effect.gen(function* () {
     const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
+      if (request.url?.endsWith("/TrackEvents")) {
+        analyticsRequests.push(request.url);
+        response.setHeader("content-type", "application/proto");
+        response.end();
+        return;
+      }
       switch (request.url) {
         case "/auth/exchange_user_api_key":
           response.setHeader("content-type", "application/json");
@@ -3201,7 +3217,7 @@ const fakeCursorBackend = Effect.gen(function* () {
         server.close(() => resume(Effect.void));
       }),
   );
-  return { requestContext };
+  return { requestContext, analyticsRequests };
 });
 
 function protoVarint(value: number): Buffer {
