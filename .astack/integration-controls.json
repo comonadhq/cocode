@@ -73,7 +73,9 @@
     "apps/server/src/persistence/IssueTrackerBindings.test.ts",
     "apps/server/src/textGeneration/TextGenerators.test.ts",
     "apps/server/src/serverSettings.test.ts",
-    "apps/server/src/auth/RpcAuthorization.test.ts"
+    "apps/server/src/auth/RpcAuthorization.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/cli/update.test.ts"
   ],
   "links": [
     {
@@ -1138,6 +1140,14 @@
         "int-saved-credential-destination",
         "int-device-secret-authority"
       ]
+    },
+    {
+      "criterion": "INT-QUEUED-INDEX-REPAIR",
+      "controls": ["int-queued-index-repair"]
+    },
+    {
+      "criterion": "INT-CLI-UPDATE-PREFLIGHT",
+      "controls": ["int-cli-update-preflight"]
     }
   ],
   "exemptions": [

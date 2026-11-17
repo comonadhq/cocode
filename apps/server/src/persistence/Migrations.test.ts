@@ -166,7 +166,7 @@ describe("runMigrations", () => {
   );
 
   it.effect.each([89, 95])(
-    "preserves legacy turn items and indexes queued input when upgrading from migration %s",
+    "[control:int-queued-index-repair] preserves legacy items and indexes queued input from migration %s",
     (from) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;

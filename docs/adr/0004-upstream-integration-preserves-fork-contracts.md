@@ -419,6 +419,49 @@ The entered credential grant does not infer authority to resolve a named secret.
 [IntegrationCredentialDestination](../../.astack/models/IntegrationCredentialDestination.tla) models the destination and scope rules.
 The [control matrix](../../.astack/integration-controls.json) links model discovery, saved settings, and RPC tests.
 
+### D11. Recover queued-input indexing and admit updates before switching
+
+The migration loader uses a guarded index build if migration 90 is pending.
+Migration 96 replaces the original index on an installed database.
+The read predicate matches the guarded index and legacy rows remain stored.
+The installed migration source and ledger entry keep their identity.
+
+[criterion:INT-QUEUED-INDEX-REPAIR] The index repair preserves existing rows and returns only valid queued input.
+
+Ordinary CLI updates use the same staged database preflight as the background service update.
+Only a ready reply for the target version and launcher protocol permits a switch.
+An older runtime can use its own pre-upgrade database backup if it rejects the current database.
+
+[criterion:INT-CLI-UPDATE-PREFLIGHT] The installed launcher keeps its target until the staged runtime confirms database compatibility.
+
+#### Formal claim
+
+Two index states can require repair. One lacks an index and the other has the original index.
+The model admits five bounded payload identities and an exact queued input read.
+The update branch has one staged runtime and three preflight replies.
+The model treats loss of the preflight process as an unavailable reply.
+
+#### Category composition
+
+`runMigrations` maps the recorded migration history to an extended history inside the migration transaction.
+`runStagedServicePreflight` maps a staged runtime and database path to readiness or a typed failure.
+The update pipeline sequences that process and read-only database check before `repointLauncher`.
+Equality compares the retained history, rows, query result, and launcher target.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+`runMigrations` and the migration 96 effect map to `RepairIndex`.
+The indexed read maps to `ReadQueuedInput`.
+`runStagedServicePreflight` maps to `CheckStagedRuntime`.
+`repointLauncher` maps to `PublishLauncher`.
+The model abstracts SQLite transactions and subprocess execution.
+
+#### Verification
+
+[IntegrationRuntimeRecovery](../../.astack/models/IntegrationRuntimeRecovery.tla) models both paths.
+The [control matrix](../../.astack/integration-controls.json) links migration and CLI tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

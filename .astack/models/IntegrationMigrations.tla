@@ -1,7 +1,7 @@
 ------------------------- MODULE IntegrationMigrations -------------------------
 EXTENDS Naturals
 
-Ids == 77..95
+Ids == 77..96
 InstalledIds == 77..93
 Installed == [id \in InstalledIds |->
     CASE id = 77 -> "McpClientGrantMetadata"
@@ -21,8 +21,10 @@ Installed == [id \in InstalledIds |->
       [] id = 91 -> "ProjectionProjectsCustomTitle"
       [] id = 92 -> "TurnItemTypeStatusIndex"
       [] id = 93 -> "ShellThreadReadIndexes"]
-Upstream == {"RepairStaleTitleRegeneration", "IssueTrackerBindings"}
-UpstreamId(op) == IF op = "RepairStaleTitleRegeneration" THEN 94 ELSE 95
+Upstream == {"RepairStaleTitleRegeneration", "IssueTrackerBindings", "QueuedTurnInputIndexJsonValid"}
+UpstreamId(op) == CASE op = "RepairStaleTitleRegeneration" -> 94
+                   [] op = "IssueTrackerBindings" -> 95
+                   [] OTHER -> 96
 Operations == {"none"} \cup Upstream \cup {Installed[id] : id \in InstalledIds}
 
 VARIABLE state

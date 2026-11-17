@@ -23,8 +23,9 @@ Notebook == INSTANCE IntegrationNotebookReserve WITH state <- state
 Dpop == INSTANCE IntegrationDpop WITH state <- state
 IssueBinding == INSTANCE IntegrationIssueBinding WITH state <- state
 Credentials == INSTANCE IntegrationCredentialDestination WITH state <- state
+Recovery == INSTANCE IntegrationRuntimeRecovery WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -47,6 +48,7 @@ Init == branch \in Branches
              [] branch = "dpop" -> Dpop!Init
              [] branch = "issueBinding" -> IssueBinding!Init
              [] branch = "credentials" -> Credentials!Init
+             [] branch = "recovery" -> Recovery!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -69,6 +71,7 @@ Next == UNCHANGED branch
              [] branch = "dpop" -> Dpop!Next
              [] branch = "issueBinding" -> IssueBinding!Next
              [] branch = "credentials" -> Credentials!Next
+             [] branch = "recovery" -> Recovery!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -92,6 +95,7 @@ TypeOK == branch \in Branches
              [] branch = "dpop" -> Dpop!TypeOK
              [] branch = "issueBinding" -> IssueBinding!TypeOK
                [] branch = "credentials" -> Credentials!TypeOK
+               [] branch = "recovery" -> Recovery!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -177,4 +181,10 @@ SavedCredentialStaysAtDestination ==
   IF branch = "credentials" THEN Credentials!SavedCredentialStaysAtDestination ELSE TRUE
 NamedCredentialRequiresProvider ==
   IF branch = "credentials" THEN Credentials!NamedCredentialRequiresProvider ELSE TRUE
+ProjectionRowsRetained ==
+  IF branch = "recovery" THEN Recovery!ProjectionRowsRetained ELSE TRUE
+QueuedInputReadsExact ==
+  IF branch = "recovery" THEN Recovery!QueuedInputReadsExact ELSE TRUE
+LauncherRequiresPreflight ==
+  IF branch = "recovery" THEN Recovery!LauncherRequiresPreflight ELSE TRUE
 =============================================================================
