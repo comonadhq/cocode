@@ -3,6 +3,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
@@ -110,5 +111,36 @@ describe("KeyedLock", () => {
       yield* Scope.close(callerScope, Exit.void);
       assert.isTrue(yield* Ref.get(finalized));
     }),
+  );
+
+  it.effect("admits other keys, limits outstanding work, and keeps key order after a defect", () =>
+    Effect.gen(function* () {
+      const runner = yield* KeyedLock.makeRunner<string>(2);
+      const entered = yield* Queue.unbounded<string>();
+      const releaseA = yield* Deferred.make<void>();
+      const releaseB = yield* Deferred.make<void>();
+      yield* runner.run(
+        "a",
+        Queue.offer(entered, "a1").pipe(
+          Effect.andThen(Deferred.await(releaseA)),
+          Effect.andThen(Effect.die(new Error("test handler defect"))),
+        ),
+      );
+      yield* runner.run(
+        "b",
+        Queue.offer(entered, "b").pipe(Effect.andThen(Deferred.await(releaseB))),
+      );
+      assert.deepStrictEqual([yield* Queue.take(entered), yield* Queue.take(entered)], ["a1", "b"]);
+      const queued = yield* runner
+        .run("a", Queue.offer(entered, "a2").pipe(Effect.asVoid))
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      assert.isUndefined(queued.pollUnsafe());
+
+      yield* Deferred.succeed(releaseB, undefined);
+      yield* Fiber.join(queued);
+      assert.isTrue(Option.isNone(yield* Queue.poll(entered)));
+      yield* Deferred.succeed(releaseA, undefined);
+      assert.strictEqual(yield* Queue.take(entered), "a2");
+    }).pipe(Effect.scoped),
   );
 });

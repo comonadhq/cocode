@@ -1,5 +1,6 @@
 import { CommandId } from "@cocode/contracts";
 import { randomUuidV4 } from "@cocode/provider-core/server/randomUuid";
+import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -70,13 +71,22 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
     const reconcile = yield* makeReconcile;
+    const worktrees = yield* KeyedLock.makeRunner<string>();
     yield* forkParked(
       Stream.runForEach(broadcaster.streamBranchChanges, (input) =>
-        reconcile(input).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Failed to reconcile worktree branch", { cwd: input.cwd, cause }),
-          ),
-        ),
+        input.refName === null
+          ? Effect.void
+          : worktrees.run(
+              input.cwd,
+              reconcile(input).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Failed to reconcile worktree branch", {
+                    cwd: input.cwd,
+                    cause,
+                  }),
+                ),
+              ),
+            ),
       ),
     );
   }),
