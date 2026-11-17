@@ -743,6 +743,61 @@ Moving the staged runtime to the versions directory maps to `PublishRuntime`.
 [IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) retains the first publisher.
 The [control matrix](../../.astack/integration-controls.json) links the two-installer test.
 
+### D18. Bound reads without discarding their evidence
+
+A transcript certificate uses the stored messages and owning project.
+A recovered import can repair runtime metadata.
+The count reports only newly created threads.
+
+[criterion:INT-TRANSCRIPT-CERTIFICATION] The source transcript is marked complete only when its owning thread retains its messages.
+
+Browser watches belong to a Chromium document.
+A title update uses the current navigation and load result.
+
+[criterion:INT-CURRENT-BROWSER-TITLE] An earlier load cannot publish a stale success title over the current page state.
+
+Bounded timeline and summary reads keep live work and requested history.
+Message ordinal lookups use the decoded message IDs.
+The work output classification is derived from its existing payload and maintained by SQLite.
+
+[criterion:INT-BOUNDED-PROJECTION-READS] The selected read preserves matching items, counts, and live work.
+
+Branch totals reuse a complete set of untracked roots from Git status.
+A partial status retains the separate scan.
+
+[criterion:INT-GIT-ROOT-EVIDENCE] An empty complete status is sufficient to skip the separate scan.
+
+Claude uses reported native model routes only for a matching provider instance and launch configuration.
+
+[criterion:INT-CLAUDE-REPORTED-ROUTE] A reported route stays bound to the effective settings that produced it.
+
+#### Formal claim
+
+The model checks one candidate for each read through finite presence and identity states.
+SQL plans and measured performance belong to the linked execution controls.
+
+#### Category composition
+
+The importer compares retained history before it records the input source.
+The browser compares navigation identity before publication.
+The projection service reads the requested window and retained live items.
+The Git and provider adapters apply current evidence before selecting a shortcut or route.
+These operations use existing Effect sequencing.
+Equality compares message content, revisions, root sets, and provider settings.
+
+#### Implementation correspondence
+
+The importer maps to `CertifyImport`.
+The browser load report maps to `PublishTitle`.
+Timeline pages map to `ReadProjection`.
+Branch totals map to `SkipUntrackedScan`.
+The Claude route selection maps to `UseReportedRoute`.
+
+#### Verification
+
+[IntegrationDeferredReads](../../.astack/models/IntegrationDeferredReads.tla) records the evidence invariants.
+The [control matrix](../../.astack/integration-controls.json) links the importer, Chromium, projection, Git, and provider tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

@@ -27,8 +27,9 @@ Recovery == INSTANCE IntegrationRuntimeRecovery WITH state <- state
 Boundaries == INSTANCE IntegrationDeferredBoundaries WITH state <- state
 Retained == INSTANCE IntegrationRetainedWork WITH state <- state
 Products == INSTANCE IntegrationDeferredProducts WITH state <- state
+DeferredReads == INSTANCE IntegrationDeferredReads WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -55,6 +56,7 @@ Init == branch \in Branches
              [] branch = "boundaries" -> Boundaries!Init
              [] branch = "retained" -> Retained!Init
              [] branch = "products" -> Products!Init
+             [] branch = "deferredReads" -> DeferredReads!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -81,6 +83,7 @@ Next == UNCHANGED branch
              [] branch = "boundaries" -> Boundaries!Next
              [] branch = "retained" -> Retained!Next
              [] branch = "products" -> Products!Next
+             [] branch = "deferredReads" -> DeferredReads!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -108,6 +111,7 @@ TypeOK == branch \in Branches
                [] branch = "boundaries" -> Boundaries!TypeOK
                [] branch = "retained" -> Retained!TypeOK
                [] branch = "products" -> Products!TypeOK
+               [] branch = "deferredReads" -> DeferredReads!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -220,4 +224,9 @@ CursorResumeHasEvidence == IF branch = "products" THEN Products!CursorResumeHasE
 ShownWallpaperMatchesIdentity == IF branch = "products" THEN Products!ShownWallpaperMatchesIdentity ELSE TRUE
 TextRoutingKeepsToolPolicy == IF branch = "products" THEN Products!TextRoutingKeepsToolPolicy ELSE TRUE
 InstalledVersionKeepsPublisher == IF branch = "products" THEN Products!InstalledVersionKeepsPublisher ELSE TRUE
+ImportCertifiesRetainedHistory == IF branch = "deferredReads" THEN DeferredReads!ImportCertifiesRetainedHistory ELSE TRUE
+PublishedTitleFollowsNavigation == IF branch = "deferredReads" THEN DeferredReads!PublishedTitleFollowsNavigation ELSE TRUE
+BoundedReadKeepsMatchingItems == IF branch = "deferredReads" THEN DeferredReads!BoundedReadKeepsMatchingItems ELSE TRUE
+SkippedUntrackedScanHasEvidence == IF branch = "deferredReads" THEN DeferredReads!SkippedUntrackedScanHasEvidence ELSE TRUE
+ProviderRouteMatchesSettings == IF branch = "deferredReads" THEN DeferredReads!ProviderRouteMatchesSettings ELSE TRUE
 =============================================================================

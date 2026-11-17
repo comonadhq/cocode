@@ -93,7 +93,14 @@
     "apps/server/src/assets/themeWallpaperHttp.test.ts",
     "apps/web/src/themeWallpaperDisplay.test.ts",
     "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
-    "scripts/install.test.ts"
+    "scripts/install.test.ts",
+    "apps/server/src/project/AgentSessionImporter.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/persistence/Migrations/097_TurnItemMessageOrdinalIndex.test.ts",
+    "apps/server/src/persistence/Migrations/098_TurnItemInlineWorkOutput.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/server/src/provider/ClaudeCodeModelRoutes.test.ts"
   ],
   "links": [
     {
@@ -1238,6 +1245,26 @@
     {
       "criterion": "INT-INSTALL-PUBLICATION",
       "controls": ["int-install-keeps-publisher"]
+    },
+    {
+      "criterion": "INT-TRANSCRIPT-CERTIFICATION",
+      "controls": ["int-transcript-partial", "int-transcript-budget"]
+    },
+    {
+      "criterion": "INT-CURRENT-BROWSER-TITLE",
+      "controls": ["int-browser-title"]
+    },
+    {
+      "criterion": "INT-BOUNDED-PROJECTION-READS",
+      "controls": ["int-cold-timeline", "int-message-ordinal-index", "int-inline-output-index"]
+    },
+    {
+      "criterion": "INT-GIT-ROOT-EVIDENCE",
+      "controls": ["int-git-clean-status"]
+    },
+    {
+      "criterion": "INT-CLAUDE-REPORTED-ROUTE",
+      "controls": ["int-claude-route"]
     }
   ],
   "exemptions": [

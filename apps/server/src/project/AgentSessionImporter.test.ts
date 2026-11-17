@@ -807,36 +807,38 @@ it.effect("skips the native history when a run starts while it loads", () =>
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("does not certify new native history after a partial import retry", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
-    const threadId = importId(original);
-    const importer = yield* makeImporter([original]);
-    yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
-    expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
-    yield* sql`DROP TRIGGER fail_runtime`;
-    expect(yield* runtimes.list()).toEqual([]);
-    const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
-    continued.thread.messages.push(
-      { role: "user", text: "Continue outside CoCode", createdAt: timestamp },
-      { role: "assistant", text: "Native continuation", createdAt: timestamp },
-    );
-    expect(yield* (yield* makeImporter([continued])).run).toEqual({
-      importedCount: 0,
-      skippedCount: 1,
-    });
-    expect(yield* runtimes.list()).toEqual([]);
-    expect(
-      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-        (message) => message.text,
-      ),
-    ).toEqual(["Fix it", "Fixed"]);
-  }).pipe(Effect.scoped, Effect.provide(persistence)),
+it.effect(
+  "[control:int-transcript-partial] does not certify new native history after a partial import retry",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
+      const threadId = importId(original);
+      const importer = yield* makeImporter([original]);
+      yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      yield* sql`DROP TRIGGER fail_runtime`;
+      expect(yield* runtimes.list()).toEqual([]);
+      const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
+      continued.source.size = 200;
+      continued.source.mtimeMs = 3;
+      continued.thread.messages.push(
+        { role: "user", text: "Continue outside CoCode", createdAt: timestamp },
+        { role: "assistant", text: "Native continuation", createdAt: timestamp },
+      );
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 1,
+      });
+      expect(yield* runtimes.list()).toEqual([]);
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(["Fix it", "Fixed"]);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect("counts only new threads when re-importing cached and recovered transcripts", () =>
@@ -918,92 +920,94 @@ it.effect("tolerates a missing transcript owner but propagates failed ownership 
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("repeated imports reach linked-worktree sessions behind the scan budget", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-import-worktree-budget-" });
-    const repo = path.join(root, "repo");
-    const worktree = path.join(root, "feature");
-    const worktreeGitDir = path.join(repo, ".git", "worktrees", "feature");
-    yield* fs.makeDirectory(worktreeGitDir, { recursive: true });
-    yield* fs.makeDirectory(worktree);
-    yield* fs.writeFileString(path.join(repo, ".git", "config"), "[core]\n");
-    yield* fs.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
-    yield* fs.writeFileString(path.join(worktreeGitDir, "HEAD"), "ref: refs/heads/feature\n");
-    yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${worktreeGitDir}\n`);
+it.effect(
+  "[control:int-transcript-budget] repeated imports reach linked-worktree sessions behind the scan budget",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-import-worktree-budget-" });
+      const repo = path.join(root, "repo");
+      const worktree = path.join(root, "feature");
+      const worktreeGitDir = path.join(repo, ".git", "worktrees", "feature");
+      yield* fs.makeDirectory(worktreeGitDir, { recursive: true });
+      yield* fs.makeDirectory(worktree);
+      yield* fs.writeFileString(path.join(repo, ".git", "config"), "[core]\n");
+      yield* fs.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
+      yield* fs.writeFileString(path.join(worktreeGitDir, "HEAD"), "ref: refs/heads/feature\n");
+      yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${worktreeGitDir}\n`);
 
-    const claudeHome = path.join(root, "claude");
-    const codexHome = path.join(root, "codex");
-    const sessions = path.join(codexHome, "sessions", "2026", "09", "01");
-    yield* fs.makeDirectory(sessions, { recursive: true });
-    const nowMs = DateTime.toEpochMillis(now);
-    yield* TestClock.setTime(nowMs);
-    for (let index = 0; index < 101; index++) {
-      const file = path.join(sessions, `rollout-${String(index).padStart(3, "0")}.jsonl`);
-      const records = [
-        { type: "session_meta", payload: { id: `session-${index}`, cwd: worktree } },
-        { type: "event_msg", payload: { type: "user_message", message: `Request ${index}` } },
-        {
-          type: "response_item",
-          payload: {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: "Done" }],
+      const claudeHome = path.join(root, "claude");
+      const codexHome = path.join(root, "codex");
+      const sessions = path.join(codexHome, "sessions", "2026", "09", "01");
+      yield* fs.makeDirectory(sessions, { recursive: true });
+      const nowMs = DateTime.toEpochMillis(now);
+      yield* TestClock.setTime(nowMs);
+      for (let index = 0; index < 101; index++) {
+        const file = path.join(sessions, `rollout-${String(index).padStart(3, "0")}.jsonl`);
+        const records = [
+          { type: "session_meta", payload: { id: `session-${index}`, cwd: worktree } },
+          { type: "event_msg", payload: { type: "user_message", message: `Request ${index}` } },
+          {
+            type: "response_item",
+            payload: {
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Done" }],
+            },
           },
-        },
-      ];
-      yield* fs.writeFileString(
-        file,
-        records.map((record) => JSON.stringify(record) + "\n").join(""),
-      );
-      const modifiedAtSeconds = nowMs / 1000 - (index + 1);
-      yield* fs.utimes(file, modifiedAtSeconds, modifiedAtSeconds);
-    }
+        ];
+        yield* fs.writeFileString(
+          file,
+          records.map((record) => JSON.stringify(record) + "\n").join(""),
+        );
+        const modifiedAtSeconds = nowMs / 1000 - (index + 1);
+        yield* fs.utimes(file, modifiedAtSeconds, modifiedAtSeconds);
+      }
 
-    const scannerContext = yield* Layer.build(
-      AgentSessionScanner.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ServerConfig.layerTest(claudeHome, { prefix: "cocode-import-budget-config-" }),
-            ServerSettings.layerTest({
-              providerInstances: {
-                [ProviderInstanceId.make("claudeAgent")]: {
-                  driver: ProviderDriverKind.make("claudeAgent"),
-                  config: { homePath: claudeHome },
+      const scannerContext = yield* Layer.build(
+        AgentSessionScanner.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ServerConfig.layerTest(claudeHome, { prefix: "cocode-import-budget-config-" }),
+              ServerSettings.layerTest({
+                providerInstances: {
+                  [ProviderInstanceId.make("claudeAgent")]: {
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    config: { homePath: claudeHome },
+                  },
+                  [ProviderInstanceId.make("codex")]: {
+                    driver: ProviderDriverKind.make("codex"),
+                    config: { homePath: codexHome },
+                  },
+                  [ProviderInstanceId.make("pi")]: {
+                    driver: ProviderDriverKind.make("pi"),
+                    enabled: false,
+                    config: {},
+                  },
                 },
-                [ProviderInstanceId.make("codex")]: {
-                  driver: ProviderDriverKind.make("codex"),
-                  config: { homePath: codexHome },
-                },
-                [ProviderInstanceId.make("pi")]: {
-                  driver: ProviderDriverKind.make("pi"),
-                  enabled: false,
-                  config: {},
-                },
-              },
-            }),
-            Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
-            Layer.succeed(
-              ProviderSessionRuntime.ProviderSessionRuntimeRepository,
-              yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+              }),
+              Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+              Layer.succeed(
+                ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+                yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    const importer = yield* makeImporter([], Effect.void, undefined, undefined, {
-      workspaceRoot: repo,
-      scanner: Context.get(scannerContext, AgentSessionScanner.AgentSessionScanner),
-    });
+      );
+      const importer = yield* makeImporter([], Effect.void, undefined, undefined, {
+        workspaceRoot: repo,
+        scanner: Context.get(scannerContext, AgentSessionScanner.AgentSessionScanner),
+      });
 
-    expect(yield* importer.run).toEqual({ importedCount: 100, skippedCount: 1 });
-    expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
-    const oldest = yield* ProjectionStore.ProjectionStoreV2.pipe(
-      Effect.flatMap((projections) =>
-        projections.getThread(ThreadId.make("import:codex:session-100")),
-      ),
-    );
-    expect(oldest.worktreePath).toBe(worktree);
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
+      expect(yield* importer.run).toEqual({ importedCount: 100, skippedCount: 1 });
+      expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
+      const oldest = yield* ProjectionStore.ProjectionStoreV2.pipe(
+        Effect.flatMap((projections) =>
+          projections.getThread(ThreadId.make("import:codex:session-100")),
+        ),
+      );
+      expect(oldest.worktreePath).toBe(worktree);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );

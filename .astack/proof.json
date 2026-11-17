@@ -4,6 +4,131 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/provider/Drivers/ClaudeHome.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeDriver.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeModelCatalog.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeModelCatalog.test.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeCodeModelRoutes.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeCodeModelRoutes.test.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/claudeModelOptions.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/claudeModelOptions.test.ts",
+      "obligation": "INT-CLAUDE-REPORTED-ROUTE",
+      "modelRefs": ["ProviderRouteMatchesSettings"]
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+      "obligation": "INT-GIT-ROOT-EVIDENCE",
+      "modelRefs": ["SkippedUntrackedScanHasEvidence"]
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+      "obligation": "INT-GIT-ROOT-EVIDENCE",
+      "modelRefs": ["SkippedUntrackedScanHasEvidence"]
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/098_TurnItemInlineWorkOutput.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/098_TurnItemInlineWorkOutput.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/097_TurnItemMessageOrdinalIndex.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/097_TurnItemMessageOrdinalIndex.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+    },
+    {
+      "path": "scripts/scenarios/browser-tab-follows-page-title.e2e.ts",
+      "obligation": "INT-CURRENT-BROWSER-TITLE",
+      "modelRefs": ["PublishedTitleFollowsNavigation"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.ts",
+      "obligation": "INT-CURRENT-BROWSER-TITLE",
+      "modelRefs": ["PublishedTitleFollowsNavigation"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowser.test.ts",
+      "obligation": "INT-CURRENT-BROWSER-TITLE",
+      "modelRefs": ["PublishedTitleFollowsNavigation"]
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.ts",
+      "obligation": "INT-TRANSCRIPT-CERTIFICATION",
+      "modelRefs": ["ImportCertifiesRetainedHistory"]
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionImporter.ts",
+      "obligation": "INT-TRANSCRIPT-CERTIFICATION",
+      "modelRefs": ["ImportCertifiesRetainedHistory"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredReads.tla",
+      "obligation": "INT-TRANSCRIPT-CERTIFICATION",
+      "modelRefs": ["ImportCertifiesRetainedHistory"]
+    },
+    {
       "path": "scripts/install.sh",
       "obligation": "INT-INSTALL-PUBLICATION",
       "modelRefs": ["InstalledVersionKeepsPublisher"]
@@ -181,7 +306,7 @@
     {
       "path": "apps/server/src/project/AgentSessionImporter.test.ts",
       "obligation": "INT-ATTACHMENT-LIFETIME",
-      "modelRefs": ["LiveOrReservedAttachmentExists"]
+      "modelRefs": ["ImportCertifiesRetainedHistory", "LiveOrReservedAttachmentExists"]
     },
     {
       "path": "apps/server/src/orchestration-v2/runtimeLayer.ts",
@@ -201,7 +326,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
       "obligation": "INT-ATTACHMENT-LIFETIME",
-      "modelRefs": ["LiveOrReservedAttachmentExists"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "LiveOrReservedAttachmentExists"]
     },
     {
       "path": "apps/server/src/orchestration-v2/AttachmentClaims.ts",
@@ -369,6 +494,7 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "ProviderRouteMatchesSettings",
         "StoppedPromptReplayNeedsRefusal",
         "TextRoutingKeepsToolPolicy",
         "UnknownResumeStaysNative"
@@ -378,9 +504,10 @@
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ProviderRouteMatchesSettings",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -747,6 +874,7 @@
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
       "obligation": "INT-START-ATTEMPT",
       "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
@@ -869,6 +997,7 @@
       "obligation": "INT-PROVIDER-APPROVAL",
       "modelRefs": [
         "ApprovalStaysAnswerable",
+        "ProviderRouteMatchesSettings",
         "TextRoutingKeepsToolPolicy",
         "WorkspaceSettingsMatchPolicy"
       ]
@@ -940,7 +1069,7 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "RetryMatchesAuthority"]
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
@@ -1020,12 +1149,17 @@
     {
       "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
       "obligation": "INT-QUEUED-INDEX-REPAIR",
-      "modelRefs": ["ProjectionRowsRetained", "QueuedInputReadsExact"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "ProjectionRowsRetained",
+        "QueuedInputReadsExact"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
       "obligation": "INT-QUEUED-INDEX-REPAIR",
       "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
         "LiveOrReservedAttachmentExists",
         "ProjectionRowsRetained",
@@ -1218,7 +1352,11 @@
     {
       "path": "apps/server/src/persistence/Migrations.ts",
       "obligation": "INT-MIGRATION-IDENTITY",
-      "modelRefs": ["InstalledIdentitiesStable", "UpstreamAfterInstalled"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "InstalledIdentitiesStable",
+        "UpstreamAfterInstalled"
+      ]
     },
     {
       "path": "apps/server/src/persistence/Migrations/**",
@@ -1346,7 +1484,7 @@
     {
       "path": "apps/server/src/mcp/toolkits/core.test.ts",
       "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "RetentionUntilDelete"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/*.ts",
@@ -1791,6 +1929,26 @@
       {
         "name": "A second installer leaves the first published runtime in place.",
         "modelRef": "InstalledVersionKeepsPublisher"
+      },
+      {
+        "name": "A certificate names a project-owned transcript whose messages are already retained.",
+        "modelRef": "ImportCertifiesRetainedHistory"
+      },
+      {
+        "name": "A browser title report keeps the current navigation and load result.",
+        "modelRef": "PublishedTitleFollowsNavigation"
+      },
+      {
+        "name": "Bounded reads preserve matching stored messages and eligible visible work.",
+        "modelRef": "BoundedReadKeepsMatchingItems"
+      },
+      {
+        "name": "Branch totals skip a separate untracked scan only after a complete empty list.",
+        "modelRef": "SkippedUntrackedScanHasEvidence"
+      },
+      {
+        "name": "Reported model routing uses the matching instance and effective launch settings.",
+        "modelRef": "ProviderRouteMatchesSettings"
       }
     ],
     "adrs": [
@@ -1861,6 +2019,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D17"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D18"
       }
     ],
     "controls": {
@@ -1958,7 +2120,12 @@
         "INT-CURSOR-CHECKPOINT",
         "INT-WALLPAPER-IDENTITY",
         "INT-CLAUDE-TEXT-ROUTING",
-        "INT-INSTALL-PUBLICATION"
+        "INT-INSTALL-PUBLICATION",
+        "INT-TRANSCRIPT-CERTIFICATION",
+        "INT-CURRENT-BROWSER-TITLE",
+        "INT-BOUNDED-PROJECTION-READS",
+        "INT-GIT-ROOT-EVIDENCE",
+        "INT-CLAUDE-REPORTED-ROUTE"
       ]
     }
   },
@@ -2685,6 +2852,41 @@
           "symbol": "publish_runtime"
         },
         "modelAction": "PublishRuntime"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/project/AgentSessionImporter.ts",
+          "symbol": "importRecentAgentThreads"
+        },
+        "modelAction": "CertifyImport"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/preview/ServerBrowser.ts",
+          "symbol": "reportLoaded"
+        },
+        "modelAction": "PublishTitle"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+          "symbol": "getTimelinePage"
+        },
+        "modelAction": "ReadProjection"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+          "symbol": "readBranchChangeTotals"
+        },
+        "modelAction": "SkipUntrackedScan"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/provider/ClaudeCodeModelRoutes.ts",
+          "symbol": "makeClaudeCodeModelRoutes"
+        },
+        "modelAction": "UseReportedRoute"
       }
     ],
     "omitted": [
@@ -2732,10 +2934,11 @@
       ".astack/models/IntegrationRuntimeRecovery.tla",
       ".astack/models/IntegrationDeferredBoundaries.tla",
       ".astack/models/IntegrationRetainedWork.tla",
-      ".astack/models/IntegrationDeferredProducts.tla"
+      ".astack/models/IntegrationDeferredProducts.tla",
+      ".astack/models/IntegrationDeferredReads.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-five independent branches.",
+      "The root selects one of twenty-six independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -2760,7 +2963,8 @@
       "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file.",
       "The lifetime branch within the product branch has two fork edges, one concurrent sender, and one file.",
       "Wallpaper identity has one candidate asset and a Boolean for each comparison. Claude routing has one instance and two permissions.",
-      "One version and two installers represent concurrent publication."
+      "One version and two installers represent concurrent publication.",
+      "The deferred read branch abstracts one candidate each for transcript, navigation, projection, branch status and reported model routing."
     ],
     "fairness": [],
     "invariants": [
@@ -2870,19 +3074,24 @@
       "CursorResumeHasEvidence",
       "ShownWallpaperMatchesIdentity",
       "TextRoutingKeepsToolPolicy",
-      "InstalledVersionKeepsPublisher"
+      "InstalledVersionKeepsPublisher",
+      "ImportCertifiesRetainedHistory",
+      "PublishedTitleFollowsNavigation",
+      "BoundedReadKeepsMatchingItems",
+      "SkippedUntrackedScanHasEvidence",
+      "ProviderRouteMatchesSettings"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredProducts.tla",
-    "action": "RemoveAttachment",
-    "original": "IF state.queued \\/ (state.refs \\cap state.live) # {}",
-    "replacement": "IF state.queued",
-    "defect": "Cleanup can remove an attachment while a live owner still references it.",
+    "file": ".astack/models/IntegrationDeferredReads.tla",
+    "action": "CertifyImport",
+    "original": "/\\ state.mode = \"import\" /\\ state.sameProject /\\ state.matchingHistory",
+    "replacement": "/\\ state.mode = \"import\" /\\ state.sameProject",
+    "defect": "A partial import can certify messages that its thread does not hold.",
     "expect": {
       "kind": "invariant",
-      "name": "LiveOrReservedAttachmentExists"
+      "name": "ImportCertifiesRetainedHistory"
     }
   },
   "limits": [
@@ -2916,6 +3125,7 @@
     "The product model abstracts external provider state, cache eviction, authentication and theme color generation.",
     "The attachment lifetime branch abstracts storage durability, the lock implementation, and cleanup progress after its admission check.",
     "The wallpaper model does not prove image decoding, auth cryptography, asset transfer limits or retry progress. The routing model abstracts the provider CLI.",
-    "The install model assumes a same-filesystem rename and abstracts shell differences, download validation, process interruption and incomplete-version lock recovery."
+    "The install model assumes a same-filesystem rename and abstracts shell differences, download validation, process interruption and incomplete-version lock recovery.",
+    "The deferred read model abstracts SQLite planning and cost, Git path decoding, Chromium event delivery and provider probe freshness."
   ]
 }

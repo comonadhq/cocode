@@ -3945,119 +3945,122 @@ it.effect("a popup opens in its opener's appearance", () =>
   ).pipe(Effect.provide(layer)),
 );
 
-it.live("a page's title change without navigation reaches its session", () =>
-  Effect.gen(function* () {
-    const native = yield* Effect.acquireRelease(
-      Effect.promise(() => chromium.launch({ headless: true })),
-      (browser) => Effect.promise(() => browser.close()),
-    );
-    const context = yield* Effect.promise(() => native.newContext());
-    yield* Effect.promise(() =>
-      context.route("**/*", (route) =>
-        route.fulfill({ contentType: "text/html", body: "<title>Original</title>" }),
-      ),
-    );
-    let watched = Promise.withResolvers<void>();
-    const newSession = context.newCDPSession.bind(context);
-    vi.spyOn(context, "newCDPSession").mockImplementation(async (page) => {
-      const cdp = await newSession(page);
-      const send = cdp.send.bind(cdp);
-      vi.spyOn(cdp, "send").mockImplementation((...args) => {
-        const result = send(...args);
-        if (
-          args[0] === "Runtime.evaluate" &&
-          args[1] &&
-          "awaitPromise" in args[1] &&
-          args[1].awaitPromise
-        ) {
-          const ready = watched;
-          void send("Runtime.evaluate", { expression: "0" }).then(
-            () => ready.resolve(),
-            (error: unknown) => ready.reject(error),
-          );
-          void ready.promise.catch(() => undefined);
-        }
-        return result;
-      });
-      return cdp;
-    });
-    realContextOverride = context;
-    yield* Effect.gen(function* () {
-      const { broker, tabId } = yield* ready;
-      const manager = yield* Manager.PreviewManager;
-      const events = yield* manager.subscribeEvents;
-      yield* broker.invoke({
-        scope,
-        tabId,
-        operation: "navigate",
-        input: { url: "https://fixture.test/" },
-      });
-      const successes: Array<{ title: string; url: string; back: boolean; forward: boolean }> = [];
-      const navigatedTo = Effect.fn(function* (title: string) {
-        for (;;) {
-          const event = yield* PubSub.take(events);
-          if (event.type !== "navigated") continue;
-          const { navStatus } = event.snapshot;
-          if (navStatus._tag === "Success") {
-            successes.push({
-              title: navStatus.title,
-              url: navStatus.url,
-              back: event.snapshot.canGoBack,
-              forward: event.snapshot.canGoForward,
-            });
-            if (navStatus.title === title) return navStatus;
-          }
-        }
-      });
-      expect((yield* navigatedTo("Original"))._tag).toBe("Success");
-      const page = requirePresent(context.pages()[0]);
-      yield* Effect.promise(() => watched.promise);
-      watched = Promise.withResolvers<void>();
-      yield* Effect.promise(() =>
-        page.evaluate("document.head.replaceWith(document.head.cloneNode(true))"),
+it.live(
+  "[control:int-browser-title] a page's title change without navigation reaches its session",
+  () =>
+    Effect.gen(function* () {
+      const native = yield* Effect.acquireRelease(
+        Effect.promise(() => chromium.launch({ headless: true })),
+        (browser) => Effect.promise(() => browser.close()),
       );
-      for (const title of ["Replaced", "Updated", "Final"]) {
-        if (title === "Final")
-          yield* Effect.promise(() =>
-            page.evaluate(
-              "document.documentElement.replaceWith(document.documentElement.cloneNode(true))",
-            ),
-          );
-        yield* Effect.promise(() =>
-          page.evaluate(
-            `document.title = ${JSON.stringify(title)}; ${title === "Updated" ? "history.pushState({}, '', '/next')" : ""}`,
-          ),
-        );
-        expect(yield* navigatedTo(title)).toEqual({
-          _tag: "Success",
-          url: title === "Replaced" ? "https://fixture.test/" : "https://fixture.test/next",
-          title,
-        });
-        yield* Effect.promise(() => watched.promise);
-        watched = Promise.withResolvers<void>();
-      }
-      expect(successes.filter(({ title }) => title === "Updated")).toEqual([
-        { title: "Updated", url: "https://fixture.test/next", back: true, forward: false },
-      ]);
+      const context = yield* Effect.promise(() => native.newContext());
       yield* Effect.promise(() =>
-        context.route("**/drawing.svg", (route) =>
-          route.fulfill({
-            contentType: "image/svg+xml",
-            body: '<svg xmlns="http://www.w3.org/2000/svg"><title>Drawing</title></svg>',
-          }),
+        context.route("**/*", (route) =>
+          route.fulfill({ contentType: "text/html", body: "<title>Original</title>" }),
         ),
       );
-      yield* Effect.promise(() => page.goto("https://fixture.test/drawing.svg"));
-      yield* navigatedTo("Drawing");
-      yield* Effect.promise(() => watched.promise);
-      yield* Effect.promise(() =>
-        page.evaluate("document.querySelector('title').textContent = 'Renamed drawing'"),
-      );
-      expect(yield* navigatedTo("Renamed drawing")).toEqual({
-        _tag: "Success",
-        url: "https://fixture.test/drawing.svg",
-        title: "Renamed drawing",
+      let watched = Promise.withResolvers<void>();
+      const newSession = context.newCDPSession.bind(context);
+      vi.spyOn(context, "newCDPSession").mockImplementation(async (page) => {
+        const cdp = await newSession(page);
+        const send = cdp.send.bind(cdp);
+        vi.spyOn(cdp, "send").mockImplementation((...args) => {
+          const result = send(...args);
+          if (
+            args[0] === "Runtime.evaluate" &&
+            args[1] &&
+            "awaitPromise" in args[1] &&
+            args[1].awaitPromise
+          ) {
+            const ready = watched;
+            void send("Runtime.evaluate", { expression: "0" }).then(
+              () => ready.resolve(),
+              (error: unknown) => ready.reject(error),
+            );
+            void ready.promise.catch(() => undefined);
+          }
+          return result;
+        });
+        return cdp;
       });
-    }).pipe(Effect.provide(layer));
-  }).pipe(Effect.scoped),
+      realContextOverride = context;
+      yield* Effect.gen(function* () {
+        const { broker, tabId } = yield* ready;
+        const manager = yield* Manager.PreviewManager;
+        const events = yield* manager.subscribeEvents;
+        yield* broker.invoke({
+          scope,
+          tabId,
+          operation: "navigate",
+          input: { url: "https://fixture.test/" },
+        });
+        const successes: Array<{ title: string; url: string; back: boolean; forward: boolean }> =
+          [];
+        const navigatedTo = Effect.fn(function* (title: string) {
+          for (;;) {
+            const event = yield* PubSub.take(events);
+            if (event.type !== "navigated") continue;
+            const { navStatus } = event.snapshot;
+            if (navStatus._tag === "Success") {
+              successes.push({
+                title: navStatus.title,
+                url: navStatus.url,
+                back: event.snapshot.canGoBack,
+                forward: event.snapshot.canGoForward,
+              });
+              if (navStatus.title === title) return navStatus;
+            }
+          }
+        });
+        expect((yield* navigatedTo("Original"))._tag).toBe("Success");
+        const page = requirePresent(context.pages()[0]);
+        yield* Effect.promise(() => watched.promise);
+        watched = Promise.withResolvers<void>();
+        yield* Effect.promise(() =>
+          page.evaluate("document.head.replaceWith(document.head.cloneNode(true))"),
+        );
+        for (const title of ["Replaced", "Updated", "Final"]) {
+          if (title === "Final")
+            yield* Effect.promise(() =>
+              page.evaluate(
+                "document.documentElement.replaceWith(document.documentElement.cloneNode(true))",
+              ),
+            );
+          yield* Effect.promise(() =>
+            page.evaluate(
+              `document.title = ${JSON.stringify(title)}; ${title === "Updated" ? "history.pushState({}, '', '/next')" : ""}`,
+            ),
+          );
+          expect(yield* navigatedTo(title)).toEqual({
+            _tag: "Success",
+            url: title === "Replaced" ? "https://fixture.test/" : "https://fixture.test/next",
+            title,
+          });
+          yield* Effect.promise(() => watched.promise);
+          watched = Promise.withResolvers<void>();
+        }
+        expect(successes.filter(({ title }) => title === "Updated")).toEqual([
+          { title: "Updated", url: "https://fixture.test/next", back: true, forward: false },
+        ]);
+        yield* Effect.promise(() =>
+          context.route("**/drawing.svg", (route) =>
+            route.fulfill({
+              contentType: "image/svg+xml",
+              body: '<svg xmlns="http://www.w3.org/2000/svg"><title>Drawing</title></svg>',
+            }),
+          ),
+        );
+        yield* Effect.promise(() => page.goto("https://fixture.test/drawing.svg"));
+        yield* navigatedTo("Drawing");
+        yield* Effect.promise(() => watched.promise);
+        yield* Effect.promise(() =>
+          page.evaluate("document.querySelector('title').textContent = 'Renamed drawing'"),
+        );
+        expect(yield* navigatedTo("Renamed drawing")).toEqual({
+          _tag: "Success",
+          url: "https://fixture.test/drawing.svg",
+          title: "Renamed drawing",
+        });
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
 );
