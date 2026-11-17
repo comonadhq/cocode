@@ -486,6 +486,10 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadAttachmentIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  readonly getRetainedAttachmentIds: (input: {
+    readonly threadId: ThreadId;
+    readonly attachmentIds: ReadonlyArray<string>;
+  }) => Effect.Effect<ReadonlySet<string>, ProjectionStoreV2Error>;
   readonly getThreadHistoryPage: (
     threadId: ThreadId,
     cursor: string,
@@ -6317,6 +6321,97 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
 
+    const getRetainedAttachmentIds: ProjectionStoreV2Shape["getRetainedAttachmentIds"] = Effect.fn(
+      "ProjectionStore.getRetainedAttachmentIds",
+    )(
+      function* ({ attachmentIds }) {
+        const ids = encodeIdList(attachmentIds);
+        type ReferenceLocation = {
+          readonly thread_id: string;
+          readonly deleted_at: string | null;
+          readonly ordinal: number;
+        };
+        const [references, renders] = yield* Effect.all([
+          sql<ReferenceLocation & { readonly id: string }>`
+            WITH requested(id) AS (
+              SELECT value FROM json_each(${ids})
+            ), refs AS (
+              SELECT message.thread_id, message.run_id, requested.id
+              FROM orchestration_v2_projection_messages AS message,
+                json_each(CASE WHEN json_valid(message.payload_json) THEN message.payload_json END, '$.attachments') AS attachment
+              JOIN requested ON requested.id = CASE WHEN attachment.type = 'object' THEN json_extract(attachment.value, '$.id') END
+              UNION ALL
+              SELECT item.thread_id, item.run_id, requested.id
+              FROM orchestration_v2_projection_turn_items AS item,
+                json_each(CASE WHEN json_valid(item.payload_json) THEN item.payload_json END, '$.questionAnswer.attachmentsByQuestionId') AS question,
+                json_each(CASE WHEN question.type = 'array' THEN question.value END) AS attachment
+              JOIN requested ON requested.id = CASE WHEN attachment.type = 'object' THEN json_extract(attachment.value, '$.id') END
+              WHERE item.type = 'user_input_request'
+              UNION ALL
+              SELECT thread.thread_id, NULL, requested.id
+              FROM orchestration_v2_projection_threads AS thread,
+                json_each(CASE WHEN json_valid(thread.payload_json) THEN thread.payload_json END, '$.guestShare.messages') AS message,
+                json_each(CASE WHEN message.type = 'object' THEN message.value END, '$.attachments') AS attachment
+              JOIN requested ON requested.id = CASE WHEN attachment.type = 'object' THEN json_extract(attachment.value, '$.id') END
+              WHERE thread.deleted_at IS NULL
+                AND CASE WHEN message.type = 'object' THEN json_extract(message.value, '$.status') END = 'pending'
+            )
+            SELECT DISTINCT refs.id, refs.thread_id, thread.deleted_at, COALESCE(run.ordinal, -1) AS ordinal
+            FROM refs
+            JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = refs.thread_id
+            LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = refs.run_id
+          `,
+          sql<PayloadRow & ReferenceLocation>`
+            SELECT item.thread_id, item.payload_json, thread.deleted_at, COALESCE(run.ordinal, -1) AS ordinal
+            FROM orchestration_v2_projection_turn_items AS item
+            JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = item.thread_id
+            LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+            WHERE item.type = 'dynamic_tool' AND json_valid(item.payload_json)
+              AND (item.payload_json LIKE '%htmlRender%'
+                OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
+                OR item.payload_json LIKE '%preview_recording_stop%')
+              AND EXISTS (SELECT 1 FROM json_each(${ids}) AS requested WHERE instr(item.payload_json, requested.value) > 0)
+          `,
+        ]);
+        const requested = new Set(attachmentIds);
+        const matched = [
+          ...references,
+          ...renders.flatMap((row) => {
+            const item = parseEncodedPayload(row.payload_json);
+            return threadHtmlRenderAttachmentIds(row.thread_id, [
+              {
+                toolName: typeof item.toolName === "string" ? item.toolName : null,
+                output: item.output,
+              },
+            ])
+              .filter((id) => requested.has(id))
+              .map((id) => ({ ...row, id }));
+          }),
+        ];
+        const retained = new Set<string>();
+        const cuts = new Map<string, number | null>();
+        for (const entry of matched) {
+          if (retained.has(entry.id)) continue;
+          if (entry.deleted_at === null) {
+            retained.add(entry.id);
+            continue;
+          }
+          let through = cuts.get(entry.thread_id);
+          if (through === undefined) {
+            const source = ThreadId.make(entry.thread_id);
+            through =
+              (yield* forkAttachmentRanges(source)).find((row) => row.thread_id === source)
+                ?.last_shown ?? null;
+            cuts.set(source, through);
+          }
+          if (through !== null && entry.ordinal <= through) retained.add(entry.id);
+        }
+        return retained;
+      },
+      (effect, { threadId }) =>
+        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
+
     const getMessagesById = Effect.fn("ProjectionStore.getMessagesById")(
       function* (threadId: ThreadId, messageIds: ReadonlyArray<MessageId>) {
         if (messageIds.length === 0)
@@ -9068,6 +9163,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
+      getRetainedAttachmentIds: readOnReader(getRetainedAttachmentIds),
     } satisfies ProjectionStoreV2Shape;
   }),
 );

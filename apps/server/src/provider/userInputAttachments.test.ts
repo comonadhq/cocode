@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -17,6 +18,8 @@ import * as ServerConfig from "../config.ts";
 import * as DocumentText from "./DocumentText.ts";
 import { extractDocumentText } from "./documentTextWorker.ts";
 import * as Cleanup from "../orchestration-v2/ResourceCleanupService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -430,11 +433,12 @@ describe("question answer paths", () => {
       expect(NodeFS.statSync(path + ".txt").mtimeMs).toBe(before);
       yield* Effect.gen(function* () {
         const cleanup = yield* Cleanup.ResourceCleanupService;
-        yield* cleanup.cleanupAttachments([file.id]);
+        const threadId = ThreadId.make("notebook-extraction");
+        yield* cleanup.cleanupAttachments([file.id], threadId);
         expect(NodeFS.existsSync(path)).toBe(false);
         expect(NodeFS.existsSync(path + ".txt")).toBe(false);
         NodeFS.writeFileSync(path + ".txt", "orphaned extraction");
-        yield* cleanup.cleanupAttachments([file.id]);
+        yield* cleanup.cleanupAttachments([file.id], threadId);
         expect(NodeFS.existsSync(path + ".txt")).toBe(false);
       }).pipe(
         Effect.provide(
@@ -445,6 +449,10 @@ describe("question answer paths", () => {
                 Layer.mock(PreviewManager.PreviewManager)({}),
                 Layer.mock(DeviceService.DeviceService)({}),
                 Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+                Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                  getRetainedAttachmentIds: () => Effect.succeed(new Set<string>()),
+                }),
+                ThreadCommandExecutor.layer,
               ),
             ),
           ),

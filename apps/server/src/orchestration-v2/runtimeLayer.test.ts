@@ -72,6 +72,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import * as AttachmentClaims from "./AttachmentClaims.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -437,6 +438,7 @@ const bootedSimulatorHost = DeviceHost.DeviceHost.of({
 });
 const layerResourceCleanupTest = ResourceCleanupService.layer.pipe(
   Layer.provideMerge(layerScheduledTasksTest),
+  Layer.provideMerge(Layer.mergeAll(ProjectionStore.layer, ThreadCommandExecutor.layer)),
   Layer.provideMerge(
     Layer.effect(
       DeviceService.DeviceService,
@@ -455,6 +457,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   RuntimeLayer.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService)),
   RuntimeLayer.layerProjectService,
   RuntimeLayer.layerEventSink,
+  EffectOutbox.layer,
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provide(
@@ -480,11 +483,12 @@ const layerProjectDeletionTest = Layer.mergeAll(
     }),
   ),
   Layer.provideMerge(layerResourceCleanupTest),
+  Layer.provide(AttachmentClaims.layerAdmission),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
-  Layer.provide(layerServerConfig),
+  Layer.provideMerge(layerServerConfig),
   Layer.provide(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
@@ -492,6 +496,171 @@ const layerProjectDeletionTest = Layer.mergeAll(
 );
 
 it.layer(layerProjectDeletionTest)("project deletion during thread commands", (it) => {
+  it.effect("cleans dropped queued files while another thread commits a shared file", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const projectId = ProjectId.make("queued-file-retention");
+      const projects = yield* ProjectService.ProjectService;
+      yield* projects.create({
+        commandId: CommandId.make("queued-file-retention-project"),
+        projectId,
+        title: "Queued files",
+        workspaceRoot: "/work/queued-file-retention",
+      });
+      const owner = ThreadId.make("queued-file-owner");
+      const consumer = ThreadId.make("queued-file-consumer");
+      for (const threadId of [owner, consumer]) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create-${threadId}`),
+          projectId,
+          threadId,
+          title: threadId,
+          createdBy: "user",
+          creationSource: "web",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+      }
+      yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+      const store = Effect.fn("test.storeQueuedFile")(function* (name: string) {
+        const id = createAttachmentId(owner, "png");
+        assert.isNotNull(id);
+        const path = `${attachmentsDir}/${id}.png`;
+        yield* fileSystem.writeFileString(path, "png");
+        return {
+          path,
+          attachment: { type: "image", id, name, mimeType: "image/png", sizeBytes: 3 },
+        } as const;
+      });
+      const dropped = yield* store("dropped.png");
+      const shared = yield* store("shared.png");
+      const send = (
+        threadId: ThreadId,
+        key: string,
+        attachments: ReadonlyArray<typeof dropped.attachment>,
+        dispatchType: "defer_start" | "queue_after_active" = "defer_start",
+      ) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId,
+          commandId: CommandId.make(key),
+          messageId: MessageId.make(key),
+          text: "Keep this work.",
+          attachments,
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: dispatchType },
+        });
+      yield* send(owner, "queued-file-active", []);
+      yield* send(
+        owner,
+        "queued-file-next",
+        [dropped.attachment, shared.attachment],
+        "queue_after_active",
+      );
+      const pending = (yield* orchestrator.getThreadProjection(owner)).runs.find(
+        (run) => run.status === "queued",
+      );
+      assert.isDefined(pending);
+      const edit = (key: string, attachments: ReadonlyArray<typeof dropped.attachment>) =>
+        orchestrator.dispatch({
+          type: "queued-run.edit",
+          threadId: owner,
+          commandId: CommandId.make(key),
+          runId: pending.id,
+          text: "Send without files.",
+          attachments,
+        });
+      yield* edit("queued-file-drop", []);
+      yield* edit("queued-file-edit-again", []);
+      const eventSink = yield* EventSink.EventSinkV2;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const sendReady = yield* Deferred.make<void>();
+      const releaseSend = yield* Deferred.make<void>();
+      const sendCommitted = yield* Deferred.make<void>();
+      const cleanupReady = yield* Deferred.make<void>();
+      const cleanupSawCommit = yield* Deferred.make<boolean>();
+      const commitCommand = eventSink.commitCommand;
+      const withAttachmentLocks = executor.withAttachmentLocks;
+      const commitSpy = vi.spyOn(eventSink, "commitCommand").mockImplementation((input) =>
+        input.commandId === CommandId.make("queued-file-shared")
+          ? Deferred.succeed(sendReady, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseSend)),
+              Effect.andThen(commitCommand(input)),
+              Effect.tap(() => Deferred.succeed(sendCommitted, undefined)),
+            )
+          : commitCommand(input),
+      );
+      const observeAttachmentLocks: typeof withAttachmentLocks = (ids, effect) =>
+        ids.includes(dropped.attachment.id)
+          ? Deferred.succeed(cleanupReady, undefined).pipe(
+              Effect.andThen(
+                withAttachmentLocks(
+                  ids,
+                  Deferred.isDone(sendCommitted).pipe(
+                    Effect.flatMap((committed) => Deferred.succeed(cleanupSawCommit, committed)),
+                    Effect.andThen(effect),
+                  ),
+                ),
+              ),
+            )
+          : withAttachmentLocks(ids, effect);
+      const lockSpy = vi
+        .spyOn(executor, "withAttachmentLocks")
+        .mockImplementation(observeAttachmentLocks);
+      yield* Effect.gen(function* () {
+        const sender = yield* send(consumer, "queued-file-shared", [shared.attachment]).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Effect.raceFirst(
+          Deferred.await(sendReady),
+          Fiber.join(sender).pipe(
+            Effect.andThen(Effect.die("Send did not reach its commit barrier.")),
+          ),
+        );
+        const cleanup = yield* worker.drain().pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.raceFirst(
+          Deferred.await(cleanupReady),
+          Fiber.join(cleanup).pipe(
+            Effect.andThen(Effect.die("Cleanup did not reserve the files.")),
+          ),
+        );
+        yield* Deferred.succeed(releaseSend, undefined);
+        yield* Fiber.join(sender);
+        yield* Fiber.join(cleanup);
+        assert.isTrue(yield* Deferred.await(cleanupSawCommit));
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            commitSpy.mockRestore();
+            lockSpy.mockRestore();
+          }),
+        ),
+      );
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      assert.deepEqual(yield* outbox.listByCommandId(CommandId.make("queued-file-edit-again")), []);
+      const cleanup = yield* outbox.listByCommandId(CommandId.make("queued-file-drop"));
+      assert.deepEqual(
+        cleanup.map(({ status, lastError }) => ({ status, lastError })),
+        [{ status: "succeeded", lastError: null }],
+      );
+      assert.isFalse(yield* fileSystem.exists(dropped.path));
+      assert.equal(yield* fileSystem.readFileString(shared.path), "png");
+      assert.equal((yield* edit("queued-file-drop", [dropped.attachment])).replayed, true);
+      assert.equal(
+        (yield* edit("queued-file-stale", [dropped.attachment]).pipe(Effect.flip))._tag,
+        "OrchestratorCommandRejectedError",
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect.each(["thread", "project"] as const)(
     "deleting a %s removes its thread-bound automations through the effect worker",
     (deletion) =>
