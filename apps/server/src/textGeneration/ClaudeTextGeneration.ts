@@ -8,6 +8,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@cocode/contracts";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
+import { resolveClaudeThinkingPreference } from "../claudeModelOptions.ts";
 
 import * as TextGenerationOperations from "@cocode/provider-core/server/textGenerationOperations";
 import {
@@ -15,7 +16,6 @@ import {
   toJsonSchemaObject,
 } from "@cocode/provider-core/server/textGenerationUtils";
 import {
-  getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
 } from "@cocode/shared/model";
@@ -203,10 +203,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const thinkingDescriptor = findDescriptor("thinking");
     const fastModeDescriptor = findDescriptor("fastMode");
     // Only a chosen value; otherwise Claude Code's own default applies, as in chat turns.
-    const thinking =
-      thinkingDescriptor?.type === "boolean"
-        ? getModelSelectionBooleanOptionValue(resolvedModelSelection, "thinking")
-        : undefined;
+    const thinking = resolveClaudeThinkingPreference(
+      resolvedModelSelection,
+      catalog,
+      thinkingDescriptor?.type === "boolean",
+    );
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
     const { env, ...routing } = yield* readClaudeLaunchArgSettings({
