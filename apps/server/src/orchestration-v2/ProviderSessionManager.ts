@@ -1578,6 +1578,26 @@ export const layerWithOptions = (
           ),
         );
 
+      const forgetFailedThreadLoad = (
+        providerSessionId: ProviderSessionId,
+        runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+        input: ProviderAdapter.ProviderAdapterV2TurnInput,
+      ) =>
+        Ref.update(sessions, (current) => {
+          const key = sessionKey(providerSessionId);
+          const entry = current.get(key);
+          if (
+            entry?.runtime !== runtime ||
+            entry.loadedProviderThreadKeyByThread.get(input.threadId) !==
+              providerThreadLoadKey({ ...input, runtime })
+          ) {
+            return current;
+          }
+          const loadedProviderThreadKeyByThread = new Map(entry.loadedProviderThreadKeyByThread);
+          loadedProviderThreadKeyByThread.delete(input.threadId);
+          return new Map(current).set(key, { ...entry, loadedProviderThreadKeyByThread });
+        });
+
       /** Pass the setting read before a native load; cache hits keep the earlier record. */
       const markProviderThreadLoaded = (input: {
         readonly providerSessionId: ProviderSessionId;
@@ -2384,6 +2404,8 @@ export const layerWithOptions = (
                       ? observeActivity(
                           providerSessionId,
                           markIdle(providerSessionId, input.providerThread.id, input.runOrdinal),
+                        ).pipe(
+                          Effect.andThen(forgetFailedThreadLoad(providerSessionId, runtime, input)),
                         )
                       : Effect.void,
                 ),

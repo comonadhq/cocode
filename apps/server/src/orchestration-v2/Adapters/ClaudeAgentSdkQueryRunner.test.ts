@@ -552,14 +552,14 @@ function fakeClaudeCli(script: string): string {
   return cli;
 }
 
-const openFakeCli = (cli: string) =>
+const openFakeCli = (cli: string, resume?: string) =>
   Effect.gen(function* () {
     const runner = yield* ClaudeAgentSdkQueryRunner;
     return yield* runner.open({
       threadId: ThreadId.make("thread-fake-cli"),
       providerSessionId: ProviderSessionId.make("session-fake-cli"),
       options: {
-        sessionId: "native-session-fake-cli",
+        ...(resume === undefined ? { sessionId: "native-session-fake-cli" } : { resume }),
         model: "claude-sonnet-4-6",
         tools: [],
         permissionMode: "default",
@@ -681,13 +681,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   const rootRefusal =
     "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 
-  const startupFailureMessage = (stderr: string) =>
+  const startupFailureMessage = (stderr: string, resume?: string) =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(`printf '%s\\n' '${stderr}' >&2\nexit 1`);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeFS.rmSync(NodePath.dirname(cli), { recursive: true, force: true })),
       );
-      const session = yield* openFakeCli(cli);
+      const session = yield* openFakeCli(cli, resume);
       const exit = yield* Stream.runDrain(session.messages).pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(exit));
       return Exit.isFailure(exit)
@@ -708,6 +708,50 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
       const unknown = yield* startupFailureMessage("token=sk-private-123");
       assert.notInclude(unknown, "sk-private-123");
+
+      const nativeSession = "native-session-fake-cli";
+      const missingSession = `No conversation found with session ID: ${nativeSession}`;
+      const missingConversation = yield* startupFailureMessage(missingSession, nativeSession);
+      assert.include(missingConversation, "could not find this conversation");
+      assert.notInclude(missingConversation, nativeSession);
+      const otherSession = yield* startupFailureMessage(missingSession, "another-session");
+      assert.notInclude(otherSession, "could not find this conversation");
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect("names a resumed conversation Claude Code cannot find", () =>
+    Effect.gen(function* () {
+      const missing = "No conversation found with session ID: native-session-fake-cli";
+      const result = JSON.stringify({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        num_turns: 0,
+        duration_ms: 0,
+        duration_api_ms: 0,
+        total_cost_usd: 0,
+        usage: {},
+        modelUsage: {},
+        permission_denials: [],
+        errors: [missing],
+        session_id: "native-session-fake-cli",
+        uuid: "00000000-0000-4000-8000-000000000000",
+      });
+      const cli = fakeClaudeCli(
+        `printf '%s\\n' '${result}'\nprintf '%s\\n' '${missing}' >&2\nexit 1`,
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(NodePath.dirname(cli), { recursive: true, force: true })),
+      );
+      const session = yield* openFakeCli(cli, "native-session-fake-cli");
+      const exit = yield* Stream.runDrain(session.messages).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(exit));
+      if (Exit.isFailure(exit)) {
+        assert.include(
+          makeProviderFailure({ cause: exit.cause, class: "transport_error" }).message,
+          "could not find this conversation",
+        );
+      }
     }).pipe(Effect.provide(realQueryRunner)),
   );
 

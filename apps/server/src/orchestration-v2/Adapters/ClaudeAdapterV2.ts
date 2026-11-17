@@ -377,6 +377,7 @@ const CLAUDE_DESCENDANT_POLL = "1 second";
 // Claude Code's refusal of bypassPermissions as root, which it explains only on stderr.
 const CLAUDE_ROOT_REFUSAL =
   "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
+const CLAUDE_CONVERSATION_NOT_FOUND = "No conversation found with session ID: ";
 
 const CLAUDE_GROUP_WATCH_SCRIPT = [
   "read -r _ <&4 || exit 1",
@@ -698,6 +699,15 @@ export class ClaudeCodeRootRefusalError extends Schema.TaggedError<ClaudeCodeRoo
   }
 }
 
+export class ClaudeConversationNotFoundError extends Schema.TaggedError<
+  ClaudeConversationNotFoundError,
+  { readonly brand: unique symbol }
+>()("ClaudeConversationNotFoundError", { cause: Schema.Defect() }) {
+  override get message(): string {
+    return "Claude Code could not find this conversation. Send your message again to continue in a new Claude session.";
+  }
+}
+
 class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegistrationTimeoutError>()(
   "ClaudeMcpRegistrationTimeoutError",
   { phase: Schema.Literals(["initialize", "setMcpServers"]) },
@@ -793,6 +803,7 @@ export interface ClaudeAgentSdkSubagentLookupInput {
 }
 
 const isClaudeAgentSdkQueryRunnerError = Schema.is(ClaudeAgentSdkQueryRunnerError);
+const isClaudeConversationNotFoundError = Schema.is(ClaudeConversationNotFoundError);
 const isClaudeMcpRegistrationTimeoutError = Schema.is(ClaudeMcpRegistrationTimeoutError);
 const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
@@ -1395,6 +1406,10 @@ export const layerQueryRunner: Layer.Layer<
           let stderrTail = "";
           let stderrClosed: Promise<void> = Promise.resolve();
           let answered = false;
+          const missingConversation =
+            options.resume === undefined
+              ? undefined
+              : CLAUDE_CONVERSATION_NOT_FOUND + options.resume;
           const appendStderr = (text: string) => {
             if (answered) return;
             stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
@@ -1571,18 +1586,39 @@ export const layerQueryRunner: Layer.Layer<
                       );
                     }
                     const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
+                    const refusedResume =
+                      !answered &&
+                      missingConversation !== undefined &&
+                      stderrTail.split(/\r?\n/).some((line) => line.trim() === missingConversation);
                     return yield* queryRunnerError(
-                      refusedRoot ? new ClaudeCodeRootRefusalError({ cause }) : cause,
+                      refusedRoot
+                        ? new ClaudeCodeRootRefusalError({ cause })
+                        : refusedResume
+                          ? new ClaudeConversationNotFoundError({ cause })
+                          : cause,
                       "fromAsyncIterable",
                     );
                   }),
                 ),
               ),
-              Stream.tap(() =>
-                Effect.sync(() => {
-                  answered = true;
-                }),
-              ),
+              Stream.mapEffect((message) => {
+                if (
+                  missingConversation !== undefined &&
+                  message.type === "result" &&
+                  message.subtype !== "success" &&
+                  message.num_turns === 0 &&
+                  message.errors.includes(missingConversation)
+                ) {
+                  return Effect.fail(
+                    queryRunnerError(
+                      new ClaudeConversationNotFoundError({ cause: message }),
+                      "fromAsyncIterable",
+                    ),
+                  );
+                }
+                answered = true;
+                return Effect.succeed(message);
+              }),
               Stream.tap((message) =>
                 logProtocolEvent({
                   direction: "incoming",
@@ -5651,6 +5687,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
         });
         const openedNativeThreads = yield* Ref.make(new Set<string>());
+        const missingNativeThreads = new Map<string, ClaudeConversationNotFoundError>();
         const pdfBudgets = new Map<string, ReturnType<typeof makeClaudeAttachmentBudget>>();
         const latestPlanByKind = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact>());
         // Claude 5 task tools edit one list per native session, across turns.
@@ -12465,6 +12502,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   current?.query === querySession ? [true, null] : [false, current],
                 );
                 if (ownsLiveQuery) {
+                  if (Exit.isFailure(exit)) {
+                    const error = Cause.squash(exit.cause);
+                    if (
+                      isClaudeAgentSdkQueryRunnerError(error) &&
+                      isClaudeConversationNotFoundError(error.cause)
+                    ) {
+                      missingNativeThreads.set(context.nativeThreadId, error.cause);
+                    }
+                  }
                   yield* finalizeActiveTurnAfterQueryExit(
                     context,
                     exit._tag === "Failure" ? exit.cause : undefined,
@@ -13336,6 +13382,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 // A live process holds the conversation even before saving it.
                 (yield* Ref.get(queryContext))?.nativeThreadId !== nativeThreadId
               ) {
+                const lostConversation = missingNativeThreads.get(nativeThreadId);
+                if (lostConversation !== undefined) return yield* lostConversation;
                 const transcript = yield* claudeTranscriptState(nativeThreadId).pipe(
                   Effect.orElseSucceed(() => "missing" as const),
                 );
