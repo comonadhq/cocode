@@ -1,8 +1,44 @@
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 
 import { responsePayloads } from "./mcpResponsePayloads.ts";
+
+it.effect.each(["text/event-stream", "application/json"])(
+  "cancels and unlocks a stalled %s body when the consumer stops",
+  (contentType) =>
+    Effect.gen(function* () {
+      const reading = Promise.withResolvers<void>();
+      let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+      let cancellations = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          start(value) {
+            controller = value;
+          },
+          pull() {
+            reading.resolve();
+          },
+          cancel() {
+            cancellations += 1;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const response = new Response(body, { headers: { "content-type": contentType } });
+      const consumer = yield* Stream.runDrain(responsePayloads(response, String)).pipe(
+        Effect.forkChild,
+      );
+      yield* Effect.promise(() => reading.promise);
+      yield* Fiber.interrupt(consumer);
+      try {
+        expect({ locked: body.locked, cancellations }).toEqual({ locked: false, cancellations: 1 });
+      } finally {
+        if (body.locked) controller?.close();
+      }
+    }),
+);
 
 it.effect("reads SSE line endings across byte-chunk boundaries without splitting CRLF", () =>
   Effect.gen(function* () {

@@ -1,4 +1,5 @@
 // @effect-diagnostics globalJsonInEffect:off -- Serializes decoded JSON-RPC frames inside the bridge error boundary.
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -83,6 +84,7 @@ export interface AcpMcpOverAcpBridge {
   readonly disconnect: (
     request: AcpSchema.DisconnectMcpRequest,
   ) => Effect.Effect<AcpSchema.DisconnectMcpResponse, AcpMcpOverAcpError>;
+  readonly stopCalls: Effect.Effect<void>;
   readonly dispose: Effect.Effect<void>;
 }
 
@@ -91,6 +93,12 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
 ): Effect.fn.Return<AcpMcpOverAcpBridge> {
   const fetchImplementation = options.fetchImplementation ?? fetch;
   const connections = yield* Effect.sync(() => new Map<string, Connection>());
+  let callGroup = yield* Deferred.make<void>();
+  const stopCalls = Effect.sync(() => {
+    const interrupted = callGroup;
+    callGroup = Deferred.makeUnsafe();
+    Deferred.doneUnsafe(interrupted, Effect.void);
+  });
 
   const connectionFor = (connectionId: string): Effect.Effect<Connection, AcpMcpOverAcpError> =>
     Effect.suspend(() => {
@@ -110,7 +118,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       connection.protocolVersion === null ? connection.mutex.withPermits(1)(effect) : effect,
     );
 
-  const send = (
+  const sendNow = (
     connection: Connection,
     message: unknown,
   ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
@@ -156,6 +164,18 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
         }
         return payloads;
       }).pipe(Effect.mapError(bridgeError)),
+    );
+
+  const send = (connection: Connection, message: unknown) =>
+    Effect.suspend(() =>
+      Effect.raceFirst(
+        sendNow(connection, message),
+        Deferred.await(callGroup).pipe(
+          Effect.andThen(
+            Effect.fail(new AcpMcpOverAcpError({ message: "The MCP call was stopped." })),
+          ),
+        ),
+      ),
     );
 
   const disconnect = Effect.fn("mcpOverAcpBridge.disconnect")(function* (
@@ -255,11 +275,16 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       });
     }),
     disconnect,
-    dispose: Effect.suspend(() =>
-      Effect.forEach(
-        [...connections.keys()],
-        (connectionId) => disconnect({ connectionId }).pipe(Effect.ignore),
-        { concurrency: "unbounded", discard: true },
+    stopCalls,
+    dispose: stopCalls.pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          Effect.forEach(
+            [...connections.keys()],
+            (connectionId) => disconnect({ connectionId }).pipe(Effect.ignore),
+            { concurrency: "unbounded", discard: true },
+          ),
+        ),
       ),
     ),
   };
