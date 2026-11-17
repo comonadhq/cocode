@@ -91,6 +91,12 @@ const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapter
 const isProviderAdapterOpenSessionError = Schema.is(
   ProviderAdapter.ProviderAdapterOpenSessionError,
 );
+const nonCompletingRunStatuses: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
+  "failed",
+  "interrupted",
+  "cancelled",
+  "rolled_back",
+]);
 
 const PROMPT_REFUSAL_TAGS = [
   "ClaudeBackgroundWorkBlocksQueryReplacementError",
@@ -740,31 +746,47 @@ export const layer: Layer.Layer<
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
-      const failedRuns = new Map(
-        projection.runs
-          .filter(
-            (previous) =>
-              previous.ordinal < run.ordinal &&
-              previous.providerThreadId === providerThread.id &&
-              previous.status === "failed",
-          )
-          .map((previous) => [previous.activeAttemptId, previous] as const),
+      const runningProviderTurns = projection.providerTurns.filter(
+        (turn) => turn.providerThreadId === providerThread.id && turn.status === "running",
       );
-      const abandonedTurns = projection.providerTurns.flatMap((turn) => {
-        const previous = failedRuns.get(turn.runAttemptId);
-        return turn.providerThreadId === providerThread.id &&
-          turn.status === "running" &&
-          previous !== undefined &&
-          turn.nodeId === previous.rootNodeId
-          ? [{ turn, run: previous }]
-          : [];
-      });
+      const abandonedTurns = (() => {
+        if (runningProviderTurns.length === 0) return [];
+        const previousRuns = projection.runs.filter(
+          (previous) =>
+            previous.ordinal < run.ordinal && nonCompletingRunStatuses.has(previous.status),
+        );
+        const previousRunsById = new Map(previousRuns.map((previous) => [previous.id, previous]));
+        const previousRunsByActiveAttempt = new Map(
+          previousRuns
+            .filter((previous) => previous.providerThreadId === providerThread.id)
+            .map((previous) => [previous.activeAttemptId, previous]),
+        );
+        const attemptsById = new Map(projection.attempts.map((attempt) => [attempt.id, attempt]));
+        return runningProviderTurns.flatMap((turn) => {
+          if (turn.runAttemptId === null) return [];
+          const attempt = attemptsById.get(turn.runAttemptId);
+          if (
+            attempt !== undefined &&
+            (attempt.providerThreadId !== providerThread.id ||
+              attempt.providerInstanceId !== providerThread.providerInstanceId ||
+              (attempt.nativeThreadId !== undefined &&
+                attempt.nativeThreadId !== providerThread.nativeThreadRef?.nativeId))
+          )
+            return [];
+          const previous =
+            attempt === undefined
+              ? previousRunsByActiveAttempt.get(turn.runAttemptId)
+              : previousRunsById.get(attempt.runId);
+          return previous !== undefined &&
+            turn.nodeId === (attempt?.rootNodeId ?? previous.rootNodeId)
+            ? [{ turn, run: previous }]
+            : [];
+        });
+      })();
       const abandonedTurn = abandonedTurns.at(-1)?.turn;
       if (abandonedTurn !== undefined) {
         const liveSession = yield* providerSessions.get(providerSessionId);
         if (Option.isSome(liveSession)) {
-          // Older versions could fail the run without stopping its provider.
-          // Recover that exact turn before reusing its native conversation.
           const recovered = yield* Effect.result(
             liveSession.value.interruptTurn({
               providerThread,
@@ -788,15 +810,15 @@ export const layer: Layer.Layer<
           runId: run.id,
           activeAttemptId: attempt.id,
           expectedStatus: "starting",
-          events: yield* Effect.forEach(abandonedTurns, ({ turn, run: failedRun }) =>
+          events: yield* Effect.forEach(abandonedTurns, ({ turn, run: previousRun }) =>
             Effect.gen(function* () {
               return {
                 id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
                 type: "provider-turn.updated" as const,
                 threadId: projection.thread.id,
-                runId: failedRun.id,
+                runId: previousRun.id,
                 nodeId: turn.nodeId,
-                providerInstanceId: failedRun.providerInstanceId,
+                providerInstanceId: previousRun.providerInstanceId,
                 occurredAt: completedAt,
                 payload: { ...turn, status: "interrupted" as const, completedAt },
               };
