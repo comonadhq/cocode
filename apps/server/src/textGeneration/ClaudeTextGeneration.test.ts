@@ -115,35 +115,37 @@ function withFakeClaudeEnv<A, E, R>(
 }
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
-  it.effect("uses instance routing settings without granting text-generation tools", () =>
-    withFakeClaudeEnv(
-      {
-        output: JSON.stringify({ structured_output: { stops: [] } }),
-        settingsMustEqual: `{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project"},"disableAllHooks":true}`,
-        argsMustNotContain: "instance-project",
-        expectedTools: "Read,Grep,Glob,Bash",
-        claudeConfig: {
-          launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project","BASH_ENV":"unsupported"},"disableAllHooks":false,"permissions":{"allow":["Bash"]}}'`,
+  it.effect(
+    "[control:int-claude-text-routing] uses instance routing settings without granting text-generation tools",
+    () =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { stops: [] } }),
+          settingsMustEqual: `{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project"},"disableAllHooks":true}`,
+          argsMustNotContain: "instance-project",
+          expectedTools: "Read,Grep,Glob,Bash",
+          claudeConfig: {
+            launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project","BASH_ENV":"unsupported"},"disableAllHooks":false,"permissions":{"allow":["Bash"]}}'`,
+          },
         },
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const guide = yield* textGeneration.generateReviewGuide({
-            cwd: process.cwd(),
-            number: 12,
-            title: "Review a change",
-            description: "",
-            baseBranch: "main",
-            baseCommit: "base",
-            settledReview: "",
-            modelSelection: createModelSelection(
-              ProviderInstanceId.make("claudeAgent"),
-              SYNTHETIC_CLAUDE_CAPABLE_MODEL,
-            ),
-          });
-          expect(guide).toEqual({ stops: [] });
-        }),
-    ),
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const guide = yield* textGeneration.generateReviewGuide({
+              cwd: process.cwd(),
+              number: 12,
+              title: "Review a change",
+              description: "",
+              baseBranch: "main",
+              baseCommit: "base",
+              settledReview: "",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+              ),
+            });
+            expect(guide).toEqual({ stops: [] });
+          }),
+      ),
   );
 
   it.effect("reads relative launch settings from the selected instance's config directory", () =>

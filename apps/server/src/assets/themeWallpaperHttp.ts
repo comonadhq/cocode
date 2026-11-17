@@ -14,11 +14,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
-import {
-  annotateEnvironmentRequest,
-  failEnvironmentInternal,
-  requireEnvironmentScope,
-} from "../auth/http.ts";
+import { failEnvironmentInternal, requireEnvironmentScope } from "../auth/http.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ThemeWallpaperStore } from "./ThemeWallpaperStore.ts";
 
@@ -50,7 +46,6 @@ export const layer = HttpApiBuilder.group(
       .handleRaw(
         "published",
         Effect.fn("environment.themeWallpapers.published")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const bytes = yield* withinLimit(
             published.readWallpaper(args.params.themeId, args.params.revision),
@@ -62,7 +57,6 @@ export const layer = HttpApiBuilder.group(
       .handleRaw(
         "uploaded",
         Effect.fn("environment.themeWallpapers.uploaded")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
           const session = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const bytes = yield* withinLimit(store.read(session.subject, args.params.id)).pipe(
             Effect.catchTags({
@@ -75,7 +69,6 @@ export const layer = HttpApiBuilder.group(
       .handleRaw(
         "upload",
         Effect.fn("environment.themeWallpapers.upload")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
           const session = yield* requireEnvironmentScope(AuthSettingsWriteScope);
           const contentType = args.request.headers["content-type"]
             ?.split(";", 1)[0]
@@ -109,7 +102,6 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "remove",
         Effect.fn("environment.themeWallpapers.remove")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
           const session = yield* requireEnvironmentScope(AuthSettingsWriteScope);
           yield* store.remove(session.subject, args.params.id).pipe(
             Effect.catchTags({

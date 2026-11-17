@@ -50,60 +50,64 @@ const PNG = Buffer.from(
   "base64",
 );
 
-it.effect("authorizes wallpaper transfers and keeps retries and removal owner-scoped", () =>
-  Effect.gen(function* () {
-    const { handler, dispose } = HttpRouter.toWebHandler(
-      HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentThemeWallpapersHttpApi)).pipe(
-        Layer.provide(ThemeWallpaperHttp.layer),
-        Layer.provide(fixtureAuth),
-        Layer.provide(Layer.mergeAll(ThemeWallpaperStore.layer, EnvironmentTheme.layer)),
-        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wallpaper-http-" })),
-        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        Layer.provide(HttpServer.layerServices),
-      ),
-      { disableLogger: true },
-    );
-    yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    const context = yield* Layer.build(NodeServices.layer);
-    const call = (pathname: string, init?: RequestInit) =>
-      Effect.promise(() => handler(new Request(`http://localhost${pathname}`, init), context));
-    const upload = (
-      bytes: NonNullable<RequestInit["body"]>,
-      additionalHeaders: Record<string, string> = {},
-    ) =>
-      call(uploadedPath, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream", ...additionalHeaders },
-        body: bytes,
-      });
-    const remove = (headers: Record<string, string> = {}) =>
-      call(`${uploadedPath}/remove`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream", ...headers },
-      });
+it.effect(
+  "[control:int-wallpaper-owner] authorizes wallpaper transfers and keeps retries and removal owner-scoped",
+  () =>
+    Effect.gen(function* () {
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        HttpApiBuilder.layer(
+          HttpApi.make("environment").add(EnvironmentThemeWallpapersHttpApi),
+        ).pipe(
+          Layer.provide(ThemeWallpaperHttp.layer),
+          Layer.provide(fixtureAuth),
+          Layer.provide(Layer.mergeAll(ThemeWallpaperStore.layer, EnvironmentTheme.layer)),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wallpaper-http-" })),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      const context = yield* Layer.build(NodeServices.layer);
+      const call = (pathname: string, init?: RequestInit) =>
+        Effect.promise(() => handler(new Request(`http://localhost${pathname}`, init), context));
+      const upload = (
+        bytes: NonNullable<RequestInit["body"]>,
+        additionalHeaders: Record<string, string> = {},
+      ) =>
+        call(uploadedPath, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", ...additionalHeaders },
+          body: bytes,
+        });
+      const remove = (headers: Record<string, string> = {}) =>
+        call(`${uploadedPath}/remove`, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", ...headers },
+        });
 
-    expect((yield* upload(PNG, { "x-fixture-read-only": "true" })).status).toBe(403);
-    expect((yield* upload(new Uint8Array(THEME_WALLPAPER_MAX_BYTES + 1))).status).toBe(400);
-    expect((yield* upload("invalid image")).status).toBe(400);
-    expect((yield* call(uploadedPath)).status).toBe(404);
-    expect((yield* upload(PNG)).status).toBe(204);
-    expect((yield* upload(PNG)).status).toBe(204);
+      expect((yield* upload(PNG, { "x-fixture-read-only": "true" })).status).toBe(403);
+      expect((yield* upload(new Uint8Array(THEME_WALLPAPER_MAX_BYTES + 1))).status).toBe(400);
+      expect((yield* upload("invalid image")).status).toBe(400);
+      expect((yield* call(uploadedPath)).status).toBe(404);
+      expect((yield* upload(PNG)).status).toBe(204);
+      expect((yield* upload(PNG)).status).toBe(204);
 
-    const different = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgYGBgYAAAAAYAAXKCmeoAAAAASUVORK5CYII=",
-      "base64",
-    );
-    expect((yield* upload(different)).status).toBe(400);
-    const other = { "x-fixture-subject": "other" };
-    expect((yield* call(uploadedPath, { headers: other })).status).toBe(404);
-    expect((yield* remove(other)).status).toBe(204);
+      const different = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgYGBgYAAAAAYAAXKCmeoAAAAASUVORK5CYII=",
+        "base64",
+      );
+      expect((yield* upload(different)).status).toBe(400);
+      const other = { "x-fixture-subject": "other" };
+      expect((yield* call(uploadedPath, { headers: other })).status).toBe(404);
+      expect((yield* remove(other)).status).toBe(204);
 
-    const response = yield* call(uploadedPath);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(Buffer.from(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(PNG);
-    expect((yield* call(`${uploadedPath}/remove`, { method: "POST" })).status).toBe(400);
-    expect((yield* remove()).status).toBe(204);
-    expect((yield* call(uploadedPath)).status).toBe(404);
-  }),
+      const response = yield* call(uploadedPath);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(Buffer.from(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(PNG);
+      expect((yield* call(`${uploadedPath}/remove`, { method: "POST" })).status).toBe(400);
+      expect((yield* remove()).status).toBe(204);
+      expect((yield* call(uploadedPath)).status).toBe(404);
+    }),
 );

@@ -671,6 +671,45 @@ The Cursor adapter start maps to `RunCursorResume`.
 [IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) states both invariants.
 The [control matrix](../../.astack/integration-controls.json) links the concurrent command, descendant, and provider tests.
 
+### D16. Keep appearance assets and Claude routing within their scope
+
+An uploaded wallpaper uses its authenticated owner and asset ID.
+A published wallpaper uses its selected theme revision.
+The client applies a response only when it still matches the selected environment and theme.
+A saved custom theme takes precedence over a published theme with the same ID.
+
+[criterion:INT-WALLPAPER-IDENTITY] An image can display only for its selected owner or revision and current client selection.
+
+Claude text generation accepts routing and limit settings from the selected provider instance.
+The request keeps CoCode's tool and hook policy.
+Routing environment values use a scoped private file.
+
+[criterion:INT-CLAUDE-TEXT-ROUTING] A provider instance supplies routing settings without granting text generation extra tools.
+
+#### Formal claim
+
+The model uses one selected wallpaper, three identity comparisons, and the presence of routing and tool settings.
+It abstracts credential values, image decoding, storage quotas, and retry delay.
+
+#### Category composition
+
+The HTTP handler checks the environment grant before it reads the identified file.
+The client checks the same selection before it displays the response.
+The Claude request projects eligible instance fields into the existing settings type.
+Equality compares the asset identity and instance selection.
+The contract uses existing Effect sequencing.
+
+#### Implementation correspondence
+
+The wallpaper store and published theme service map to `ReadWallpaper`.
+The client display maps to `ShowWallpaper`.
+The Claude subprocess settings map to `ApplyRouting`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the two checks.
+The [control matrix](../../.astack/integration-controls.json) links the authenticated HTTP, browser, and provider tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

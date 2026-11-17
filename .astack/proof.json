@@ -4,6 +4,131 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/shared/src/themeWallpaperImage.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "packages/shared/src/themeWallpaperImage.test.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "packages/contracts/src/themeWallpaper.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "packages/contracts/src/server.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "packages/contracts/src/environmentHttp.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "docs/user/appearance.md",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/themeWallpaperStorage.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/themeWallpaperDisplay.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/themeWallpaperDisplay.test.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/themeWallpaperAssets.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/index.css",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeWallpaperField.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeEditorPanel.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeEditorHost.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/web/src/appInit.tsx",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/environmentTheme.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/environmentTheme.test.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/config.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/auth/serverInternalPaths.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/assets/themeWallpaperHttp.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/assets/themeWallpaperHttp.test.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
+      "path": "apps/server/src/assets/ThemeWallpaperStore.ts",
+      "obligation": "INT-WALLPAPER-IDENTITY",
+      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+    },
+    {
       "path": "patches/@cursor__sdk@1.3.1.patch",
       "obligation": "INT-CURSOR-CHECKPOINT",
       "modelRefs": ["CursorResumeHasEvidence"]
@@ -76,12 +201,12 @@
     {
       "path": "apps/web/src/themePalette.ts",
       "obligation": "INT-THEME-SELECTION",
-      "modelRefs": ["StockThemeIsExplicit"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "StockThemeIsExplicit"]
     },
     {
       "path": "apps/web/src/themePalette.test.ts",
       "obligation": "INT-THEME-SELECTION",
-      "modelRefs": ["StockThemeIsExplicit"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "StockThemeIsExplicit"]
     },
     {
       "path": "apps/web/src/hooks/useDefaultTheme.ts",
@@ -233,9 +358,10 @@
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "TextRoutingKeepsToolPolicy",
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -338,7 +464,7 @@
     {
       "path": "packages/shared/package.json",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "ShownWallpaperMatchesIdentity"]
     },
     {
       "path": "packages/contracts/src/pullRequest.ts",
@@ -722,17 +848,29 @@
     {
       "path": "apps/server/src/textGeneration/testing/ClaudeTextGeneration.fixture.mjs",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "TextRoutingKeepsToolPolicy",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "TextRoutingKeepsToolPolicy",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "TextRoutingKeepsToolPolicy",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/cursor_transcript.ndjson",
@@ -1134,7 +1272,7 @@
     {
       "path": "apps/server/src/server.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+      "modelRefs": ["AtomicFreshView", "BindingAuthority", "ShownWallpaperMatchesIdentity"]
     },
     {
       "path": "apps/server/src/ws.ts",
@@ -1631,6 +1769,14 @@
       {
         "name": "Cursor resumes saved work and replays only a known dropped prompt.",
         "modelRef": "CursorResumeHasEvidence"
+      },
+      {
+        "name": "A wallpaper belongs to the selected environment, owner or revision.",
+        "modelRef": "ShownWallpaperMatchesIdentity"
+      },
+      {
+        "name": "Claude text generation applies routing from the instance while preserving its tool policy.",
+        "modelRef": "TextRoutingKeepsToolPolicy"
       }
     ],
     "adrs": [
@@ -1693,6 +1839,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D15"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D16"
       }
     ],
     "controls": {
@@ -1787,7 +1937,9 @@
         "INT-NATIVE-RESUME",
         "INT-THEME-SELECTION",
         "INT-ATTACHMENT-LIFETIME",
-        "INT-CURSOR-CHECKPOINT"
+        "INT-CURSOR-CHECKPOINT",
+        "INT-WALLPAPER-IDENTITY",
+        "INT-CLAUDE-TEXT-ROUTING"
       ]
     }
   },
@@ -2486,6 +2638,27 @@
           "symbol": "startTurn"
         },
         "modelAction": "RunCursorResume"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/environmentTheme.ts",
+          "symbol": "readWallpaper"
+        },
+        "modelAction": "ReadWallpaper"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/assets/ThemeWallpaperStore.ts",
+          "symbol": "location"
+        },
+        "modelAction": "ReadWallpaper"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
+          "symbol": "runClaudeCommand"
+        },
+        "modelAction": "ApplyRouting"
       }
     ],
     "omitted": [
@@ -2559,7 +2732,8 @@
       "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim.",
       "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots.",
       "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file.",
-      "The lifetime branch within the product branch has two fork edges, one concurrent sender, and one file."
+      "The lifetime branch within the product branch has two fork edges, one concurrent sender, and one file.",
+      "Wallpaper identity has one candidate asset and a Boolean for each comparison. Claude routing has one instance and two permissions."
     ],
     "fairness": [],
     "invariants": [
@@ -2666,7 +2840,9 @@
       "CarriedFileHasRefusedOwner",
       "StockThemeIsExplicit",
       "LiveOrReservedAttachmentExists",
-      "CursorResumeHasEvidence"
+      "CursorResumeHasEvidence",
+      "ShownWallpaperMatchesIdentity",
+      "TextRoutingKeepsToolPolicy"
     ],
     "properties": []
   },
@@ -2710,6 +2886,7 @@
     "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress.",
     "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior.",
     "The product model abstracts external provider state, cache eviction, authentication and theme color generation.",
-    "The attachment lifetime branch abstracts storage durability, the lock implementation, and cleanup progress after its admission check."
+    "The attachment lifetime branch abstracts storage durability, the lock implementation, and cleanup progress after its admission check.",
+    "The wallpaper model does not prove image decoding, auth cryptography, asset transfer limits or retry progress. The routing model abstracts the provider CLI."
   ]
 }

@@ -739,7 +739,7 @@ describe("context chip colors", () => {
 });
 
 describe("stored theme preferences", () => {
-  it("keeps a published wallpaper out of the custom theme that uses the same id", () => {
+  it("[control:int-wallpaper-saved-theme] keeps a published wallpaper out of the custom theme that uses the same id", () => {
     const [published] = publishedThemeDefinitions(
       [
         {

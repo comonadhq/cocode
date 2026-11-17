@@ -48,7 +48,7 @@ describe("theme wallpaper display", () => {
     expect(revokeUrl).toHaveBeenCalledWith("blob:wallpaper");
   });
 
-  it("drops a late response when a same-named theme belongs to another environment", async () => {
+  it("[control:int-wallpaper-current] drops a late response when a same-named theme belongs to another environment", async () => {
     using _timers = enableFakeTimers();
     using createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:wallpaper");
     using _revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});

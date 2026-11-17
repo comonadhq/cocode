@@ -18,6 +18,10 @@ Lifetime == [mode: {"lifetime"}, live: SUBSET Owners, refs: SUBSET Owners,
              queued: BOOLEAN, admitted: BOOLEAN, cleanup: BOOLEAN, present: BOOLEAN]
 Checkpoints == {"present", "dropped", "unknown"}
 Cursor == [mode: {"cursor"}, checkpoint: Checkpoints, decision: ResumeDecision]
+Wallpaper == [mode: {"wallpaper"}, uploaded: BOOLEAN, sameOwner: BOOLEAN,
+              exactRevision: BOOLEAN, sameSelection: BOOLEAN, admitted: BOOLEAN, shown: BOOLEAN]
+Routing == [mode: {"routing"}, instanceRoute: BOOLEAN, instanceTools: BOOLEAN,
+            appliedRoute: BOOLEAN, toolsGranted: BOOLEAN]
 VARIABLE state
 
 Init ==
@@ -31,6 +35,10 @@ Init ==
   \/ state = [mode |-> "lifetime", live |-> Owners, refs |-> {"source"},
                queued |-> TRUE, admitted |-> FALSE, cleanup |-> FALSE, present |-> TRUE]
   \/ state \in [mode: {"cursor"}, checkpoint: Checkpoints, decision: {"pending"}]
+  \/ state \in [mode: {"wallpaper"}, uploaded: BOOLEAN, sameOwner: BOOLEAN,
+                exactRevision: BOOLEAN, sameSelection: BOOLEAN, admitted: {FALSE}, shown: {FALSE}]
+  \/ state \in [mode: {"routing"}, instanceRoute: BOOLEAN, instanceTools: BOOLEAN,
+                appliedRoute: {FALSE}, toolsGranted: {FALSE}]
 
 ServeFilePatch ==
   /\ state.mode = "patch"
@@ -91,11 +99,24 @@ RunCursorResume ==
   /\ state' = [state EXCEPT !.decision = CASE state.checkpoint = "present" -> "native"
        [] state.checkpoint = "dropped" -> "replay" [] OTHER -> "refused"]
 
+ReadWallpaper ==
+  /\ state.mode = "wallpaper"
+  /\ state' = [state EXCEPT !.admitted = IF state.uploaded THEN state.sameOwner ELSE state.exactRevision]
+
+ShowWallpaper ==
+  /\ state.mode = "wallpaper" /\ state.admitted /\ state.sameSelection
+  /\ state' = [state EXCEPT !.shown = TRUE]
+
+ApplyRouting ==
+  /\ state.mode = "routing"
+  /\ state' = [state EXCEPT !.appliedRoute = state.instanceRoute, !.toolsGranted = FALSE]
+
 Next == ServeFilePatch \/ ResumeStoppedTurn \/ SetThemePreference
         \/ CarryRefusedAttachment \/ ForkOwner("source", "child") \/ ForkOwner("child", "descendant")
         \/ DropOwner \/ EditQueuedFile \/ ReserveAttachment \/ CommitAttachment
-        \/ RemoveAttachment \/ RunCursorResume \/ UNCHANGED state
-TypeOK == state \in PerFile \cup Resume \cup Theme \cup Attachment \cup Lifetime \cup Cursor
+        \/ RemoveAttachment \/ RunCursorResume \/ ReadWallpaper \/ ShowWallpaper \/ ApplyRouting
+        \/ UNCHANGED state
+TypeOK == state \in PerFile \cup Resume \cup Theme \cup Attachment \cup Lifetime \cup Cursor \cup Wallpaper \cup Routing
 PatchMatchesBoundedRevision ==
   IF state.mode = "patch" THEN
     state.reply = "served" => state.beforeRead = state.requested /\ state.afterRead = state.requested /\ state.fits
@@ -121,5 +142,12 @@ CursorResumeHasEvidence ==
   IF state.mode = "cursor" THEN
     /\ state.decision = "native" => state.checkpoint = "present"
     /\ state.decision = "replay" => state.checkpoint = "dropped"
+  ELSE TRUE
+ShownWallpaperMatchesIdentity ==
+  IF state.mode = "wallpaper" THEN
+    state.shown => state.sameSelection /\ (IF state.uploaded THEN state.sameOwner ELSE state.exactRevision)
+  ELSE TRUE
+TextRoutingKeepsToolPolicy ==
+  IF state.mode = "routing" THEN ~state.toolsGranted /\ (state.appliedRoute => state.instanceRoute)
   ELSE TRUE
 =============================================================================

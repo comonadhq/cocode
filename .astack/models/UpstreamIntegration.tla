@@ -217,4 +217,6 @@ CarriedFileHasRefusedOwner == IF branch = "products" THEN Products!CarriedFileHa
 StockThemeIsExplicit == IF branch = "products" THEN Products!StockThemeIsExplicit ELSE TRUE
 LiveOrReservedAttachmentExists == IF branch = "products" THEN Products!LiveOrReservedAttachmentExists ELSE TRUE
 CursorResumeHasEvidence == IF branch = "products" THEN Products!CursorResumeHasEvidence ELSE TRUE
+ShownWallpaperMatchesIdentity == IF branch = "products" THEN Products!ShownWallpaperMatchesIdentity ELSE TRUE
+TextRoutingKeepsToolPolicy == IF branch = "products" THEN Products!TextRoutingKeepsToolPolicy ELSE TRUE
 =============================================================================

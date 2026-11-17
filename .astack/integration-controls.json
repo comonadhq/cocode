@@ -89,7 +89,10 @@
     "packages/shared/src/KeyedLock.test.ts",
     "apps/server/src/pullRequest/PullRequestService.test.ts",
     "apps/web/src/hooks/useDefaultTheme.test.ts",
-    "apps/web/src/themePalette.test.ts"
+    "apps/web/src/themePalette.test.ts",
+    "apps/server/src/assets/themeWallpaperHttp.test.ts",
+    "apps/web/src/themeWallpaperDisplay.test.ts",
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts"
   ],
   "links": [
     {
@@ -1222,6 +1225,14 @@
     {
       "criterion": "INT-CURSOR-CHECKPOINT",
       "controls": ["int-cursor-checkpoint"]
+    },
+    {
+      "criterion": "INT-WALLPAPER-IDENTITY",
+      "controls": ["int-wallpaper-owner", "int-wallpaper-current", "int-wallpaper-saved-theme"]
+    },
+    {
+      "criterion": "INT-CLAUDE-TEXT-ROUTING",
+      "controls": ["int-claude-text-routing"]
     }
   ],
   "exemptions": [
