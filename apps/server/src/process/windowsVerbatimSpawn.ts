@@ -3,6 +3,12 @@ import * as NodeChildProcess from "node:child_process";
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+class DetachedSpawnError extends Schema.TaggedError<
+  DetachedSpawnError,
+  { readonly brand: unique symbol }
+>()("DetachedSpawnError", { cause: Schema.Defect() }) {}
 
 export type WindowsVerbatimSpawner = (
   command: string,
@@ -10,20 +16,16 @@ export type WindowsVerbatimSpawner = (
 ) => Effect.Effect<void, Error>;
 
 export const awaitDetachedSpawn = (spawn: () => NodeChildProcess.ChildProcess) =>
-  Effect.callback<void, Error>((resume) => {
+  Effect.callback<void, DetachedSpawnError>((resume) => {
     try {
       const child = spawn();
-      child.once("error", (error) => resume(Effect.fail(error)));
+      child.once("error", (cause) => resume(Effect.fail(new DetachedSpawnError({ cause }))));
       child.once("spawn", () => {
         child.unref();
         resume(Effect.void);
       });
     } catch (cause) {
-      resume(
-        Effect.fail(
-          cause instanceof Error ? cause : new Error("Could not spawn the shell", { cause }),
-        ),
-      );
+      resume(Effect.fail(new DetachedSpawnError({ cause })));
     }
   });
 
