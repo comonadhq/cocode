@@ -302,6 +302,13 @@ const CURSOR_AGENT_SETTING_SOURCES = [
   "plugins",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
+function cursorAllowsProjectSettings(
+  runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
+  policy: CursorRuntimeAgentPolicy,
+): boolean {
+  return runtimeMode === "full-access" && !policy.autoReview && !policy.sandboxEnabled;
+}
+
 export function makeCursorAgentOptions(input: {
   readonly apiKey?: string;
   readonly modelSelection: ModelSelection;
@@ -321,7 +328,9 @@ export function makeCursorAgentOptions(input: {
     local: {
       ...(input.runtimePolicy.cwd === null ? {} : { cwd: input.runtimePolicy.cwd }),
       autoReview: policy.autoReview,
-      settingSources: [...CURSOR_AGENT_SETTING_SOURCES],
+      settingSources: cursorAllowsProjectSettings(input.runtimePolicy.runtimeMode, policy)
+        ? [...CURSOR_AGENT_SETTING_SOURCES]
+        : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
       sandboxOptions: {
         enabled: policy.sandboxEnabled,
       },
@@ -1000,6 +1009,8 @@ interface CursorLiveAgent {
   readonly nativeThreadId: string;
   readonly storeCwd: string;
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
+  readonly policy: CursorRuntimeAgentPolicy;
+  readonly loadsProjectSettings: boolean;
 }
 
 export interface CursorAdapterV2Options {
@@ -2481,10 +2492,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           }
         };
 
-        const resolveWorkspaceMcpServers = (cwd: string | null) =>
+        const resolveWorkspaceMcpServers = (cwd: string | null, loadsProjectSettings: boolean) =>
           cwd === null
             ? Effect.succeed({})
-            : cursorWorkspaceMcpServers(cwd, adapterOptions.environment).pipe(
+            : cursorWorkspaceMcpServers(cwd, adapterOptions.environment, loadsProjectSettings).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
                 Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -2506,6 +2517,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         }) {
           const existing = yield* Ref.get(liveAgent);
           const cwd = openInput.runtimePolicy.cwd ?? process.cwd();
+          const policy = cursorRuntimeAgentPolicy(openInput.runtimePolicy, platform);
+          const loadsProjectSettings = cursorAllowsProjectSettings(
+            openInput.runtimePolicy.runtimeMode,
+            policy,
+          );
           const storeCwd =
             openInput.storeCwd ??
             (openInput.operation === "resume"
@@ -2517,7 +2533,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (
             existing !== null &&
             openInput.operation === "resume" &&
-            existing.nativeThreadId === openInput.agentId
+            existing.nativeThreadId === openInput.agentId &&
+            existing.policy.autoReview === policy.autoReview &&
+            existing.policy.sandboxEnabled === policy.sandboxEnabled &&
+            existing.loadsProjectSettings === loadsProjectSettings
           ) {
             return existing;
           }
@@ -2559,6 +2578,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             nativeThreadId: sdkSession.agentId,
             storeCwd,
             session: sdkSession,
+            policy,
+            loadsProjectSettings,
           } satisfies CursorLiveAgent;
           yield* Ref.set(liveAgent, next);
           return next;
@@ -2711,7 +2732,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             // A send-time set replaces the create-time set, so the workspace servers go only here and are
             // read again each turn from mcp.json and mcp-disabled.json; both merge with settingSources.
             const turnMcpServers = {
-              ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy.cwd)),
+              ...(yield* resolveWorkspaceMcpServers(
+                turnInput.runtimePolicy.cwd,
+                agent.loadsProjectSettings,
+              )),
               ...mcpServers,
             };
             const sdkRun = yield* agent.session

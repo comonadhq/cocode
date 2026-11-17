@@ -13,6 +13,7 @@ import {
   ThreadId,
 } from "@cocode/contracts";
 import { ACP_PROTOCOL } from "@cocode/provider-acp/server/adapter";
+import { ACP_SESSION_MODE_OPTION_ID } from "@cocode/provider-acp/server/sessionConfig";
 import { FxSettings } from "@cocode/provider-fx/settings";
 import { FX_DRIVER_KIND, makeFxAdapterV2 } from "@cocode/provider-fx/testing";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
@@ -151,10 +152,12 @@ const openFxSession = Effect.fn("openFxSession")(function* (input: {
   readonly frames: ReadonlyArray<Frame>;
   readonly runtimeMode: RuntimeMode;
   readonly model?: string;
+  readonly modeOptions?: ReadonlyArray<{ readonly id: string; readonly value: string }>;
   /** Loads this fx session instead of creating one. */
   readonly loadSessionId?: string;
   /** Then starts a turn on this model. */
   readonly turnModel?: string;
+  readonly turnRuntimeMode?: RuntimeMode;
 }) {
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -195,7 +198,7 @@ const openFxSession = Effect.fn("openFxSession")(function* (input: {
   const selectionOn = (model: string) => ({
     instanceId,
     model,
-    options: [{ id: "effort", value: "xhigh" }],
+    options: [{ id: "effort", value: "xhigh" }, ...(input.modeOptions ?? [])],
   });
   const modelSelection = selectionOn(input.model ?? "default");
   const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
@@ -211,10 +214,14 @@ const openFxSession = Effect.fn("openFxSession")(function* (input: {
       runtimePolicy,
       ...(input.loadSessionId === undefined ? {} : { initialNativeThreadId: input.loadSessionId }),
     });
-    if (input.turnModel === undefined) return;
+    if (input.turnModel === undefined && input.turnRuntimeMode === undefined) return;
     const providerThread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
     const now = yield* DateTime.now;
-    const turnSelection = selectionOn(input.turnModel);
+    const turnSelection = selectionOn(input.turnModel ?? modelSelection.model);
+    const turnPolicy = {
+      ...runtimePolicy,
+      runtimeMode: input.turnRuntimeMode ?? runtimePolicy.runtimeMode,
+    };
     yield* session.startTurn({
       appThread: {
         createdBy: "user",
@@ -224,7 +231,7 @@ const openFxSession = Effect.fn("openFxSession")(function* (input: {
         title: "fx adapter test",
         providerInstanceId: instanceId,
         modelSelection: turnSelection,
-        runtimeMode: runtimePolicy.runtimeMode,
+        runtimeMode: turnPolicy.runtimeMode,
         interactionMode: "default",
         branch: null,
         worktreePath: null,
@@ -254,7 +261,7 @@ const openFxSession = Effect.fn("openFxSession")(function* (input: {
         attachments: [],
       },
       modelSelection: turnSelection,
-      runtimePolicy,
+      runtimePolicy: turnPolicy,
     });
     yield* session.events.pipe(
       Stream.takeUntil((event) => event.type === "turn.terminal"),
@@ -292,6 +299,48 @@ describe("FxAdapterV2", () => {
         }),
       { discard: true },
     ).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps Supervised mode when model options request Auto", () =>
+    openFxSession({
+      scenario: "supervised-mode",
+      runtimeMode: "approval-required",
+      modeOptions: [
+        { id: ACP_SESSION_MODE_OPTION_ID, value: "auto" },
+        { id: "mode", value: "auto" },
+      ],
+      frames: [
+        ...initialize,
+        outbound("session/new", {
+          cwd: "<workspace>",
+          mcpServers: "<any>",
+          _meta: { fx: { profileMcpServers: true } },
+        }),
+        answer("session/new", fxSession({ model: FX_DEFAULT_MODEL, modes: FX_MAIN_MODES })),
+        ...setConfig("mode", "ask", fxConfig({ model: FX_DEFAULT_MODEL, modes: FX_MAIN_MODES })),
+      ],
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("switches the Fx session to Supervised before sending a turn", () =>
+    openFxSession({
+      scenario: "switch-to-supervised",
+      runtimeMode: "auto",
+      turnRuntimeMode: "approval-required",
+      frames: [
+        ...initialize,
+        outbound("session/new"),
+        answer("session/new", fxSession({ model: FX_DEFAULT_MODEL, modes: FX_MAIN_MODES })),
+        ...setConfig(
+          "mode",
+          "auto",
+          fxConfig({ model: FX_DEFAULT_MODEL, modes: FX_MAIN_MODES, mode: "auto" }),
+        ),
+        ...setConfig("mode", "ask", fxConfig({ model: FX_DEFAULT_MODEL, modes: FX_MAIN_MODES })),
+        outbound("session/prompt"),
+        answer("session/prompt", { stopReason: "end_turn" }),
+      ],
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("puts a loaded session that ran a named model back on fx's default for Default", () =>

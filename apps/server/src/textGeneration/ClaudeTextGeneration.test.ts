@@ -63,6 +63,7 @@ function withFakeClaudeEnv<A, E, R>(
     stderr?: string;
     argsMustContain?: string;
     argsMustNotContain?: string;
+    expectedTools?: string;
     stdinMustContain?: string;
     configDirMustBe?: string;
     cwdMustNotBe?: string;
@@ -84,6 +85,7 @@ function withFakeClaudeEnv<A, E, R>(
       COCODE_FAKE_CLAUDE_EXIT_CODE:
         input.exitCode === undefined ? undefined : String(input.exitCode),
       COCODE_FAKE_CLAUDE_STDERR: input.stderr,
+      COCODE_FAKE_CLAUDE_EXPECTED_TOOLS: input.expectedTools,
       COCODE_FAKE_CLAUDE_ARGS_MUST_CONTAIN: input.argsMustContain,
       COCODE_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
       COCODE_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
@@ -111,6 +113,33 @@ function withFakeClaudeEnv<A, E, R>(
 }
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect("runs Claude review guides with user settings", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { stops: [] } }),
+        argsMustContain: "--setting-sources user",
+        expectedTools: "Read,Grep,Glob,Bash",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const guide = yield* textGeneration.generateReviewGuide({
+            cwd: process.cwd(),
+            number: 12,
+            title: "Review a change",
+            description: "",
+            baseBranch: "main",
+            baseCommit: "base",
+            settledReview: "",
+            modelSelection: createModelSelection(
+              ProviderInstanceId.make("claudeAgent"),
+              SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+            ),
+          });
+          expect(guide).toEqual({ stops: [] });
+        }),
+    ),
+  );
+
   it.effect(
     "keeps canonical built-in capabilities when a custom model collides with its alias",
     () =>

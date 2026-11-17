@@ -159,6 +159,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     readonly model?: string;
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
+    readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
   } = {},
 ) {
   const instanceId = ProviderInstanceId.make(`opencode-${suffix}`);
@@ -240,7 +241,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
         creationSource: "web",
         messageId: MessageId.make(`message-opencode-${suffix}`),
         text,
-        attachments: [],
+        attachments: turnSettings.attachments ?? [],
       },
       modelSelection,
       runtimePolicy: turnPolicy,
@@ -1998,49 +1999,66 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
-  it.effect("admits a native command on its user receipt before generation completes", () =>
+  it.effect("admits a native command with attachments on its user receipt", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
       const release = promiseGate<void>();
-      const calls = yield* Queue.unbounded<{
-        messageID: string;
-        command: string;
-        arguments: string;
-        model: string;
-      }>();
-      let promptCalls = 0;
+      type NativeCommandInput = {
+        readonly messageID: string;
+        readonly command: string;
+        readonly arguments: string;
+        readonly model: string;
+        readonly parts: ReadonlyArray<{ readonly type: string; readonly filename: string }>;
+      };
+      const calls = yield* Queue.unbounded<NativeCommandInput | "prompt">();
       const sessionId = "native-command";
-      const harness = yield* makeOpenCodeRuntimeHarness("native-command", sessionId, {
-        event: {
-          subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
-            options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
-            return { stream: nativeEvents.stream };
+      const harness = yield* makeOpenCodeRuntimeHarness(
+        "native-command",
+        sessionId,
+        {
+          event: {
+            subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+              options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
+              return { stream: nativeEvents.stream };
+            },
+          },
+          command: { list: async () => ({ data: [{ name: "git/review" }] }) },
+          session: {
+            create: async () => ({ data: { id: sessionId, time: { created: 1, updated: 1 } } }),
+            command: async (input: NativeCommandInput) => {
+              Queue.offerUnsafe(calls, input);
+              await release.promise;
+              return { data: true };
+            },
+            promptAsync: async () => {
+              Queue.offerUnsafe(calls, "prompt");
+              return { data: true };
+            },
           },
         },
-        command: { list: async () => ({ data: [{ name: "git/review" }] }) },
-        session: {
-          create: async () => ({ data: { id: sessionId, time: { created: 1, updated: 1 } } }),
-          command: async (input: {
-            messageID: string;
-            command: string;
-            arguments: string;
-            model: string;
-          }) => {
-            Queue.offerUnsafe(calls, input);
-            await release.promise;
-            return { data: true };
-          },
-          promptAsync: async () => {
-            promptCalls++;
-            return { data: true };
-          },
+        { resolveAttachmentPath: () => "/workspace/review-notes.txt" },
+        {
+          attachments: [
+            {
+              type: "file",
+              id: "notes",
+              name: "review-notes.txt",
+              mimeType: "text/plain",
+              sizeBytes: 24,
+            },
+          ],
         },
-      });
+      );
       const start = yield* harness.startTurn("/git/review staged changes").pipe(Effect.forkScoped);
       const call = yield* Queue.take(calls);
+      if (call === "prompt") throw new Error("OpenCode received a prompt in place of a command");
       assert.equal(call.command, "git/review");
       assert.equal(call.arguments, "staged changes");
       assert.equal(call.model, "anthropic/claude-sonnet");
+      assert.deepEqual(
+        call.parts.map((part) => part.filename),
+        ["review-notes.txt"],
+      );
       yield* Effect.promise(() =>
         nativeEvents.push({
           type: "message.updated",
@@ -2056,7 +2074,6 @@ describe("OpenCodeAdapterV2", () => {
         }),
       );
       yield* Fiber.join(start);
-      assert.equal(promptCalls, 0);
       release.resolve();
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );

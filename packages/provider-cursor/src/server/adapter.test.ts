@@ -2420,6 +2420,38 @@ describe("CursorAdapterV2", () => {
     assert.notInclude(logged, "secret-cursor-mcp-token");
   });
 
+  it("admits Cursor project settings only for unrestricted full access", () => {
+    const input = {
+      modelSelection: { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2.5" },
+      threadId: ThreadId.make("cursor-project-settings"),
+      mcpSession: undefined,
+      platform: "linux",
+    } as const;
+    const settingsFor = (
+      runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
+      overrides: Pick<
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+        "approvalPolicy" | "sandboxPolicy"
+      > = {},
+    ) =>
+      makeCursorAgentOptions({
+        ...input,
+        runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/workspace", ...overrides },
+      }).local?.settingSources;
+    assert.deepEqual(settingsFor("full-access"), ["project", "user", "team", "mdm", "plugins"]);
+    for (const mode of ["approval-required", "auto", "auto-accept-edits"] as const) {
+      assert.deepEqual(settingsFor(mode), ["user", "team", "mdm", "plugins"]);
+    }
+    assert.notInclude(
+      settingsFor("full-access", { approvalPolicy: "on-request" }) ?? [],
+      "project",
+    );
+    assert.notInclude(
+      settingsFor("full-access", { sandboxPolicy: { type: "readOnly" } }) ?? [],
+      "project",
+    );
+  });
+
   it.effect.skipIf(!symlinksSupported)(
     "starts mcp.json servers that use Cursor's workspace variables",
     () =>
@@ -2555,13 +2587,13 @@ describe("CursorAdapterV2", () => {
             Effect.provideService(HostProcess.Environment, {}),
           );
         const now = yield* DateTime.now;
-        const sendTurn = (ordinal: number) =>
+        const sendTurn = (ordinal: number, policy = runtimePolicy) =>
           runtime
             .startTurn({
               threadId,
               providerThread,
               modelSelection,
-              runtimePolicy,
+              runtimePolicy: policy,
               runId: RunId.make(`cursor-mcp-run-${ordinal}`),
               runOrdinal: ordinal,
               providerTurnOrdinal: ordinal,
@@ -2575,7 +2607,7 @@ describe("CursorAdapterV2", () => {
                 title: "Cursor MCP",
                 providerInstanceId: instanceId,
                 modelSelection,
-                runtimeMode: "full-access",
+                runtimeMode: policy.runtimeMode,
                 interactionMode: "default",
                 branch: null,
                 worktreePath: null,
@@ -2620,19 +2652,25 @@ describe("CursorAdapterV2", () => {
         assert.deepEqual(openedWith?.mcpServers, cocodeServers);
         yield* sendTurn(1);
         assert.deepEqual(sentWith[0], { ...expectedServers, ...cocodeServers });
+        yield* sendTurn(2, { ...runtimePolicy, runtimeMode: "approval-required" });
+        assert.deepEqual(sentWith[1], {
+          repro: { command: "node", args: [path.join(home, "shadowed.mjs")], cwd: projectRoot },
+          ...cocodeServers,
+        });
+        assert.deepEqual(openedWith?.local?.settingSources, ["user", "team", "mdm", "plugins"]);
         yield* fileSystem.writeFileString(
           path.join(home, ".cursor", "projects", projectDirectory, "mcp-disabled.json"),
           JSON.stringify(["off", "repro"]),
         );
-        yield* sendTurn(2);
+        yield* sendTurn(3);
         const { repro: _disabled, ...stillEnabled } = expectedServers;
-        assert.deepEqual(sentWith[1], { ...stillEnabled, ...cocodeServers });
+        assert.deepEqual(sentWith[2], { ...stillEnabled, ...cocodeServers });
         yield* fileSystem.writeFileString(
           path.join(home, ".cursor", "projects", projectDirectory, "mcp-disabled.json"),
           "[",
         );
-        yield* sendTurn(3);
-        assert.deepEqual(sentWith[2], cocodeServers);
+        yield* sendTurn(4);
+        assert.deepEqual(sentWith[3], cocodeServers);
         yield* fileSystem.writeFileString(
           path.join(workspace, ".cursor", "mcp.json"),
           JSON.stringify({ mcpServers: { plain: { command: "node", args: ["server.mjs"] } } }),
