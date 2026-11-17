@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { compactionBlocksSteering } from "./composerDispatch.ts";
+import { compactionBlocksSteering, composerRunsDraftLocally } from "./composerDispatch.ts";
 
 it("blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then", () => {
   const during = (
@@ -44,6 +44,33 @@ it("blocks steering for explicit compaction, and for automatic compaction unless
       steersDuringCompaction: false,
       run: { userMessageId: "user" },
       messages: [{ id: "user", text: "/compact" }],
+    }),
+  ).toBe(false);
+});
+it("recognizes supported local commands while keeping ordinary messages and approval replies on the provider path", () => {
+  const capabilities = {
+    holdsOnlyText: true,
+    sideChat: true,
+    usageLimits: true,
+    codexFeedback: true,
+    freshSession: true,
+  };
+  for (const text of ["/side Why?", "/usage-limits", "/feedback Slow", "/clear"]) {
+    expect(composerRunsDraftLocally({ ...capabilities, text })).toBe(true);
+  }
+  expect(composerRunsDraftLocally({ ...capabilities, text: "Please fix this" })).toBe(false);
+  expect(
+    composerRunsDraftLocally({
+      ...capabilities,
+      text: "/clear",
+      holdsOnlyText: false,
+    }),
+  ).toBe(false);
+  expect(
+    composerRunsDraftLocally({
+      ...capabilities,
+      text: "/side Why?",
+      sideChat: false,
     }),
   ).toBe(false);
 });

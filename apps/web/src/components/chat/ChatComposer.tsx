@@ -48,7 +48,7 @@ import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@cocode/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@cocode/client-runtime/text-paste";
 import { scopedThreadKey, scopeThreadRef } from "@cocode/client-runtime/environment";
-import { parseSideChatCommand, serializeComposerFileLink } from "@cocode/shared/composerTrigger";
+import { serializeComposerFileLink } from "@cocode/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@cocode/shared/model";
@@ -246,6 +246,7 @@ import { type ComposerPromptHistoryPosition } from "./composerPromptHistory";
 import type { PendingUserInputDraftAnswer } from "@cocode/client-runtime/state/pending-user-input";
 import type { PendingApproval, PendingUserInput, TimelineEntry } from "../../session-logic";
 import {
+  composerRunsDraftLocally,
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
 } from "@cocode/client-runtime/state/composer-dispatch";
@@ -1858,6 +1859,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
   const dictationTakesFooter = isComposerFooterCompact && speechInput.state.phase !== "idle";
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
+  const replyTo = composerDraft?.replyTo ?? null;
+  const runsLocally =
+    !isEditingQueuedMessage &&
+    composerRunsDraftLocally({
+      text: prompt,
+      holdsOnlyText:
+        composerImages.length + composerFiles.length === 0 &&
+        composerSendState.sendableTerminalContexts.length === 0 &&
+        composerPreviewAnnotations.length === 0 &&
+        composerReviewComments.length === 0 &&
+        composerThreadContexts.length === 0 &&
+        composerEnvironmentContexts.length === 0 &&
+        replyTo === null,
+      sideChat: props.sideChatAvailable === true || props.sideChatDisabledReason != null,
+      usageLimits: props.onUsageLimitsCommand !== undefined,
+      codexFeedback: selectedProvider === "codex" && multipleModelSelections === null,
+      freshSession: props.onFreshSession !== undefined && !isComposerApprovalState,
+    });
+  const runningProviderTurn = (phase === "running" || phase === "connecting") && !runsLocally;
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
     noProviderAvailable,
@@ -2179,7 +2199,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
-              running: phase === "running" || phase === "connecting",
+              running: runningProviderTurn,
               alternateModifier: false,
               activeTurnDefault: followUpBehavior,
               canSteer,
@@ -2212,7 +2232,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         context: getShortcutContext(event.target),
         isSoftwareKeyboardOpen,
         isDraftThread: routeKind === "draft",
-        isRunning: phase === "running" || phase === "connecting",
+        isRunning: runningProviderTurn,
         sendShortcut: settings.sendShortcut,
         prompt: promptRef.current,
       });
@@ -2222,7 +2242,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       submitComposer(
         undefined,
         resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
+          running: runningProviderTurn,
           alternateModifier: intent === "alternate",
           canSteer,
           activeTurnDefault: followUpBehavior,
@@ -2236,7 +2256,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     submitComposer(
       event,
       resolveComposerDispatchMode({
-        running: phase === "running" || phase === "connecting",
+        running: runningProviderTurn,
         alternateModifier: event.metaKey || event.ctrlKey,
         activeTurnDefault: followUpBehavior,
         canSteer,
@@ -2494,7 +2514,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // An open question owns the space above the composer. Only a machine problem,
   // which is why an answer could not go through, stays beside it.
-  const replyTo = composerDraft?.replyTo ?? null;
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -3728,10 +3747,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     compact={isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
-                    isRunning={
-                      (phase === "running" || phase === "connecting") &&
-                      !(props.sideChatAvailable === true && parseSideChatCommand(prompt) !== null)
-                    }
+                    isRunning={runningProviderTurn}
                     canInterrupt={canInterrupt}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}

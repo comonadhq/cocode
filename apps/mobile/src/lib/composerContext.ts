@@ -219,7 +219,10 @@ export function composerContextEditorTokens(
   ].sort((a, b) => a.start - b.start);
 }
 
-export function referencedComposerContext(text: string, context?: OrchestrationMessageContext) {
+export function referencedComposerContext(
+  text: string,
+  context?: OrchestrationMessageContext,
+): OrchestrationMessageContext | undefined {
   if (!context) return undefined;
   const ids = new Set(collectComposerContextReferences(text).map((ref) => ref.contextId));
   for (const record of context.records) {
@@ -233,8 +236,8 @@ export function referencedComposerContext(text: string, context?: OrchestrationM
     }
   }
   const records = context.records.filter((record) => ids.has(record.contextId));
-  if (records.length === context.records.length) return context;
-  return records.length ? { version: 1 as const, records } : undefined;
+  if (records.length === 0) return undefined;
+  return records.length === context.records.length ? context : { version: 1, records };
 }
 
 /** Uploads change attachment ids; keep context bindings attached to the same ordered file. */

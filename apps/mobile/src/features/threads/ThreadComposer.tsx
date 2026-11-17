@@ -23,7 +23,6 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@cocode/shared/usageLimits";
-import { parseSideChatCommand } from "@cocode/shared/composerTrigger";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import {
@@ -93,7 +92,10 @@ import {
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import type { RemoteClientConnectionState } from "../../lib/connection";
 import { Menu } from "../../components/ui/Menu";
-import type { ActiveTurnComposerAction } from "@cocode/client-runtime/state/composer-dispatch";
+import {
+  composerRunsDraftLocally,
+  type ActiveTurnComposerAction,
+} from "@cocode/client-runtime/state/composer-dispatch";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import {
   resolveComposerSendPresentation,
@@ -145,6 +147,7 @@ export interface ThreadComposerProps {
   readonly hasCompactableConversation: boolean;
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  readonly redirectsApproval?: boolean;
   readonly serverConfig: CoCodeServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
@@ -302,7 +305,11 @@ export const ThreadComposer = function ThreadComposer({
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
-  const { text: draftMessage, attachments: draftAttachments } = useComposerDraft(composerDraftKey);
+  const {
+    text: draftMessage,
+    attachments: draftAttachments,
+    context: draftContext,
+  } = useComposerDraft(composerDraftKey);
   const queuedEdit = props.queuedEdit ?? null;
   const hasContent =
     draftMessage.trim().length > 0 ||
@@ -330,17 +337,6 @@ export const ThreadComposer = function ThreadComposer({
       serverConfig: props.serverConfig,
       states: uploadStates,
     });
-  const sendPresentation = resolveComposerSendPresentation({
-    editingQueuedMessage: queuedEdit !== null,
-    running:
-      props.activeThreadBusy &&
-      (props.redirectsApproval || parseSideChatCommand(draftMessage) === null),
-    canSteer: props.canSteerActiveTurn,
-    followUpBehavior: props.followUpBehavior,
-    deliveryDeferred:
-      props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading,
-  });
-  const sendLabel = sendPresentation.label;
   const currentModelSelection = props.selectedThread.modelSelection;
   const modelUnavailable =
     props.connectionState === "connected" &&
@@ -377,6 +373,29 @@ export const ThreadComposer = function ThreadComposer({
       props.serverConfig?.providers ?? [],
       props.serverConfig?.usageLimitSources ?? [],
     );
+  const runsLocally =
+    queuedEdit === null &&
+    composerRunsDraftLocally({
+      text: draftMessage,
+      holdsOnlyText: draftAttachments.length === 0,
+      sideChat: props.offersSideChat === true && props.redirectsApproval !== true,
+      usageLimits: usageLimitsOffered,
+      codexFeedback: selectedProviderStatus?.driver === "codex",
+      freshSession:
+        props.onFreshSession !== undefined &&
+        props.redirectsApproval !== true &&
+        draftContext === undefined,
+    });
+  const sendPresentation = resolveComposerSendPresentation({
+    editingQueuedMessage: queuedEdit !== null,
+    running: props.activeThreadBusy && !runsLocally,
+    canSteer: props.canSteerActiveTurn,
+    followUpBehavior: props.followUpBehavior,
+    deliveryDeferred:
+      !runsLocally &&
+      (props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading),
+  });
+  const sendLabel = sendPresentation.label;
   const openUsageLimits = () => presentUsageLimits(props);
 
   const mentionableEnvironments = useMentionableEnvironments();
