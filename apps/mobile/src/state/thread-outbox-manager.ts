@@ -137,9 +137,14 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
     serialize(async () => currentMessages().some((candidate) => candidate === message));
 
   // Enqueue may publish during writes; persist the winning revision before settling to avoid stale crash recovery.
-  const update = (message: QueuedThreadMessage, expectedRevision?: number): Promise<boolean> =>
+  const update = (
+    message: QueuedThreadMessage,
+    expectedRevision?: number,
+    canUpdate?: () => boolean,
+  ): Promise<boolean> =>
     serialize(async () => {
       const staleOrMissing = (): boolean =>
+        canUpdate?.() === false ||
         !currentMessages().some((candidate) => candidate.messageId === message.messageId) ||
         (expectedRevision !== undefined &&
           (revisions.get(message.messageId) ?? 0) !== expectedRevision);

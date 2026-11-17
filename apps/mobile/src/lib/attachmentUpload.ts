@@ -1,5 +1,9 @@
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import {
+  createAttachmentUploadRegistry,
+  type AttachmentUploadLease,
+} from "@cocode/client-runtime/state/attachment-uploads";
+import {
   isAssetAttachmentNotFoundFailure,
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload,
@@ -23,6 +27,10 @@ import { attachmentEnvironment } from "../state/attachments";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
+import {
+  composerAttachmentFileIdentity,
+  type ComposerAttachmentUploadRequest,
+} from "./composerAttachmentUploadQueue";
 import {
   isComposerImageAttachment,
   isFileBackedComposerAttachment,
@@ -248,6 +256,66 @@ async function uploadFileBytes(
   }
 }
 
+function requireUploadAccess(environmentId: EnvironmentId): void {
+  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    throw new Error("This connection cannot upload attachments.");
+  }
+}
+
+const nativeAttachmentUploads = createAttachmentUploadRegistry<
+  ComposerAttachmentUploadRequest,
+  string
+>({
+  environmentId: (request) => request.environmentId,
+  identity: ({ attachment }) => composerAttachmentFileIdentity(attachment),
+  concurrencyPerEnvironment: 3,
+  releaseUnused: ({ environmentId }, attachmentId) =>
+    releaseCreatedUploadsQuietly(environmentId, [attachmentId]),
+  transfer: async ({ environmentId, attachment }, signal, onProgress) => {
+    requireUploadAccess(environmentId);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    let minted: string | null = null;
+    try {
+      const result = await runAttachmentUploadCycle({
+        registry: appAtomRegistry,
+        createUploadUrl: attachmentEnvironment.createUploadUrl,
+        remove: attachmentEnvironment.remove,
+        environmentId,
+        upload: attachmentUploadInput(attachment),
+        resolveUploadUrl: (relativeUrl) => {
+          requireUploadAccess(environmentId);
+          const connection = appAtomRegistry.get(
+            environmentSession.preparedConnectionValueAtom(environmentId),
+          );
+          return Option.isNone(connection)
+            ? null
+            : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
+        },
+        transport: (url) => ({
+          done: uploadFileBytes(environmentId, attachment, url, controller.signal, onProgress),
+          abort,
+        }),
+        onMinted: (attachmentId) => {
+          if (controller.signal.aborted) return "cancel";
+          minted = attachmentId;
+          return "continue";
+        },
+      });
+      if (result.status === "uploaded") return result.attachmentId;
+      throw result.status === "failed" && result.error !== undefined
+        ? result.error
+        : new Error(`Upload failed for '${attachment.name}'.`);
+    } catch (error) {
+      if (minted !== null) await releaseCreatedUploadsQuietly(environmentId, [minted]);
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  },
+});
+
 /** persistUploadedReferences runs only for new uploaded ids; save them to their owner so crash retries reuse bytes. */
 export async function prepareTurnAttachments(input: {
   readonly environmentId: EnvironmentId;
@@ -286,12 +354,7 @@ export async function prepareTurnAttachments(input: {
     }
   }
 
-  const requireUploadAccess = () => {
-    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-      throw new Error("This connection cannot upload attachments.");
-    }
-  };
-  requireUploadAccess();
+  requireUploadAccess(environmentId);
 
   const connection = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(environmentId),
@@ -302,14 +365,15 @@ export async function prepareTurnAttachments(input: {
 
   const uploadedAttachments: UploadedMobileAttachment[] = [];
   const pendingAttachmentIds: string[] = [];
-  const createdAttachmentIds: string[] = [];
-  const controller = new AbortController();
-  const abort = () => controller.abort();
+  const leases: AttachmentUploadLease<string>[] = [];
+  const cancellation = Promise.withResolvers<never>();
+  void cancellation.promise.catch(() => undefined);
+  const abort = () => cancellation.reject(new Error("Upload cancelled."));
   input.signal?.addEventListener("abort", abort, { once: true });
   try {
     for (const attachment of input.attachments) {
-      if (controller.signal.aborted) throw new Error("Upload cancelled.");
-      requireUploadAccess();
+      if (input.signal?.aborted) return { status: "abandoned" };
+      requireUploadAccess(environmentId);
       if (attachment.type === "image" && !input.supportsImageUploads) {
         uploadedAttachments.push(...(await toUploadChatImageAttachments([attachment])));
         continue;
@@ -335,51 +399,17 @@ export async function prepareTurnAttachments(input: {
         }
       }
 
-      requireUploadAccess();
-      const result = await runAttachmentUploadCycle({
-        registry: appAtomRegistry,
-        createUploadUrl: attachmentEnvironment.createUploadUrl,
-        remove: attachmentEnvironment.remove,
-        environmentId,
-        upload: attachmentUploadInput(attachment),
-        // Resolve at transfer time; reconnects may change the base URL.
-        resolveUploadUrl: (relativeUrl) => {
-          requireUploadAccess();
-          const currentConnection = appAtomRegistry.get(
-            environmentSession.preparedConnectionValueAtom(environmentId),
-          );
-          return Option.isNone(currentConnection)
-            ? null
-            : resolveAssetUrl(currentConnection.value.httpBaseUrl, relativeUrl);
-        },
-        transport: (url) => ({
-          done: uploadFileBytes(
-            environmentId,
-            attachment,
-            url,
-            controller.signal,
-            input.onUploadProgress
-              ? (progress) => input.onUploadProgress?.(attachment.id, progress)
-              : undefined,
-          ),
-          abort,
-        }),
-        onMinted: (attachmentId) => {
-          if (controller.signal.aborted) return "cancel";
-          pendingAttachmentIds.push(attachmentId);
-          createdAttachmentIds.push(attachmentId);
-          return "continue";
-        },
-      });
-      if (result.status !== "uploaded") {
-        throw result.status === "failed" && result.error !== undefined
-          ? result.error
-          : new Error(`Upload failed for '${attachment.name}'.`);
-      }
-      uploadedAttachments.push(uploadedReference(attachment, result.attachmentId));
+      const lease = nativeAttachmentUploads.hold({ environmentId, attachment }, (progress) =>
+        input.onUploadProgress?.(attachment.id, progress),
+      );
+      leases.push(lease);
+      const attachmentId = await Promise.race([lease.result, cancellation.promise]);
+      pendingAttachmentIds.push(attachmentId);
+      uploadedAttachments.push(uploadedReference(attachment, attachmentId));
     }
 
-    if (controller.signal.aborted) throw new Error("Upload cancelled.");
+    if (input.signal?.aborted) return { status: "abandoned" };
+    requireUploadAccess(environmentId);
 
     const draftAttachments = withUploadedMobileAttachmentReferences({
       environmentId,
@@ -391,16 +421,16 @@ export async function prepareTurnAttachments(input: {
     );
     if (referencesChanged && input.persistUploadedReferences) {
       if ((await input.persistUploadedReferences(draftAttachments)) === "abandon") {
-        await releaseCreatedUploadsQuietly(environmentId, createdAttachmentIds);
         return { status: "abandoned" };
       }
     }
+    for (const lease of leases) lease.retain();
     return ready(uploadedAttachments, pendingAttachmentIds, draftAttachments);
   } catch (error) {
-    await releaseCreatedUploadsQuietly(environmentId, createdAttachmentIds);
-    if (controller.signal.aborted) return { status: "abandoned" };
+    if (input.signal?.aborted) return { status: "abandoned" };
     throw error;
   } finally {
     input.signal?.removeEventListener("abort", abort);
+    await Promise.all(leases.map((lease) => lease.release()));
   }
 }

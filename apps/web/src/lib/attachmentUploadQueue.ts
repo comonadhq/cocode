@@ -54,14 +54,19 @@ interface UploadJob {
   attachmentId: string | null;
   cancelled: boolean;
   abort: (() => void) | null;
+  releaseTransfer: () => void;
   stopWatchingConnection: () => void;
 }
 
 type DraftFileOwner = Pick<UploadJob, "image" | "environmentId" | "draftTarget">;
 
 const jobsByImageId = new Map<string, UploadJob>();
-const queue: UploadJob[] = [];
-const activeUploadsByEnvironment = new Map<EnvironmentId, number>();
+const attachmentUploads = createAttachmentUploadRegistry({
+  environmentId: (job: UploadJob) => job.environmentId,
+  identity: (job) => job.image.id,
+  concurrencyPerEnvironment: MAX_UPLOADS_PER_ENVIRONMENT,
+  transfer: runUpload,
+});
 
 function setUploadState(imageId: string, upload: AttachmentUploadState): void {
   useAttachmentUploadStore.setState((state) => ({
@@ -346,51 +351,6 @@ async function runUpload(job: UploadJob): Promise<void> {
   });
 }
 
-function pumpUploads(): void {
-  for (let index = 0; index < queue.length;) {
-    const job = queue[index]!;
-    const active = activeUploadsByEnvironment.get(job.environmentId) ?? 0;
-    if (active >= MAX_UPLOADS_PER_ENVIRONMENT) {
-      index += 1;
-      continue;
-    }
-
-    queue.splice(index, 1);
-    if (job.cancelled) {
-      continue;
-    }
-    activeUploadsByEnvironment.set(job.environmentId, active + 1);
-    void runUpload(job)
-      .catch(() => {
-        if (!job.cancelled) {
-          setUploadState(job.image.id, {
-            status: "failed",
-            environmentId: job.environmentId,
-            reason: "Upload failed",
-            ...(job.previous ? { previous: job.previous } : {}),
-          });
-        }
-      })
-      .finally(() => {
-        if (
-          jobsByImageId.get(job.image.id) === job &&
-          readAttachmentUpload(job.image.id)?.status !== "failed"
-        ) {
-          job.stopWatchingConnection();
-          jobsByImageId.delete(job.image.id);
-        }
-        const remaining = (activeUploadsByEnvironment.get(job.environmentId) ?? 1) - 1;
-        if (remaining > 0) {
-          activeUploadsByEnvironment.set(job.environmentId, remaining);
-        } else {
-          activeUploadsByEnvironment.delete(job.environmentId);
-        }
-        job.resolveSettled();
-        pumpUploads();
-      });
-  }
-}
-
 export function startAttachmentUpload(input: {
   readonly environmentId: EnvironmentId;
   readonly image: ComposerImageAttachment | ComposerFileAttachment;
@@ -450,6 +410,7 @@ export function startAttachmentUpload(input: {
     attachmentId: null,
     cancelled: false,
     abort: null,
+    releaseTransfer: () => {},
     stopWatchingConnection: () => {},
   };
 
@@ -477,14 +438,39 @@ export function startAttachmentUpload(input: {
       }
     });
   });
-  queue.push(job);
   setUploadState(input.image.id, {
     status: "uploading",
     environmentId: input.environmentId,
     progress: 0,
     ...(previous ? { previous } : {}),
   });
-  pumpUploads();
+  if (job.cancelled) return;
+  const lease = attachmentUploads.hold(job);
+  job.releaseTransfer = () => {
+    void lease.release();
+  };
+  if (job.cancelled) job.releaseTransfer();
+  void lease.result
+    .catch(() => {
+      if (job.cancelled) return;
+      setUploadState(job.image.id, {
+        status: "failed",
+        environmentId: job.environmentId,
+        reason: "Upload failed",
+        ...(job.previous ? { previous: job.previous } : {}),
+      });
+    })
+    .finally(() => {
+      void lease.release();
+      if (
+        jobsByImageId.get(job.image.id) === job &&
+        readAttachmentUpload(job.image.id)?.status !== "failed"
+      ) {
+        job.stopWatchingConnection();
+        jobsByImageId.delete(job.image.id);
+      }
+      job.resolveSettled();
+    });
 }
 
 function cancelAttachmentUpload(imageId: string): void {
@@ -495,10 +481,7 @@ function cancelAttachmentUpload(imageId: string): void {
   job.cancelled = true;
   job.stopWatchingConnection();
   jobsByImageId.delete(imageId);
-  const queuedIndex = queue.indexOf(job);
-  if (queuedIndex !== -1) {
-    queue.splice(queuedIndex, 1);
-  }
+  job.releaseTransfer();
   job.abort?.();
   if (job.attachmentId) {
     deletePendingUpload(job.environmentId, job.attachmentId);
@@ -633,3 +616,4 @@ export function releaseDraftAttachments(
     releaseDraftAttachment(attachment);
   }
 }
+import { createAttachmentUploadRegistry } from "@cocode/client-runtime/state/attachment-uploads";

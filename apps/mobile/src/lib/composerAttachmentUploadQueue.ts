@@ -21,6 +21,16 @@ export function composerAttachmentUploadKey(
   return `${environmentId}:${attachmentId}`;
 }
 
+export function composerAttachmentFileIdentity(attachment: DraftComposerAttachment): string {
+  return JSON.stringify([
+    attachment.id,
+    attachment.type,
+    attachment.mimeType,
+    attachment.sizeBytes,
+    attachment.fileUri ?? null,
+  ]);
+}
+
 export function composerDraftEnvironmentId(
   draftKey: string,
   environmentIds: Iterable<EnvironmentId>,
@@ -180,12 +190,24 @@ export function createComposerAttachmentUploadQueue(options: {
   return {
     sync(requests: ReadonlyArray<ComposerAttachmentUploadRequest>) {
       if (disposed) return;
+      const previous = desired;
       desired = new Map(
         requests.map((request) => [
           composerAttachmentUploadKey(request.environmentId, request.attachment.id),
           request,
         ]),
       );
+      for (const [key, request] of desired) {
+        const earlier = previous.get(key);
+        if (
+          earlier !== undefined &&
+          composerAttachmentFileIdentity(earlier.attachment) !==
+            composerAttachmentFileIdentity(request.attachment)
+        ) {
+          jobs.get(key)?.controller.abort();
+          setState(key, undefined);
+        }
+      }
       for (const [key, job] of jobs) {
         if (!desired.has(key)) job.controller.abort();
       }

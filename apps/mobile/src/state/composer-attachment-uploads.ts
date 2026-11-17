@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
+import { scopedThreadKey } from "../lib/scopedEntities";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 import {
   isFileBackedComposerAttachment,
@@ -12,14 +13,17 @@ import {
 } from "../lib/composerImages";
 import {
   composerAttachmentUploadKey,
+  composerAttachmentFileIdentity,
   composerDraftEnvironmentId,
   canUploadComposerAttachment,
   createComposerAttachmentUploadQueue,
+  type ComposerAttachmentUploadRequest,
   type ComposerAttachmentUploadState,
 } from "../lib/composerAttachmentUploadQueue";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentServerConfigsAtom } from "./server";
 import { flattenQueuedThreadMessages, threadOutboxManager } from "./thread-outbox";
+import { dispatchingQueuedMessageIdAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
   ComposerDraftPersistenceError,
   type ComposerDraft,
@@ -61,11 +65,6 @@ export function retryComposerAttachmentUpload(environmentId: EnvironmentId, atta
   uploadQueue?.retry(environmentId, attachmentId);
 }
 
-type ComposerAttachmentUploadRequest = {
-  readonly environmentId: EnvironmentId;
-  readonly attachment: DraftComposerAttachment;
-};
-
 export function composerAttachmentUploadRequests(input: {
   readonly drafts: Readonly<Record<string, Pick<ComposerDraft, "attachments" | "project">>>;
   readonly queuedMessagesByThreadKey: Parameters<typeof flattenQueuedThreadMessages>[0];
@@ -78,20 +77,31 @@ export function composerAttachmentUploadRequests(input: {
   >;
 }): ReadonlyArray<ComposerAttachmentUploadRequest> {
   const queued = flattenQueuedThreadMessages(input.queuedMessagesByThreadKey);
-  return Object.entries(input.drafts).flatMap(([key, draft]) => {
-    const environmentId = composerDraftEnvironmentId(key, input.knownEnvironmentIds, queued, draft);
+  const uploadRequests = (
+    environmentId: EnvironmentId | null,
+    attachments: ReadonlyArray<DraftComposerAttachment>,
+  ) => {
     if (
       environmentId === null ||
       !input.connectedEnvironmentIds.has(environmentId) ||
       !input.operableEnvironmentIds.has(environmentId)
     )
       return [];
-    return draft.attachments
+    return attachments
       .filter((attachment) =>
         canUploadComposerAttachment(attachment, input.serverConfigs.get(environmentId)),
       )
       .map((attachment) => ({ environmentId, attachment }));
-  });
+  };
+  return [
+    ...queued.flatMap((message) => uploadRequests(message.environmentId, message.attachments)),
+    ...Object.entries(input.drafts).flatMap(([key, draft]) =>
+      uploadRequests(
+        composerDraftEnvironmentId(key, input.knownEnvironmentIds, queued, draft),
+        draft.attachments,
+      ),
+    ),
+  ];
 }
 
 // Each connected environment's session is read here so a granted or revoked
@@ -146,7 +156,18 @@ export function createComposerAttachmentUploadWorker(
           signal,
           onUploadProgress: (_, progress) => onProgress(progress),
           persistUploadedReferences: async ([uploaded]) => {
-            if (signal.aborted || !uploaded) return "abandon";
+            const mayUpload = () =>
+              !signal.aborted && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+            if (
+              !mayUpload() ||
+              uploaded?.uploadedAttachmentId === undefined ||
+              uploaded.uploadEnvironmentId !== environmentId
+            )
+              return "abandon";
+            const uploadedAttachmentId = uploaded.uploadedAttachmentId;
+            const identity = composerAttachmentFileIdentity(attachment);
+            const matchesFile = (candidate: DraftComposerAttachment) =>
+              composerAttachmentFileIdentity(candidate) === identity;
             const queued = flattenQueuedThreadMessages(
               appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
             );
@@ -158,9 +179,46 @@ export function createComposerAttachmentUploadWorker(
               if (
                 composerDraftEnvironmentId(key, knownEnvironmentIds, queued, draft) ===
                   environmentId &&
-                draft.attachments.some((candidate) => candidate.id === attachment.id)
+                draft.attachments.some(matchesFile)
               ) {
                 retained = setComposerDraftAttachmentUpload(key, uploaded) || retained;
+              }
+            }
+            for (const message of queued) {
+              if (message.environmentId !== environmentId || !message.attachments.some(matchesFile))
+                continue;
+              const threadKey = scopedThreadKey(environmentId, message.threadId);
+              const canRecord = () =>
+                mayUpload() &&
+                !appAtomRegistry.get(editingQueuedMessageIdsAtom)[message.messageId] &&
+                appAtomRegistry.get(dispatchingQueuedMessageIdAtom) !== message.messageId &&
+                appAtomRegistry
+                  .get(threadOutboxManager.queuedMessagesByThreadKeyAtom)
+                  [threadKey]?.some((current) => current === message) === true;
+              if (!canRecord()) continue;
+              const revision = threadOutboxManager.revisionOf(message.messageId);
+              const attachments = message.attachments.map((candidate) =>
+                matchesFile(candidate)
+                  ? {
+                      ...candidate,
+                      uploadedAttachmentId,
+                      uploadEnvironmentId: environmentId,
+                    }
+                  : candidate,
+              );
+              try {
+                const recorded = await threadOutboxManager.update(
+                  { ...message, attachments },
+                  revision,
+                  canRecord,
+                );
+                retained = recorded || retained;
+              } catch (error) {
+                if (!retained) throw error;
+                console.warn(
+                  "[composer-attachments] could not save the queued upload reference",
+                  error,
+                );
               }
             }
             if (!retained) return "abandon";
