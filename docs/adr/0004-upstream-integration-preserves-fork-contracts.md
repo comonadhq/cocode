@@ -382,6 +382,43 @@ The model abstracts signature validation and bootstrap credential availability.
 The [control matrix](../../.astack/integration-controls.json) links an HTTP exchange test.
 The test checks acceptance, refusal, and the replay store writes.
 
+### D10. Saved credentials keep their destination
+
+The settings service clears a kept Simlock token when its gateway origin changes.
+It also clears a kept text generator key when the endpoint or API kind changes.
+Model discovery uses the same text generator rule for unsaved settings.
+A newly entered credential can replace the cleared value.
+An explicit secret reference in a device credential check requires settings and provider permission.
+
+[criterion:INT-CREDENTIAL-DESTINATION] A changed endpoint cannot inherit a saved credential. An explicit device credential reference requires both grants.
+
+#### Formal claim
+
+The model has two endpoints and separate save, list, and probe operations.
+It distinguishes a redaction marker, a saved reference, a new reference, an entered credential, and no credential.
+The model hides reference resolution and HTTP status codes.
+
+#### Category composition
+
+`withoutRedirectedSettingsCredentials` maps saved and proposed settings to adjusted settings without effects.
+The settings service persists that result inside its existing write lock.
+`clientRpcRequiredScopes` maps a method and payload to the required scopes without effects.
+The RPC service makes sure the scopes permit access before it resolves a reference or sends a request.
+Equality compares the credential sent or stored, its destination, and refusal.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+The saved settings check and model discovery map to `ResolveDestination`.
+An explicitly named reference in a device identity check maps to the probe action.
+Credential authority maps to `Authorize`.
+The entered credential grant does not infer authority to resolve a named secret.
+
+#### Verification
+
+[IntegrationCredentialDestination](../../.astack/models/IntegrationCredentialDestination.tla) models the destination and scope rules.
+The [control matrix](../../.astack/integration-controls.json) links model discovery, saved settings, and RPC tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

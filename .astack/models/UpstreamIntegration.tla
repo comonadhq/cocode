@@ -22,8 +22,9 @@ McpHandoff == INSTANCE IntegrationMcpHandoff WITH state <- state
 Notebook == INSTANCE IntegrationNotebookReserve WITH state <- state
 Dpop == INSTANCE IntegrationDpop WITH state <- state
 IssueBinding == INSTANCE IntegrationIssueBinding WITH state <- state
+Credentials == INSTANCE IntegrationCredentialDestination WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -45,6 +46,7 @@ Init == branch \in Branches
              [] branch = "notebook" -> Notebook!Init
              [] branch = "dpop" -> Dpop!Init
              [] branch = "issueBinding" -> IssueBinding!Init
+             [] branch = "credentials" -> Credentials!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -66,6 +68,7 @@ Next == UNCHANGED branch
              [] branch = "notebook" -> Notebook!Next
              [] branch = "dpop" -> Dpop!Next
              [] branch = "issueBinding" -> IssueBinding!Next
+             [] branch = "credentials" -> Credentials!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -88,6 +91,7 @@ TypeOK == branch \in Branches
              [] branch = "notebook" -> Notebook!TypeOK
              [] branch = "dpop" -> Dpop!TypeOK
              [] branch = "issueBinding" -> IssueBinding!TypeOK
+               [] branch = "credentials" -> Credentials!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -169,4 +173,8 @@ NotebookMeasuredNaturalHeight == IF branch = "notebook" THEN Notebook!NotebookMe
 CredentialExchangeNoWrite == IF branch = "dpop" THEN Dpop!CredentialExchangeNoWrite ELSE TRUE
 ProtectedAccessConsumesProof == IF branch = "dpop" THEN Dpop!ProtectedAccessConsumesProof ELSE TRUE
 IssueWriteMatchesScope == IF branch = "issueBinding" THEN IssueBinding!IssueWriteMatchesScope ELSE TRUE
+SavedCredentialStaysAtDestination ==
+  IF branch = "credentials" THEN Credentials!SavedCredentialStaysAtDestination ELSE TRUE
+NamedCredentialRequiresProvider ==
+  IF branch = "credentials" THEN Credentials!NamedCredentialRequiresProvider ELSE TRUE
 =============================================================================

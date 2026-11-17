@@ -18,6 +18,14 @@ export type SettingsSecretValue = typeof SettingsSecretValue.Type;
 
 export const isSecretReference = Schema.is(SecretReference);
 
+export function containsSecretReference(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    (isSecretReference(value) || Object.values(value).some(containsSecretReference))
+  );
+}
+
 /** The literal a credential setting holds, or `""` when it names a secret instead. */
 export function settingsSecretLiteral(value: SettingsSecretValue | undefined): string {
   return typeof value === "string" ? value : "";

@@ -70,7 +70,10 @@
     "scripts/release-smoke.ts",
     "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
     "apps/server/src/issue/IssueService.test.ts",
-    "apps/server/src/persistence/IssueTrackerBindings.test.ts"
+    "apps/server/src/persistence/IssueTrackerBindings.test.ts",
+    "apps/server/src/textGeneration/TextGenerators.test.ts",
+    "apps/server/src/serverSettings.test.ts",
+    "apps/server/src/auth/RpcAuthorization.test.ts"
   ],
   "links": [
     {
@@ -1127,6 +1130,14 @@
     {
       "criterion": "INT-ISSUE-BINDING",
       "controls": ["int-issue-write-scope", "int-issue-binding-upgrade"]
+    },
+    {
+      "criterion": "INT-CREDENTIAL-DESTINATION",
+      "controls": [
+        "int-text-generator-destination",
+        "int-saved-credential-destination",
+        "int-device-secret-authority"
+      ]
     }
   ],
   "exemptions": [

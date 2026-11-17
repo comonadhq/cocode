@@ -142,52 +142,56 @@ it.effect("lists models once per config, following Anthropic pagination, until r
   }),
 );
 
-it.effect("checks unsaved settings, keeping the saved key behind a redaction marker", () =>
-  Effect.gen(function* () {
-    const seen: Array<{ url: string; auth: string | null }> = [];
-    const upstream = vi.fn<typeof fetch>(async (url, init) => {
-      seen.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
-      return String(url).endsWith("/chat/completions")
-        ? Response.json({
-            model: JSON.parse(String(init?.body)).model,
-            choices: [{ finish_reason: "stop", message: { content: "OK" } }],
+it.effect(
+  "[control:int-text-generator-destination] only reuses the saved key at its saved endpoint",
+  () =>
+    Effect.gen(function* () {
+      const seen: Array<{ url: string; auth: string | null }> = [];
+      const upstream = vi.fn<typeof fetch>(async (url, init) => {
+        seen.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+        return String(url).endsWith("/chat/completions")
+          ? Response.json({
+              model: JSON.parse(String(init?.body)).model,
+              choices: [{ finish_reason: "stop", message: { content: "OK" } }],
+            })
+          : Response.json({ data: [{ id: "model-a" }] });
+      });
+      const generators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(layer({ apiKey: "saved-key" })),
+      );
+      const list = (id: string, config: Partial<TextGeneratorConfig>) =>
+        generators
+          .listModels({
+            id: ProviderInstanceId.make(id),
+            config: {
+              kind: "openaiCompatible",
+              baseUrl: "https://new.test/v1",
+              apiKey: "",
+              enabled: true,
+              ...config,
+            },
           })
-        : Response.json({ data: [{ id: "model-a" }] });
-    });
-    const generators = yield* TextGenerators.TextGenerators.pipe(
-      Effect.provide(layer({ apiKey: "saved-key" })),
-    );
-    const list = (id: string, config: Partial<TextGeneratorConfig>) =>
-      generators
-        .listModels({
-          id: ProviderInstanceId.make(id),
-          config: {
-            kind: "openaiCompatible",
-            baseUrl: "https://new.test/v1",
-            apiKey: "",
-            enabled: true,
-            ...config,
-          },
-        })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+
+      expect((yield* list("draft", { apiKey: "typed-key" })).models).toEqual([
+        { id: "model-a", name: "model-a" },
+      ]);
+      yield* list(ID, { apiKey: SECRET_REDACTED, baseUrl: "https://api.test/v1" });
+      yield* list(ID, { apiKey: SECRET_REDACTED });
+      expect(seen).toEqual([
+        { url: "https://new.test/v1/models", auth: "Bearer typed-key" },
+        { url: "https://api.test/v1/models", auth: "Bearer saved-key" },
+        { url: "https://new.test/v1/models", auth: null },
+      ]);
+
+      // Listing alone proves nothing about the key on some APIs; a test asks the model itself.
+      const tested = yield* generators
+        .listModels({ id: ID, test: true, model: "chosen/model" })
         .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
-
-    expect((yield* list("draft", { apiKey: "typed-key" })).models).toEqual([
-      { id: "model-a", name: "model-a" },
-    ]);
-    yield* list(ID, { apiKey: SECRET_REDACTED });
-    expect(seen).toEqual([
-      { url: "https://new.test/v1/models", auth: "Bearer typed-key" },
-      { url: "https://new.test/v1/models", auth: "Bearer saved-key" },
-    ]);
-
-    // Listing alone proves nothing about the key on some APIs; a test asks the model itself.
-    const tested = yield* generators
-      .listModels({ id: ID, test: true, model: "chosen/model" })
-      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
-    expect(tested.testedModel).toBe("chosen/model");
-    expect(seen.at(-1)).toEqual({
-      url: "https://api.test/v1/chat/completions",
-      auth: "Bearer saved-key",
-    });
-  }),
+      expect(tested.testedModel).toBe("chosen/model");
+      expect(seen.at(-1)).toEqual({
+        url: "https://api.test/v1/chat/completions",
+        auth: "Bearer saved-key",
+      });
+    }),
 );

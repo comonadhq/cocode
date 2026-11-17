@@ -25,6 +25,7 @@ import {
   sourceControlHostSecretName,
   writeSecretFieldValues,
 } from "./sourceControl/sourceControlHostSecrets.ts";
+import { sameCredentialOrigin } from "./secrets/settingsSecretValue.ts";
 
 export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
@@ -271,6 +272,61 @@ export function withoutRemovedSecretProviderReferences(
             }
           : instance,
       ]),
+    ),
+  };
+}
+
+export function isKeptSettingsSecret(
+  next: SettingsSecretValue,
+  saved: SettingsSecretValue | undefined,
+): boolean {
+  return (
+    next === SECRET_REDACTED ||
+    (isSecretReference(next) &&
+      isSecretReference(saved) &&
+      next.provider === saved.provider &&
+      next.reference === saved.reference)
+  );
+}
+
+export function isSameTextGeneratorEndpoint(
+  saved: TextGeneratorConfig,
+  next: TextGeneratorConfig,
+): boolean {
+  return (
+    saved.kind === next.kind &&
+    saved.baseUrl.replace(/\/+$/, "") === next.baseUrl.replace(/\/+$/, "")
+  );
+}
+
+export function withoutRedirectedSettingsCredentials(
+  current: ServerSettings,
+  next: ServerSettings,
+): ServerSettings {
+  const savedHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
+  const savedGenerators = new Map(Object.entries(current.textGenerators));
+  return {
+    ...next,
+    simlockDeviceHosts: next.simlockDeviceHosts.map((host) => {
+      const saved = savedHosts.get(host.id);
+      return saved !== undefined &&
+        !sameCredentialOrigin(saved.gatewayUrl, host.gatewayUrl) &&
+        isKeptSettingsSecret(host.agentToken, saved.agentToken)
+        ? { ...host, agentToken: "" }
+        : host;
+    }),
+    textGenerators: Object.fromEntries(
+      Object.entries(next.textGenerators).map(([id, generator]) => {
+        const saved = savedGenerators.get(id);
+        return [
+          id,
+          saved !== undefined &&
+          !isSameTextGeneratorEndpoint(saved, generator) &&
+          isKeptSettingsSecret(generator.apiKey, saved.apiKey)
+            ? { ...generator, apiKey: "" }
+            : generator,
+        ];
+      }),
     ),
   };
 }

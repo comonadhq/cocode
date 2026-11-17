@@ -4,6 +4,66 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["NamedCredentialRequiresProvider"]
+    },
+    {
+      "path": "apps/server/src/device/SimlockDeviceHost.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/secrets/settingsSecretValue.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/serverSettings.test.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/serverSettings.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/settingsSecrets.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/TextGenerators.test.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/TextGenerators.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination"]
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["NamedCredentialRequiresProvider"]
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["NamedCredentialRequiresProvider"]
+    },
+    {
+      "path": "packages/contracts/src/settingsSecretValue.ts",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["NamedCredentialRequiresProvider"]
+    },
+    {
+      "path": ".astack/models/IntegrationCredentialDestination.tla",
+      "obligation": "INT-CREDENTIAL-DESTINATION",
+      "modelRefs": ["SavedCredentialStaysAtDestination", "NamedCredentialRequiresProvider"]
+    },
+    {
       "path": ".gitattributes",
       "obligation": "INT-ISSUE-BINDING",
       "modelRefs": ["IssueWriteMatchesScope"]
@@ -556,6 +616,14 @@
       {
         "name": "An authorized issue write must match its project’s tracker scope",
         "modelRef": "IssueWriteMatchesScope"
+      },
+      {
+        "name": "An implicitly kept credential stays at its saved endpoint.",
+        "modelRef": "SavedCredentialStaysAtDestination"
+      },
+      {
+        "name": "Resolving a named credential requires provider authority and any settings authority for that operation.",
+        "modelRef": "NamedCredentialRequiresProvider"
       }
     ],
     "adrs": [
@@ -594,6 +662,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D9"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D10"
       }
     ],
     "controls": {
@@ -670,14 +742,15 @@
         "INT-RELEASE-PEERS",
         "INT-NOTEBOOK-RESERVE",
         "INT-DPOP-REPLAY",
-        "INT-ISSUE-BINDING"
+        "INT-ISSUE-BINDING",
+        "INT-CREDENTIAL-DESTINATION"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval. Fresh release resolution retains the compatible runtime peer pair. Notebook output layout preserves its reserved mount height until the iframe supplies a measured natural height."
+      "contract": "The artifact relation preserves installed migration identities, atomic persistence, questionnaire outcomes, shared-context authority, and selected source. Arrow objects name the input and successful output contracts of existing Effect methods. The relation declares no new composition operator. Device discovery retains primary catalog entries and includes unused available iOS simulators through the existing full catalog. Tool-schema compaction preserves explicit null and required membership independently of omission. PR-size review metadata preserves complete diff totals and publishes only after successful Git completion. The served project-file artifact retains metadata from the selected canonical contract. MCP onboarding preserves selected destinations, copy-before-open ordering, exact managed-origin routing, scope ceilings, and session-bound approval. Fresh release resolution retains the compatible runtime peer pair. Notebook output layout preserves its reserved mount height until the iframe supplies a measured natural height. Settings preserve the destination of stored credentials and keep explicit secret resolution within the required grants."
     },
     "objects": [
       {
@@ -773,7 +846,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination.",
     "laws": [
       {
         "law": "id-left",
@@ -838,7 +911,8 @@
       "NotebookPreview passes its placeholder estimate as DocumentPages.initialOutputHeight when it mounts a saved output.",
       "DocumentPages initializes output height once, then replaces it with actual body measurements that may shrink or grow.",
       "DOM observation and React state updates retain their current owners. The notebook change adds no filesystem, process, network, clock, or environment effects.",
-      "A token exchange checks its proof. A protected request also consumes its proof."
+      "A token exchange checks its proof. A protected request also consumes its proof.",
+      "An edited settings destination can only use a fresh credential or an explicitly authorized new reference."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -1171,6 +1245,27 @@
           "symbol": "verifyRequestDpopProof"
         },
         "modelAction": "Consume"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/settingsSecrets.ts",
+          "symbol": "withoutRedirectedSettingsCredentials"
+        },
+        "modelAction": "ResolveDestination"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/textGeneration/TextGenerators.ts",
+          "symbol": "listModels"
+        },
+        "modelAction": "ResolveDestination"
+      },
+      {
+        "concrete": {
+          "path": "packages/contracts/src/clientRpcPermissions.ts",
+          "symbol": "clientRpcRequiredScopes"
+        },
+        "modelAction": "ResolveDestination"
       }
     ],
     "omitted": [
@@ -1213,10 +1308,11 @@
       ".astack/models/IntegrationMcpHandoff.tla",
       ".astack/models/IntegrationNotebookReserve.tla",
       ".astack/models/IntegrationDpop.tla",
-      ".astack/models/IntegrationIssueBinding.tla"
+      ".astack/models/IntegrationIssueBinding.tla",
+      ".astack/models/IntegrationCredentialDestination.tla"
     ],
     "bounds": [
-      "The root selects one of nineteen independent branches.",
+      "The root selects one of twenty-one independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1233,7 +1329,8 @@
       "MCP handoffs use two selectable environments, one captured destination, and clipboard success or failure before opening.",
       "Notebook layout uses one output with hidden, pending, or measured phases. Cache absence uses default height 2. Height levels are 0 collapsed, 1 short, 2 estimate, and 3 tall. Each measurement can replace the height, including shrink.",
       "The DPoP branch models two routes, one abstract proof, existing replay state, and at most one write.",
-      "Issue binding checks one project, two scopes, an authorization decision, and read or write intent."
+      "Issue binding checks one project, two scopes, an authorization decision, and read or write intent.",
+      "The credential branch has two destinations, five credential inputs, two independent grants, and four settings or probe operations."
     ],
     "fairness": [],
     "invariants": [
@@ -1317,19 +1414,21 @@
       "NotebookMeasuredNaturalHeight",
       "CredentialExchangeNoWrite",
       "ProtectedAccessConsumesProof",
-      "IssueWriteMatchesScope"
+      "IssueWriteMatchesScope",
+      "SavedCredentialStaysAtDestination",
+      "NamedCredentialRequiresProvider"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDpop.tla",
-    "action": "Exchange",
-    "original": "/\\ state' = [state EXCEPT !.phase = \"granted\"]",
-    "replacement": "/\\ state' = [state EXCEPT !.phase = \"granted\", !.writes = 1]",
-    "defect": "Credential exchange writes a replay marker.",
+    "file": ".astack/models/IntegrationCredentialDestination.tla",
+    "action": "ResolveDestination",
+    "original": "[] OTHER -> IF KeepSaved THEN \"saved\" ELSE \"none\"]",
+    "replacement": "[] OTHER -> \"saved\"]",
+    "defect": "An edited destination receives a saved credential.",
     "expect": {
       "kind": "invariant",
-      "name": "CredentialExchangeNoWrite"
+      "name": "SavedCredentialStaysAtDestination"
     }
   },
   "limits": [
@@ -1355,6 +1454,7 @@
     "The browser setup adapts Chromium document retention through a typed Playwright command after each file. Artifact selection covers this test infrastructure. Full browser runs verify it; the model makes no garbage-collection or socket-lifetime claim.",
     "The MCP model permits detail refresh after session renewal and resets the access choice. HTTP failure recognition and eventual user completion remain outside the model.",
     "The DPoP branch abstracts cryptographic verification, credential release and expiration, and redundant network deliveries.",
-    "Issue binding models a canonical scope and admission. Real provider permissions, workspaces, and tracker availability remain API concerns."
+    "Issue binding models a canonical scope and admission. Real provider permissions, workspaces, and tracker availability remain API concerns.",
+    "Credential destination models grant checks and abstract values. It does not model secret resolution, URL parsing, or network redirects."
   ]
 }

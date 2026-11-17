@@ -343,8 +343,75 @@ describe("settings mutation authorization", () => {
           patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            simlockDeviceHosts: [
+              {
+                kind: "simlock",
+                id: "pool",
+                label: "Device pool",
+                gatewayUrl: "https://gateway.test",
+                agentToken: {
+                  provider: SecretProviderId.make("personal"),
+                  reference: "op://Private/Simlock/token",
+                },
+                maxLeases: 2,
+                maxLeaseMinutes: 60,
+              },
+            ],
+          },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
       expect(handled).toBe(false);
     }),
+  );
+
+  it.effect(
+    "[control:int-device-secret-authority] requires provider permission to check a named Simlock secret",
+    () =>
+      Effect.gen(function* () {
+        const identityGroup = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (
+              tag,
+            ): tag is Exclude<
+              keyof typeof RPC_REQUIRED_SCOPES,
+              typeof WS_METHODS.deviceSimlockIdentity
+            > => tag !== WS_METHODS.deviceSimlockIdentity,
+          ),
+        );
+        const client = yield* RpcTest.makeClient(identityGroup).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              identityGroup.toLayerHandler(WS_METHODS.deviceSimlockIdentity, () =>
+                Effect.succeed({
+                  gatewayUrl: "https://gateway.test",
+                  signedInAs: "device user",
+                  tokenSource: "entered",
+                }),
+              ),
+              RpcAuthorization.layer([AuthSettingsWriteScope]),
+            ),
+          ),
+        );
+        const gatewayUrl = "https://gateway.test";
+        expect(
+          yield* client[WS_METHODS.deviceSimlockIdentity]({
+            gatewayUrl,
+            agentToken: "typed-token",
+          }),
+        ).toEqual({ gatewayUrl, signedInAs: "device user", tokenSource: "entered" });
+        expect(
+          yield* client[WS_METHODS.deviceSimlockIdentity]({
+            gatewayUrl,
+            agentToken: {
+              provider: SecretProviderId.make("personal"),
+              reference: "op://Private/Simlock/token",
+            },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      }),
   );
 });
 

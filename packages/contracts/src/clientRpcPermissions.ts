@@ -13,6 +13,7 @@ import {
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
+import { containsSecretReference } from "./settingsSecretValue.ts";
 import { ListTextGeneratorModelsInput } from "./settings.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -113,8 +114,15 @@ export function clientRpcRequiredScopes(
       return [AuthSourceControlWriteScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.serverListTextGeneratorModels && input !== undefined) {
-    if (decodeListTextGeneratorModels(input).config !== undefined)
-      return [AuthProvidersManageScope];
+    const { config } = decodeListTextGeneratorModels(input);
+    if (containsSecretReference(config)) return [AuthSettingsWriteScope, AuthProvidersManageScope];
+    if (config !== undefined) return [AuthProvidersManageScope];
+  }
+  if (
+    (method === WS_METHODS.deviceEasAccount || method === WS_METHODS.deviceSimlockIdentity) &&
+    containsSecretReference(input)
+  ) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
