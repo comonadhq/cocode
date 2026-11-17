@@ -99,7 +99,8 @@ export function ThemeEditorHost() {
         initialAppearance={session.initialAppearance}
         key={session.id}
         onOpenChange={(open) => {
-          if (!open) closeThemeEditor();
+          if (!open && useThemeEditorStore.getState().session?.id === session.id)
+            closeThemeEditor();
         }}
         onSaved={handleSaved}
         open

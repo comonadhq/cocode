@@ -1,8 +1,21 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentId } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
+import {
+  CUSTOM_THEMES_STORAGE_KEY,
+  getCustomThemes,
+  getDefaultThemeColors,
+  installCustomTheme,
+  invalidateCustomThemes,
+} from "../../themePalette";
+import {
+  forgetWallpaperRemoval,
+  readWallpaperRemovals,
+  type UploadedThemeWallpaper,
+} from "../../themeWallpaperStorage";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ThemeEditorPanel } from "./ThemeEditorPanel";
 
@@ -118,6 +131,56 @@ async function editorElement(selector: string) {
 }
 
 describe("ThemeEditorPanel", () => {
+  it("clears the saved wallpaper and records its environment for removal while offline", async () => {
+    const wallpaper: UploadedThemeWallpaper = {
+      kind: "uploaded",
+      environmentId: EnvironmentId.make("wallpaper-env"),
+      id: "3d20ff99-cdc9-4d0a-8612-79c990ad42fd",
+    };
+    const previous = window.localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
+    using _storage = {
+      [Symbol.dispose]() {
+        if (previous === null) window.localStorage.removeItem(CUSTOM_THEMES_STORAGE_KEY);
+        else window.localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, previous);
+        invalidateCustomThemes();
+        forgetWallpaperRemoval(wallpaper);
+      },
+    };
+    const theme = installCustomTheme({
+      id: "wallpaper-fixture",
+      label: "Wallpaper fixture",
+      appearance: "dark",
+      colors: getDefaultThemeColors("dark"),
+      wallpaper,
+      managed: true,
+    });
+    await using screen = await render(
+      <ThemeEditorPanel
+        open
+        onOpenChange={() => {}}
+        onSaved={() => true}
+        editingTheme={theme}
+        initialAppearance="dark"
+        restoreTheme={() => {}}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Remove wallpaper" }).click();
+    expect(getCustomThemes().find(({ id }) => id === theme.id)?.wallpaper).toEqual(wallpaper);
+    await screen.getByRole("button", { name: "Save changes" }).click();
+    expect(getCustomThemes().find(({ id }) => id === theme.id)).toEqual({
+      id: theme.id,
+      appearance: theme.appearance,
+      label: theme.label,
+      colors: theme.colors,
+      managed: true,
+    });
+    expect(readWallpaperRemovals()).toContainEqual({
+      asset: { environmentId: wallpaper.environmentId, id: wallpaper.id },
+      after: 0,
+    });
+  });
+
   it("keeps its left edge when resized after the window shrank", async () => {
     await using view = await renderPanel();
     dragHeader(view.panel, 700, 40);

@@ -20,6 +20,7 @@ import { openMediaFile, readMediaFileHeader, statMediaFile } from "./MediaFile.t
 const MAX_WALLPAPERS = 96;
 const MAX_WALLPAPERS_PER_OWNER = 24;
 const ASSET_FILE = /^[\da-f]{64}-[\da-f-]{36}\.image$/;
+const STAGING_PREFIX = ".wallpaper-";
 
 export const openThemeWallpaperFile = Effect.fn("ThemeWallpaperStore.openFile")(function* (
   filePath: string,
@@ -111,12 +112,13 @@ const make = Effect.gen(function* () {
       const entries = yield* fs.readDirectory(root);
       const stored = entries.filter((name) => ASSET_FILE.test(name));
       if (
-        stored.length >= MAX_WALLPAPERS ||
+        stored.length + entries.filter((name) => name.startsWith(STAGING_PREFIX)).length >=
+          MAX_WALLPAPERS ||
         stored.filter((name) => name.startsWith(`${owner}-`)).length >= MAX_WALLPAPERS_PER_OWNER
       ) {
         return yield* new ThemeWallpaperRejected({ reason: "storage_full" });
       }
-      const temp = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: ".wallpaper-" });
+      const temp = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: STAGING_PREFIX });
       const candidate = path.join(temp, "image");
       yield* fs.writeFile(candidate, bytes, { mode: 0o600 });
       yield* fs.link(candidate, filePath);

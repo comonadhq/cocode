@@ -76,6 +76,11 @@ it.effect("authorizes wallpaper transfers and keeps retries and removal owner-sc
         headers: { "content-type": "application/octet-stream", ...additionalHeaders },
         body: bytes,
       });
+    const remove = (headers: Record<string, string> = {}) =>
+      call(`${uploadedPath}/remove`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", ...headers },
+      });
 
     expect((yield* upload(PNG, { "x-fixture-read-only": "true" })).status).toBe(403);
     expect((yield* upload(new Uint8Array(THEME_WALLPAPER_MAX_BYTES + 1))).status).toBe(400);
@@ -91,15 +96,14 @@ it.effect("authorizes wallpaper transfers and keeps retries and removal owner-sc
     expect((yield* upload(different)).status).toBe(400);
     const other = { "x-fixture-subject": "other" };
     expect((yield* call(uploadedPath, { headers: other })).status).toBe(404);
-    expect((yield* call(`${uploadedPath}/remove`, { method: "POST", headers: other })).status).toBe(
-      204,
-    );
+    expect((yield* remove(other)).status).toBe(204);
 
     const response = yield* call(uploadedPath);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(Buffer.from(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(PNG);
-    expect((yield* call(`${uploadedPath}/remove`, { method: "POST" })).status).toBe(204);
+    expect((yield* call(`${uploadedPath}/remove`, { method: "POST" })).status).toBe(400);
+    expect((yield* remove()).status).toBe(204);
     expect((yield* call(uploadedPath)).status).toBe(404);
   }),
 );

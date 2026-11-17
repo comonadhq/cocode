@@ -848,7 +848,10 @@ export const EnvironmentThemeWallpapersHttpApi = HttpApiGroup.make("themeWallpap
   }).middleware(EnvironmentAuthenticatedAuth),
   HttpApiEndpoint.post("remove", "/api/themes/wallpapers/uploaded/:id/remove", {
     params: ThemeWallpaperAssetParams,
-    headers: OptionalBearerHeaders,
+    headers: Schema.Struct({
+      ...OptionalBearerHeaders.fields,
+      "content-type": Schema.Literal("application/octet-stream"),
+    }),
     success: HttpApiSchema.NoContent,
     error: ThemeWallpaperErrors,
   }).middleware(EnvironmentAuthenticatedAuth),

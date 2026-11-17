@@ -54,6 +54,13 @@ On web and desktop, choose **Create theme** to adjust a palette, or import a CoC
 theme. The theme editor's color picker lets you select an area of the app to find the color to
 change. Export your theme as JSON to share it.
 
+In the web or desktop theme editor, choose an image under **Chat wallpaper**. If the editor
+offers several environments, select where to store it. Save the theme to apply the image.
+You can use static PNG, JPEG, or WebP images up to 4 MB.
+
+To clear the image, choose **Remove wallpaper**. Save the theme again.
+Theme exports contain the palette. Each browser or desktop client keeps its wallpaper selection.
+
 ## Environment themes
 
 Environment themes and defaults come from the server serving your web app or the desktop app's
@@ -76,8 +83,9 @@ Clients that are offline apply it when they reconnect. Each client applies the s
 choosing another theme afterward sticks until the next `cocode theme set`. Run the command again to
 reapply it, even if the name is unchanged.
 
-`cocode theme clear` removes the default without changing anyone's current theme. `cocode theme show` lists
-the default and published themes.
+Run `cocode theme set cocode` to restore the stock palette while keeping the client's appearance
+mode. `cocode theme clear` removes the default. Clients keep their current theme after a clear.
+`cocode theme show` lists the default and published themes.
 
 ### Publish a theme
 
@@ -85,6 +93,9 @@ Save a theme exported from CoCode into `~/.cocode/userdata/themes/` on the serve
 directory under your custom state directory. The filename supplies the theme ID: `nightfall.json`
 can be selected with `cocode theme set nightfall`. Keep the filename stable when updating its colors.
 Do not use `system`, `light`, `dark`, or a built-in theme's ID.
+
+To publish a wallpaper with a theme, place a static image alongside the JSON file. Use the same
+name, such as `nightfall.png`. The server accepts PNG, JPEG, and WebP images up to 4 MB.
 
 For an integration that generates a palette, this shorter format also works:
 

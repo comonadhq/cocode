@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { converter } from "culori/fn";
 import { BUILT_IN_THEMES } from "@cocode/shared/themePalettes";
+import { EnvironmentId } from "@cocode/contracts";
 
 import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChipAccents";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -738,6 +739,50 @@ describe("context chip colors", () => {
 });
 
 describe("stored theme preferences", () => {
+  it("keeps a published wallpaper out of the custom theme that uses the same id", () => {
+    const [published] = publishedThemeDefinitions(
+      [
+        {
+          id: "aurora",
+          name: "Aurora",
+          appearance: "dark",
+          canvas: "#1a1b26",
+          accent: "#7aa2f7",
+          wallpaperRevision: "1-2-3",
+        },
+      ],
+      EnvironmentId.make("env-wallpaper"),
+    );
+    using _published = vi.spyOn(appAtomRegistry, "get").mockReturnValue([published]);
+    const local = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      id: "aurora",
+      name: "Local Aurora",
+      appearance: "dark",
+      colors: { canvas: "#101820" },
+    });
+    const getItem = vi.fn((key: string) =>
+      key === CUSTOM_THEMES_STORAGE_KEY ? JSON.stringify([local]) : null,
+    );
+    vi.stubGlobal("window", { localStorage: { getItem } });
+    invalidateCustomThemes();
+    try {
+      expect(getThemeDefinition("aurora")).toEqual(local);
+      expect(getThemeDefinition("aurora")?.wallpaper).toBeUndefined();
+      getItem.mockReturnValue(null);
+      invalidateCustomThemes();
+      expect(getThemeDefinition("aurora")?.wallpaper).toEqual({
+        kind: "published",
+        environmentId: "env-wallpaper",
+        themeId: "aurora",
+        revision: "1-2-3",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
   it("lets built-in and published halves unlock an appearance the base theme lacks", () => {
     const lightOnly = parseThemeFile({
       version: THEME_FILE_VERSION,

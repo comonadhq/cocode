@@ -30,12 +30,15 @@ import {
 } from "../../themePalette";
 import { useViewportSize } from "../../hooks/useViewportSize";
 import { cn } from "../../lib/utils";
+import { uploadThemeWallpaper } from "../../themeWallpaperAssets";
+import { queueWallpaperUploadCleanup } from "../../themeWallpaperStorage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
+import { ThemeWallpaperField, type ThemeWallpaperDraft } from "./ThemeWallpaperField";
 import {
   clearThemeInspectorHover,
   clearThemeInspectorHighlights,
@@ -751,13 +754,54 @@ export function ThemeEditorPanel({
     setShouldRegenerateGuidedColors(false);
   };
 
-  const handleSubmit = () => {
+  const [wallpaperDraft, setWallpaperDraft] = useState<ThemeWallpaperDraft>({ kind: "keep" });
+  const [wallpaperReading, setWallpaperReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const wallpaperTheme = mergeTarget ?? editingTheme;
+  const savedWallpaper =
+    wallpaperTheme?.wallpaper?.kind === "uploaded" ? wallpaperTheme.wallpaper : null;
+
+  const handleSubmit = async () => {
+    if (saving || wallpaperReading) return;
     if (!name.trim()) {
       setError("Name your theme first.");
       return;
     }
 
+    const collision =
+      editingTheme && mergeTarget
+        ? getThemeModes(editingTheme).find((mode) => takenAppearances.includes(mode))
+        : undefined;
+    if (
+      mergeTarget &&
+      (collision !== undefined || (!editingTheme && takenAppearances.includes(activeAppearance)))
+    ) {
+      setError(
+        `“${mergeTarget.label}” already has a ${collision ?? activeAppearance} palette. Pick another name.`,
+      );
+      return;
+    }
+
+    setSaving(true);
     try {
+      let wallpaper = wallpaperDraft.kind === "clear" ? null : savedWallpaper;
+      if (wallpaperDraft.kind === "upload") {
+        queueWallpaperUploadCleanup(wallpaperDraft.wallpaper);
+        await uploadThemeWallpaper(wallpaperDraft.wallpaper, wallpaperDraft.bytes);
+        for (const previous of [editingTheme, mergeTarget]) {
+          if (
+            previous &&
+            getCustomThemes().find((theme) => theme.id === previous.id) !== previous
+          ) {
+            throw new Error(
+              "This theme changed during the upload. Reopen the editor and try again.",
+            );
+          }
+        }
+        wallpaper = wallpaperDraft.wallpaper;
+      }
+      const wallpaperFields = wallpaper === null ? {} : { wallpaper };
+
       const colorsForSave = !isAdvanced
         ? {
             light: simpleColorsDirtyByAppearance.light
@@ -774,11 +818,6 @@ export function ThemeEditorPanel({
       let retiredTheme: ThemeDefinition | null = null;
       if (editingTheme && mergeTarget) {
         const editedModes = getThemeModes(editingTheme);
-        const collision = editedModes.find((mode) => takenAppearances.includes(mode));
-        if (collision) {
-          setError(`“${mergeTarget.label}” already has a ${collision} palette. Pick another name.`);
-          return;
-        }
         mergedAppearance = editedModes[0] ?? null;
         savedTheme = updateCustomTheme({
           ...parseThemeFile({
@@ -794,6 +833,7 @@ export function ThemeEditorPanel({
             ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
+          ...wallpaperFields,
         });
         retiredTheme = editingTheme;
         retireMergedTheme(editingTheme, mergeTarget);
@@ -813,14 +853,9 @@ export function ThemeEditorPanel({
             ...(isAdvanced ? {} : { managed: true }),
           }),
           ...(editingTheme.collection ? { collection: editingTheme.collection } : {}),
+          ...wallpaperFields,
         });
       } else if (mergeTarget) {
-        if (takenAppearances.includes(activeAppearance)) {
-          setError(
-            `“${mergeTarget.label}” already has light and dark palettes. Pick another name.`,
-          );
-          return;
-        }
         mergedAppearance = activeAppearance;
         savedTheme = updateCustomTheme({
           ...parseThemeFile({
@@ -836,17 +871,19 @@ export function ThemeEditorPanel({
             ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
+          ...wallpaperFields,
         });
       } else {
-        savedTheme = installCustomTheme(
-          parseThemeFile({
+        savedTheme = installCustomTheme({
+          ...parseThemeFile({
             version: THEME_FILE_VERSION,
             name,
             appearance: activeAppearance,
             colors: colorsForSave[activeAppearance],
             ...(isAdvanced ? {} : { managed: true }),
           }),
-        );
+          ...wallpaperFields,
+        });
       }
       if (
         !onSaved(savedTheme, {
@@ -876,6 +913,8 @@ export function ThemeEditorPanel({
             ? "Could not save the theme."
             : "Could not create the theme.",
       );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1121,7 +1160,7 @@ export function ThemeEditorPanel({
       data-theme-editor-panel
       onKeyDown={(event) => {
         // Popups opened from the editor are portaled outside it and handle their own Esc.
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.key !== "Escape" || event.defaultPrevented || saving) return;
         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
         event.stopPropagation();
         onOpenChange(false);
@@ -1194,6 +1233,7 @@ export function ThemeEditorPanel({
           aria-label="Close the theme editor"
           size="icon-xs"
           variant="ghost"
+          disabled={saving}
           onClick={() => onOpenChange(false)}
         >
           <XIcon />
@@ -1202,7 +1242,10 @@ export function ThemeEditorPanel({
 
       {isMinimized ? null : (
         <>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5">
+          <fieldset
+            disabled={saving}
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5"
+          >
             {renderNameField()}
             {error ? (
               <p aria-live="polite" className="text-sm text-destructive">
@@ -1214,13 +1257,27 @@ export function ThemeEditorPanel({
               {renderColorsHeader()}
               {renderColorFields()}
             </div>
-          </div>
+            <ThemeWallpaperField
+              disabled={saving}
+              draft={wallpaperDraft}
+              reading={wallpaperReading}
+              saved={savedWallpaper}
+              onChange={setWallpaperDraft}
+              onReadingChange={setWallpaperReading}
+            />
+          </fieldset>
           <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
-            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button disabled={saving} size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button disabled={!name.trim()} size="sm" onClick={handleSubmit}>
-              {isEditing ? (
+            <Button
+              disabled={!name.trim() || saving || wallpaperReading}
+              size="sm"
+              onClick={() => void handleSubmit()}
+            >
+              {saving ? (
+                "Saving…"
+              ) : isEditing ? (
                 mergeTarget ? (
                   `Merge into “${mergeTarget.label}”`
                 ) : (

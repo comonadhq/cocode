@@ -1516,6 +1516,15 @@ html[data-theme-id] [data-chat-header] [data-slot="separator"] {
   background-color: var(--contrast-toolbar-border);
 }
 
+html[data-theme-wallpaper] [data-chat-wallpaper] {
+  --wallpaper-tint: color-mix(in srgb, var(--background) 84%, transparent);
+  background-image:
+    linear-gradient(var(--wallpaper-tint), var(--wallpaper-tint)), var(--theme-wallpaper-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 /* Chat code blocks join the other code surfaces on the code tokens. The
    default look keeps its secondary/input tints; themed palettes tint those
    surfaces with the accent, which fights syntax highlighting. */
