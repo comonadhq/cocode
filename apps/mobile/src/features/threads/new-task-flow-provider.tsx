@@ -276,7 +276,7 @@ export function NewTaskFlowProvider(
     routeDraftResolution.kind === "open" ? routeDraftResolution.flow : storedFlowState;
   const {
     environmentId: selectedEnvironmentIdOverride,
-    projectKey: selectedProjectKey,
+    projectKey: requestedProjectKey,
     draftKey: activeDraftKey,
     submitting,
     expandedProvider,
@@ -297,11 +297,18 @@ export function NewTaskFlowProvider(
   // binding outlives the draft's project stamp (submit clears it).
   const updateFlow = (patch: Partial<NewTaskFlowState>) =>
     updateNewTaskFlowState(flowKey, { ...readFlow(), ...patch });
+  const selectedProjectDraft = useComposerDraft(activeDraftKey);
+  const draftProject = selectedProjectDraft.project;
+  const selectedProjectKey =
+    draftProject === undefined
+      ? requestedProjectKey
+      : scopedProjectKey(draftProject.environmentId, draftProject.projectId);
   const selectedEnvironmentId =
-    selectedEnvironmentIdOverride !== null &&
+    draftProject?.environmentId ??
+    (selectedEnvironmentIdOverride !== null &&
     projects.some((project) => project.environmentId === selectedEnvironmentIdOverride)
       ? selectedEnvironmentIdOverride
-      : (projects[0]?.environmentId ?? null);
+      : (projects[0]?.environmentId ?? null));
   const projectsForEnvironment = pipe(
     projects,
     Arr.filter((project) => project.environmentId === selectedEnvironmentId),
@@ -315,7 +322,7 @@ export function NewTaskFlowProvider(
       : (projectsForEnvironment.find(
           (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
         ) ??
-        projectsForEnvironment[0] ??
+        (draftProject === undefined ? projectsForEnvironment[0] : undefined) ??
         null);
 
   const linkedEnvironments = useLinkedEnvironments(selectedProject?.environmentId ?? null);
@@ -332,7 +339,7 @@ export function NewTaskFlowProvider(
     if (
       props.active === false ||
       props.routeDraftId !== undefined ||
-      activeDraftKey !== null ||
+      readNewTaskFlowState(flowKey).draftKey !== null ||
       selectedProject === null
     ) {
       return;
@@ -354,7 +361,6 @@ export function NewTaskFlowProvider(
           ? `draft-task:${selectedProjectDraftKey}`
           : null;
   const activeNewTask = props.active === false ? null : { pendingKey: activePendingKey };
-  const selectedProjectDraft = useComposerDraft(selectedProjectDraftKey);
   const prompt = selectedProjectDraft.text;
   const attachments = selectedProjectDraft.attachments;
   const projectGitStatus = useEnvironmentQuery(
