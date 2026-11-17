@@ -3064,6 +3064,8 @@ const make = Effect.gen(function* () {
                 .getThreadRecords(threadId, [])
                 .pipe(Effect.mapError(threadManagementFailure))).thread.modelSelection;
               if (request.prompt !== undefined) {
+                const currentParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
+                yield* assertLiveCaller(scope, currentParent);
                 yield* threadManagement
                   .dispatch({
                     type: "message.dispatch",
@@ -3088,13 +3090,24 @@ const make = Effect.gen(function* () {
                     dispatchMode: { type: "start_immediately" },
                   })
                   .pipe(
+                    Effect.provideService(DispatchModeLimit, {
+                      runtimeMode: currentParent.thread.runtimeMode,
+                      interactionMode: currentParent.thread.interactionMode,
+                    }),
                     Effect.mapError((error) =>
-                      error._tag === "ThreadManagementProviderInstanceDisabledError"
-                        ? threadManagementFailure(error)
-                        : failure(
-                            "orchestration_error",
-                            `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                          ),
+                      error._tag === "OrchestratorThreadAboveModeLimitError"
+                        ? failure(
+                            error.mode === "runtime"
+                              ? "runtime_mode_escalation_denied"
+                              : "interaction_mode_escalation_denied",
+                            error.message,
+                          )
+                        : error._tag === "ThreadManagementProviderInstanceDisabledError"
+                          ? threadManagementFailure(error)
+                          : failure(
+                              "orchestration_error",
+                              `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                            ),
                     ),
                   );
               }

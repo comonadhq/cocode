@@ -1916,6 +1916,27 @@ it.effect("rejects a server-allocated launch replay with a mismatching thread id
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("refuses a launch retry with a different project", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const input = launchInput({
+      command: "command:launch:retry-project-mismatch",
+      thread: "thread:launch:retry-project-mismatch",
+    });
+    yield* launches.launch(input);
+    const rejected = yield* launches
+      .launch({
+        ...input,
+        projectId: otherProjectId,
+        initialMessage: { text: "Hello", attachments: [] },
+      })
+      .pipe(Effect.flip);
+    assert.equal(rejected._tag, "ThreadLaunchError");
+    if (rejected._tag === "ThreadLaunchError") assert.equal(rejected.operation, "resolve-project");
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("does not treat an unrelated accepted command receipt as a launch", () => {
   const harness = makeHarness();
   return Effect.gen(function* () {
@@ -2176,19 +2197,27 @@ it.effect("schedules an accepted preparing message exactly once across concurren
         text: "Resume preparation",
         attachments: [],
         modelSelection: input.modelSelection,
-        dispatchMode: { type: "defer_start" },
+        dispatchMode: { type: "defer_start", workspaceStrategy: input.workspaceStrategy },
         createdBy: input.createdBy,
         creationSource: input.creationSource,
       });
       const preparing = yield* threads.getThreadProjection(input.threadId);
       assert.equal(preparing.runs[0]?.status, "preparing");
 
-      const [first, second] = yield* Effect.all([launches.launch(input), launches.launch(input)], {
+      const retry = {
+        ...input,
+        workspaceStrategy: { type: "worktree" as const, baseRef: "another-branch" },
+      };
+      const [first, second] = yield* Effect.all([launches.launch(retry), launches.launch(retry)], {
         concurrency: "unbounded",
       });
       yield* Deferred.await(setupEntered);
       assert.isTrue(first.resumed);
       assert.isTrue(second.resumed);
+      assert.deepEqual(
+        harness.createWorktree.mock.calls.map(([request]) => request.refName),
+        ["main"],
+      );
       assert.equal(harness.runSetup.mock.calls.length, 1);
       yield* Deferred.succeed(allowSetup, undefined);
     }).pipe(Effect.provide(harness.layer));

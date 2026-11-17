@@ -1206,9 +1206,23 @@ const make = Effect.gen(function* () {
         const threadId =
           claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
             .threadId ?? candidateThreadId;
-        if (project.id !== input.projectId) {
+        const replayedLaunch = Option.isSome(launchReceipt) || claimed.replayed === true;
+        const committedThread = replayedLaunch
+          ? yield* threads
+              .getThreadShell(threadId)
+              .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)))
+          : undefined;
+        if (replayedLaunch && committedThread?.projectId !== input.projectId) {
           return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
         }
+        const committedWorkspace: ThreadLaunchWorkspaceStrategy =
+          committedThread?.worktreePath != null
+            ? {
+                type: "existing_worktree",
+                worktreePath: committedThread.worktreePath,
+                branch: committedThread.branch ?? undefined,
+              }
+            : workspaceStrategy;
         let runId: RunId | null = null;
         let messageSequence: number | undefined;
         let messageWasAlreadyAccepted = false;
@@ -1238,7 +1252,7 @@ const make = Effect.gen(function* () {
               ...(input.initialMessage.context ? { context: input.initialMessage.context } : {}),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
               modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy },
+              dispatchMode: { type: "defer_start", workspaceStrategy: committedWorkspace },
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -1274,21 +1288,10 @@ const make = Effect.gen(function* () {
         const projection = yield* threads
           .getThreadProjection(threadId)
           .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
-        const runIsPreparing =
-          runId !== null &&
-          projection.runs.some((run) => run.id === runId && run.status === "preparing");
-        const shouldSchedule = runId === null ? Option.isNone(launchReceipt) : runIsPreparing;
-        const boundWorktreePath = projection.thread.worktreePath;
-        const preparationStrategy: ThreadLaunchWorkspaceStrategy =
-          Option.isSome(launchReceipt) &&
-          workspaceStrategy.type === "root" &&
-          boundWorktreePath !== null
-            ? {
-                type: "existing_worktree",
-                worktreePath: boundWorktreePath,
-                branch: workspaceStrategy.branch,
-              }
-            : workspaceStrategy;
+        const run = projection.runs.find((run) => run.id === runId);
+        const shouldSchedule =
+          runId === null ? Option.isNone(launchReceipt) : run?.status === "preparing";
+        const preparationStrategy = run?.workspacePreparation ?? committedWorkspace;
         if (shouldSchedule) {
           const ownsPreparation = yield* reservePreparation(input.commandId);
           if (ownsPreparation) {

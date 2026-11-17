@@ -108,6 +108,10 @@ const clientLaunchHarness = (input: {
                 id: launch.threadId,
                 projectId: launch.projectId,
                 modelSelection: launch.modelSelection,
+                worktreePath:
+                  launch.workspaceStrategy.type === "existing_worktree"
+                    ? launch.workspaceStrategy.worktreePath
+                    : null,
                 deletedAt: null,
               } as unknown as OrchestrationV2ThreadShell),
         );
@@ -500,16 +504,28 @@ it.effect("a launch binds only an existing checkout that is one of the project's
         McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
       ),
     );
-    const launchInto = (worktreePath: string) =>
+    const launchInto = (worktreePath: string, clientRequestId?: string, target = projectId) =>
       toolkit
         .handle("cocode_thread_launch", {
           title: "Fix",
-          projectId,
+          projectId: target,
+          ...(clientRequestId === undefined ? {} : { clientRequestId }),
           workspaceStrategy: { type: "existing_worktree", worktreePath },
         })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({ projectId });
+    expect((yield* launchInto(worktree, "existing-checkout")).at(-1)?.result).toMatchObject({
+      projectId,
+    });
+    for (const changed of [outside, repo]) {
+      expect((yield* launchInto(changed, "existing-checkout")).at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+      });
+    }
+    expect(
+      (yield* launchInto(worktree, "existing-checkout", ProjectId.make("other-project"))).at(-1)
+        ?.result,
+    ).toMatchObject({ code: "invalid_request" });
     expect((yield* launchInto(repo)).at(-1)?.result).toMatchObject({ projectId });
     for (const elsewhere of [outside, path.join(worktree, "..", "outside"), "/"]) {
       expect((yield* launchInto(elsewhere)).at(-1)?.result).toMatchObject({
