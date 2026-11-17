@@ -90,9 +90,9 @@ Use Antigravity's native `/plan` command for planning. Tool approvals follow [Pe
 Questions with fixed choices still need one of the offered answers, even in
 **Full access**.
 
-CoCode keeps conversation history and file diffs, but Antigravity cannot rewind
-its conversation. Reverting a thread or editing and resubmitting an earlier turn
-is unavailable. Continue with a follow-up message or start a new thread.
+On web and desktop, use [Edit from here](./composer.md#edit-an-earlier-prompt)
+to edit an earlier turn. CoCode starts a new Antigravity session and sends it the
+kept conversation text before your edited prompt.
 
 Manual context compaction is unavailable through Antigravity's ACP runtime, even
 though its CLI has `/compact`. Send `/clear` when you need a fresh context.

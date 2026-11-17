@@ -3,6 +3,7 @@ import {
   OrchestrationV2GetNativeChildWorkError,
   type OrchestrationV2GetNativeChildWorkInput,
   type OrchestrationV2GetNativeChildWorkResult,
+  type RunId,
 } from "@cocode/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -72,15 +73,29 @@ const make = Effect.gen(function* () {
         ["runs", "providerThreads"],
         { runIds: [subagent.runId, ...others.flatMap((other) => other.runId ?? [])] },
       );
-      const providerThreadOf = (runId: string | null) => {
-        const providerThreadId = runs.find((run) => run.id === runId)?.providerThreadId;
-        return providerThreads.find((candidate) => candidate.id === providerThreadId);
+      const { attempts } = yield* threads.getThreadRecords(parentThreadId, ["attempts"], {
+        attemptIds: runs.flatMap((run) => run.activeAttemptId ?? []),
+      });
+      const runsById = new Map(runs.map((run) => [run.id, run]));
+      const threadsById = new Map(providerThreads.map((thread) => [thread.id, thread]));
+      const attemptsById = new Map(attempts.map((attempt) => [attempt.id, attempt]));
+      const sessionOf = (runId: RunId | null) => {
+        const run = runId === null ? undefined : runsById.get(runId);
+        if (run === undefined || run.providerThreadId === null) return undefined;
+        const providerThread = threadsById.get(run.providerThreadId);
+        if (providerThread?.providerInstanceId !== subagent.providerInstanceId) return undefined;
+        const attempt =
+          run.activeAttemptId === null ? undefined : attemptsById.get(run.activeAttemptId);
+        const recordedSession =
+          attempt?.runId === run.id &&
+          attempt.providerThreadId === providerThread.id &&
+          attempt.providerInstanceId === providerThread.providerInstanceId
+            ? attempt.nativeThreadId
+            : undefined;
+        return recordedSession ?? providerThread.nativeThreadRef?.nativeId;
       };
-      const providerThread = providerThreadOf(subagent.runId);
-      const rootSessionId = providerThread?.nativeThreadRef?.nativeId;
-      if (!rootSessionId || providerThread?.providerInstanceId !== subagent.providerInstanceId) {
-        return NO_CHILDREN;
-      }
+      const rootSessionId = sessionOf(subagent.runId);
+      if (!rootSessionId) return NO_CHILDREN;
       const directories = yield* resolveAntigravityInstanceDirectories(
         stateDir,
         subagent.providerInstanceId,
@@ -92,7 +107,7 @@ const make = Effect.gen(function* () {
         launch: { title: subagent.title, prompt: subagent.prompt },
         siblings: others.flatMap((other) => {
           const id = other.nativeTaskRef?.nativeId;
-          return id && providerThreadOf(other.runId)?.nativeThreadRef?.nativeId === rootSessionId
+          return id && sessionOf(other.runId) === rootSessionId
             ? [{ nativeTaskId: id, title: other.title, prompt: other.prompt }]
             : [];
         }),
