@@ -21,6 +21,7 @@ import {
   ThreadId,
   ProjectId,
   type Project,
+  type ChatAttachment,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
 } from "@cocode/contracts";
