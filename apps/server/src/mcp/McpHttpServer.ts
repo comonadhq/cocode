@@ -14,7 +14,13 @@ import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import type * as Scope from "effect/Scope";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  Headers,
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import {
   DeviceToolError,
   MCP_PAT_PREFIX,
@@ -83,7 +89,58 @@ import {
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import { DESKTOP_RENDERER_ORIGINS, isMcpHttpPath, MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
+
+const layerMcpOrigin = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+    const configuredOrigins = new Set<string>([
+      ...DESKTOP_RENDERER_ORIGINS,
+      ...(config?.devAllowedOrigins ?? []),
+      ...(config?.devUrl ? [config.devUrl.origin] : []),
+    ]);
+    const cors = HttpMiddleware.cors({
+      allowedOrigins: () => true,
+      allowedMethods: ["POST", "DELETE", "OPTIONS"],
+      allowedHeaders: ["authorization", "content-type", "mcp-protocol-version", "mcp-session-id"],
+      exposedHeaders: ["mcp-session-id", "www-authenticate"],
+    });
+    return HttpRouter.middleware(
+      (httpEffect) =>
+        Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+          const origin = request.headers.origin;
+          if (origin === undefined || !isMcpHttpPath(request.url)) return httpEffect;
+          const direct = Option.getOrUndefined(requestUrl(request));
+          const forwardedHost = request.headers["x-forwarded-host"]?.split(",", 1)[0]?.trim();
+          const forwarded = forwardedHost
+            ? Option.getOrUndefined(
+                requestUrl(
+                  request.modify({ headers: Headers.set(request.headers, "host", forwardedHost) }),
+                ),
+              )
+            : undefined;
+          if (
+            !configuredOrigins.has(origin) &&
+            origin !== direct?.origin &&
+            origin !== forwarded?.origin
+          ) {
+            return Effect.succeed(HttpServerResponse.empty({ status: 403 }));
+          }
+          // Effect's MCP transport only accepts a static origin allowlist.
+          return cors(
+            httpEffect.pipe(
+              Effect.provideService(
+                HttpServerRequest.HttpServerRequest,
+                request.modify({ headers: Headers.remove(request.headers, "origin") }),
+              ),
+            ),
+          );
+        }),
+      { global: true },
+    );
+  }),
+);
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   requestUrl(request).pipe(
@@ -1175,14 +1232,14 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
       return McpServer.layerHttp({
         name: "CoCode",
         version: packageJson.version,
-        path: "/mcp",
+        path: MCP_HTTP_PATH,
         protocols: [
           protocol,
           { ...McpProtocol.v2026_07_28, normalizeCancellation: protocol.normalizeCancellation },
         ],
         allowSessionTermination: true,
         registrations,
-      }).pipe(Layer.provide(layerMcpAuthMiddleware));
+      }).pipe(Layer.provide(layerMcpAuthMiddleware), Layer.provide(layerMcpOrigin));
     }),
   ).pipe(Layer.provide(McpCallCancellation.layer));
 

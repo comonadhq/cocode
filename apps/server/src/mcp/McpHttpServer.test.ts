@@ -49,6 +49,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -1317,10 +1318,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("refuses a signed-in client that sends a browser Origin and admits one without", () =>
+it.effect("validates MCP browser origins before authentication and preflight", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const clientToken = "client-payload.client-signature";
+      let authenticationAttempts = 0;
       const clientScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "client:session-1",
@@ -1333,7 +1335,11 @@ it.effect("refuses a signed-in client that sends a browser Origin and admits one
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: () => Effect.undefined,
+            resolve: () =>
+              Effect.sync(() => {
+                authenticationAttempts += 1;
+                return undefined;
+              }),
           }),
         ),
         Layer.provide(
@@ -1345,23 +1351,86 @@ it.effect("refuses a signed-in client that sends a browser Origin and admits one
           }),
         ),
       );
-      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+      const app = Layer.merge(serverLayer, ServerHttp.layerBrowserApiCors).pipe(
+        Layer.provide(
+          Layer.effect(
+            ServerConfig.ServerConfig,
+            ServerConfig.ServerConfig.pipe(
+              Effect.map((config) => ({
+                ...config,
+                devAllowedOrigins: ["https://configured-client.example"],
+              })),
+            ),
+          ).pipe(
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-origin-test-" }),
+            ),
+          ),
+        ),
+        Layer.provide(NodeServices.layer),
+      );
+      yield* HttpRouter.serve(app, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
       );
-      const httpClient = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.mapRequest(HttpClientRequest.bearerToken(clientToken)),
-      );
-      const initialize = (headers: Record<string, string>) =>
+      const httpClient = yield* HttpClient.HttpClient;
+      const initialize = (headers: Record<string, string>, token?: string) =>
         httpClient.post("/mcp", {
-          headers: { accept: "application/json, text/event-stream", ...headers },
+          headers: {
+            accept: "application/json, text/event-stream",
+            ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+            ...headers,
+          },
           body: HttpBody.text(
             `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
             "application/json",
           ),
         });
 
-      expect((yield* initialize({ origin: "https://attacker.example" })).status).toBe(403);
-      expect((yield* initialize({})).status).toBe(200);
+      const preflight = (origin: string, path = "/mcp") =>
+        httpClient.execute(
+          HttpClientRequest.make("OPTIONS")(path, {
+            headers: { origin, "access-control-request-method": "POST" },
+          }),
+        );
+      const foreignOrigin = "https://other-client.example";
+      for (const token of [clientToken, undefined]) {
+        const denied = yield* initialize({ origin: foreignOrigin }, token);
+        expect(denied.status).toBe(403);
+        expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
+      }
+      for (const path of ["/mcp?client=browser", "/MCP/"]) {
+        const deniedPreflight = yield* preflight(foreignOrigin, path);
+        expect(deniedPreflight.status).toBe(403);
+        expect(deniedPreflight.headers["access-control-allow-origin"]).toBeUndefined();
+      }
+      expect(authenticationAttempts).toBe(0);
+
+      const { address } = yield* HttpServer.HttpServer;
+      if (!NetAddress.isInetAddress(address)) throw new Error("Expected a TCP test server");
+      const origin = `http://127.0.0.1:${address.port}`;
+      const desktopOrigin = "cocode://app";
+      const allowedPreflight = yield* preflight(desktopOrigin);
+      expect(allowedPreflight.status).toBe(204);
+      expect(allowedPreflight.headers["access-control-allow-origin"]).toBe(desktopOrigin);
+      expect(authenticationAttempts).toBe(0);
+      expect((yield* initialize({ origin }, clientToken)).status).toBe(200);
+      expect(
+        (yield* initialize(
+          { origin: `https://127.0.0.1:${address.port}`, "x-forwarded-proto": "https" },
+          clientToken,
+        )).status,
+      ).toBe(200);
+      expect((yield* initialize({ origin: desktopOrigin })).status).toBe(401);
+      const configured = yield* initialize(
+        { origin: "https://configured-client.example" },
+        clientToken,
+      );
+      expect(configured.status).toBe(200);
+      expect(configured.headers["access-control-allow-origin"]).toBe(
+        "https://configured-client.example",
+      );
+      expect((yield* initialize({}, clientToken)).status).toBe(200);
+      expect(authenticationAttempts).toBe(5);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
