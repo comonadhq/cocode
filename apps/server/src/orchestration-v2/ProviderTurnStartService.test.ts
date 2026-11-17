@@ -1819,6 +1819,31 @@ effectIt.effect("retries abandoned-turn cleanup without failing the continuation
   }),
 );
 
+effectIt.effect("settles an exhausted start when the provider session is missing", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Continue" });
+    const projection = harness.projection();
+    harness.setProjection({
+      ...projection,
+      providerThreads: projection.providerThreads.map((thread) => ({
+        ...thread,
+        providerSessionId: null,
+      })),
+    });
+
+    yield* Effect.flip(harness.startWithRetry);
+    expect(harness.projection().runs.at(-1)?.status).toBe("starting");
+    yield* harness.start;
+    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+    expect(harness.projection().attempts.at(-1)?.status).toBe("failed");
+    expect(harness.projection().nodes.at(-1)?.status).toBe("failed");
+    expect(harness.projection().turnItems).toMatchObject([
+      { type: "error", title: "Turn failed to start" },
+    ]);
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+  }),
+);
+
 effectIt.effect("does not start the continuation if recording recovery fails", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({

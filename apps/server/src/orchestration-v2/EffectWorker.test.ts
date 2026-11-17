@@ -41,6 +41,7 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 
 const threadId = ThreadId.make("thread:effect-worker-restart");
@@ -87,6 +88,8 @@ function restartEffect(
 function layerExecutorFor(input: {
   readonly events: Ref.Ref<ReadonlyArray<string>>;
   readonly failFirstStart?: Ref.Ref<boolean>;
+  readonly start?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["start"];
+  readonly failStartingRun?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["failStartingRun"];
   readonly threads?: Partial<ThreadManagementService.ThreadManagementService["Service"]>;
   readonly continueAfterRestart?: boolean;
   readonly interrupt?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["interrupt"];
@@ -129,19 +132,22 @@ function layerExecutorFor(input: {
     Layer.succeed(
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
-        start: () =>
-          Effect.gen(function* () {
-            yield* record("start");
-            if (
-              input.failFirstStart !== undefined &&
-              (yield* Ref.getAndSet(input.failFirstStart, false))
-            ) {
-              return yield* new ProviderTurnStartService.ProviderTurnStartError({
-                runId,
-                cause: "simulated first start failure",
-              });
-            }
-          }),
+        failStartingRun: input.failStartingRun ?? (() => Effect.void),
+        start:
+          input.start ??
+          (() =>
+            Effect.gen(function* () {
+              yield* record("start");
+              if (
+                input.failFirstStart !== undefined &&
+                (yield* Ref.getAndSet(input.failFirstStart, false))
+              ) {
+                return yield* new ProviderTurnStartService.ProviderTurnStartError({
+                  runId,
+                  cause: "simulated first start failure",
+                });
+              }
+            })),
       }),
     ),
     Layer.succeed(
@@ -600,6 +606,62 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect.each(["settlement", "execution"] as const)(
+  "does not start a provider again after a %s failure",
+  (phase) =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const effectId = "effect:guarded-provider-start";
+      const options = { workerId: "test-worker", maxAttempts: phase === "settlement" ? 1 : 2 };
+      const events = yield* Ref.make<ReadonlyArray<string>>([]);
+      const layerExecutor = layerExecutorFor({
+        events,
+        start: () =>
+          Ref.update(events, (previous) => [...previous, "start"]).pipe(
+            Effect.andThen(
+              Effect.fail(new ProviderTurnStartService.ProviderTurnStartError({ runId, phase })),
+            ),
+          ),
+        failStartingRun: ({ targetAttemptId }) =>
+          Ref.update(events, (previous) => [...previous, `settle:${targetAttemptId}`]),
+      });
+      yield* outbox.enqueue([
+        {
+          id: effectId,
+          commandId: CommandId.make("command:guarded-provider-start"),
+          threadId,
+          request: { type: "provider-turn.start", runId, targetAttemptId: attemptId },
+        },
+      ]);
+      yield* Effect.gen(function* () {
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        assert.isTrue(yield* worker.runOnce());
+        assert.equal(
+          Option.getOrUndefined(yield* outbox.get(effectId))?.status,
+          phase === "settlement" ? "pending" : "failed",
+        );
+        yield* TestClock.adjust("100 millis");
+        assert.equal(yield* worker.runOnce(), phase === "settlement");
+      }).pipe(
+        Effect.provide(
+          EffectWorker.layerWithOptions(options).pipe(
+            Layer.provide(
+              Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+            ),
+          ),
+        ),
+      );
+      assert.equal(
+        Option.getOrUndefined(yield* outbox.get(effectId))?.status,
+        phase === "settlement" ? "succeeded" : "failed",
+      );
+      assert.deepEqual(
+        yield* Ref.get(events),
+        phase === "settlement" ? ["start", `settle:${attemptId}`] : ["start"],
+      );
+    }).pipe(Effect.provide(EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)))),
 );
 
 it.effect("settles a delegated child once its restart continuation fails for good", () =>

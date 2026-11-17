@@ -762,7 +762,7 @@ it.effect.each([
     assert.isEmpty(command.effects);
     assert.deepEqual(
       written.map((effect) => effect.request),
-      resent ? [{ type: "provider-turn.start", runId }] : [],
+      resent ? [{ type: "provider-turn.start", runId, targetAttemptId: attemptId }] : [],
     );
     if (terminalized) {
       assert.equal(

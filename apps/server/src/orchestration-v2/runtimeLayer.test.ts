@@ -10545,9 +10545,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           );
           const pendingStarts = starts.filter((effect) => effect.status === "pending");
           assert.lengthOf(pendingStarts, 1);
+          assert.isNotNull(source.activeAttemptId);
           assert.deepEqual(pendingStarts[0]?.request, {
             type: "provider-turn.start",
             runId: source.id,
+            targetAttemptId: source.activeAttemptId,
           });
         }
         const afterRetries = yield* orchestrator.getThreadProjection(threadId);
@@ -10663,9 +10665,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           const starts = yield* outbox.listByCommandId(
             CommandId.make(`command:restart-resend:${run.id}`),
           );
+          assert.isNotNull(run.activeAttemptId);
           assert.deepEqual(
             starts.filter((effect) => effect.status === "pending").map((effect) => effect.request),
-            [{ type: "provider-turn.start", runId: run.id }],
+            [{ type: "provider-turn.start", runId: run.id, targetAttemptId: run.activeAttemptId }],
           );
         });
         yield* recovery.reconcile(trigger);

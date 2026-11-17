@@ -1,4 +1,4 @@
-import { CommandId } from "@cocode/contracts";
+import { CommandId, type RunAttemptId, type RunId } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -63,7 +63,7 @@ function isNonRetryableProviderTurnControlFailure(effectType: string, errorText:
 export interface OrchestrationEffectExecutorV2Shape {
   readonly execute: (
     effect: EffectOutbox.OrchestrationEffectV2,
-    options?: { readonly willRetry: boolean },
+    options?: { readonly willRetry: boolean; readonly recoverStart?: boolean },
   ) => Effect.Effect<void, OrchestrationEffectExecutionError>;
 }
 
@@ -101,6 +101,25 @@ export const layerExecutor: Layer.Layer<
     return OrchestrationEffectExecutorV2.of({
       execute: Effect.fn("OrchestrationEffectExecutorV2.execute")(function (effect, options) {
         const willRetry = options?.willRetry ?? false;
+        const mapError = (cause: unknown) =>
+          new OrchestrationEffectExecutionError({
+            effectId: effect.id,
+            effectType: effect.request.type,
+            cause,
+          });
+        const startRun = ({
+          runId,
+          targetAttemptId,
+        }: {
+          readonly runId: RunId;
+          readonly targetAttemptId?: RunAttemptId;
+        }) =>
+          providerTurnStart.start({
+            threadId: effect.threadId,
+            runId,
+            willRetry,
+            ...(targetAttemptId === undefined ? {} : { targetAttemptId }),
+          });
         switch (effect.request.type) {
           case "provider-runtime.continue": {
             const sourceRunId = effect.request.sourceRunId;
@@ -166,19 +185,15 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
-          case "provider-turn.start":
-            return providerTurnStart
-              .start({ threadId: effect.threadId, runId: effect.request.runId, willRetry })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+          case "provider-turn.start": {
+            const { runId, targetAttemptId } = effect.request;
+            if (options?.recoverStart === true && targetAttemptId !== undefined) {
+              return providerTurnStart
+                .failStartingRun({ threadId: effect.threadId, runId, targetAttemptId })
+                .pipe(Effect.mapError(mapError));
+            }
+            return startRun(effect.request).pipe(Effect.mapError(mapError));
+          }
           case "provider-turn.interrupt": {
             const request = effect.request;
             return providerTurnControl
@@ -383,7 +398,14 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
-          case "provider-turn.restart":
+          case "provider-turn.restart": {
+            const request = effect.request;
+            const { runId, targetAttemptId } = request;
+            if (options?.recoverStart === true && targetAttemptId !== undefined) {
+              return providerTurnStart
+                .failStartingRun({ threadId: effect.threadId, runId, targetAttemptId })
+                .pipe(Effect.mapError(mapError));
+            }
             return providerTurnControl
               .interruptAndAwaitTerminal({
                 threadId: effect.threadId,
@@ -414,22 +436,19 @@ export const layerExecutor: Layer.Layer<
                         })
                       : Effect.void,
                 ),
-                Effect.andThen(
-                  providerTurnStart.start({
-                    threadId: effect.threadId,
-                    runId: effect.request.runId,
-                    willRetry,
-                  }),
+                Effect.tapError(() =>
+                  willRetry || targetAttemptId === undefined
+                    ? Effect.void
+                    : providerTurnStart.failStartingRun({
+                        threadId: effect.threadId,
+                        runId,
+                        targetAttemptId,
+                      }),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.andThen(startRun(request)),
+                Effect.mapError(mapError),
               );
+          }
           case "runtime-request.respond": {
             const requestId = effect.request.requestId;
             return runtimeRequests
@@ -669,6 +688,7 @@ export class OrchestrationEffectWorkerError extends Schema.TaggedError<Orchestra
 ) {}
 
 const isOrchestrationEffectWorkerError = Schema.is(OrchestrationEffectWorkerError);
+const isProviderTurnStartError = Schema.is(ProviderTurnStartService.ProviderTurnStartError);
 
 const isLockTimeout = (error: EffectOutbox.EffectOutboxError) =>
   SqlError.isSqlError(error.cause) && error.cause.reason._tag === "LockTimeoutError";
@@ -904,7 +924,10 @@ export const layerWithOptions = (
           if (cancelledBeforeExecution) return true;
 
           const execution = executor
-            .execute(effect, { willRetry: effect.attemptCount < maxAttempts })
+            .execute(effect, {
+              willRetry: effect.attemptCount < maxAttempts,
+              recoverStart: effect.attemptCount > maxAttempts,
+            })
             .pipe(boundExecution(effect), Effect.as("executed" as const));
           const exit = yield* Effect.exit(Effect.raceFirst(execution, cancellation)).pipe(
             Effect.ensuring(outbox.clearCancellation(effect.id)),
@@ -937,6 +960,16 @@ export const layerWithOptions = (
 
           const error = Cause.pretty(exit.cause);
           const nonRetryable = isNonRetryableProviderTurnControlFailure(effect.request.type, error);
+          const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause))?.cause;
+          const startPhase = isProviderTurnStartError(failure) ? failure.phase : undefined;
+          const needsStartSettlement =
+            startPhase === "settlement" &&
+            (effect.request.type === "provider-turn.start" ||
+              effect.request.type === "provider-turn.restart") &&
+            effect.request.targetAttemptId !== undefined;
+          const canRetry =
+            needsStartSettlement ||
+            (effect.attemptCount < maxAttempts && startPhase !== "execution");
           yield* Effect.logWarning("Orchestration effect execution failed", {
             effectId: effect.id,
             effectType: effect.request.type,
@@ -946,21 +979,21 @@ export const layerWithOptions = (
           });
           const write = nonRetryable
             ? outbox.succeed({ effectId: effect.id, workerId })
-            : effect.attemptCount >= maxAttempts
-              ? outbox.fail({ effectId: effect.id, workerId, error })
-              : outbox.retry({
+            : canRetry
+              ? outbox.retry({
                   effectId: effect.id,
                   workerId,
                   error,
                   delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
-                });
+                })
+              : outbox.fail({ effectId: effect.id, workerId, error });
           const updated = yield* settleClaim(
             effect.id,
             write.pipe(
               Effect.onError((cause) =>
                 isSettlementLockTimeout(cause)
                   ? Effect.void
-                  : nonRetryable || effect.attemptCount >= maxAttempts
+                  : nonRetryable || !canRetry
                     ? terminalizeClaim(effect, cause)
                     : requeueClaim(effect, cause),
               ),

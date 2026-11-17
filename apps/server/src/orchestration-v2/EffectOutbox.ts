@@ -53,6 +53,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-turn.start"),
     runId: RunId,
+    targetAttemptId: Schema.optionalKey(RunAttemptId),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.interrupt"),
@@ -77,6 +78,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     providerTurnId: ProviderTurnId,
     interruptedAttemptId: RunAttemptId,
     runId: RunId,
+    targetAttemptId: Schema.optionalKey(RunAttemptId),
     sessionTransition: Schema.optional(
       Schema.Union([
         Schema.Struct({
