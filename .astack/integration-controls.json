@@ -82,7 +82,11 @@
     "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
     "packages/provider-cursor/src/server/adapter.test.ts",
     "packages/shared/src/mcpResponsePayloads.test.ts",
-    "apps/server/src/orchestration-v2/EffectWorker.test.ts"
+    "apps/server/src/orchestration-v2/EffectWorker.test.ts",
+    "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
+    "apps/web/src/questionAttachments.test.ts",
+    "apps/mobile/src/state/thread-task-permissions.test.ts",
+    "packages/shared/src/KeyedLock.test.ts"
   ],
   "links": [
     {
@@ -1179,6 +1183,22 @@
     {
       "criterion": "INT-EFFECT-SETTLEMENT",
       "controls": ["int-effect-settlement"]
+    },
+    {
+      "criterion": "INT-START-ATTEMPT",
+      "controls": ["int-start-attempt"]
+    },
+    {
+      "criterion": "INT-RETAINED-HISTORY",
+      "controls": ["int-retained-history"]
+    },
+    {
+      "criterion": "INT-QUESTION-ATTACHMENTS",
+      "controls": ["int-question-web-files", "int-question-mobile-files"]
+    },
+    {
+      "criterion": "INT-KEYED-REACTIONS",
+      "controls": ["int-keyed-runner"]
     }
   ],
   "exemptions": [

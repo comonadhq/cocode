@@ -160,17 +160,28 @@ export function resolvedQuestionDraftKeys(
   threadPrefix: string,
   pendingRequestIds: ReadonlyArray<string>,
 ): string[] {
-  // encodeURIComponent is per character, so an encoded JSON prefix prefixes the encoded key.
-  const pendingPrefixes = pendingRequestIds.map(
+  const isPending = questionDraftMatcher(threadPrefix, pendingRequestIds);
+  const resolved: string[] = [];
+  for (const key of keys) {
+    if (key.startsWith(threadPrefix) && !isPending(key)) resolved.push(key);
+  }
+  return resolved;
+}
+
+function questionDraftMatcher(threadPrefix: string, requestIds: ReadonlyArray<string>) {
+  const prefixes = requestIds.map(
     (requestId) =>
       `${threadPrefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
   );
-  const resolved: string[] = [];
-  for (const key of keys) {
-    if (key.startsWith(threadPrefix) && !pendingPrefixes.some((prefix) => key.startsWith(prefix)))
-      resolved.push(key);
-  }
-  return resolved;
+  return (key: string) => prefixes.some((prefix) => key.startsWith(prefix));
+}
+
+export function questionDraftKeysForRequests(
+  keys: ReadonlyArray<string>,
+  threadPrefix: string,
+  requestIds: ReadonlyArray<string>,
+): string[] {
+  return keys.filter(questionDraftMatcher(threadPrefix, requestIds));
 }
 
 export interface ThreadRequestsResolved {

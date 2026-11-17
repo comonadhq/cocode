@@ -7,8 +7,10 @@ import {
   questionAttachmentPreparationAtom,
 } from "./question-attachments";
 import {
+  appendComposerDraftAttachments,
   clearComposerDraft,
   composerDraftsAtom,
+  getComposerDraftSnapshot,
   questionAttachmentDraftsAtom,
 } from "./use-composer-drafts";
 import {
@@ -30,11 +32,13 @@ import {
   type ThreadUserInputQuestion,
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
+  questionDraftKeysForRequests,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
+import { scopedThreadKey } from "../lib/scopedEntities";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, threadEnvironment } from "./threads";
@@ -141,9 +145,31 @@ function pruneResolvedRequestDrafts(
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests that resolved meanwhile.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) =>
-  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds),
-);
+onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
+  if (unansweredRequestIds.length > 0) {
+    const prefix = questionAttachmentDraftPrefix(environmentId, threadId);
+    const drafts = appAtomRegistry.get(questionAttachmentDraftsAtom(prefix));
+    const key = scopedThreadKey(environmentId, threadId);
+    const { text, attachments: current } = getComposerDraftSnapshot(key);
+    const known = new Set(current.map((attachment) => attachment.id));
+    const attachments = questionDraftKeysForRequests(
+      Object.keys(drafts),
+      prefix,
+      unansweredRequestIds,
+    ).flatMap((source) => drafts[source]?.attachments ?? []);
+    const toRestore = attachments.filter(({ id }) => {
+      if (known.has(id)) return false;
+      known.add(id);
+      return true;
+    });
+    appendComposerDraftAttachments(key, toRestore, {
+      restore: true,
+      appendReference: true,
+      insertion: { text, start: text.length, end: text.length },
+    });
+  }
+  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds);
+});
 
 /**
  * Drops `answeredRequestId`'s drafts as soon as the server accepts the

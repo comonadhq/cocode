@@ -1,12 +1,14 @@
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
@@ -17,9 +19,15 @@ import {
   v2Now,
   v2Projection,
 } from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures";
-import type { DraftComposerImageAttachment } from "../lib/composerImages";
+import type {
+  DraftComposerFileAttachment,
+  DraftComposerImageAttachment,
+} from "../lib/composerImages";
 import type { PendingThreadRequests } from "@cocode/client-runtime/state/thread-requests";
-import { sendApprovalFeedback } from "@cocode/client-runtime/state/thread-requests";
+import {
+  makeThreadRequestsResolvedAnnouncer,
+  sendApprovalFeedback,
+} from "@cocode/client-runtime/state/thread-requests";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -42,6 +50,8 @@ const state = vi.hoisted(() => ({
   compactDueAt: "",
   setFreshPending: vi.fn(),
   clearDraft: vi.fn(),
+  appendAttachments: vi.fn(),
+  questionDrafts: new Map<string, { attachments: DraftComposerFileAttachment[] }>(),
   approve: vi.fn(),
   answer: vi.fn(),
   feedback: vi.fn(),
@@ -168,13 +178,13 @@ vi.mock("./use-composer-drafts", async () => {
     updateComposerDraftSettings: state.updateSettings,
     ensureComposerDraftsLoaded: () => {},
     scheduleUnusedComposerAttachmentCleanup: () => {},
-    appendComposerDraftAttachments: vi.fn(),
+    appendComposerDraftAttachments: state.appendAttachments,
     appendComposerDraftText: vi.fn(),
     mergeComposerDraftContent: vi.fn(),
     removeComposerDraftAttachment: vi.fn(),
     useComposerDraft: () => state.draft,
     useComposerDraftSettings: () => state.draft,
-    questionAttachmentDraftsAtom: () => Atom.make({}),
+    questionAttachmentDraftsAtom: () => Atom.make(Object.fromEntries(state.questionDrafts)),
   };
 });
 vi.mock("../lib/composerImages", () => ({
@@ -195,6 +205,7 @@ vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError:
 import { Alert } from "react-native";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
+import { questionAttachmentDraftKey } from "./question-attachments";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -208,6 +219,7 @@ beforeEach(() => {
     runtimeMode: undefined,
   };
   state.freshPending = false;
+  state.questionDrafts.clear();
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
@@ -559,6 +571,36 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 });
+
+it.each(["cancelled", "expired"] as const)(
+  "[control:int-question-mobile-files] returns unsent files when a question is %s",
+  (status) => {
+    const environmentId = EnvironmentId.make("secondary");
+    const threadId = ThreadId.make("thread");
+    const notes = {
+      id: "notes",
+      type: "file",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 5,
+      fileUri: "file:///test/notes.txt",
+    } satisfies DraftComposerFileAttachment;
+    const questionDraft = questionAttachmentDraftKey(environmentId, threadId, "input", "language");
+    state.questionDrafts.set(questionDraft, { attachments: [notes] });
+    makeThreadRequestsResolvedAnnouncer(
+      environmentId,
+      threadId,
+    )([{ id: RuntimeRequestId.make("input"), status }]);
+    const end = state.draft.text.length;
+    expect(state.appendAttachments).toHaveBeenCalledWith("secondary:thread", [notes], {
+      restore: true,
+      appendReference: true,
+      insertion: { text: state.draft.text, start: end, end },
+    });
+    expect(state.appendAttachments).toHaveBeenCalledBefore(state.clearDraft);
+    expect(state.clearDraft).toHaveBeenCalledWith(questionDraft);
+  },
+);
 
 describe("mobile handoff preview and submission", () => {
   it("follows project enablement and provider availability for the selected destination", async () => {

@@ -157,7 +157,7 @@ it("clears attachment drafts for requests the thread resolved, wherever they wer
 });
 
 it.each(["cancelled", "expired"] as const)(
-  "returns typed answers and their thread chips to the thread draft when a question is %s",
+  "[control:int-question-web-files] returns answers, references, and files when a question is %s",
   (status) => {
     const store = useComposerDraftStore.getState();
     const request = RuntimeRequestId.make("stopped");
@@ -167,8 +167,35 @@ it.each(["cancelled", "expired"] as const)(
     );
     const answer = `Purple, like ${formatInlineContextReference(threadContextReference(reference))}`;
     store.setPrompt({ environmentId, threadId }, "Earlier draft");
-    store.setThreadContexts(questionAttachmentDraftId(environmentId, threadId, request, "first"), [
-      reference,
+    const first = questionAttachmentDraftId(environmentId, threadId, request, "first");
+    store.setThreadContexts(first, [reference]);
+    const photo = {
+      type: "image" as const,
+      id: "photo",
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 5,
+      previewUrl: "blob:photo",
+      file: new File(["photo"], "photo.png", { type: "image/png" }),
+    };
+    const savedPhoto = {
+      id: "photo",
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 5,
+      dataUrl: "data:image/png;base64,cGhvdG8=",
+    };
+    store.addImages(first, [photo]);
+    void store.syncPersistedAttachments(first, [savedPhoto]);
+    store.addFiles(questionAttachmentDraftId(environmentId, threadId, request, "no-answer"), [
+      {
+        type: "file",
+        id: "notes",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        file: new File(["notes"], "notes.txt", { type: "text/plain" }),
+      },
     ]);
     usePendingUserInputAnswers.setState({
       [userInputDraftKey(environmentId, threadId, request)]: {
@@ -180,10 +207,15 @@ it.each(["cancelled", "expired"] as const)(
 
     makeThreadRequestsResolvedAnnouncer(environmentId, threadId)([{ id: request, status }]);
 
-    expect(store.getComposerDraft({ environmentId, threadId })).toMatchObject({
+    const restored = store.getComposerDraft({ environmentId, threadId });
+    expect(restored).toMatchObject({
       prompt: `Earlier draft\n\n${answer}\n\nAlso this`,
       threadContexts: [reference],
+      files: [expect.objectContaining({ id: "notes" })],
+      images: [photo],
+      persistedAttachments: [savedPhoto],
     });
+    expect(store.getComposerDraft(first)).toBeNull();
     expect(usePendingUserInputAnswers.getState()).toEqual({});
   },
 );

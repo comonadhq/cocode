@@ -25,8 +25,9 @@ IssueBinding == INSTANCE IntegrationIssueBinding WITH state <- state
 Credentials == INSTANCE IntegrationCredentialDestination WITH state <- state
 Recovery == INSTANCE IntegrationRuntimeRecovery WITH state <- state
 Boundaries == INSTANCE IntegrationDeferredBoundaries WITH state <- state
+Retained == INSTANCE IntegrationRetainedWork WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -51,6 +52,7 @@ Init == branch \in Branches
              [] branch = "credentials" -> Credentials!Init
              [] branch = "recovery" -> Recovery!Init
              [] branch = "boundaries" -> Boundaries!Init
+             [] branch = "retained" -> Retained!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -75,6 +77,7 @@ Next == UNCHANGED branch
              [] branch = "credentials" -> Credentials!Next
              [] branch = "recovery" -> Recovery!Next
              [] branch = "boundaries" -> Boundaries!Next
+             [] branch = "retained" -> Retained!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -100,6 +103,7 @@ TypeOK == branch \in Branches
                [] branch = "credentials" -> Credentials!TypeOK
                [] branch = "recovery" -> Recovery!TypeOK
                [] branch = "boundaries" -> Boundaries!TypeOK
+               [] branch = "retained" -> Retained!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -198,4 +202,8 @@ ApprovalStaysAnswerable == IF branch = "boundaries" THEN Boundaries!ApprovalStay
 WorkspaceSettingsMatchPolicy == IF branch = "boundaries" THEN Boundaries!WorkspaceSettingsMatchPolicy ELSE TRUE
 StoppedResponseBelongsToCaller == IF branch = "boundaries" THEN Boundaries!StoppedResponseBelongsToCaller ELSE TRUE
 SettlementOwnsExecutedWork == IF branch = "boundaries" THEN Boundaries!SettlementOwnsExecutedWork ELSE TRUE
+StartFailureMatchesAttempt == IF branch = "retained" THEN Retained!StartFailureMatchesAttempt ELSE TRUE
+ReplayFillsMissingKeptHistory == IF branch = "retained" THEN Retained!ReplayFillsMissingKeptHistory ELSE TRUE
+UnansweredAttachmentRetained == IF branch = "retained" THEN Retained!UnansweredAttachmentRetained ELSE TRUE
+KeyedWorkBoundedAndOrdered == IF branch = "retained" THEN Retained!KeyedWorkBoundedAndOrdered ELSE TRUE
 =============================================================================

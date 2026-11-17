@@ -531,6 +531,61 @@ The contract adds no composition operator, functor, or monad.
 The [control matrix](../../.astack/integration-controls.json) links runtime and transport regression tests.
 The model does not establish CORS parsing, readiness timing, or provider protocol translation.
 
+### D13. Recover the work that still belongs to a user
+
+Exhausted provider starts settle only the current starting attempt that the request owns.
+A start with an unknown or accepted result allows only a settlement retry.
+Each effect worker admits at most 64 active or parked claims.
+
+[criterion:INT-START-ATTEMPT] A failed start cannot settle a replacement attempt or resubmit a started turn.
+
+ACP edit recovery prepares the new native session with conversation text retained by CoCode.
+The fresh-context boundary excludes earlier history.
+Antigravity child work uses the native session recorded for its attempt when that identity is available.
+
+[criterion:INT-RETAINED-HISTORY] A replaced provider session receives eligible retained context without replaying removed or fresh-excluded history.
+
+Web and mobile restore files from unanswered cancelled or expired questions before they prune the old question draft.
+Web also restores locally saved image data.
+An answered question keeps its normal cleanup path.
+
+[criterion:INT-QUESTION-ATTACHMENTS] Cancelling or expiring a question transfers its files before it removes their former draft.
+
+Threads and coordinators process their own reactions in order.
+Another key can proceed while a locked key waits.
+Each reactive scope admits bounded work and waits when it has no free slot.
+
+[criterion:INT-KEYED-REACTIONS] Thread and coordinator reactions retain per-key order and bounded admission.
+
+#### Formal claim
+
+The model uses two attempt identities, two native sessions, and one example question attachment.
+Attempt and session states represent recorded ownership.
+The question state compares transfer and pruning order.
+The reaction state uses three jobs across two keys and a capacity of two.
+
+#### Category composition
+
+The effect worker passes the target attempt to the existing start service.
+The start service applies its ownership guard before it writes terminal state.
+The turn start service builds a retained handoff before it invokes the replacement session.
+Question resolution transfers draft ownership before it releases unused attachments.
+Equality compares attempt identity, retained history membership, and attachment ownership.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+Provider start settlement maps to `SettleStartFailure`.
+Provider handoff maps to `ReplayRetainedHistory`.
+Returning an unanswered question draft maps to `RestoreQuestionAttachment`.
+Pruning the source draft maps to `PruneQuestionAttachment`.
+The bounded keyed runner maps to `AdmitKeyedJob` and `FinishKeyedJob`.
+
+#### Verification
+
+[IntegrationRetainedWork](../../.astack/models/IntegrationRetainedWork.tla) models ownership at those transitions.
+The [control matrix](../../.astack/integration-controls.json) links provider replay, attempt, and both client tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

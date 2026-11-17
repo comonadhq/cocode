@@ -4,6 +4,160 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/shared/src/KeyedLock.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "packages/shared/src/KeyedLock.test.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/WorktreeBranchSync.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestSyncReactor.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderContinuationService.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderContinuationService.test.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts",
+      "obligation": "INT-KEYED-REACTIONS",
+      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadRequests.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "apps/mobile/src/state/thread-task-permissions.test.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "apps/mobile/src/state/use-selected-thread-requests.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "apps/web/src/questionAttachments.test.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "apps/web/src/questionAttachments.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.ts",
+      "obligation": "INT-QUESTION-ATTACHMENTS",
+      "modelRefs": ["UnansweredAttachmentRetained"]
+    },
+    {
+      "path": "docs/user/providers-antigravity.md",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "docs/user/providers-acp.md",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.test.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/contextBoundary.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionControlReads.test.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/NativeChildWorkQuery.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/NativeChildWorkQuery.test.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandPolicy.ts",
+      "obligation": "INT-RETAINED-HISTORY",
+      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": ".astack/models/IntegrationRetainedWork.tla",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt", "ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt", "ReplayFillsMissingKeptHistory"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.test.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": [
+        "StartFailureMatchesAttempt",
+        "ReplayFillsMissingKeptHistory",
+        "KeyedWorkBoundedAndOrdered"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+      "obligation": "INT-START-ATTEMPT",
+      "modelRefs": ["StartFailureMatchesAttempt"]
+    },
+    {
       "path": "packages/shared/src/nodeSqliteClient.ts",
       "obligation": "INT-EFFECT-SETTLEMENT",
       "modelRefs": ["SettlementOwnsExecutedWork"]
@@ -16,12 +170,12 @@
     {
       "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
       "obligation": "INT-EFFECT-SETTLEMENT",
-      "modelRefs": ["SettlementOwnsExecutedWork"]
+      "modelRefs": ["SettlementOwnsExecutedWork", "StartFailureMatchesAttempt"]
     },
     {
       "path": "apps/server/src/orchestration-v2/EffectWorker.test.ts",
       "obligation": "INT-EFFECT-SETTLEMENT",
-      "modelRefs": ["SettlementOwnsExecutedWork"]
+      "modelRefs": ["SettlementOwnsExecutedWork", "StartFailureMatchesAttempt"]
     },
     {
       "path": "packages/shared/src/mcpResponsePayloads.ts",
@@ -231,7 +385,11 @@
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
       "obligation": "INT-QUEUED-INDEX-REPAIR",
-      "modelRefs": ["ProjectionRowsRetained", "QueuedInputReadsExact"]
+      "modelRefs": [
+        "ProjectionRowsRetained",
+        "QueuedInputReadsExact",
+        "ReplayFillsMissingKeptHistory"
+      ]
     },
     {
       "path": "apps/server/src/auth/RpcAuthorization.test.ts",
@@ -492,7 +650,8 @@
         "IndependentEvidence",
         "PastSelection",
         "StoppedResponseBelongsToCaller",
-        "WorkspaceSettingsMatchPolicy"
+        "WorkspaceSettingsMatchPolicy",
+        "ReplayFillsMissingKeptHistory"
       ]
     },
     {
@@ -597,7 +756,9 @@
         "AnswerKeepsOptionIdentity",
         "OwnerOnlyCancellation",
         "AnswerNeverErased",
-        "CancellationNeverAnswered"
+        "CancellationNeverAnswered",
+        "StartFailureMatchesAttempt",
+        "KeyedWorkBoundedAndOrdered"
       ]
     },
     {
@@ -906,6 +1067,22 @@
       {
         "name": "The worker retains the outcome of executed work while its claim waits to settle.",
         "modelRef": "SettlementOwnsExecutedWork"
+      },
+      {
+        "name": "Only the targeted current attempt can settle after an exhausted start.",
+        "modelRef": "StartFailureMatchesAttempt"
+      },
+      {
+        "name": "Only an eligible retained turn reaches a replacement provider session.",
+        "modelRef": "ReplayFillsMissingKeptHistory"
+      },
+      {
+        "name": "Cancelled and expired question attachments survive source draft cleanup.",
+        "modelRef": "UnansweredAttachmentRetained"
+      },
+      {
+        "name": "Each key finishes its jobs in admission order within a bounded scope.",
+        "modelRef": "KeyedWorkBoundedAndOrdered"
       }
     ],
     "adrs": [
@@ -956,6 +1133,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D12"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D13"
       }
     ],
     "controls": {
@@ -1041,7 +1222,11 @@
         "INT-MCP-LAUNCH-RETRY",
         "INT-PROVIDER-APPROVAL",
         "INT-MCP-STOP",
-        "INT-EFFECT-SETTLEMENT"
+        "INT-EFFECT-SETTLEMENT",
+        "INT-START-ATTEMPT",
+        "INT-RETAINED-HISTORY",
+        "INT-QUESTION-ATTACHMENTS",
+        "INT-KEYED-REACTIONS"
       ]
     }
   },
@@ -1214,7 +1399,9 @@
       "Installed migration history stays fixed while a pending or existing queued-input index becomes guarded.",
       "The CLI launcher remains at the current build until the staged runtime returns a ready response about the selected database.",
       "MCP launch retry retains the accepted workspace and applies the current mode ceiling to dispatch.",
-      "The effect worker can try the settlement again while retaining the result of already executed work."
+      "The effect worker can try the settlement again while retaining the result of already executed work.",
+      "A replaced ACP session may replay only retained history after the context boundary.",
+      "An unanswered cancelled or expired question transfers ownership before its draft is pruned."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -1645,6 +1832,41 @@
           "symbol": "settleClaim"
         },
         "modelAction": "WriteSettlement"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+          "symbol": "targetAttemptId"
+        },
+        "modelAction": "SettleStartFailure"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+          "symbol": "prepareProviderHandoff"
+        },
+        "modelAction": "ReplayRetainedHistory"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/questionAttachments.ts",
+          "symbol": "returnUnsentAnswersToThreadDraft"
+        },
+        "modelAction": "RestoreQuestionAttachment"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/state/use-selected-thread-requests.ts",
+          "symbol": "pruneResolvedRequestDrafts"
+        },
+        "modelAction": "PruneQuestionAttachment"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/KeyedLock.ts",
+          "symbol": "makeRunner"
+        },
+        "modelAction": "AdmitKeyedJob"
       }
     ],
     "omitted": [
@@ -1690,10 +1912,11 @@
       ".astack/models/IntegrationIssueBinding.tla",
       ".astack/models/IntegrationCredentialDestination.tla",
       ".astack/models/IntegrationRuntimeRecovery.tla",
-      ".astack/models/IntegrationDeferredBoundaries.tla"
+      ".astack/models/IntegrationDeferredBoundaries.tla",
+      ".astack/models/IntegrationRetainedWork.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-three independent branches.",
+      "The root selects one of twenty-four independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1713,7 +1936,8 @@
       "Issue binding checks one project, two scopes, an authorization decision, and read or write intent.",
       "The credential branch has two destinations, five credential inputs, two independent grants, and four settings or probe operations.",
       "Runtime recovery covers two repair starting states, five row identities, and three preflight responses.",
-      "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim."
+      "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim.",
+      "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots."
     ],
     "fairness": [],
     "invariants": [
@@ -1809,19 +2033,23 @@
       "ApprovalStaysAnswerable",
       "WorkspaceSettingsMatchPolicy",
       "StoppedResponseBelongsToCaller",
-      "SettlementOwnsExecutedWork"
+      "SettlementOwnsExecutedWork",
+      "StartFailureMatchesAttempt",
+      "ReplayFillsMissingKeptHistory",
+      "UnansweredAttachmentRetained",
+      "KeyedWorkBoundedAndOrdered"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredBoundaries.tla",
-    "action": "AdmitOrigin",
-    "original": "/\\ state.origin # \"refused\"",
-    "replacement": "/\\ TRUE",
-    "defect": "A refused browser origin reaches CORS or authentication.",
+    "file": ".astack/models/IntegrationRetainedWork.tla",
+    "action": "PruneQuestionAttachment",
+    "original": "/\\ (state.outcome = \"resolved\" \\/ state.composerOwned)",
+    "replacement": "/\\ state.outcome # \"pending\"",
+    "defect": "A cancelled question draft can be pruned before attachment transfer.",
     "expect": {
       "kind": "invariant",
-      "name": "OriginAdmittedBeforeEffects"
+      "name": "UnansweredAttachmentRetained"
     }
   },
   "limits": [
@@ -1850,6 +2078,7 @@
     "Issue binding models a canonical scope and admission. Real provider permissions, workspaces, and tracker availability remain API concerns.",
     "Credential destination models grant checks and abstract values. It does not model secret resolution, URL parsing, or network redirects.",
     "Runtime recovery abstracts SQLite transaction execution, exact SQL query plans, and the staged subprocess.",
-    "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress."
+    "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress.",
+    "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior."
   ]
 }
