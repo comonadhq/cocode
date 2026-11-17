@@ -19,11 +19,14 @@ const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
 export async function mintPairingCodeOn(
   environmentId: EnvironmentId,
   access: AuthMcpClientAccess,
-  label = PEER_LINK_PAIRING_CODE_LABEL,
+  options: { readonly label: string; readonly purpose: "peer-link" | "agent" } = {
+    label: PEER_LINK_PAIRING_CODE_LABEL,
+    purpose: "peer-link",
+  },
 ): Promise<Result.Result<string, unknown>> {
   const result = await mintPairingCode.run(appAtomRegistry, {
     environmentId,
-    input: { access, label },
+    input: { access, ...options },
   });
   return result._tag === "Success"
     ? Result.succeed(result.value)

@@ -406,6 +406,49 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("spends an automatic link code only for peer linking at the selected access", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const pairing = yield* serverAuth.issuePairingCredential({
+          purpose: "peer-link",
+          access: "auto",
+        });
+        const { credential } = pairing;
+        expect((yield* serverAuth.listPairingLinks()).some(({ id }) => id === pairing.id)).toBe(
+          false,
+        );
+
+        const ordinaryExchange = yield* Effect.result(
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          ),
+        );
+        expect(ordinaryExchange._tag === "Failure" && ordinaryExchange.failure._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        for (const input of [
+          { access: "auto", peerLink: false },
+          { access: "approval-required", peerLink: true },
+        ] satisfies ReadonlyArray<{ access: "auto" | "approval-required"; peerLink: boolean }>) {
+          expect(
+            yield* Effect.flip(
+              serverAuth.consumeMcpApprovalCode(credential, input.access, input.peerLink),
+            ),
+          ).toMatchObject({ _tag: "ServerAuthMcpApprovalCodeError", reason: "unknown_or_used" });
+        }
+        const consume = Effect.result(
+          serverAuth.consumeMcpApprovalCode(credential.toLowerCase(), "auto", true),
+        );
+        const results = yield* Effect.all([consume, consume], { concurrency: "unbounded" });
+        expect(results.filter((result) => result._tag === "Success")).toHaveLength(1);
+        expect(results.filter((result) => result._tag === "Failure")).toMatchObject([
+          { failure: { _tag: "ServerAuthMcpApprovalCodeError", reason: "unknown_or_used" } },
+        ]);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect(
       "preserves a rejected MCP pairing code for exactly one concurrent lower-access retry",
       () =>

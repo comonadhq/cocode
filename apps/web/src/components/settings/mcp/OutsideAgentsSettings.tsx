@@ -280,7 +280,10 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
   const create = async () => {
     setBusy(true);
     setError(null);
-    const minted = await mintPairingCodeOn(environmentId, access, OUTSIDE_AGENT_PAIRING_CODE_LABEL);
+    const minted = await mintPairingCodeOn(environmentId, access, {
+      label: OUTSIDE_AGENT_PAIRING_CODE_LABEL,
+      purpose: "agent",
+    });
     setBusy(false);
     if (Result.isSuccess(minted)) setCode(minted.success);
     else setError(pairingCodeFailureMessage(minted.failure));

@@ -22,7 +22,7 @@ export async function mintPairingCodeOn(
 ): Promise<Result.Result<string, unknown>> {
   const result = await mintPairingCode.run(appAtomRegistry, {
     environmentId,
-    input: { access, label: PEER_LINK_PAIRING_CODE_LABEL },
+    input: { access, label: PEER_LINK_PAIRING_CODE_LABEL, purpose: "peer-link" },
   });
   return result._tag === "Success"
     ? Result.succeed(result.value)

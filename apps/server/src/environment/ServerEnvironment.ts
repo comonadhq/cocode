@@ -290,6 +290,7 @@ export const make = Effect.gen(function* () {
       serverBrowser: true,
       sharedContext: true,
       peerLinks: true,
+      peerLinkPairingCodes: true,
       mcpModeLimitHeader: true,
       linkFence: true,
       mcpClients: true,

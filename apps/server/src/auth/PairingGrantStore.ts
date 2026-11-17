@@ -1,6 +1,7 @@
 import {
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
+  type AuthMcpClientAccess,
   type AuthPairingLink,
   type ServerAuthBootstrapMethod,
 } from "@cocode/contracts";
@@ -215,6 +216,7 @@ export class PairingGrantStore extends Context.Service<
       readonly label?: string;
       readonly proofKeyThumbprint?: string;
       readonly purpose?: "startup";
+      readonly peerLinkAccess?: AuthMcpClientAccess;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
     readonly listActive: () => Effect.Effect<
       ReadonlyArray<AuthPairingLink>,
@@ -229,6 +231,7 @@ export class PairingGrantStore extends Context.Service<
         readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
         /** All scopes must be granted; requestedScopes only requires an overlap for OAuth. */
         readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+        readonly peerLinkAccess?: AuthMcpClientAccess;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;
   }
@@ -236,12 +239,13 @@ export class PairingGrantStore extends Context.Service<
 
 interface StoredBootstrapGrant extends BootstrapGrant {
   readonly remainingUses: number | "unbounded";
+  readonly peerLinkAccess?: AuthMcpClientAccess;
 }
 
 type ConsumeResult =
   | {
       readonly _tag: "error";
-      readonly reason: "not-found" | "expired" | "scope-not-granted";
+      readonly reason: "not-found" | "expired" | "scope-not-granted" | "purpose-mismatch";
       readonly error: BootstrapCredentialError;
     }
   | {
@@ -406,6 +410,27 @@ const make = Effect.gen(function* () {
       expiresAt,
     };
     const subject = input?.subject ?? "one-time-token";
+    if (input?.peerLinkAccess !== undefined) {
+      const peerLinkAccess = input.peerLinkAccess;
+      yield* Ref.update(seededGrantsRef, (current) => {
+        const next = new Map(
+          Array.from(current).filter(
+            ([, grant]) =>
+              grant.peerLinkAccess === undefined || DateTime.isLessThan(now, grant.expiresAt),
+          ),
+        );
+        next.set(credential, {
+          method: "one-time-token",
+          scopes: input.scopes ?? AuthStandardClientScopes,
+          subject,
+          expiresAt,
+          remainingUses: 1,
+          peerLinkAccess,
+        });
+        return next;
+      });
+      return issued;
+    }
     yield* pairingLinks
       .create({
         id,
@@ -456,7 +481,11 @@ const make = Effect.gen(function* () {
       const seededResult: ConsumeResult = yield* Ref.modify(
         seededGrantsRef,
         (current): readonly [ConsumeResult, Map<string, StoredBootstrapGrant>] => {
-          const grant = current.get(credential);
+          const key =
+            current.has(credential) || !PAIRING_TOKEN_PATTERN.test(credential)
+              ? credential
+              : credential.toUpperCase();
+          const grant = current.get(key);
           if (!grant) {
             return [
               {
@@ -470,7 +499,7 @@ const make = Effect.gen(function* () {
 
           const next = new Map(current);
           if (DateTime.isGreaterThanOrEqualTo(now, grant.expiresAt)) {
-            next.delete(credential);
+            next.delete(key);
             return [
               {
                 _tag: "error",
@@ -478,6 +507,20 @@ const make = Effect.gen(function* () {
                 error: new ExpiredBootstrapCredentialError({}),
               },
               next,
+            ];
+          }
+
+          if (
+            grant.peerLinkAccess !== undefined &&
+            grant.peerLinkAccess !== input?.peerLinkAccess
+          ) {
+            return [
+              {
+                _tag: "error",
+                reason: "purpose-mismatch",
+                error: new UnknownBootstrapCredentialError({}),
+              },
+              current,
             ];
           }
 
@@ -511,9 +554,9 @@ const make = Effect.gen(function* () {
           const remainingUses = grant.remainingUses;
           if (typeof remainingUses === "number") {
             if (remainingUses <= 1) {
-              next.delete(credential);
+              next.delete(key);
             } else {
-              next.set(credential, {
+              next.set(key, {
                 ...grant,
                 remainingUses: remainingUses - 1,
               });
