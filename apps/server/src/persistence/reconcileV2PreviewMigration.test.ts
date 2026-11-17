@@ -75,6 +75,7 @@ describe("V2 preview upgrade", () => {
         [93, "ShellThreadReadIndexes"],
         [94, "RepairStaleTitleRegeneration"],
         [95, "IssueTrackerBindings"],
+        [96, "QueuedTurnInputIndexJsonValid"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -193,6 +194,7 @@ describe("V2 preview upgrade", () => {
         [93, "ShellThreadReadIndexes"],
         [94, "RepairStaleTitleRegeneration"],
         [95, "IssueTrackerBindings"],
+        [96, "QueuedTurnInputIndexJsonValid"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

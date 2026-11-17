@@ -103,6 +103,7 @@ import Migration0092 from "./Migrations/092_TurnItemTypeStatusIndex.ts";
 import Migration0093 from "./Migrations/093_ShellThreadReadIndexes.ts";
 import Migration0094 from "./Migrations/094_RepairStaleTitleRegeneration.ts";
 import Migration0095 from "./Migrations/095_IssueTrackerBindings.ts";
+import Migration0096 from "./Migrations/096_QueuedTurnInputIndexJsonValid.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -201,6 +202,7 @@ const migrationEntries = [
   [93, "ShellThreadReadIndexes", Migration0093],
   [94, "RepairStaleTitleRegeneration", Migration0094],
   [95, "IssueTrackerBindings", Migration0095],
+  [96, "QueuedTurnInputIndexJsonValid", Migration0096],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -210,7 +212,7 @@ const makeMigrationLoader = (throughId?: number) =>
     Object.fromEntries(
       migrationEntries
         .filter(([id]) => throughId === undefined || id <= throughId)
-        .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+        .map(([id, name, migration]) => [`${id}_${name}`, id === 90 ? Migration0096 : migration]),
     ),
   );
 

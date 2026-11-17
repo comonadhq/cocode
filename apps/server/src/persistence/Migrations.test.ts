@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { migrationManifest, runMigrations } from "./Migrations.ts";
+import installedQueuedTurnInputIndex from "./Migrations/090_QueuedTurnInputIndex.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
@@ -162,6 +163,56 @@ describe("runMigrations", () => {
         migrationManifest.filter(([id]) => id <= 88),
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect.each([89, 95])(
+    "preserves legacy turn items and indexes queued input when upgrading from migration %s",
+    (from) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: from });
+        const originalHistory = yield* history;
+        const insertItem = (id: string, type: string, payload: string) => sql`
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
+          )
+          VALUES (${id}, 'thread-1', ${id}, 1, ${type}, 'completed', '2026-01-01T00:00:00Z', ${payload})
+        `;
+        const malformed = "{not json";
+        const queued = '{"inputIntent":"queued_turn"}';
+        if (from === 89) {
+          yield* insertItem("legacy", "user_message", malformed);
+        } else {
+          yield* sql`DROP INDEX orchestration_v2_projection_turn_items_queued_input_idx`;
+          yield* installedQueuedTurnInputIndex;
+        }
+        yield* insertItem("queued", "user_message", queued);
+        yield* insertItem("assistant", "assistant_message", queued);
+        yield* insertItem("ordinary", "user_message", '{"inputIntent":"turn_start"}');
+
+        yield* runMigrations();
+        yield* insertItem("later", "user_message", malformed);
+        assert.deepStrictEqual(
+          (yield* history).filter(([id]) => id <= from),
+          originalHistory,
+        );
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        const legacy = yield* sql`
+          SELECT turn_item_id, payload_json FROM orchestration_v2_projection_turn_items
+          WHERE turn_item_id IN ('legacy', 'later') ORDER BY turn_item_id
+        `;
+        assert.deepStrictEqual(legacy, [
+          { turn_item_id: "later", payload_json: malformed },
+          ...(from === 89 ? [{ turn_item_id: "legacy", payload_json: malformed }] : []),
+        ]);
+        const indexed = yield* sql`
+          SELECT run_id FROM orchestration_v2_projection_turn_items
+            INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+          WHERE type = 'user_message'
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.inputIntent') END = 'queued_turn'
+        `;
+        assert.deepStrictEqual(indexed, [{ run_id: "queued" }]);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("still starts after a newer build recorded a later V2 migration", () =>
