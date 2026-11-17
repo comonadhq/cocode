@@ -660,7 +660,7 @@ function codexReplayPreamble(input: {
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly prompt: string;
-  readonly sentPrompt?: string;
+  readonly sentPrompt?: string | null;
   readonly effort?: string;
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
@@ -753,7 +753,10 @@ function codexReplayPreamble(input: {
         method: "turn/start",
         params: {
           threadId: input.nativeThreadId,
-          input: [{ type: "text", text: input.sentPrompt ?? input.prompt }],
+          input:
+            input.sentPrompt === null
+              ? []
+              : [{ type: "text", text: input.sentPrompt ?? input.prompt }],
           cwd: "/workspace",
           model: "gpt-5.4",
           approvalPolicy: "never",
@@ -1945,6 +1948,59 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+  );
+
+  it.effect("resumes with an empty native Codex turn input", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "resume-conversation";
+      const nativeTurnId = "resumed-turn";
+      const transcript = makeCodexReplayTranscript({
+        scenario: "manual-resume",
+        entries: [
+          ...codexReplayPreamble({
+            nativeThreadId,
+            nativeTurnId,
+            prompt: "",
+            sentPrompt: null,
+          }),
+          {
+            type: "emit_inbound",
+            frame: {
+              method: "turn/completed",
+              params: {
+                threadId: nativeThreadId,
+                turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+              },
+            },
+          },
+        ],
+      });
+      const harness = yield* makeCodexReplayHarness(transcript);
+      const { message, ...input } = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("resumed-attempt"),
+        text: "",
+      });
+      yield* requirePresent(harness.runtime.resumeTurn)({
+        ...input,
+        nativeThreadHasTurns: true,
+        messageId: message.messageId,
+      });
+      yield* harness.firstTerminal;
+      assert.equal(harness.terminalEvents()[0]?.status, "completed");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect.each(["supported", "unsupported", "invalid"] as const)(

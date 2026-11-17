@@ -483,6 +483,7 @@ function makeLocalCommandHarness(input: {
   readonly writeFailure?: unknown;
   readonly failReadsAfterRunning?: boolean;
   readonly recoveryReadFailure?: string;
+  readonly nativeResume?: "supported" | "unsupported";
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed" | "interrupted" | "cancelled";
     readonly turnStatus: "running" | "completed" | "interrupted";
@@ -1072,37 +1073,59 @@ function makeLocalCommandHarness(input: {
     forkThread,
     startTurn,
   };
+  const nativeResumeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+    instanceId: newInstanceId,
+    driver: providerThread.driver,
+    providerSessionId,
+    providerSession,
+    events: Stream.empty,
+    ensureThread: fallbackEnsureThread,
+    resumeThread: () =>
+      input.resumeFailure === undefined
+        ? Effect.succeed(requirePresent(projection.providerThreads[0]))
+        : Effect.fail(input.resumeFailure),
+    ...(input.nativeResume === "supported" ? { resumeTurn: () => Effect.void } : {}),
+    startTurn,
+    forkThread,
+    interruptTurn,
+    steerTurn: () => Effect.die("Unexpected steering"),
+    respondToRuntimeRequest: () => Effect.die("Unexpected runtime request"),
+    readThreadSnapshot: () => Effect.die("Unexpected snapshot read"),
+    rollbackThread: () => Effect.die("Unexpected rollback"),
+  };
   const open = vi.fn<ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]>(() =>
-    input.sideChat !== undefined || input.freshContext === true
-      ? Effect.succeed(sideChatSession as never)
-      : input.interruptOpen === true
-        ? Effect.interrupt
-        : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
-          ? Effect.succeed(resumeFallbackSession as never)
-          : "ensureThreadFailure" in input
-            ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
-            : "openFailure" in input
-              ? Effect.sync(() => {
-                  if (input.interruptRunBeforeOpenFailure === true) interruptRun();
-                }).pipe(
-                  Effect.andThen(
-                    Effect.fail(
-                      new ProviderSessionManager.ProviderSessionOpenError({
-                        instanceId: newInstanceId,
-                        providerSessionId,
-                        cause: input.openFailure,
-                      }),
+    input.nativeResume !== undefined
+      ? Effect.succeed(nativeResumeSession)
+      : input.sideChat !== undefined || input.freshContext === true
+        ? Effect.succeed(sideChatSession as never)
+        : input.interruptOpen === true
+          ? Effect.interrupt
+          : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
+            ? Effect.succeed(resumeFallbackSession as never)
+            : "ensureThreadFailure" in input
+              ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
+              : "openFailure" in input
+                ? Effect.sync(() => {
+                    if (input.interruptRunBeforeOpenFailure === true) interruptRun();
+                  }).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new ProviderSessionManager.ProviderSessionOpenError({
+                          instanceId: newInstanceId,
+                          providerSessionId,
+                          cause: input.openFailure,
+                        }),
+                      ),
                     ),
-                  ),
-                )
-              : input.failReadsAfterRunning === true || input.previousTurn !== undefined
-                ? Effect.succeed({
-                    driver: providerThread.driver,
-                    providerSession,
-                    ensureThread: () => Effect.succeed(providerThread),
-                    resumeThread: () => Effect.succeed(projection.providerThreads[0]),
-                  } as never)
-                : Effect.die("A local command must not open a native session."),
+                  )
+                : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+                  ? Effect.succeed({
+                      driver: providerThread.driver,
+                      providerSession,
+                      ensureThread: () => Effect.succeed(providerThread),
+                      resumeThread: () => Effect.succeed(projection.providerThreads[0]),
+                    } as never)
+                  : Effect.die("A local command must not open a native session."),
   );
   const startRootRun = vi.fn<
     (input: RunExecutionService.RunExecutionServiceV2StartRootRunInput) => Effect.Effect<void>
@@ -1266,7 +1289,7 @@ function makeLocalCommandHarness(input: {
               projection.runs.find((candidate) => candidate.id === id),
             ),
           getTurnStartHistory: () =>
-            input.sideChat !== undefined
+            input.sideChat !== undefined || input.nativeResume !== undefined
               ? Effect.succeed([])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
@@ -1696,6 +1719,91 @@ effectIt.effect.each(["interrupted", "cancelled"] as const)(
         "existing-native-conversation",
       );
     }),
+);
+
+effectIt.effect.each([
+  { evidence: "accepted", expected: "" },
+  { evidence: "unknown", expected: "" },
+  { evidence: "refused", expected: "Steering request" },
+  { evidence: "unsent", expected: "Steering request" },
+  { evidence: "unsupported" },
+  { evidence: "unavailable" },
+] as const)("resumes a stopped steering replacement with $evidence evidence", (scenario) =>
+  Effect.gen(function* () {
+    const { evidence } = scenario;
+    const harness = makeLocalCommandHarness({
+      text: "",
+      previousTurn: { runStatus: "interrupted", turnStatus: "interrupted", supersededTurn: true },
+      nativeResume: evidence === "unsupported" ? "unsupported" : "supported",
+      ...(evidence === "unavailable"
+        ? {
+            resumeFailure: new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: ProviderDriverKind.make("codex"),
+              detail: "The recorded conversation is unavailable.",
+            }),
+          }
+        : {}),
+    });
+    const projection = harness.projection();
+    const [stopped, resume] = projection.runs;
+    const original = requirePresent(projection.messages[0]);
+    const source = requirePresent(stopped);
+    const current = requirePresent(resume);
+    const userMessageId = MessageId.make("stopped-steering-request");
+    const sourceAccepted = evidence === "accepted" || evidence === "unsupported";
+    harness.setProjection({
+      ...projection,
+      runs: [
+        { ...source, userMessageId },
+        { ...current, manualContinuationOfRunId: source.id },
+      ],
+      attempts: projection.attempts.map((attempt) =>
+        attempt.id !== source.activeAttemptId || sourceAccepted
+          ? attempt
+          : {
+              ...attempt,
+              providerTurnId: null,
+              startedAt: evidence === "unsent" ? null : attempt.startedAt,
+              ...(evidence === "refused" ? { promptRefused: true } : {}),
+            },
+      ),
+      providerTurns: projection.providerTurns.filter(
+        (turn) => sourceAccepted || turn.runAttemptId !== source.activeAttemptId,
+      ),
+      messages: [
+        {
+          ...original,
+          id: userMessageId,
+          runId: source.id,
+          nodeId: source.rootNodeId,
+          text: "Steering request",
+        },
+        original,
+      ],
+    });
+
+    yield* harness.start;
+
+    if ("expected" in scenario) {
+      const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
+      expect(start.resume).toBe(scenario.expected === "");
+      expect(start.message.text).toBe(scenario.expected);
+      expect(start.providerThread.nativeThreadRef?.nativeId).toBe("existing-native-conversation");
+      return;
+    }
+    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+    expect(harness.projection().turnItems).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        title: "Native resume is unavailable",
+        failure: expect.objectContaining({
+          message: "Send a new message to continue this conversation.",
+        }),
+      }),
+    );
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+    expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+  }),
 );
 
 effectIt.effect.each([

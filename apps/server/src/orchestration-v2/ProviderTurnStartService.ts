@@ -42,6 +42,7 @@ import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.
 import * as EventSink from "./EventSink.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
+import { manualContinuationSource } from "./manualContinuation.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
@@ -320,6 +321,10 @@ export const layer: Layer.Layer<
       ) =>
         Effect.suspend(() => {
           if (deliver !== undefined) return deliver(input, compact);
+          if (input.resume === true && session.resumeTurn !== undefined) {
+            const { message, resume: _resume, ...rest } = input;
+            return session.resumeTurn({ ...rest, messageId: message.messageId });
+          }
           return compact && session.compactThread !== undefined
             ? session.compactThread(input)
             : session.startTurn(input);
@@ -333,6 +338,12 @@ export const layer: Layer.Layer<
       return {
         ...session,
         startTurn: (input: Parameters<typeof session.startTurn>[0]) => start(input),
+        ...(session.resumeTurn === undefined
+          ? {}
+          : {
+              resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
+                start(ProviderAdapter.resumeTurnInput(input)),
+            }),
         ...(session.compactThread === undefined
           ? {}
           : {
@@ -581,6 +592,16 @@ export const layer: Layer.Layer<
         attemptId: attempt.id,
         turnItems: projection.turnItems,
       };
+      const manualResume =
+        run.manualContinuationOfRunId !== undefined && attempt.reason !== "steering_restart";
+      const continuation = manualResume ? manualContinuationSource(run, projection) : undefined;
+      const unsentMessage =
+        continuation?.kind === "unsent"
+          ? projection.messages.find((candidate) => candidate.id === continuation.run.userMessageId)
+          : undefined;
+      const providerMessage = unsentMessage ?? message;
+      const resumeNative = manualResume && continuation?.kind !== "unsent";
+      const resumeUnknown = continuation?.kind === "unknown";
       const settleStartFailure = Effect.fn("ProviderTurnStartService.settleStartFailure")(
         function* (failed: {
           readonly signal: string;
@@ -607,9 +628,18 @@ export const layer: Layer.Layer<
           });
         },
       );
-      if (message.attachments.length === 0 && message.text.trimStart().startsWith("/")) {
+      if (continuation?.kind === "unsent" && unsentMessage === undefined) {
+        return yield* new ProviderTurnStartError({
+          runId,
+          cause: "The stopped run's unsent message is missing.",
+        });
+      }
+      if (
+        providerMessage.attachments.length === 0 &&
+        providerMessage.text.trimStart().startsWith("/")
+      ) {
         const isEmptyCompaction =
-          message.text.trim().toLowerCase() === "/compact" && !projection.hasConversation;
+          providerMessage.text.trim().toLowerCase() === "/compact" && !projection.hasConversation;
         // Preparation may select a new provider; account commands still target the last native session.
         const nativeThreads = new Map(
           projection.providerThreads
@@ -640,8 +670,8 @@ export const layer: Layer.Layer<
               providerAuth.tryHandlePromptCommand({
                 instanceId: authInstanceId,
                 text: projectComposerContextForProvider({
-                  text: message.text,
-                  records: message.context?.records ?? [],
+                  text: providerMessage.text,
+                  records: providerMessage.context?.records ?? [],
                 }),
                 hasAttachments: false,
               }),
@@ -680,7 +710,7 @@ export const layer: Layer.Layer<
                 : {
                     type: "command_execution",
                     title: "Provider signed out",
-                    input: message.text.trim(),
+                    input: providerMessage.text.trim(),
                     output: "Provider signed out",
                     exitCode: 0,
                   },
@@ -864,6 +894,28 @@ export const layer: Layer.Layer<
       }
       const session = sessionResult.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      const settleResumeUnavailable = () =>
+        settleStartFailure({
+          signal: "resume-unavailable",
+          title: "Native resume is unavailable",
+          error: new ProviderAdapter.ProviderResumeUnsupportedError({
+            driver: session.driver,
+            providerThreadId: providerThread.id,
+          }),
+        });
+      if (
+        resumeNative &&
+        (continuation === undefined ||
+          session.resumeTurn === undefined ||
+          providerThread.nativeThreadRef === null ||
+          continuation.run.providerInstanceId !== providerThread.providerInstanceId ||
+          continuation.run.providerThreadId !== providerThread.id ||
+          (continuation.attempt?.nativeThreadId !== undefined &&
+            continuation.attempt.nativeThreadId !== providerThread.nativeThreadRef.nativeId))
+      ) {
+        yield* settleResumeUnavailable();
+        return;
+      }
       const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
         load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>,
       ) {
@@ -880,14 +932,14 @@ export const layer: Layer.Layer<
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
       const userText = projectComposerContextForProvider({
-        text: message.text,
-        records: message.context?.records ?? [],
+        text: providerMessage.text,
+        records: providerMessage.context?.records ?? [],
       });
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
-      const parsedGoalCommand = parseGoalCommand(message);
+      const parsedGoalCommand = parseGoalCommand(providerMessage);
       const goalCommand = goalDriver && parsedGoalCommand !== null;
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
@@ -1042,6 +1094,7 @@ export const layer: Layer.Layer<
             !resumeFellBack &&
             source.ordinal < run.ordinal &&
             source.providerThreadId === providerThread.id &&
+            source.id !== unsentMessage?.runId &&
             (source.status === "failed" || source.status === "interrupted") &&
             !deliveredAttemptIds.has(source.activeAttemptId),
         );
@@ -1061,7 +1114,7 @@ export const layer: Layer.Layer<
               tokenCap,
               modelContextWindow,
               userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
-              attachments: message.attachments,
+              attachments: providerMessage.attachments,
               providerThread: budgetProviderThread,
               nativeContextEstimate:
                 budgetProviderThread.contextUsage?.usedTokens === undefined
@@ -1413,6 +1466,7 @@ export const layer: Layer.Layer<
               }),
         );
         if (resumed._tag === "Success") {
+          if (resumeUnknown) return resumed.success;
           const context = handoffContextForThread(resumed.success);
           context.budget = yield* Effect.cached(context.budget);
           resumedHandoffContext = context;
@@ -1421,7 +1475,7 @@ export const layer: Layer.Layer<
             handoffs: [...handoffs, ...resumedRetryHandoff],
             providerThread: { ...resumed.success, id: providerThread.id },
             budget: context.budget,
-            deferInline: isCompactionCommandMessage(message) || goalCommand,
+            deferInline: isCompactionCommandMessage(providerMessage) || goalCommand,
             alreadyDeliveredItemIds: context.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -1474,6 +1528,10 @@ export const layer: Layer.Layer<
           resumed.failure._tag === "ProviderAdapterThreadInUseError"
         ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
+        }
+        if (resumeUnknown) {
+          yield* settleResumeUnavailable();
+          return;
         }
 
         yield* Effect.logWarning("Recovering provider context in a fresh native session", {
@@ -1593,6 +1651,14 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
+      if (
+        resumeNative &&
+        !resumeFellBack &&
+        loadedProviderThread.nativeThreadRef?.nativeId !== providerThread.nativeThreadRef?.nativeId
+      ) {
+        yield* settleResumeUnavailable();
+        return;
+      }
       const now = yield* DateTime.now;
       const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
       const {
@@ -1604,7 +1670,9 @@ export const layer: Layer.Layer<
         legacyInputRunIds,
         budget,
       } = handoffContext;
-      const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
+      const retryHandoff = resumeUnknown
+        ? []
+        : (resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext)));
       const runningProviderThread: OrchestrationV2ProviderThread = {
         ...loadedProviderThread,
         contextUsage: handoffUsage,
@@ -1805,7 +1873,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? (session.compactThread ?? session.startTurn) : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || nativeCommand ? "" : sideChatHandoff.summaryText;
@@ -1929,12 +1997,22 @@ export const layer: Layer.Layer<
           )
             return yield* new ContextHandoffBudgetError();
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-          const text = nativeCommand ? userText : withInlineContext(context, userText);
-          yield* start({
-            ...(noteContinuation ? promptedInput : turnInput),
-            message: { ...turnInput.message, text },
-            ...(text === userText ? {} : { inlineContextLength: text.length - userText.length }),
-          }).pipe(
+          const startInput = noteContinuation ? promptedInput : turnInput;
+          const { resume, message: turnMessage, ...nativeInput } = startInput;
+          const prompted = context !== "" || resumeFellBack || turnMessage.attachments.length > 0;
+          const promptText = resume && userText === "" ? "Continue the stopped turn." : userText;
+          const text = nativeCommand ? userText : withInlineContext(context, promptText);
+          const operation =
+            resume && !prompted && session.resumeTurn !== undefined
+              ? session.resumeTurn({ ...nativeInput, messageId: turnMessage.messageId })
+              : start({
+                  ...nativeInput,
+                  message: { ...turnMessage, text },
+                  ...(text === promptText
+                    ? {}
+                    : { inlineContextLength: text.length - promptText.length }),
+                });
+          yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error)
@@ -2024,12 +2102,14 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession =
-        effectiveHandoffs.length === 0 &&
-        retryHandoff.length === 0 &&
-        sideChatHandoff === undefined &&
-        restartNote === "" &&
-        !noteContinuation &&
-        Option.isNone(sharedContext)
+        resumeUnknown ||
+        (effectiveHandoffs.length === 0 &&
+          retryHandoff.length === 0 &&
+          sideChatHandoff === undefined &&
+          restartNote === "" &&
+          !noteContinuation &&
+          !(resumeNative && (resumeFellBack || providerMessage.attachments.length > 0)) &&
+          Option.isNone(sharedContext))
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
@@ -2043,6 +2123,8 @@ export const layer: Layer.Layer<
         providerThread: runningProviderThread,
         attempt: runningAttempt,
         attemptId: attempt.id,
+        resume: resumeNative,
+        wasPromptRefused: refusedBeforePrompt,
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
         relatedThreadIds: routableSubagents.flatMap((subagent) =>
           subagent.childThreadId === null ? [] : [subagent.childThreadId],
@@ -2070,7 +2152,7 @@ export const layer: Layer.Layer<
         message: {
           messageId: message.id,
           text: userText,
-          attachments: message.attachments,
+          attachments: providerMessage.attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,
           ...(message.scheduledTaskId === undefined

@@ -89,5 +89,6 @@ it("continues on the resumed thread's model after the composer moves to another 
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
+    message: { text: "", attachments: [] },
   });
 });

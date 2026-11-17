@@ -278,9 +278,12 @@ images. **Send now** sends a message right away, into the running turn if there 
 also edit or remove it.
 
 If you stop the agent or the server restarts, queued messages keep their order and are held.
-Press **Resume** in an empty composer to continue. **Resume** also continues a stopped
-run or one that hit a usage limit, even with nothing queued. Sending a new message also resumes the queue, unless it steers a turn that is already
-running. You can edit or remove held messages without starting them.
+Press **Resume** in an empty composer to continue. **Resume** can also continue a stopped
+run or one that hit a usage limit, even with nothing queued. If the provider already received the
+message, CoCode asks it to continue the same conversation. If the message never reached the
+provider, CoCode sends it. If the provider cannot continue the conversation, send a new message.
+Sending a new message also resumes the queue unless it steers a running turn.
+You can edit or remove held messages without starting them.
 
 The pencil on a queued message opens it in the composer for editing. The original message
 stays in the queue until you save, and it is highlighted while you edit. The message's

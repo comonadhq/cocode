@@ -587,6 +587,8 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly attemptId: RunAttemptId;
   readonly providerTurnOrdinal: number;
   readonly nativeThreadHasTurns?: boolean;
+  readonly resume?: boolean;
+  readonly wasPromptRefused?: (cause: unknown) => boolean;
   readonly loadInheritedBackgroundTurnItems?: () => Effect.Effect<
     ReadonlyArray<InheritedBackgroundTurnItemRoute>,
     unknown
@@ -1863,21 +1865,36 @@ export const layer: Layer.Layer<
         const compact =
           input.message.attachments.length === 0 &&
           input.message.text.trim().toLowerCase() === "/compact";
-        const startTurn = compact
-          ? (input.session.compactThread?.(turnInput) ??
+        const { message, ...resumeInput } = turnInput;
+        const startTurn = input.resume
+          ? (input.session.resumeTurn?.({ ...resumeInput, messageId: message.messageId }) ??
             Effect.fail(
               new ProviderAdapter.ProviderAdapterTurnStartError({
                 driver: input.session.driver,
                 threadId: input.run.threadId,
                 providerThreadId: input.providerThread.id,
                 runId: input.run.id,
-                cause: new ProviderAdapter.ProviderCompactionUnsupportedError({
+                cause: new ProviderAdapter.ProviderResumeUnsupportedError({
                   driver: input.session.driver,
                   providerThreadId: input.providerThread.id,
                 }),
               }),
             ))
-          : input.session.startTurn(turnInput);
+          : compact
+            ? (input.session.compactThread?.(turnInput) ??
+              Effect.fail(
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: input.session.driver,
+                  threadId: input.run.threadId,
+                  providerThreadId: input.providerThread.id,
+                  runId: input.run.id,
+                  cause: new ProviderAdapter.ProviderCompactionUnsupportedError({
+                    driver: input.session.driver,
+                    providerThreadId: input.providerThread.id,
+                  }),
+                }),
+              ))
+            : input.session.startTurn(turnInput);
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.
@@ -1893,8 +1910,10 @@ export const layer: Layer.Layer<
               cause,
             }).pipe(
               Effect.andThen(Fiber.interrupt(providerEventFiber)),
-              Effect.andThen(Ref.get(latestProviderThread)),
-              Effect.flatMap((providerThread) =>
+              Effect.andThen(
+                Effect.all([Ref.get(latestProviderThread), Ref.get(latestRootProviderTurn)]),
+              ),
+              Effect.flatMap(([providerThread, acceptedTurn]) =>
                 Ref.get(latestTurnItemOrdinal).pipe(
                   Effect.flatMap((latestItemOrdinal) =>
                     Ref.get(openRunOwnedSubagents).pipe(
@@ -1904,7 +1923,12 @@ export const layer: Layer.Layer<
                           rootNode: input.rootNode,
                           checkpointScope: input.checkpointScope,
                           providerThread,
-                          attempt: input.attempt,
+                          attempt:
+                            acceptedTurn === null &&
+                            Exit.isSuccess(shouldStart) &&
+                            input.wasPromptRefused?.(Cause.squash(cause)) === true
+                              ? { ...input.attempt, promptRefused: true }
+                              : input.attempt,
                           writeIfRunCurrent: {
                             activeAttemptId: input.attempt.id,
                             expectedStatus: "running",
