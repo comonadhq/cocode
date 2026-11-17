@@ -4132,61 +4132,76 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
 });
 
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
-  it.effect("deleting a source keeps the html_render page its live fork shows", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const sourceThreadId = ThreadId.make("html-fork-source");
-      const forkThreadId = ThreadId.make("html-fork-target");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("html-fork-create"),
-        threadId: sourceThreadId,
-        projectId: ProjectId.make("html-fork-project"),
-        title: "Page source",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      const inherited = yield* writeHtmlRenderRun({
-        threadId: sourceThreadId,
-        key: "inherited",
-        ordinal: 1,
-      });
-      yield* orchestrator.dispatch({
-        type: "thread.fork",
-        commandId: CommandId.make("html-fork-fork"),
-        sourceThreadId,
-        targetThreadId: forkThreadId,
-        sourcePoint: { type: "run", runId: inherited.runId },
-        createdBy: "user",
-        creationSource: "web",
-      });
-      const later = yield* writeHtmlRenderRun({
-        threadId: sourceThreadId,
-        key: "later",
-        ordinal: 2,
-      });
-      const deleteCommandId = CommandId.make("html-fork-delete-source");
-      yield* orchestrator.dispatch({
-        type: "thread.delete",
-        commandId: deleteCommandId,
-        threadId: sourceThreadId,
-      });
-      const cleaned = (yield* outbox.listByCommandId(deleteCommandId)).flatMap((effect) =>
-        effect.request.type === "attachment.cleanup" ? effect.request.attachmentIds : [],
-      );
-      assert.include(cleaned, later.attachmentId);
-      assert.notInclude(
-        cleaned,
-        inherited.attachmentId,
-        "deleted a page its live fork still shows",
-      );
-    }),
+  it.effect(
+    "keeps inherited pages through deleted forks and releases them with the last live fork",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const sourceThreadId = ThreadId.make("html-fork-source");
+        const forkThreadId = ThreadId.make("html-fork-target");
+        const grandchildThreadId = ThreadId.make("html-fork-grandchild");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("html-fork-create"),
+          threadId: sourceThreadId,
+          projectId: ProjectId.make("html-fork-project"),
+          title: "Page source",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const inherited = yield* writeHtmlRenderRun({
+          threadId: sourceThreadId,
+          key: "inherited",
+          ordinal: 1,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("html-fork-fork"),
+          sourceThreadId,
+          targetThreadId: forkThreadId,
+          sourcePoint: { type: "run", runId: inherited.runId },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const later = yield* writeHtmlRenderRun({
+          threadId: sourceThreadId,
+          key: "later",
+          ordinal: 2,
+        });
+        const forkPage = yield* writeHtmlRenderRun({
+          threadId: forkThreadId,
+          key: "fork",
+          ordinal: 1,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("html-fork-grandchild"),
+          sourceThreadId: forkThreadId,
+          targetThreadId: grandchildThreadId,
+          sourcePoint: { type: "run", runId: forkPage.runId },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const deleteAndPlan = Effect.fn("test.deleteAndPlan")(function* (threadId: ThreadId) {
+          const commandId = CommandId.make(`html-fork-delete:${threadId}`);
+          yield* orchestrator.dispatch({ type: "thread.delete", commandId, threadId });
+          return (yield* outbox.listByCommandId(commandId)).flatMap((effect) =>
+            effect.request.type === "attachment.cleanup" ? effect.request.attachmentIds : [],
+          );
+        });
+        assert.deepEqual(yield* deleteAndPlan(forkThreadId), []);
+        assert.deepEqual(yield* deleteAndPlan(sourceThreadId), [later.attachmentId]);
+        assert.sameMembers(yield* deleteAndPlan(grandchildThreadId), [
+          inherited.attachmentId,
+          forkPage.attachmentId,
+        ]);
+      }),
   );
 
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>

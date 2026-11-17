@@ -6185,80 +6185,137 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         Effect.mapError(controlReadError(threadId)),
       );
 
-    const shownByLiveFork = (threadId: ThreadId, runIdColumn: string) => sql`
-      EXISTS (
-        SELECT 1
-        FROM orchestration_v2_projection_threads AS fork
-        JOIN orchestration_v2_projection_runs AS fork_run
-          ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
-        LEFT JOIN orchestration_v2_projection_runs AS item_run
-          ON item_run.run_id = ${sql.literal(runIdColumn)}
-        WHERE fork_run.thread_id = ${threadId}
-          AND fork.deleted_at IS NULL
-          AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
-          AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = ${threadId}
-          AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
-          AND (${sql.literal(runIdColumn)} IS NULL OR item_run.ordinal <= fork_run.ordinal)
-      )
-    `;
+    const forkAttachmentRanges = (threadId: ThreadId) =>
+      sql<{
+        readonly thread_id: string;
+        readonly last_shown: number | null;
+        readonly last_shown_by_other: number | null;
+      }>`
+        WITH RECURSIVE edges AS MATERIALIZED (
+          SELECT thread_id AS fork_id, deleted_at,
+            json_extract(payload_json, '$.forkedFrom.threadId') AS source_id,
+            json_extract(payload_json, '$.forkedFrom.runId') AS source_run_id
+          FROM orchestration_v2_projection_threads
+          WHERE CASE WHEN json_valid(payload_json) THEN
+            json_extract(payload_json, '$.forkedFrom.type') = 'run'
+            AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1
+          END
+        ), sources(thread_id) AS (
+          VALUES (${threadId})
+          UNION
+          SELECT parent.thread_id
+          FROM sources
+          JOIN edges ON edges.fork_id = sources.thread_id
+          JOIN orchestration_v2_projection_threads AS parent ON parent.thread_id = edges.source_id
+          WHERE parent.deleted_at IS NOT NULL
+        ), showing(source_id, fork_id, deleted_at, through) AS (
+          SELECT sources.thread_id, edges.fork_id, edges.deleted_at, fork_run.ordinal
+          FROM sources
+          JOIN edges ON edges.source_id = sources.thread_id
+          JOIN orchestration_v2_projection_runs AS fork_run
+            ON fork_run.run_id = edges.source_run_id AND fork_run.thread_id = sources.thread_id
+          UNION
+          SELECT showing.source_id, edges.fork_id, edges.deleted_at, showing.through
+          FROM showing
+          JOIN edges ON edges.source_id = showing.fork_id
+        )
+        SELECT sources.thread_id, MAX(showing.through) AS last_shown,
+          MAX(CASE WHEN showing.fork_id <> ${threadId} THEN showing.through END) AS last_shown_by_other
+        FROM sources
+        LEFT JOIN showing ON showing.source_id = sources.thread_id AND showing.deleted_at IS NULL
+        GROUP BY sources.thread_id
+      `;
 
-    const getThreadAttachmentIds: ProjectionStoreV2Shape["getThreadAttachmentIds"] = (threadId) =>
-      Effect.all([
-        sql<{ id: string }>`
-      SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-      FROM orchestration_v2_projection_messages AS message,
-        json_each(message.payload_json, '$.attachments') AS attachment
-      WHERE message.thread_id = ${threadId}
-        AND NOT ${shownByLiveFork(threadId, "message.run_id")}
-    `,
-        sql<{ payload_json: string }>`
-      SELECT item.payload_json
-      FROM orchestration_v2_projection_turn_items AS item
-      WHERE item.thread_id = ${threadId}
-        AND item.type = 'dynamic_tool'
-        AND (item.payload_json LIKE '%htmlRender%'
-          OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
-          OR item.payload_json LIKE '%preview_recording_stop%')
-        AND NOT ${shownByLiveFork(threadId, "item.run_id")}
-    `,
-        sql<{ id: string }>`
-      SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-      FROM orchestration_v2_projection_turn_items AS item,
-        json_each(item.payload_json, '$.questionAnswer.attachmentsByQuestionId') AS question,
-        json_each(question.value) AS attachment
-      WHERE item.thread_id = ${threadId}
-        AND item.type = 'user_input_request'
-        AND NOT ${shownByLiveFork(threadId, "item.run_id")}
-    `,
-        // A guest's waiting files are pending uploads that no message row holds yet.
-        sql<{ id: string }>`
-      SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-      FROM orchestration_v2_projection_threads AS thread,
-        json_each(thread.payload_json, '$.guestShare.messages') AS message,
-        json_each(message.value, '$.attachments') AS attachment
-      WHERE thread.thread_id = ${threadId}
-        AND json_extract(message.value, '$.status') = 'pending'
-    `,
-      ]).pipe(
-        Effect.map(([messages, renders, answerFiles, guestFiles]) => [
-          ...new Set([
-            ...messages.map((row) => row.id),
-            ...guestFiles.map((row) => row.id),
-            ...answerFiles.map((row) => row.id),
-            ...threadHtmlRenderAttachmentIds(
-              threadId,
-              renders.map((row) => {
-                const item = parseEncodedPayload(row.payload_json);
-                return {
-                  toolName: typeof item.toolName === "string" ? item.toolName : null,
-                  output: item.output,
-                };
-              }),
-            ),
-          ]),
-        ]),
-        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-      );
+    const runAttachmentIds = Effect.fn("ProjectionStore.runAttachmentIds")(function* (
+      threadId: ThreadId,
+      from: number,
+      through: number,
+    ) {
+      const inRange = (runIdColumn: string) => sql`
+        COALESCE((
+          SELECT run.ordinal FROM orchestration_v2_projection_runs AS run
+          WHERE run.run_id = ${sql.literal(runIdColumn)}
+        ), -1) BETWEEN ${from} AND ${through}
+      `;
+      const [messages, renders, answers] = yield* Effect.all([
+        sql<{ readonly id: string }>`
+          SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+          FROM orchestration_v2_projection_messages AS message,
+            json_each(message.payload_json, '$.attachments') AS attachment
+          WHERE message.thread_id = ${threadId}
+            AND ${inRange("message.run_id")}
+        `,
+        sql<PayloadRow>`
+          SELECT item.payload_json
+          FROM orchestration_v2_projection_turn_items AS item
+          WHERE item.thread_id = ${threadId}
+            AND item.type = 'dynamic_tool'
+            AND json_valid(item.payload_json)
+            AND (item.payload_json LIKE '%htmlRender%'
+              OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
+              OR item.payload_json LIKE '%preview_recording_stop%')
+            AND ${inRange("item.run_id")}
+        `,
+        sql<{ readonly id: string }>`
+          SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+          FROM orchestration_v2_projection_turn_items AS item,
+            json_each(item.payload_json, '$.questionAnswer.attachmentsByQuestionId') AS question,
+            json_each(question.value) AS attachment
+          WHERE item.thread_id = ${threadId}
+            AND item.type = 'user_input_request'
+            AND ${inRange("item.run_id")}
+        `,
+      ]);
+      return [
+        ...messages.map((row) => row.id),
+        ...answers.map((row) => row.id),
+        ...threadHtmlRenderAttachmentIds(
+          threadId,
+          renders.map((row) => {
+            const item = parseEncodedPayload(row.payload_json);
+            return {
+              toolName: typeof item.toolName === "string" ? item.toolName : null,
+              output: item.output,
+            };
+          }),
+        ),
+      ];
+    });
+
+    const getThreadAttachmentIds: ProjectionStoreV2Shape["getThreadAttachmentIds"] = Effect.fn(
+      "ProjectionStore.getThreadAttachmentIds",
+    )(
+      function* (threadId) {
+        const sourceRanges = yield* forkAttachmentRanges(threadId);
+        const files = yield* Effect.forEach(
+          sourceRanges,
+          ({ thread_id, last_shown, last_shown_by_other }) => {
+            const source = ThreadId.make(thread_id);
+            const own = source === threadId;
+            const keptThrough = own ? last_shown : last_shown_by_other;
+            const through = own ? Number.MAX_SAFE_INTEGER : last_shown;
+            return Effect.gen(function* () {
+              if (through === null || through === keptThrough) return [];
+              const freed = yield* runAttachmentIds(source, (keptThrough ?? -2) + 1, through);
+              if (keptThrough === null || freed.length === 0) return freed;
+              const kept = new Set(yield* runAttachmentIds(source, -1, keptThrough));
+              return freed.filter((id) => !kept.has(id));
+            });
+          },
+        );
+        const guestFiles = yield* sql<{ readonly id: string }>`
+          SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+          FROM orchestration_v2_projection_threads AS thread,
+            json_each(thread.payload_json, '$.guestShare.messages') AS message,
+            json_each(message.value, '$.attachments') AS attachment
+          WHERE thread.thread_id = ${threadId}
+            AND json_extract(message.value, '$.status') = 'pending'
+        `;
+        return Array.from(new Set([...files.flat(), ...guestFiles.map(({ id }) => id)]));
+      },
+      (effect, threadId) =>
+        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
 
     const getMessagesById = Effect.fn("ProjectionStore.getMessagesById")(
       function* (threadId: ThreadId, messageIds: ReadonlyArray<MessageId>) {
