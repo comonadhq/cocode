@@ -1752,6 +1752,13 @@ effectIt.effect.each([
       const source = requirePresent(stopped);
       const current = requirePresent(resume);
       const userMessageId = MessageId.make("stopped-steering-request");
+      const replacementImage: ChatAttachment = {
+        type: "image",
+        id: "stopped-steering-image",
+        name: "replacement.png",
+        mimeType: "image/png",
+        sizeBytes: 400,
+      };
       const sourceAccepted = evidence === "accepted" || evidence === "unsupported";
       harness.setProjection({
         ...projection,
@@ -1779,6 +1786,7 @@ effectIt.effect.each([
             runId: source.id,
             nodeId: source.rootNodeId,
             text: "Steering request",
+            attachments: [replacementImage],
           },
           original,
         ],
@@ -1790,6 +1798,9 @@ effectIt.effect.each([
         const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
         expect(start.resume).toBe(scenario.expected === "");
         expect(start.message.text).toBe(scenario.expected);
+        expect(start.message.attachments).toEqual(
+          scenario.expected === "" ? [] : [replacementImage],
+        );
         expect(start.providerThread.nativeThreadRef?.nativeId).toBe("existing-native-conversation");
         return;
       }
