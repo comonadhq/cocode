@@ -66,6 +66,37 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
+  it("imports seed colors and overlays the roles and opposite appearance supplied in the file", () => {
+    const theme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      name: "Teal",
+      appearance: "dark",
+      canvas: "#0b1a1e",
+      accent: "#f08a2c",
+      colors: { sidebar: "#0f2126" },
+      variants: { light: { canvas: "#f4f9f2" } },
+    });
+    expect(theme.colors).toEqual({
+      ...createVividThemeColors("dark", "#0b1a1e", "#f08a2c"),
+      sidebar: canonical("#0f2126"),
+    });
+    expect(theme.variants?.light).toEqual({
+      ...getDefaultThemeColors("light"),
+      canvas: canonical("#f4f9f2"),
+    });
+  });
+
+  it("imports a published palette with only seed colors", () => {
+    const theme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      name: "Teal",
+      appearance: "light",
+      canvas: "#f4f9f2",
+      accent: "#1d8a4e",
+    });
+    expect(theme.colors).toEqual(createVividThemeColors("light", "#f4f9f2", "#1d8a4e"));
+  });
+
   it("gives non-Latin theme names distinct stable ids", () => {
     const file = {
       version: THEME_FILE_VERSION,

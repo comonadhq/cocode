@@ -2,7 +2,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { themeEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { themeServerSettingsAtom } from "../state/server";
 import { getThemeDefinition, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
-import { setAppearanceMode, setTheme } from "./useTheme";
+import { getThemeSnapshot, setAppearanceMode, setTheme } from "./useTheme";
 
 const APPLIED_DEFAULT_THEME_STORAGE_PREFIX = "cocode:default-theme-applied:v2:";
 
@@ -18,13 +18,14 @@ export function defaultThemeToApply(input: {
   readonly appliedGeneration: string | null;
   readonly resolves: boolean;
 }): string | null {
-  if (input.environmentId === null || input.defaultTheme.length === 0) return null;
+  if (input.environmentId === null) return null;
+  if (input.defaultTheme === "" && input.defaultThemeSetAt === "") return null;
   const generation = defaultThemeGeneration(input.defaultTheme, input.defaultThemeSetAt);
   if (input.appliedGeneration === generation) return null;
   // The setting and the palette it names arrive independently, so an id that
   // does not resolve yet is not a failure -- adoption re-checks when the
   // published set changes.
-  if (!input.resolves) return null;
+  if (input.defaultTheme !== "" && !input.resolves) return null;
   return generation;
 }
 
@@ -57,12 +58,10 @@ function adoptDefaultTheme(): void {
     appliedGeneration: readAppliedGeneration(storageKey),
     resolves: definition !== null,
   });
-  if (generation === null || definition === null) return;
+  if (generation === null) return;
 
-  // A single-appearance theme needs both preference and appearance writes to take effect.
-  if (!setTheme(defaultTheme)) return;
-  const half = singleAppearanceOf(definition);
-  // Only record adoption after both writes succeed, so an appearance failure remains retryable.
+  if (!setTheme(defaultTheme === "" ? getThemeSnapshot().appearanceMode : defaultTheme)) return;
+  const half = definition === null ? null : singleAppearanceOf(definition);
   if (half !== null && !setAppearanceMode(half)) return;
   writeAppliedGeneration(storageKey, generation);
 }

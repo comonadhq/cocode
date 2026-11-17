@@ -11,6 +11,11 @@ const BASE = {
 } as const;
 
 describe("default theme adoption", () => {
+  it("adopts the stock theme only when the environment requests it", () => {
+    expect(defaultThemeToApply({ ...BASE, defaultTheme: "" })).toBe(`@${BASE.defaultThemeSetAt}`);
+    expect(defaultThemeToApply({ ...BASE, defaultTheme: "", defaultThemeSetAt: "" })).toBeNull();
+  });
+
   it("does not replay a generation it already applied", () => {
     const generation = defaultThemeGeneration(BASE.defaultTheme, BASE.defaultThemeSetAt);
     expect(defaultThemeToApply({ ...BASE, appliedGeneration: generation })).toBe(null);

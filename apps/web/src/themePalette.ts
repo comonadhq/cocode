@@ -1506,7 +1506,10 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
   if (!isThemeAppearance(appearance)) {
     throw new Error('Theme files need an appearance of "light" or "dark".');
   }
-  if (!isRecord(rawColors)) throw new Error("Theme files need a colors object.");
+  const seeded = value.canvas !== undefined && value.accent !== undefined;
+  if (!(seeded && rawColors === undefined) && !isRecord(rawColors)) {
+    throw new Error("Theme files need a colors object.");
+  }
 
   const id = value.id === undefined ? themeIdFromName(name) : value.id;
   if (!isThemeId(id)) {
@@ -1516,13 +1519,23 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     throw new Error(`The theme id "${id}" is reserved.`);
   }
 
-  const overrides = parseThemeColorOverrides(rawColors);
+  const overrides =
+    seeded &&
+    (rawColors === undefined || (isRecord(rawColors) && Object.keys(rawColors).length === 0))
+      ? {}
+      : parseThemeColorOverrides(rawColors);
   const collection = parseThemeCollection(value.collection);
   if (value.collection !== undefined && !collection) {
     throw new Error("Theme collections need a valid id and label.");
   }
 
-  const fallback = getDefaultThemeColors(appearance);
+  let fallback = getDefaultThemeColors(appearance);
+  if (seeded) {
+    const canvas = toCanonicalThemeColor(value.canvas);
+    const accent = toCanonicalThemeColor(value.accent);
+    if (!canvas || !accent) throw new Error("Theme canvas and accent must be literal CSS colors.");
+    fallback = createVividThemeColors(appearance, canvas, accent);
+  }
   const variants: Partial<Record<ThemeAppearance, ThemeColors>> = {};
   if (value.variants !== undefined) {
     if (!isRecord(value.variants)) throw new Error("Theme variants must be an object.");

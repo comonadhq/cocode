@@ -9,7 +9,11 @@ import {
   environmentThemeFileHasColors,
 } from "@cocode/contracts";
 import { fromJsonStringPretty, fromLenientJson } from "@cocode/shared/schemaJson";
-import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@cocode/shared/themePalettes";
+import {
+  BUILT_IN_THEME_IDS,
+  MOBILE_DEFAULT_THEME_ID,
+  UNPUBLISHABLE_THEME_IDS,
+} from "@cocode/shared/themePalettes";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -213,7 +217,7 @@ const CONCURRENT_WRITE_ATTEMPTS = 5;
 
 const writeDefaultTheme = Effect.fn(function* (input: {
   readonly settingsPath: string;
-  readonly themeId: string;
+  readonly themeId: string | null;
 }) {
   const fs = yield* FileSystem.FileSystem;
 
@@ -221,7 +225,7 @@ const writeDefaultTheme = Effect.fn(function* (input: {
     const { raw, settings } = yield* readSettingsObject(input.settingsPath);
     const setAt = DateTime.formatIso(yield* DateTime.now);
     const next =
-      input.themeId.length > 0
+      input.themeId !== null
         ? // The timestamp lets clients reapply the same theme.
           { ...settings, defaultTheme: input.themeId, defaultThemeSetAt: setAt }
         : Object.fromEntries(
@@ -388,10 +392,13 @@ const publishThemeFile = Effect.fn(function* (input: {
   return { themeId, revert, cleanup };
 });
 
-/** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
 const resolvableThemeIds = Effect.fn(function* (themesDir: string) {
   const published = yield* readPublishedThemes(themesDir);
-  return [...BUILT_IN_THEME_IDS, ...published.map((theme) => theme.id)].toSorted();
+  return [
+    MOBILE_DEFAULT_THEME_ID,
+    ...BUILT_IN_THEME_IDS,
+    ...published.map((theme) => theme.id),
+  ].toSorted();
 });
 
 const themeSetCommand = Command.make("set", {
@@ -449,9 +456,10 @@ const themeSetCommand = Command.make("set", {
         return yield* new ThemeIdInvalidError({ themeId: target });
       }
 
-      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId }).pipe(
-        Effect.onError(() => revertPublish),
-      );
+      yield* writeDefaultTheme({
+        settingsPath: paths.settingsPath,
+        themeId: themeId === MOBILE_DEFAULT_THEME_ID ? "" : themeId,
+      }).pipe(Effect.onError(() => revertPublish));
       yield* cleanupPublish;
       yield* Console.log(
         targetIsFile
@@ -467,7 +475,7 @@ const themeClearCommand = Command.make("clear", { baseDir: baseDirFlag }).pipe(
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const paths = yield* resolveThemePaths(flags.baseDir);
-      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId: "" });
+      yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId: null });
       yield* Console.log(`Environment theme cleared in ${paths.settingsPath}.\n`);
     }),
   ),
@@ -482,7 +490,9 @@ const themeShowCommand = Command.make("show", { baseDir: baseDirFlag }).pipe(
       const defaultTheme =
         typeof settings.defaultTheme === "string" && settings.defaultTheme.length > 0
           ? settings.defaultTheme
-          : null;
+          : typeof settings.defaultThemeSetAt === "string" && settings.defaultThemeSetAt !== ""
+            ? MOBILE_DEFAULT_THEME_ID
+            : null;
 
       const published = (yield* readPublishedThemes(paths.themesDir))
         .map((theme) => theme.id)

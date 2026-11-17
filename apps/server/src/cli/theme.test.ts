@@ -73,10 +73,16 @@ describe("cocode theme", () => {
       writeSettings(baseDir, { enableProviderUpdateChecks: false });
 
       yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]);
+      yield* runCli(["theme", "set", "cocode", "--base-dir", baseDir]);
+      const stock = readSettings(baseDir);
+      assert.equal(stock.defaultTheme, "");
+      assert.match(String(stock.defaultThemeSetAt), /^\d{4}-\d{2}-\d{2}T/);
+      assert.equal(stock.enableProviderUpdateChecks, false);
       yield* runCli(["theme", "clear", "--base-dir", baseDir]);
 
       const settings = readSettings(baseDir);
       assert.equal(Object.hasOwn(settings, "defaultTheme"), false);
+      assert.equal(Object.hasOwn(settings, "defaultThemeSetAt"), false);
       assert.equal(settings.enableProviderUpdateChecks, false);
     }),
   );
