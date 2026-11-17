@@ -219,4 +219,5 @@ LiveOrReservedAttachmentExists == IF branch = "products" THEN Products!LiveOrRes
 CursorResumeHasEvidence == IF branch = "products" THEN Products!CursorResumeHasEvidence ELSE TRUE
 ShownWallpaperMatchesIdentity == IF branch = "products" THEN Products!ShownWallpaperMatchesIdentity ELSE TRUE
 TextRoutingKeepsToolPolicy == IF branch = "products" THEN Products!TextRoutingKeepsToolPolicy ELSE TRUE
+InstalledVersionKeepsPublisher == IF branch = "products" THEN Products!InstalledVersionKeepsPublisher ELSE TRUE
 =============================================================================

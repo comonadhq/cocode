@@ -22,6 +22,10 @@ Wallpaper == [mode: {"wallpaper"}, uploaded: BOOLEAN, sameOwner: BOOLEAN,
               exactRevision: BOOLEAN, sameSelection: BOOLEAN, admitted: BOOLEAN, shown: BOOLEAN]
 Routing == [mode: {"routing"}, instanceRoute: BOOLEAN, instanceTools: BOOLEAN,
             appliedRoute: BOOLEAN, toolsGranted: BOOLEAN]
+Installers == {"first", "second"}
+PublishedBy == Installers \cup {"none"}
+Install == [mode: {"install"}, staged: SUBSET Installers,
+            publisher: PublishedBy, winner: PublishedBy]
 VARIABLE state
 
 Init ==
@@ -39,6 +43,7 @@ Init ==
                 exactRevision: BOOLEAN, sameSelection: BOOLEAN, admitted: {FALSE}, shown: {FALSE}]
   \/ state \in [mode: {"routing"}, instanceRoute: BOOLEAN, instanceTools: BOOLEAN,
                 appliedRoute: {FALSE}, toolsGranted: {FALSE}]
+  \/ state = [mode |-> "install", staged |-> {}, publisher |-> "none", winner |-> "none"]
 
 ServeFilePatch ==
   /\ state.mode = "patch"
@@ -111,12 +116,23 @@ ApplyRouting ==
   /\ state.mode = "routing"
   /\ state' = [state EXCEPT !.appliedRoute = state.instanceRoute, !.toolsGranted = FALSE]
 
+StageRuntime(installer) ==
+  /\ state.mode = "install"
+  /\ state' = [state EXCEPT !.staged = @ \cup {installer}]
+
+PublishRuntime(installer) ==
+  /\ state.mode = "install" /\ installer \in state.staged
+  /\ state.publisher = "none"
+  /\ state' = [state EXCEPT !.publisher = installer,
+               !.winner = IF @ = "none" THEN installer ELSE @]
+
 Next == ServeFilePatch \/ ResumeStoppedTurn \/ SetThemePreference
         \/ CarryRefusedAttachment \/ ForkOwner("source", "child") \/ ForkOwner("child", "descendant")
         \/ DropOwner \/ EditQueuedFile \/ ReserveAttachment \/ CommitAttachment
         \/ RemoveAttachment \/ RunCursorResume \/ ReadWallpaper \/ ShowWallpaper \/ ApplyRouting
+        \/ \E installer \in Installers: StageRuntime(installer) \/ PublishRuntime(installer)
         \/ UNCHANGED state
-TypeOK == state \in PerFile \cup Resume \cup Theme \cup Attachment \cup Lifetime \cup Cursor \cup Wallpaper \cup Routing
+TypeOK == state \in PerFile \cup Resume \cup Theme \cup Attachment \cup Lifetime \cup Cursor \cup Wallpaper \cup Routing \cup Install
 PatchMatchesBoundedRevision ==
   IF state.mode = "patch" THEN
     state.reply = "served" => state.beforeRead = state.requested /\ state.afterRead = state.requested /\ state.fits
@@ -150,4 +166,6 @@ ShownWallpaperMatchesIdentity ==
 TextRoutingKeepsToolPolicy ==
   IF state.mode = "routing" THEN ~state.toolsGranted /\ (state.appliedRoute => state.instanceRoute)
   ELSE TRUE
+InstalledVersionKeepsPublisher ==
+  IF state.mode = "install" THEN state.publisher = state.winner ELSE TRUE
 =============================================================================

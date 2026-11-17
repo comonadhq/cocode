@@ -710,6 +710,39 @@ The Claude subprocess settings map to `ApplyRouting`.
 [IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the two checks.
 The [control matrix](../../.astack/integration-controls.json) links the authenticated HTTP, browser, and provider tests.
 
+### D17. Keep the first complete version during concurrent installs
+
+An installer validates its extracted runtime before publication.
+Each installer stages the runtime beside its final version directory.
+The first completed move wins.
+The other installer can use that validated runtime.
+A lock protects replacement of an incomplete prior installation.
+
+[criterion:INT-INSTALL-PUBLICATION] Concurrent publication retains the first complete version.
+
+#### Formal claim
+
+Two installers can stage one version.
+The model treats filesystem publication as one operation.
+It abstracts downloads and recovery of incomplete versions.
+
+#### Category composition
+
+Archive validation supplies a staged runtime to publication.
+Publication supplies the final version path to link setup.
+Equality compares versions and the publisher of the complete runtime.
+The contract uses shell sequencing with no new composition operator.
+
+#### Implementation correspondence
+
+Staging maps to `StageRuntime`.
+Moving the staged runtime to the versions directory maps to `PublishRuntime`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) retains the first publisher.
+The [control matrix](../../.astack/integration-controls.json) links the two-installer test.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

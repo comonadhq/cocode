@@ -4,6 +4,16 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "scripts/install.sh",
+      "obligation": "INT-INSTALL-PUBLICATION",
+      "modelRefs": ["InstalledVersionKeepsPublisher"]
+    },
+    {
+      "path": "scripts/install.test.ts",
+      "obligation": "INT-INSTALL-PUBLICATION",
+      "modelRefs": ["InstalledVersionKeepsPublisher"]
+    },
+    {
       "path": "packages/shared/src/themeWallpaperImage.ts",
       "obligation": "INT-WALLPAPER-IDENTITY",
       "modelRefs": ["ShownWallpaperMatchesIdentity"]
@@ -1777,6 +1787,10 @@
       {
         "name": "Claude text generation applies routing from the instance while preserving its tool policy.",
         "modelRef": "TextRoutingKeepsToolPolicy"
+      },
+      {
+        "name": "A second installer leaves the first published runtime in place.",
+        "modelRef": "InstalledVersionKeepsPublisher"
       }
     ],
     "adrs": [
@@ -1843,6 +1857,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D16"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D17"
       }
     ],
     "controls": {
@@ -1939,7 +1957,8 @@
         "INT-ATTACHMENT-LIFETIME",
         "INT-CURSOR-CHECKPOINT",
         "INT-WALLPAPER-IDENTITY",
-        "INT-CLAUDE-TEXT-ROUTING"
+        "INT-CLAUDE-TEXT-ROUTING",
+        "INT-INSTALL-PUBLICATION"
       ]
     }
   },
@@ -2659,6 +2678,13 @@
           "symbol": "runClaudeCommand"
         },
         "modelAction": "ApplyRouting"
+      },
+      {
+        "concrete": {
+          "path": "scripts/install.sh",
+          "symbol": "publish_runtime"
+        },
+        "modelAction": "PublishRuntime"
       }
     ],
     "omitted": [
@@ -2733,7 +2759,8 @@
       "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots.",
       "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file.",
       "The lifetime branch within the product branch has two fork edges, one concurrent sender, and one file.",
-      "Wallpaper identity has one candidate asset and a Boolean for each comparison. Claude routing has one instance and two permissions."
+      "Wallpaper identity has one candidate asset and a Boolean for each comparison. Claude routing has one instance and two permissions.",
+      "One version and two installers represent concurrent publication."
     ],
     "fairness": [],
     "invariants": [
@@ -2842,7 +2869,8 @@
       "LiveOrReservedAttachmentExists",
       "CursorResumeHasEvidence",
       "ShownWallpaperMatchesIdentity",
-      "TextRoutingKeepsToolPolicy"
+      "TextRoutingKeepsToolPolicy",
+      "InstalledVersionKeepsPublisher"
     ],
     "properties": []
   },
@@ -2887,6 +2915,7 @@
     "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior.",
     "The product model abstracts external provider state, cache eviction, authentication and theme color generation.",
     "The attachment lifetime branch abstracts storage durability, the lock implementation, and cleanup progress after its admission check.",
-    "The wallpaper model does not prove image decoding, auth cryptography, asset transfer limits or retry progress. The routing model abstracts the provider CLI."
+    "The wallpaper model does not prove image decoding, auth cryptography, asset transfer limits or retry progress. The routing model abstracts the provider CLI.",
+    "The install model assumes a same-filesystem rename and abstracts shell differences, download validation, process interruption and incomplete-version lock recovery."
   ]
 }

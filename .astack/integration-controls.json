@@ -92,7 +92,8 @@
     "apps/web/src/themePalette.test.ts",
     "apps/server/src/assets/themeWallpaperHttp.test.ts",
     "apps/web/src/themeWallpaperDisplay.test.ts",
-    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts"
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+    "scripts/install.test.ts"
   ],
   "links": [
     {
@@ -1233,6 +1234,10 @@
     {
       "criterion": "INT-CLAUDE-TEXT-ROUTING",
       "controls": ["int-claude-text-routing"]
+    },
+    {
+      "criterion": "INT-INSTALL-PUBLICATION",
+      "controls": ["int-install-keeps-publisher"]
     }
   ],
   "exemptions": [
