@@ -905,11 +905,13 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.effect("carries an interrupted prompt into the steer that restarts the turn", () =>
+  it.effect("replays a dropped request and resumes a saved Cursor checkpoint", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-steer-" });
       const sentMessages: Array<string> = [];
+      const resumedRuns: Array<number> = [];
+      const checkpoints = new Map<string, boolean>();
       const runEnds: Array<Deferred.Deferred<"finished" | "cancelled">> = [];
       const instanceId = ProviderInstanceId.make("cursor");
       const threadId = ThreadId.make("cursor-steer-thread");
@@ -930,18 +932,23 @@ describe("CursorAdapterV2", () => {
               agentId: "native-cursor-steer",
               listMessages: Effect.succeed([]),
               close: Effect.void,
+              runCheckpointed: (runId) =>
+                Effect.succeed(
+                  checkpoints.get(runId ?? `native-cursor-run-${sentMessages.length}`),
+                ),
               send: (input) =>
                 Effect.gen(function* () {
+                  if (input.resume === true) resumedRuns.push(sentMessages.length + 1);
                   sentMessages.push(
                     typeof input.message === "string" ? input.message : input.message.text,
                   );
                   const runId = `native-cursor-run-${sentMessages.length}`;
+                  checkpoints.set(runId, false);
                   const ended = yield* Deferred.make<"finished" | "cancelled">();
                   runEnds.push(ended);
                   return {
                     agentId: "native-cursor-steer",
                     runId,
-                    // Cursor drops a cancelled run's prompt from the agent's conversation.
                     wait: Deferred.await(ended).pipe(
                       Effect.map((status) => ({
                         id: runId,
@@ -1012,22 +1019,32 @@ describe("CursorAdapterV2", () => {
           attachments: [],
         },
       });
+      const resume = (ordinal: number) => {
+        const { message, ...input } = turnInput(ordinal, "");
+        return requirePresent(runtime.resumeTurn)({ ...input, messageId: message.messageId });
+      };
+      const interruptRunning = Effect.gen(function* () {
+        const running = Option.getOrThrow(
+          yield* runtime.events.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+            ),
+            Stream.runHead,
+          ),
+        );
+        assert(running.type === "provider_turn.updated");
+        yield* runtime.interruptTurn({ providerThread, providerTurnId: running.providerTurn.id });
+      });
       const firstPrompt = "Write me a 1000 word story about a dog.";
       const steerText = "No wait, a pig please.";
 
       yield* runtime.startTurn(turnInput(1, firstPrompt));
-      const started = Option.getOrThrow(
-        yield* runtime.events.pipe(
-          Stream.filter((event) => event.type === "provider_turn.updated"),
-          Stream.runHead,
-        ),
-      );
-      assert(started.type === "provider_turn.updated");
-      yield* runtime.interruptTurn({ providerThread, providerTurnId: started.providerTurn.id });
+      yield* interruptRunning;
       yield* runtime.startTurn(turnInput(2, steerText));
 
       assert.lengthOf(sentMessages, 2);
-      const steered = sentMessages[1]!;
+      const steered = requirePresent(sentMessages[1]);
       assert.include(steered, steerText);
       assert.include(
         steered,
@@ -1035,13 +1052,42 @@ describe("CursorAdapterV2", () => {
         "the interrupted prompt is missing from the run that replaces it",
       );
 
-      yield* Deferred.succeed(runEnds[1]!, "finished");
+      yield* Deferred.succeed(requirePresent(runEnds[1]), "finished");
       yield* runtime.events.pipe(
         Stream.filter((event) => event.type === "turn.terminal" && event.status === "completed"),
         Stream.runHead,
       );
       yield* runtime.startTurn(turnInput(3, "Now a cow."));
-      assert.notInclude(sentMessages[2]!, firstPrompt, "a finished turn carries nothing forward");
+      assert.notInclude(
+        requirePresent(sentMessages[2]),
+        firstPrompt,
+        "a finished turn carries nothing forward",
+      );
+
+      yield* interruptRunning;
+      checkpoints.delete("native-cursor-run-3");
+      const unknown = yield* Effect.flip(resume(4));
+      assert(unknown._tag === "ProviderAdapterTurnStartError");
+      assert.instanceOf(unknown.cause, ProviderAdapter.ProviderResumeUnsupportedError);
+      assert.lengthOf(sentMessages, 3);
+
+      checkpoints.set("native-cursor-run-3", false);
+      yield* resume(4);
+      assert.strictEqual(sentMessages[3], sentMessages[2]);
+      assert.deepEqual(resumedRuns, []);
+
+      checkpoints.set("native-cursor-run-4", true);
+      yield* interruptRunning;
+      yield* resume(5);
+      assert.strictEqual(sentMessages[4], "");
+
+      yield* interruptRunning;
+      yield* resume(6);
+      assert.deepEqual(resumedRuns, [5, 6]);
+
+      yield* interruptRunning;
+      yield* runtime.startTurn(turnInput(7, "Make it shorter."));
+      assert.notInclude(requirePresent(sentMessages[6]), "Now a cow.");
     }).pipe(
       Effect.scoped,
       Effect.provide(

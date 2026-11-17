@@ -2,6 +2,7 @@ import type { ListRunsOptions } from "@cursor/sdk";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId, ThreadId } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -64,9 +65,19 @@ const cursorSdkMock = vi.hoisted(() => {
     send,
     close: agentClose,
   }));
+  const resumeRun = vi.fn(async () => {
+    runOperations.push("run.resume");
+    return {
+      id: "resumed-cursor-run",
+      agentId: "agent-cursor-agent-sdk-test",
+      wait: runWait,
+      cancel: runCancel,
+    };
+  });
   const resume = vi.fn(async () => ({
     agentId: "agent-cursor-agent-sdk-test",
     send,
+    resume: resumeRun,
     close: agentClose,
   }));
   const listRuns = vi.fn(async (_agentId: string, options?: ListRunsOptions) => {
@@ -162,7 +173,7 @@ describe("CursorAgentSdkRunner", () => {
       const platform = yield* Effect.promise(() =>
         sdk.createAgentPlatform({ localStore: store, workspaceRef: storeCwd }),
       );
-      const { agent } = yield* Effect.promise(() =>
+      const { agent, run } = yield* Effect.promise(() =>
         platform.store.createAgent({ agentId: "agent-moved", workspaceRef: storeCwd }),
       );
       const runner = yield* CursorAgentSdk.makeCursorAgentSdkRunner(() => undefined).pipe(
@@ -182,8 +193,45 @@ describe("CursorAgentSdkRunner", () => {
       assert.equal(session.agentId, agent.agentId);
       assert.deepStrictEqual(yield* session.listMessages, []);
       assert.strictEqual(yield* session.readContextUsage!, undefined);
+      const readCheckpoint = requirePresent(session.runCheckpointed);
+      assert.strictEqual(yield* readCheckpoint("missing-run"), undefined);
+      assert.isFalse(yield* readCheckpoint(run.runId));
+      yield* Effect.promise(() =>
+        platform.store.patchCheckpoint(agent.agentId, run.runId, {
+          blobId: "checkpoint-1",
+          storeKind: "local",
+        }),
+      );
+      assert.isTrue(yield* readCheckpoint(run.runId));
+      yield* Effect.promise(() =>
+        platform.store.markRunTerminal(agent.agentId, run.runId, { status: "CANCELLED" }),
+      );
+      const followUp = yield* Effect.promise(() =>
+        platform.store.createFollowUpRun(agent.agentId, {}),
+      );
+      assert.isFalse(yield* readCheckpoint());
+      assert.isFalse(yield* readCheckpoint(followUp.runId));
       yield* session.close;
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("uses the SDK checkpoint resume operation without sending a new message", () =>
+    Effect.gen(function* () {
+      cursorSdkMock.runOperations.length = 0;
+      cursorSdkMock.setStoredRuns([]);
+      const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
+      const session = yield* runner.open({
+        operation: "resume",
+        agentId: "agent-cursor-agent-sdk-test",
+        options: {},
+        threadId: ThreadId.make("cursor-sdk-native-resume"),
+        providerSessionId: ProviderSessionId.make("cursor-sdk-native-resume"),
+      });
+      const run = yield* session.send({ message: "", resume: true });
+      assert.strictEqual(run.runId, "resumed-cursor-run");
+      assert.deepStrictEqual(cursorSdkMock.runOperations, ["run.resume"]);
+      yield* session.close;
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("constructs without loading and reports first-use load failures as runner errors", () =>
