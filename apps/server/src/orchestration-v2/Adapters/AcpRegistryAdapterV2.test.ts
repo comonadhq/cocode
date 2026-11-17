@@ -9,6 +9,7 @@ import {
   ProjectId,
   RunAttemptId,
   RunId,
+  type RuntimeMode,
   type ModelSelection,
   ProviderInstanceId,
   ProviderSessionId,
@@ -66,6 +67,9 @@ import {
 
 const decodeAcpRegistryAdapterSettings = Schema.decodeUnknownEffect(
   AcpRegistryAdapterV2Driver.configSchema,
+);
+const decodeAcpPermissionReply = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ result: Schema.Struct({ outcome: Schema.Unknown }) })),
 );
 
 const layerHost = TestProviderHost.layer().pipe(
@@ -211,6 +215,7 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
   replayGate?: ProviderReplayGate,
   continuationEnabled = true,
   agentId = "claude-acp",
+  approval?: { readonly runtimeMode: RuntimeMode; readonly replies: Queue.Queue<unknown> },
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -258,7 +263,24 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
     ...(continuationEnabled ? { continuationRequests } : {}),
     makeRuntime: (runtimeInput: Parameters<typeof replayRuntime>[0]) => {
       onTermination = runtimeInput.onTermination;
-      return replayRuntime(runtimeInput);
+      return replayRuntime({
+        ...runtimeInput,
+        ...(approval === undefined
+          ? {}
+          : {
+              protocolLogging: {
+                logIncoming: false,
+                logOutgoing: true,
+                logger: (event) => {
+                  const reply =
+                    event.stage === "raw" ? decodeAcpPermissionReply(event.payload) : Option.none();
+                  return Option.isSome(reply)
+                    ? Queue.offer(approval.replies, reply.value.result.outcome).pipe(Effect.asVoid)
+                    : Effect.void;
+                },
+              },
+            }),
+      });
     },
   };
   const adapter = yield* makeAcpRegistryAdapterV2(adapterOptions).pipe(
@@ -266,7 +288,7 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
   );
   const threadId = ThreadId.make("thread-claude-lifecycle");
   const modelSelection = { instanceId, model: "default" } as const;
-  const runtimeMode = "approval-required";
+  const runtimeMode = approval?.runtimeMode ?? "approval-required";
   const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
@@ -2273,6 +2295,132 @@ describe("AcpRegistryAdapterV2", () => {
           (event) => event.type === "message.updated" && event.message.text.includes("onetwo"),
         ),
       );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    {
+      title: "accepts the usual plan option",
+      decision: "accept",
+      offersSafeApproval: true,
+      outcome: { outcome: "selected", optionId: "plan_accept_edits" },
+    },
+    {
+      title: "declines a plan when asked",
+      decision: "decline",
+      offersSafeApproval: true,
+      outcome: { outcome: "selected", optionId: "reject_once" },
+    },
+    {
+      title: "cancels approval when only bypass was offered",
+      decision: "accept",
+      offersSafeApproval: false,
+      outcome: { outcome: "cancelled" },
+    },
+    {
+      title: "accepts the usual plan option with full access",
+      decision: null,
+      offersSafeApproval: true,
+      outcome: { outcome: "selected", optionId: "plan_accept_edits" },
+    },
+  ] as const)("Devin $title", ({ decision, offersSafeApproval, outcome }) =>
+    Effect.gen(function* () {
+      const replies = yield* Queue.unbounded<unknown>();
+      const session = yield* openClaudeReplaySession(
+        [
+          ...claudeFrames.open.map((entry) =>
+            entry.type === "emit_inbound" && entry.frame.method === "initialize"
+              ? {
+                  ...entry,
+                  frame: {
+                    ...entry.frame,
+                    result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+                  },
+                }
+              : entry,
+          ),
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "session/prompt", params: "<any>" },
+          },
+          {
+            type: "emit_inbound",
+            frame: {
+              kind: "request",
+              method: "session/request_permission",
+              params: {
+                sessionId: CLAUDE_ROOT_SESSION,
+                toolCall: { toolCallId: "exit-plan", title: "Exit plan mode" },
+                options: [
+                  {
+                    optionId: "plan_bypass",
+                    name: "Yes, implement plan and bypass permissions",
+                    kind: "allow_once",
+                  },
+                  ...(offersSafeApproval
+                    ? [
+                        {
+                          optionId: "plan_accept_edits",
+                          name: "Yes, implement plan and accept edits",
+                          kind: "allow_once",
+                        },
+                      ]
+                    : []),
+                  { optionId: "reject_once", name: "No, plan needs changes", kind: "reject_once" },
+                ],
+              },
+            },
+          },
+          {
+            type: "expect_outbound",
+            frame: {
+              kind: "response",
+              method: "session/request_permission",
+              result: { outcome: "<any>" },
+            },
+          },
+          {
+            type: "emit_inbound",
+            frame: {
+              kind: "response",
+              method: "session/prompt",
+              result: { stopReason: "end_turn" },
+            },
+          },
+          claudeFrames.closeRequest,
+          claudeFrames.closed,
+        ],
+        undefined,
+        false,
+        "devin",
+        { replies, runtimeMode: decision === null ? "full-access" : "approval-required" },
+      );
+      yield* session.runtime.startTurn(session.turnInput(1)).pipe(Effect.forkScoped);
+      if (decision === null) {
+        assert.deepEqual(yield* Queue.take(replies), outcome);
+        assert.equal((yield* session.terminal).status, "completed");
+        return;
+      }
+      const visible = yield* session.until(
+        (event) => event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
+      );
+      const item = visible.at(-1);
+      if (item?.type !== "turn_item.updated" || item.turnItem.type !== "approval_request") {
+        throw new Error("Missing approval request");
+      }
+      yield* session.runtime.respondToRuntimeRequest({
+        requestId: item.turnItem.requestId,
+        decision,
+      });
+      assert.deepEqual(yield* Queue.take(replies), outcome);
+      assert.equal((yield* session.terminal).status, "completed");
+      assert.deepEqual(item.turnItem.options, [
+        { decision: "cancel", label: "Cancel" },
+        { decision: "decline", label: "No, plan needs changes" },
+        ...(offersSafeApproval
+          ? [{ decision: "accept", label: "Yes, implement plan and accept edits" } as const]
+          : []),
+      ]);
     }).pipe(Effect.provide(layerTest)),
   );
 

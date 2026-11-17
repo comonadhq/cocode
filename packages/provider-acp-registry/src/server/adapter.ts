@@ -271,6 +271,8 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           normalizeSessionUpdate: normalizeDevinSessionUpdate,
           normalizeToolCall: normalizeDevinToolCall,
           extractSubagentUpdate: extractDevinSubagentUpdate,
+          answerablePermissionOptions: (options) =>
+            options.filter((option) => option.optionId.trim() !== "plan_bypass"),
         }
       : {}),
     ...(copilotRouting === undefined
