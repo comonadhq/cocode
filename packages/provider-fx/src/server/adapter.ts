@@ -190,6 +190,7 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
         Effect.tap(() => applyFxEffortDefault(runtime, modelSelection)),
       ),
     sessionModeForPolicy: fxSessionModeForPolicy,
+    lockSessionModeToPolicy: true,
     permissionDisposition: fxPermissionDisposition,
     extractSubagentUpdate: extractFxSubagentUpdate,
     ...(options.assertComplete === undefined ? {} : { assertComplete: options.assertComplete }),

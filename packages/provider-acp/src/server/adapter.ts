@@ -410,6 +410,7 @@ export interface AcpAdapterV2Flavor {
   readonly sessionModeForPolicy?: (
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   ) => string | undefined;
+  readonly lockSessionModeToPolicy?: true;
   readonly clientFileSystem?: {
     readonly readTextFile: (
       request: EffectAcpSchema.ReadTextFileRequest,
@@ -7502,20 +7503,20 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           const availableConfigIds = new Set(configOptions.map((option) => option.id));
           const policyMode = flavor.sessionModeForPolicy?.(runtimePolicy);
-          const lockedModeOptionIds =
-            policyMode === undefined
-              ? new Set<string>()
-              : new Set([
-                  ACP_SESSION_MODE_OPTION_ID,
-                  ...configOptions
-                    .filter((option) => option.category === "mode")
-                    .map((option) => option.id),
-                ]);
+          const modeLocked = flavor.lockSessionModeToPolicy === true && policyMode !== undefined;
+          const lockedModeOptionIds = !modeLocked
+            ? new Set<string>()
+            : new Set([
+                ACP_SESSION_MODE_OPTION_ID,
+                ...configOptions
+                  .filter((option) => option.category === "mode")
+                  .map((option) => option.id),
+              ]);
           const hasNativeConfigWithSyntheticModeId = availableConfigIds.has(
             ACP_SESSION_MODE_OPTION_ID,
           );
           const modeSelection =
-            policyMode !== undefined || hasNativeConfigWithSyntheticModeId
+            modeLocked || hasNativeConfigWithSyntheticModeId
               ? undefined
               : optionSelections.find((selection) => selection.id === ACP_SESSION_MODE_OPTION_ID);
           const configSelections = optionSelections.filter(
@@ -7592,7 +7593,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (runtimePolicy.interactionMode === "plan") {
             if (!nativeBuildConfigurationBySessionId.has(startResult.sessionId)) {
               nativeBuildConfigurationBySessionId.set(startResult.sessionId, {
-                ...(policyMode !== undefined || effectiveModeState === undefined
+                ...(modeLocked || effectiveModeState === undefined
                   ? {}
                   : { modeId: effectiveModeState.currentModeId }),
                 configOptions: planSensitiveOptions.map((option) => ({
@@ -7605,7 +7606,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               isAcpPlanModeId(mode.id),
             );
             if (
-              policyMode === undefined &&
+              !modeLocked &&
               planMode !== undefined &&
               effectiveModeState?.currentModeId !== planMode.id
             ) {
@@ -7624,7 +7625,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const nativeBuild = nativeBuildConfigurationBySessionId.get(startResult.sessionId);
             if (nativeBuild !== undefined) {
               if (
-                policyMode === undefined &&
+                !modeLocked &&
                 nativeBuild.modeId !== undefined &&
                 effectiveModeState?.currentModeId !== nativeBuild.modeId &&
                 effectiveModeState?.availableModes.some(
