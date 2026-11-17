@@ -23,7 +23,6 @@ import * as BootService from "../cloud/bootService.ts";
 import {
   ensurePinnedRuntimeInstalled,
   launcherOwnsVersionsDir,
-  PinnedRuntimeInstallError,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
   prunePinnedRuntimes,
@@ -457,33 +456,25 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       }),
   }).pipe(
     Effect.ensuring(Effect.sync(progress.finish)),
-    Effect.catchTags({
-      PinnedRuntimePreflightBlockedError: (error) =>
-        Effect.fail(new CliUpdateError({ reason: error.reason })),
-    }),
-    Effect.catchIf(
-      (error): error is PinnedRuntimeInstallError =>
-        error._tag === "PinnedRuntimeInstallError" &&
-        error.step.endsWith("the staged service preflight"),
-      (error) =>
-        Effect.fail(
-          new CliUpdateError({
-            reason: `cocode@${targetVersion} could not confirm it supports this database. The launcher still points to its previous build${error.exitCode === undefined ? "." : ` (preflight exit code ${error.exitCode}).`}`,
-          }),
-        ),
-    ),
-    Effect.catchIf(
-      (error): error is PinnedRuntimeInstallError =>
-        error._tag === "PinnedRuntimeInstallError" &&
+    Effect.mapError((error) => {
+      if (error._tag === "PinnedRuntimePreflightBlockedError") {
+        return new CliUpdateError({ reason: error.reason });
+      }
+      if (error.step.endsWith("the staged service preflight")) {
+        return new CliUpdateError({
+          reason: `cocode@${targetVersion} could not confirm it supports this database. The launcher still points to its previous build${error.exitCode === undefined ? "." : ` (preflight exit code ${error.exitCode}).`}`,
+        });
+      }
+      if (
         error.step.startsWith("downloading the cocode release checksums") &&
-        String(error.cause).includes("404"),
-      () =>
-        Effect.fail(
-          new CliUpdateError({
-            reason: `No release archive was published for cocode@${targetVersion}.`,
-          }),
-        ),
-    ),
+        String(error.cause).includes("404")
+      ) {
+        return new CliUpdateError({
+          reason: `No release archive was published for cocode@${targetVersion}.`,
+        });
+      }
+      return error;
+    }),
   );
 
   const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
