@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 
 import {
   increment,
@@ -669,6 +670,19 @@ export class OrchestrationEffectWorkerError extends Schema.TaggedError<Orchestra
 
 const isOrchestrationEffectWorkerError = Schema.is(OrchestrationEffectWorkerError);
 
+const isLockTimeout = (error: EffectOutbox.EffectOutboxError) =>
+  SqlError.isSqlError(error.cause) && error.cause.reason._tag === "LockTimeoutError";
+
+const isSettlementLockTimeout = (cause: Cause.Cause<EffectOutbox.EffectOutboxError>) =>
+  Option.exists(Cause.findErrorOption(cause), isLockTimeout);
+
+interface PendingClaimSettlement {
+  readonly effectId: string;
+  readonly write: Effect.Effect<boolean, EffectOutbox.EffectOutboxError>;
+  readonly availableAt: DateTime.Utc;
+  readonly delayMs: number;
+}
+
 type ClaimFilter = Omit<Parameters<EffectOutbox.EffectOutboxV2Shape["claimNext"]>[0], "workerId">;
 
 export interface OrchestrationEffectWorkerV2Shape {
@@ -707,6 +721,38 @@ export const layerWithOptions = (
       const executor = yield* OrchestrationEffectExecutorV2;
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
       const maxAttempts = Math.max(1, options.maxAttempts ?? 5);
+      const pendingSettlements = new Map<string, PendingClaimSettlement>();
+      const nextSettlement = () => {
+        let next: PendingClaimSettlement | undefined;
+        for (const pending of pendingSettlements.values()) {
+          if (next === undefined || DateTime.isLessThan(pending.availableAt, next.availableAt)) {
+            next = pending;
+          }
+        }
+        return next;
+      };
+      const settleClaim = Effect.fn("EffectWorker.settleClaim")(function* (
+        effectId: string,
+        write: PendingClaimSettlement["write"],
+        delayMs = 100,
+      ) {
+        return yield* write.pipe(
+          Effect.catchIf(
+            isLockTimeout,
+            Effect.fnUntraced(function* () {
+              const availableAt = DateTime.add(yield* DateTime.now, { milliseconds: delayMs });
+              pendingSettlements.set(effectId, {
+                effectId,
+                write,
+                availableAt,
+                delayMs: Math.min(30_000, delayMs * 2),
+              });
+              yield* outbox.notifyAvailable();
+              return "parked" as const;
+            }),
+          ),
+        );
+      }, Effect.uninterruptible);
       const wasCancelled = (effectId: string) =>
         outbox.get(effectId).pipe(
           Effect.map(
@@ -722,16 +768,19 @@ export const layerWithOptions = (
       ) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : outbox
-              .retry({
+          : settleClaim(
+              effect.id,
+              outbox.retry({
                 effectId: effect.id,
                 workerId,
                 error: `Worker failed before settling the claimed effect: ${Cause.pretty(cause)}`,
                 delayMs: 0,
-              })
-              .pipe(
-                Effect.flatMap((requeued) =>
-                  requeued
+              }),
+            ).pipe(
+              Effect.flatMap((requeued) =>
+                requeued === "parked"
+                  ? Effect.void
+                  : requeued
                     ? Effect.logWarning("Requeued effect after unexpected worker failure", {
                         effectId: effect.id,
                         effectType: effect.request.type,
@@ -740,29 +789,32 @@ export const layerWithOptions = (
                         effectId: effect.id,
                         effectType: effect.request.type,
                       }),
-                ),
-                Effect.catchCause((requeueCause) =>
-                  Effect.logError("Failed to requeue effect after unexpected worker failure", {
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    error: Cause.pretty(requeueCause),
-                  }),
-                ),
-              );
+              ),
+              Effect.catchCause((requeueCause) =>
+                Effect.logError("Failed to requeue effect after unexpected worker failure", {
+                  effectId: effect.id,
+                  effectType: effect.request.type,
+                  error: Cause.pretty(requeueCause),
+                }),
+              ),
+            );
       const terminalizeClaim = (
         effect: EffectOutbox.OrchestrationEffectV2,
         cause: Cause.Cause<unknown>,
       ) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.void;
-        return outbox
-          .fail({
+        return settleClaim(
+          effect.id,
+          outbox.fail({
             effectId: effect.id,
             workerId,
             error: `Worker failed to settle a process-bound effect after execution started: ${Cause.pretty(cause)}`,
-          })
-          .pipe(
-            Effect.flatMap((failed) =>
-              failed
+          }),
+        ).pipe(
+          Effect.flatMap((failed) =>
+            failed === "parked"
+              ? Effect.void
+              : failed
                 ? Effect.logError("Terminalized process-bound effect after settlement failure", {
                     effectId: effect.id,
                     effectType: effect.request.type,
@@ -774,18 +826,15 @@ export const layerWithOptions = (
                       effectType: effect.request.type,
                     },
                   ),
-            ),
-            Effect.catchCause((failCause) =>
-              Effect.logError(
-                "Failed to terminalize process-bound effect after settlement failure",
-                {
-                  effectId: effect.id,
-                  effectType: effect.request.type,
-                  error: Cause.pretty(failCause),
-                },
-              ),
-            ),
-          );
+          ),
+          Effect.catchCause((failCause) =>
+            Effect.logError("Failed to terminalize process-bound effect after settlement failure", {
+              effectId: effect.id,
+              effectType: effect.request.type,
+              error: Cause.pretty(failCause),
+            }),
+          ),
+        );
       };
       const recoverPostSuccessSettlement = (
         effect: EffectOutbox.OrchestrationEffectV2,
@@ -800,6 +849,20 @@ export const layerWithOptions = (
       // The worker probes for work repeatedly, including when the outbox is empty.
       const runOnce = Effect.fnUntraced(
         function* (filter: ClaimFilter = {}) {
+          if (pendingSettlements.size > 0) {
+            const now = yield* DateTime.now;
+            const pending = nextSettlement();
+            if (pending !== undefined && DateTime.isLessThanOrEqualTo(pending.availableAt, now)) {
+              yield* Effect.uninterruptible(
+                Effect.gen(function* () {
+                  if (pendingSettlements.get(pending.effectId) !== pending) return;
+                  pendingSettlements.delete(pending.effectId);
+                  yield* settleClaim(pending.effectId, pending.write, pending.delayMs);
+                }),
+              );
+              return true;
+            }
+          }
           const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
           yield* increment(orchestrationEffectClaimsTotal, {
             result: Exit.isFailure(claimExit)
@@ -850,18 +913,26 @@ export const layerWithOptions = (
             return true;
           }
           if (Exit.isSuccess(exit)) {
-            return yield* Effect.gen(function* () {
-              const completed = yield* outbox.succeed({ effectId: effect.id, workerId });
-              if (!completed) {
-                if (yield* wasCancelled(effect.id)) return true;
-                return yield* new OrchestrationEffectWorkerError({
-                  operation: "complete",
-                  effectId: effect.id,
-                  cause: "The worker no longer owns the effect lease.",
-                });
-              }
-              return true;
-            }).pipe(Effect.onError((cause) => recoverPostSuccessSettlement(effect, cause)));
+            const completed = yield* settleClaim(
+              effect.id,
+              outbox
+                .succeed({ effectId: effect.id, workerId })
+                .pipe(
+                  Effect.onError((cause) =>
+                    isSettlementLockTimeout(cause)
+                      ? Effect.void
+                      : recoverPostSuccessSettlement(effect, cause),
+                  ),
+                ),
+            );
+            if (completed === false && !(yield* wasCancelled(effect.id))) {
+              return yield* new OrchestrationEffectWorkerError({
+                operation: "complete",
+                effectId: effect.id,
+                cause: "The worker no longer owns the effect lease.",
+              });
+            }
+            return true;
           }
 
           const error = Cause.pretty(exit.cause);
@@ -873,23 +944,29 @@ export const layerWithOptions = (
             nonRetryable,
             error,
           });
-          const updated = nonRetryable
-            ? yield* outbox
-                .succeed({ effectId: effect.id, workerId })
-                .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
+          const write = nonRetryable
+            ? outbox.succeed({ effectId: effect.id, workerId })
             : effect.attemptCount >= maxAttempts
-              ? yield* outbox
-                  .fail({ effectId: effect.id, workerId, error })
-                  .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
-              : yield* outbox
-                  .retry({
-                    effectId: effect.id,
-                    workerId,
-                    error,
-                    delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
-                  })
-                  .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
-          if (!updated) {
+              ? outbox.fail({ effectId: effect.id, workerId, error })
+              : outbox.retry({
+                  effectId: effect.id,
+                  workerId,
+                  error,
+                  delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
+                });
+          const updated = yield* settleClaim(
+            effect.id,
+            write.pipe(
+              Effect.onError((cause) =>
+                isSettlementLockTimeout(cause)
+                  ? Effect.void
+                  : nonRetryable || effect.attemptCount >= maxAttempts
+                    ? terminalizeClaim(effect, cause)
+                    : requeueClaim(effect, cause),
+              ),
+            ),
+          );
+          if (updated === false) {
             if (yield* wasCancelled(effect.id)) return true;
             return yield* new OrchestrationEffectWorkerError({
               operation: "reschedule",
@@ -916,7 +993,12 @@ export const layerWithOptions = (
         // Idle workers poll this; a span per poll would bury useful traces.
         nextClaimableAt: Effect.fnUntraced(
           function* (input) {
-            return yield* outbox.nextClaimableAt(input);
+            const durable = yield* outbox.nextClaimableAt(input);
+            const pending = nextSettlement();
+            if (pending === undefined) return durable;
+            return Option.exists(durable, (at) => DateTime.isLessThan(at, pending.availableAt))
+              ? durable
+              : Option.some(pending.availableAt);
           },
           Effect.mapError(
             (cause) =>

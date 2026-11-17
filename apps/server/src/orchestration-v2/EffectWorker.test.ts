@@ -25,7 +25,9 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -531,6 +533,70 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
     assert.isDefined(terminalError);
     assert.include(terminalError, "after execution started");
     assert.include(terminalError, "simulated success settlement failure");
+  }),
+);
+
+it.effect("settles a started turn after a write lock without starting it again", () =>
+  Effect.gen(function* () {
+    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+      ...restartEffect(yield* DateTime.now, { type: "detach" }),
+      request: { type: "provider-turn.start", runId },
+    };
+    const claim = yield* Ref.make(Option.some(claimedEffect));
+    const locked = yield* Ref.make(true);
+    const starts = yield* Ref.make(0);
+    const settled = yield* Ref.make<ReadonlyArray<string>>([]);
+    const lockError = new EffectOutbox.EffectOutboxError({
+      operation: "succeed",
+      effectId: claimedEffect.id,
+      cause: new SqlError.SqlError({
+        reason: new SqlError.LockTimeoutError({ cause: null }),
+      }),
+    });
+    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+      claimNext: () => Ref.getAndSet(claim, Option.none()),
+      get: () => Effect.succeedSome(claimedEffect),
+      nextClaimableAt: () => Effect.succeedNone,
+      notifyAvailable: () => Effect.void,
+      awaitCancellation: () => Effect.never,
+      clearCancellation: () => Effect.void,
+      succeed: ({ effectId, workerId }) =>
+        Ref.get(locked).pipe(
+          Effect.flatMap((blocked) =>
+            blocked
+              ? Effect.fail(lockError)
+              : Ref.update(settled, (ids) => [...ids, `${effectId}:${workerId}`]).pipe(
+                  Effect.as(true),
+                ),
+          ),
+        ),
+      fail: () => Effect.fail(lockError),
+    });
+    const layerExecutor = Layer.mock(EffectWorker.OrchestrationEffectExecutorV2)({
+      execute: () => Ref.update(starts, (count) => count + 1),
+    });
+    yield* Effect.gen(function* () {
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      assert.isTrue(yield* worker.runOnce());
+      assert.isTrue(Option.isSome(yield* worker.nextClaimableAt()));
+      assert.isFalse(yield* worker.runOnce());
+      yield* TestClock.adjust("100 millis");
+      assert.isTrue(yield* worker.runOnce());
+      yield* Ref.set(locked, false);
+      yield* TestClock.adjust("199 millis");
+      assert.isFalse(yield* worker.runOnce());
+      yield* TestClock.adjust("1 millis");
+      assert.isTrue(yield* worker.runOnce());
+      assert.isFalse(yield* worker.runOnce());
+      assert.deepEqual(yield* Ref.get(settled), [`${claimedEffect.id}:test-worker`]);
+      assert.equal(yield* Ref.get(starts), 1);
+    }).pipe(
+      Effect.provide(
+        EffectWorker.layerWithOptions({ workerId: "test-worker" }).pipe(
+          Layer.provide(Layer.merge(layerOutbox, layerExecutor)),
+        ),
+      ),
+    );
   }),
 );
 
