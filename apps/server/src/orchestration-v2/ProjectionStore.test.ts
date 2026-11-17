@@ -1289,6 +1289,14 @@ it.effect("record reads filter notification sources without dropping matching me
       matching.messages.map((message) => [message.id, message.text]),
       [["monitor", "Complete body for monitor"]],
     );
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+      ) VALUES (
+        'legacy-broken-message', ${threadId}, 20, 'user_message', 'completed',
+        ${DateTime.formatIso(now)}, '{malformed'
+      )`;
     const { statements, tracer } = traceSqlStatements();
     const userMessages = yield* store
       .getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] })
@@ -1296,15 +1304,17 @@ it.effect("record reads filter notification sources without dropping matching me
     assert.lengthOf(userMessages.messages, 3);
     const ordinalLookup = statements.find((statement) => statement.includes("MIN(ordinal)"));
     assert.isDefined(ordinalLookup);
-    const sql = yield* SqlClient.SqlClient;
     const plan = (yield* sql.unsafe<{ readonly detail: string }>(
       `EXPLAIN QUERY PLAN ${ordinalLookup}`,
       [threadId, "[]"],
     )).map((row) => row.detail);
     assert.isTrue(
-      plan.some((detail) => /turn_items_(user_message|thread_type)_idx/.test(detail)),
+      plan.some((detail) =>
+        detail.includes("turn_items_message_ordinal_idx (thread_id=? AND <expr>=?)"),
+      ),
       plan.join("\n"),
     );
+    yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'legacy-broken-message'`;
     const withItems = traceSqlStatements();
     const ordered = yield* store
       .getThreadRecords(threadId, ["messages", "turnItems"], {

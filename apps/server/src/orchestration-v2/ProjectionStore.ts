@@ -4273,7 +4273,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           decodeRows(decodeContextTransferPayload, threadId)(contextTransferRows),
         ]);
         const messageOrdinals = new Map<string, number>();
-        // The literal `type = 'user_message'` lets SQLite pick the partial user-message index.
         const userOnly = messages.every((message) => message.role === "user");
         const loadsEveryItemOf = (type: OrchestrationV2TurnItem["type"]) =>
           window === undefined &&
@@ -4290,20 +4289,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           messages.length > 1 &&
           !(loadsEveryItemOf("user_message") && (userOnly || loadsEveryItemOf("assistant_message")))
         ) {
-          const loadedMessageIds =
-            filter?.messageIds === undefined &&
-            filter?.messageRunIds === undefined &&
-            (filter?.messageRoles === undefined ||
-              (filter.messageRoles.includes("user") && filter.messageRoles.includes("assistant")))
-              ? undefined
-              : messages.map((message) => message.id);
+          const loadedMessageIds = encodeIdList(messages.map((message) => message.id));
+          const messageId = sql`CASE WHEN json_valid(payload_json)
+            THEN json_extract(payload_json, '$.messageId') END`;
           const rows = yield* sql<{ message_id: string; ordinal: number }>`
-            SELECT json_extract(payload_json, '$.messageId') AS message_id, MIN(ordinal) AS ordinal
+            SELECT ${messageId} AS message_id, MIN(ordinal) AS ordinal
             FROM orchestration_v2_projection_turn_items
             WHERE thread_id = ${threadId}
-              AND ${userOnly ? sql`type = 'user_message'` : sql`type IN ('user_message', 'assistant_message')`}
-              ${loadedMessageIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.messageId') IN (SELECT value FROM json_each(${encodeIdList(loadedMessageIds)}))`}
-            GROUP BY json_extract(payload_json, '$.messageId')
+              AND type IN ('user_message', 'assistant_message') AND json_valid(payload_json)
+              ${userOnly ? sql`AND type = 'user_message'` : sql``}
+              AND ${messageId} IN (SELECT value FROM json_each(${loadedMessageIds}))
+            GROUP BY ${messageId}
           `;
           for (const row of rows) messageOrdinals.set(row.message_id, row.ordinal);
         }
