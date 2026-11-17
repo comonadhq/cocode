@@ -66,7 +66,7 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
-  it("imports seed colors and overlays the roles and opposite appearance supplied in the file", () => {
+  it("[control:int-theme-seed-overlays] imports seed colors and overlays the roles and opposite appearance supplied in the file", () => {
     const theme = parseThemeFile({
       version: THEME_FILE_VERSION,
       name: "Teal",

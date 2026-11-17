@@ -586,6 +586,54 @@ The bounded keyed runner maps to `AdmitKeyedJob` and `FinishKeyedJob`.
 [IntegrationRetainedWork](../../.astack/models/IntegrationRetainedWork.tla) models ownership at those transitions.
 The [control matrix](../../.astack/integration-controls.json) links provider replay, attempt, and both client tests.
 
+### D14. Each product action retains its approved identity
+
+A per-file pull request read keeps its environment, host, review revision, and file.
+The paired host head checks reject a source change during the read.
+The result has a two MiB limit and goes to its own file cache.
+
+[criterion:INT-PULL-REQUEST-FILE] An on-demand file patch comes from its expected review revision and fits the response limit.
+
+Resume uses recorded provider acceptance and native session identity.
+The provider start service can resubmit an unsent prompt.
+An unknown send result permits only the matching native session to resume.
+A missing Claude conversation invalidates the failed session load.
+The next ordinary prompt can carry files from a refused prompt on the same provider.
+A file reserved by an accepted or uncertain attempt stays with that attempt.
+
+[criterion:INT-NATIVE-RESUME] An unknown start does not resubmit a prompt. It resumes only the matching native session.
+
+Stock theme adoption records an explicit choice.
+Clearing the environment preference restores theme inheritance.
+Imported seeds initialize the palette and preserve explicit roles and variants.
+
+[criterion:INT-THEME-SELECTION] Choosing the stock palette keeps an explicit setting distinct from inheritance.
+
+#### Formal claim
+
+The model uses two review heads, three acceptance outcomes, two session-match states, and three theme preferences.
+It abstracts the network, the provider protocol, and palette generation.
+
+#### Category composition
+
+The file diff service compares the review head before and after the host read.
+The provider start service maps acceptance evidence to a native resume, prompt replay, handoff, or refusal.
+The theme service maps the explicit stock or inherited choice to the saved preference.
+Equality compares the file cache identity, provider start disposition, and theme preference.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+The pull request file read maps to `ServeFilePatch`.
+The manual continuation decision maps to `ResumeStoppedTurn`.
+The refused attachment selection maps to `CarryRefusedAttachment`.
+The explicit stock setting and clear command map to `SetThemePreference`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the identity rules.
+The [control matrix](../../.astack/integration-controls.json) links the provider, review, and palette tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

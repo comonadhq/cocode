@@ -86,7 +86,10 @@
     "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
     "apps/web/src/questionAttachments.test.ts",
     "apps/mobile/src/state/thread-task-permissions.test.ts",
-    "packages/shared/src/KeyedLock.test.ts"
+    "packages/shared/src/KeyedLock.test.ts",
+    "apps/server/src/pullRequest/PullRequestService.test.ts",
+    "apps/web/src/hooks/useDefaultTheme.test.ts",
+    "apps/web/src/themePalette.test.ts"
   ],
   "links": [
     {
@@ -1199,6 +1202,18 @@
     {
       "criterion": "INT-KEYED-REACTIONS",
       "controls": ["int-keyed-runner"]
+    },
+    {
+      "criterion": "INT-PULL-REQUEST-FILE",
+      "controls": ["int-withheld-file-head"]
+    },
+    {
+      "criterion": "INT-NATIVE-RESUME",
+      "controls": ["int-native-stopped-resume", "int-refused-prompt-files"]
+    },
+    {
+      "criterion": "INT-THEME-SELECTION",
+      "controls": ["int-theme-stock-choice", "int-theme-seed-overlays"]
     }
   ],
   "exemptions": [

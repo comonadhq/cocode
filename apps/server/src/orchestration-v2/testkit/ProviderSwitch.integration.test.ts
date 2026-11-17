@@ -2007,124 +2007,126 @@ describe("orchestration v2 provider switching", () => {
       new ClaudeBackgroundWorkBlocksQueryReplacementError(),
       "unknown",
     ],
-  ] as const)("recovers the next turn after %s", ([, refusalCause, mode]) =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("refused-start-keeps-native");
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
-      const refuseStarts = yield* Ref.make(0);
-      const failStartOnce = yield* Ref.make(false);
-      const generation = yield* Ref.make(0);
-      const registry = ProviderAdapterRegistry.layerFromAdapters([
-        makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
-          responseByRunOrdinal: {},
-          capturedTurns,
-          refuseStarts,
-          refusalCause,
-          failStartOnce,
-          nativeThreadGeneration: generation,
-          ...(mode === "inject" ? { injectedHistory } : {}),
-        }),
-      ]);
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const originalImage: ChatAttachment = {
-          type: "image",
-          id: "refused-start-image",
-          name: "screenshot.png",
-          mimeType: "image/png",
-          sizeBytes: 100_000,
-        };
-        const secondImage = { ...originalImage, id: "refused-second-image" };
-        const currentImage = { ...originalImage, id: "current-image" };
-        const newAttachments = [currentImage, secondImage];
-        const attachmentsByOrdinal = new Map([
-          [2, [originalImage]],
-          [3, [secondImage]],
-          [4, newAttachments],
+  ] as const)(
+    "[control:int-refused-prompt-files] recovers the next turn after %s",
+    ([, refusalCause, mode]) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("refused-start-keeps-native");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const refuseStarts = yield* Ref.make(0);
+        const failStartOnce = yield* Ref.make(false);
+        const generation = yield* Ref.make(0);
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+            driver: CLAUDE_DRIVER,
+            capabilities: ClaudeProviderCapabilitiesV2,
+            modelSelection: CLAUDE_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            refuseStarts,
+            refusalCause,
+            failStartOnce,
+            nativeThreadGeneration: generation,
+            ...(mode === "inject" ? { injectedHistory } : {}),
+          }),
         ]);
-        const run = Effect.fn("run")(function* (ordinal: number) {
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const originalImage: ChatAttachment = {
+            type: "image",
+            id: "refused-start-image",
+            name: "screenshot.png",
+            mimeType: "image/png",
+            sizeBytes: 100_000,
+          };
+          const secondImage = { ...originalImage, id: "refused-second-image" };
+          const currentImage = { ...originalImage, id: "current-image" };
+          const newAttachments = [currentImage, secondImage];
+          const attachmentsByOrdinal = new Map([
+            [2, [originalImage]],
+            [3, [secondImage]],
+            [4, newAttachments],
+          ]);
+          const run = Effect.fn("run")(function* (ordinal: number) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`refused-start:${ordinal}`),
+              threadId,
+              messageId: MessageId.make(`refused-start:${ordinal}`),
+              createdBy: "user",
+              creationSource: "web",
+              text: `Request ${ordinal}`,
+              attachments: attachmentsByOrdinal.get(ordinal) ?? [],
+              modelSelection: CLAUDE_MODEL_SELECTION,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* orchestrator.streamStoredEvents.pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.payload.ordinal === ordinal &&
+                  (event.payload.status === "completed" || event.payload.status === "failed"),
+              ),
+              Stream.runHead,
+            );
+            yield* worker.drain();
+            return (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status;
+          });
           yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`refused-start:${ordinal}`),
+            type: "thread.create",
+            commandId: CommandId.make("refused-start:create"),
             threadId,
-            messageId: MessageId.make(`refused-start:${ordinal}`),
+            projectId,
             createdBy: "user",
             creationSource: "web",
-            text: `Request ${ordinal}`,
-            attachments: attachmentsByOrdinal.get(ordinal) ?? [],
+            title: "Refused start",
             modelSelection: CLAUDE_MODEL_SELECTION,
-            dispatchMode: { type: "start_immediately" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
           });
-          yield* orchestrator.streamStoredEvents.pipe(
-            Stream.filter(
-              ({ event }) =>
-                event.type === "run.updated" &&
-                event.payload.ordinal === ordinal &&
-                (event.payload.status === "completed" || event.payload.status === "failed"),
-            ),
-            Stream.runHead,
-          );
-          yield* worker.drain();
-          return (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status;
-        });
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("refused-start:create"),
-          threadId,
-          projectId,
-          createdBy: "user",
-          creationSource: "web",
-          title: "Refused start",
-          modelSelection: CLAUDE_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-        });
-        assert.equal(yield* run(1), "completed");
-        yield* Ref.set(refuseStarts, mode === "unknown" ? 1 : 2);
-        assert.equal(yield* run(2), "failed");
-        if (mode === "unknown") yield* Ref.set(failStartOnce, true);
-        assert.equal(yield* run(3), "failed");
-        assert.equal(yield* run(4), "completed");
-        assert.equal(yield* run(5), "completed");
+          assert.equal(yield* run(1), "completed");
+          yield* Ref.set(refuseStarts, mode === "unknown" ? 1 : 2);
+          assert.equal(yield* run(2), "failed");
+          if (mode === "unknown") yield* Ref.set(failStartOnce, true);
+          assert.equal(yield* run(3), "failed");
+          assert.equal(yield* run(4), "completed");
+          assert.equal(yield* run(5), "completed");
 
-        const turns = yield* Ref.get(capturedTurns);
-        assert.equal(turns.length, 3);
-        if (mode !== "unknown") {
-          assert.equal(yield* Ref.get(generation), 1);
-          assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
-          const delivered = `${turns[1]?.text}${JSON.stringify(yield* Ref.get(injectedHistory))}`;
-          assert.include(delivered, "Request 2");
-          assert.include(delivered, "Request 3");
-        }
-        assert.deepEqual(
-          turns[1]?.attachments,
-          mode === "unknown" ? newAttachments : [originalImage, secondImage, currentImage],
-        );
-        assert.deepEqual(turns[2]?.attachments, []);
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            {
-              name: "refused-start-keeps-native",
-              runtimePolicyOverride: {
-                cwd,
-                approvalPolicy: "never",
-                sandboxPolicy: { type: "readOnly" },
+          const turns = yield* Ref.get(capturedTurns);
+          assert.equal(turns.length, 3);
+          if (mode !== "unknown") {
+            assert.equal(yield* Ref.get(generation), 1);
+            assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
+            const delivered = `${turns[1]?.text}${JSON.stringify(yield* Ref.get(injectedHistory))}`;
+            assert.include(delivered, "Request 2");
+            assert.include(delivered, "Request 3");
+          }
+          assert.deepEqual(
+            turns[1]?.attachments,
+            mode === "unknown" ? newAttachments : [originalImage, secondImage, currentImage],
+          );
+          assert.deepEqual(turns[2]?.attachments, []);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: "refused-start-keeps-native",
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: { type: "readOnly" },
+                },
               },
-            },
-            registry,
+              registry,
+            ),
           ),
-        ),
-      );
-    }),
+        );
+      }),
   );
 
   it.live.each(

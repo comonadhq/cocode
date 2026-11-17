@@ -4,6 +4,383 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/web/src/themePalette.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "apps/web/src/themePalette.test.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "apps/web/src/hooks/useDefaultTheme.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "apps/web/src/hooks/useDefaultTheme.test.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "apps/server/src/cli/theme.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "apps/server/src/cli/theme.test.ts",
+      "obligation": "INT-THEME-SELECTION",
+      "modelRefs": ["StockThemeIsExplicit"]
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "packages/provider-core/src/server/failure.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "packages/provider-core/src/server/ProviderAdapter.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "docs/user/thread-sidebar.md",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerResume.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerResume.browser.test.tsx",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/manualContinuation.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/TurnStartReads.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/resume-thread.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/resume-thread.test.ts",
+      "obligation": "INT-NATIVE-RESUME",
+      "modelRefs": [
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "CarriedFileHasRefusedOwner"
+      ]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredProducts.tla",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-testing/src/fakeSourceControlDriver.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestCli.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestCli.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestProvider.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-core/src/server/diffFileRevisions.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-core/src/server/diffFileRevisions.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/source-control-core/src/server/PullRequestProvider.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/shared/src/diffCutLines.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/shared/package.json",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/contracts/src/pullRequest.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequests.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/cutLineNotes.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/server/src/pullRequest/PullRequestService.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewModel.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/nativeReviewDiffAdapter.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestDiff.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestDiff.test.tsx",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestDiffPages.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestDiffPages.test.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/src/features/diffs/nativeReviewDiffSurface.ts",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/ios/ReviewDiffCodeLayout.swift",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/ios/CoCodeReviewDiffView.swift",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/ios/CoCodeReviewDiffModule.swift",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/android/src/main/java/expo/modules/cocodereviewdiff/ReviewDiffCodeLayout.kt",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/android/src/main/java/expo/modules/cocodereviewdiff/ReviewDiffCanvasDrawing.kt",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/android/src/main/java/expo/modules/cocodereviewdiff/CoCodeReviewDiffView.kt",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-review-diff/android/src/main/java/expo/modules/cocodereviewdiff/CoCodeReviewDiffModule.kt",
+      "obligation": "INT-PULL-REQUEST-FILE",
+      "modelRefs": ["PatchMatchesBoundedRevision"]
+    },
+    {
       "path": "packages/shared/src/KeyedLock.ts",
       "obligation": "INT-KEYED-REACTIONS",
       "modelRefs": ["KeyedWorkBoundedAndOrdered"]
@@ -91,7 +468,12 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
       "obligation": "INT-RETAINED-HISTORY",
-      "modelRefs": ["ReplayFillsMissingKeptHistory"]
+      "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ReplayFillsMissingKeptHistory",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/contextBoundary.ts",
@@ -126,12 +508,24 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
       "obligation": "INT-START-ATTEMPT",
-      "modelRefs": ["StartFailureMatchesAttempt", "ReplayFillsMissingKeptHistory"]
+      "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ReplayFillsMissingKeptHistory",
+        "StartFailureMatchesAttempt",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
       "obligation": "INT-START-ATTEMPT",
-      "modelRefs": ["StartFailureMatchesAttempt", "ReplayFillsMissingKeptHistory"]
+      "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ReplayFillsMissingKeptHistory",
+        "StartFailureMatchesAttempt",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts",
@@ -147,9 +541,12 @@
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
       "obligation": "INT-START-ATTEMPT",
       "modelRefs": [
-        "StartFailureMatchesAttempt",
+        "CarriedFileHasRefusedOwner",
+        "KeyedWorkBoundedAndOrdered",
         "ReplayFillsMissingKeptHistory",
-        "KeyedWorkBoundedAndOrdered"
+        "StartFailureMatchesAttempt",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -195,12 +592,24 @@
     {
       "path": "packages/provider-opencode/src/server/adapter.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "CarriedFileHasRefusedOwner",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "packages/provider-opencode/src/server/adapter.test.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "CarriedFileHasRefusedOwner",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "packages/provider-fx/src/server/adapter.ts",
@@ -386,9 +795,12 @@
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
       "obligation": "INT-QUEUED-INDEX-REPAIR",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
-        "ReplayFillsMissingKeptHistory"
+        "ReplayFillsMissingKeptHistory",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -614,12 +1026,26 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
       "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+      "modelRefs": [
+        "AuthorshipAuthority",
+        "CarriedFileHasRefusedOwner",
+        "IndependentEvidence",
+        "PastSelection",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
       "obligation": "SC-CAPTURE",
-      "modelRefs": ["AuthorshipAuthority", "IndependentEvidence", "PastSelection"]
+      "modelRefs": [
+        "AuthorshipAuthority",
+        "CarriedFileHasRefusedOwner",
+        "IndependentEvidence",
+        "PastSelection",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "apps/server/src/server.ts",
@@ -639,7 +1065,13 @@
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["BindingAuthority", "AtomicFreshView"]
+      "modelRefs": [
+        "AtomicFreshView",
+        "BindingAuthority",
+        "CarriedFileHasRefusedOwner",
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
+      ]
     },
     {
       "path": "packages/provider-acp/src/server/adapter.ts",
@@ -754,11 +1186,14 @@
       "obligation": "INT-QUESTIONNAIRE-LIFECYCLE",
       "modelRefs": [
         "AnswerKeepsOptionIdentity",
-        "OwnerOnlyCancellation",
         "AnswerNeverErased",
         "CancellationNeverAnswered",
+        "CarriedFileHasRefusedOwner",
+        "KeyedWorkBoundedAndOrdered",
+        "OwnerOnlyCancellation",
         "StartFailureMatchesAttempt",
-        "KeyedWorkBoundedAndOrdered"
+        "StoppedPromptReplayNeedsRefusal",
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -1083,6 +1518,26 @@
       {
         "name": "Each key finishes its jobs in admission order within a bounded scope.",
         "modelRef": "KeyedWorkBoundedAndOrdered"
+      },
+      {
+        "name": "The requested file patch fits the bound and the revision stays current through its read.",
+        "modelRef": "PatchMatchesBoundedRevision"
+      },
+      {
+        "name": "Only a known unsent stopped prompt can be replayed.",
+        "modelRef": "StoppedPromptReplayNeedsRefusal"
+      },
+      {
+        "name": "An unknown send may resume only its matching native session.",
+        "modelRef": "UnknownResumeStaysNative"
+      },
+      {
+        "name": "Only an unreserved file from a refused prompt on the same provider can carry forward.",
+        "modelRef": "CarriedFileHasRefusedOwner"
+      },
+      {
+        "name": "The stock palette has an explicit environment preference.",
+        "modelRef": "StockThemeIsExplicit"
       }
     ],
     "adrs": [
@@ -1137,6 +1592,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D13"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D14"
       }
     ],
     "controls": {
@@ -1226,7 +1685,10 @@
         "INT-START-ATTEMPT",
         "INT-RETAINED-HISTORY",
         "INT-QUESTION-ATTACHMENTS",
-        "INT-KEYED-REACTIONS"
+        "INT-KEYED-REACTIONS",
+        "INT-PULL-REQUEST-FILE",
+        "INT-NATIVE-RESUME",
+        "INT-THEME-SELECTION"
       ]
     }
   },
@@ -1401,7 +1863,9 @@
       "MCP launch retry retains the accepted workspace and applies the current mode ceiling to dispatch.",
       "The effect worker can try the settlement again while retaining the result of already executed work.",
       "A replaced ACP session may replay only retained history after the context boundary.",
-      "An unanswered cancelled or expired question transfers ownership before its draft is pruned."
+      "An unanswered cancelled or expired question transfers ownership before its draft is pruned.",
+      "A per-file review patch arrives only after both head checks agree and the limit holds.",
+      "An unknown provider acceptance permits native Resume only for the matching session."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -1867,6 +2331,34 @@
           "symbol": "makeRunner"
         },
         "modelAction": "AdmitKeyedJob"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/pullRequest/PullRequestService.ts",
+          "symbol": "diffUncached"
+        },
+        "modelAction": "ServeFilePatch"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/manualContinuation.ts",
+          "symbol": "manualContinuationSource"
+        },
+        "modelAction": "ResumeStoppedTurn"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+          "symbol": "replayedAttachmentIds"
+        },
+        "modelAction": "CarryRefusedAttachment"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/cli/theme.ts",
+          "symbol": "writeDefaultTheme"
+        },
+        "modelAction": "SetThemePreference"
       }
     ],
     "omitted": [
@@ -1913,10 +2405,11 @@
       ".astack/models/IntegrationCredentialDestination.tla",
       ".astack/models/IntegrationRuntimeRecovery.tla",
       ".astack/models/IntegrationDeferredBoundaries.tla",
-      ".astack/models/IntegrationRetainedWork.tla"
+      ".astack/models/IntegrationRetainedWork.tla",
+      ".astack/models/IntegrationDeferredProducts.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-four independent branches.",
+      "The root selects one of twenty-five independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -1937,7 +2430,8 @@
       "The credential branch has two destinations, five credential inputs, two independent grants, and four settings or probe operations.",
       "Runtime recovery covers two repair starting states, five row identities, and three preflight responses.",
       "The boundary branch has five origins, two MCP formats and owners, an accepted receipt flag, four options, and one locked claim.",
-      "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots."
+      "The retained-work branch has two attempts, two sessions, one attachment, three jobs, two keys, and two queue slots.",
+      "The product branch has two review heads, three acceptance outcomes, three theme choices, and one candidate file."
     ],
     "fairness": [],
     "invariants": [
@@ -2037,19 +2531,24 @@
       "StartFailureMatchesAttempt",
       "ReplayFillsMissingKeptHistory",
       "UnansweredAttachmentRetained",
-      "KeyedWorkBoundedAndOrdered"
+      "KeyedWorkBoundedAndOrdered",
+      "PatchMatchesBoundedRevision",
+      "StoppedPromptReplayNeedsRefusal",
+      "UnknownResumeStaysNative",
+      "CarriedFileHasRefusedOwner",
+      "StockThemeIsExplicit"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationRetainedWork.tla",
-    "action": "PruneQuestionAttachment",
-    "original": "/\\ (state.outcome = \"resolved\" \\/ state.composerOwned)",
-    "replacement": "/\\ state.outcome # \"pending\"",
-    "defect": "A cancelled question draft can be pruned before attachment transfer.",
+    "file": ".astack/models/IntegrationDeferredProducts.tla",
+    "action": "ServeFilePatch",
+    "original": "IF state.beforeRead = state.requested /\\ state.afterRead = state.requested /\\ state.fits",
+    "replacement": "IF state.beforeRead = state.requested /\\ state.fits",
+    "defect": "A withheld file patch from a changed review head is served.",
     "expect": {
       "kind": "invariant",
-      "name": "UnansweredAttachmentRetained"
+      "name": "PatchMatchesBoundedRevision"
     }
   },
   "limits": [
@@ -2079,6 +2578,7 @@
     "Credential destination models grant checks and abstract values. It does not model secret resolution, URL parsing, or network redirects.",
     "Runtime recovery abstracts SQLite transaction execution, exact SQL query plans, and the staged subprocess.",
     "The boundary model does not prove browser header parsing, grant changes between executions, provider protocol translation, or lock progress.",
-    "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior."
+    "The retained-work model does not prove scheduler fairness, command timing, attachment bytes across restart, or provider behavior.",
+    "The product model abstracts external provider state, cache eviction, authentication and theme color generation."
   ]
 }

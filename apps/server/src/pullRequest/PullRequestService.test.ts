@@ -3284,63 +3284,70 @@ it.effect("reads the fresh diff when detail or summary discovers a changed revis
   }),
 );
 
-it.effect("scopes withheld file reads to the file and current review head", () =>
-  Effect.gen(function* () {
-    const firstHead = "a".repeat(40);
-    const secondHead = "b".repeat(40);
-    const oversized = "large.patch";
-    let headSha = firstHead;
-    let nextHead: string | undefined;
-    const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-      getChangeRequestSummary: () =>
-        Effect.sync(() => ({ ...changeRequest(10, "2026-07-02T00:00:00Z"), headSha })),
-      getDiff: (input) =>
-        Effect.sync(() => {
-          if (nextHead !== undefined) headSha = nextHead;
-          return {
-            patch:
-              input.path === undefined
-                ? "page"
-                : input.path === oversized
-                  ? "ࠀ".repeat(900_000)
-                  : `file ${input.path} at ${headSha}`,
-            truncated: input.path === undefined,
-            nextCursor: null,
-          };
-        }),
-    });
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [provider],
-    });
-    const ref = { projectId: ProjectId.make("p1"), repository: "acme/web", number: 10 };
-    const withheld = { ...ref, expectedHeadSha: firstHead, path: "sdk.patch" };
-    assert.strictEqual((yield* service.diff(ref)).patch, "page");
-    assert.strictEqual((yield* service.diff(withheld)).patch, `file sdk.patch at ${firstHead}`);
-    assert.strictEqual((yield* service.diff(ref)).patch, "page");
+it.effect(
+  "[control:int-withheld-file-head] scopes withheld file reads to the file and current review head",
+  () =>
+    Effect.gen(function* () {
+      const firstHead = "a".repeat(40);
+      const secondHead = "b".repeat(40);
+      const oversized = "large.patch";
+      let headSha = firstHead;
+      let nextHead: string | undefined;
+      const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+        getChangeRequestSummary: () =>
+          Effect.sync(() => ({ ...changeRequest(10, "2026-07-02T00:00:00Z"), headSha })),
+        getDiff: (input) =>
+          Effect.sync(() => {
+            if (nextHead !== undefined) headSha = nextHead;
+            return {
+              patch:
+                input.path === undefined
+                  ? "page"
+                  : input.path === oversized
+                    ? "ࠀ".repeat(900_000)
+                    : `file ${input.path} at ${headSha}`,
+              truncated: input.path === undefined,
+              nextCursor: null,
+            };
+          }),
+      });
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [provider],
+      });
+      const ref = { projectId: ProjectId.make("p1"), repository: "acme/web", number: 10 };
+      const withheld = { ...ref, expectedHeadSha: firstHead, path: "sdk.patch" };
+      assert.strictEqual((yield* service.diff(ref)).patch, "page");
+      assert.strictEqual((yield* service.diff(withheld)).patch, `file sdk.patch at ${firstHead}`);
+      assert.strictEqual((yield* service.diff(ref)).patch, "page");
 
-    nextHead = secondHead;
-    const changed = yield* Effect.flip(service.diff({ ...withheld, path: "another.patch" }));
-    assert.strictEqual(changed._tag, "PullRequestOperationError");
-    assert.strictEqual(
-      (yield* service.diff({ ...withheld, expectedHeadSha: secondHead })).patch,
-      `file sdk.patch at ${secondHead}`,
-    );
-    const tooLarge = yield* Effect.flip(
-      service.diff({ ...withheld, path: oversized, expectedHeadSha: secondHead }),
-    );
-    assert.strictEqual(tooLarge._tag, "PullRequestOperationError");
-    if (tooLarge._tag === "PullRequestOperationError") assert.include(tooLarge.detail, "too large");
+      nextHead = secondHead;
+      const changed = yield* Effect.flip(service.diff({ ...withheld, path: "another.patch" }));
+      assert.strictEqual(changed._tag, "PullRequestOperationError");
+      assert.strictEqual(
+        (yield* service.diff({ ...withheld, expectedHeadSha: secondHead })).patch,
+        `file sdk.patch at ${secondHead}`,
+      );
+      const tooLarge = yield* Effect.flip(
+        service.diff({ ...withheld, path: oversized, expectedHeadSha: secondHead }),
+      );
+      assert.strictEqual(tooLarge._tag, "PullRequestOperationError");
+      if (tooLarge._tag === "PullRequestOperationError")
+        assert.include(tooLarge.detail, "too large");
 
-    const wholeDiffOnly = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        { ...provider, capabilities: { ...provider.capabilities, withheldFileDiff: false } },
-      ],
-    });
-    const error = yield* Effect.flip(wholeDiffOnly.diff(withheld));
-    assert.strictEqual(error._tag, "PullRequestOperationError");
-  }),
+      const wholeDiffOnly = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [
+          { ...provider, capabilities: { ...provider.capabilities, withheldFileDiff: false } },
+        ],
+      });
+      const error = yield* Effect.flip(wholeDiffOnly.diff(withheld));
+      assert.strictEqual(error._tag, "PullRequestOperationError");
+    }),
 );
 
 it.effect("keeps routed reads separate when the GitHub account changes", () =>

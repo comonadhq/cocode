@@ -26,8 +26,9 @@ Credentials == INSTANCE IntegrationCredentialDestination WITH state <- state
 Recovery == INSTANCE IntegrationRuntimeRecovery WITH state <- state
 Boundaries == INSTANCE IntegrationDeferredBoundaries WITH state <- state
 Retained == INSTANCE IntegrationRetainedWork WITH state <- state
+Products == INSTANCE IntegrationDeferredProducts WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -53,6 +54,7 @@ Init == branch \in Branches
              [] branch = "recovery" -> Recovery!Init
              [] branch = "boundaries" -> Boundaries!Init
              [] branch = "retained" -> Retained!Init
+             [] branch = "products" -> Products!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -78,6 +80,7 @@ Next == UNCHANGED branch
              [] branch = "recovery" -> Recovery!Next
              [] branch = "boundaries" -> Boundaries!Next
              [] branch = "retained" -> Retained!Next
+             [] branch = "products" -> Products!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -104,6 +107,7 @@ TypeOK == branch \in Branches
                [] branch = "recovery" -> Recovery!TypeOK
                [] branch = "boundaries" -> Boundaries!TypeOK
                [] branch = "retained" -> Retained!TypeOK
+               [] branch = "products" -> Products!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -206,4 +210,9 @@ StartFailureMatchesAttempt == IF branch = "retained" THEN Retained!StartFailureM
 ReplayFillsMissingKeptHistory == IF branch = "retained" THEN Retained!ReplayFillsMissingKeptHistory ELSE TRUE
 UnansweredAttachmentRetained == IF branch = "retained" THEN Retained!UnansweredAttachmentRetained ELSE TRUE
 KeyedWorkBoundedAndOrdered == IF branch = "retained" THEN Retained!KeyedWorkBoundedAndOrdered ELSE TRUE
+PatchMatchesBoundedRevision == IF branch = "products" THEN Products!PatchMatchesBoundedRevision ELSE TRUE
+StoppedPromptReplayNeedsRefusal == IF branch = "products" THEN Products!StoppedPromptReplayNeedsRefusal ELSE TRUE
+UnknownResumeStaysNative == IF branch = "products" THEN Products!UnknownResumeStaysNative ELSE TRUE
+CarriedFileHasRefusedOwner == IF branch = "products" THEN Products!CarriedFileHasRefusedOwner ELSE TRUE
+StockThemeIsExplicit == IF branch = "products" THEN Products!StockThemeIsExplicit ELSE TRUE
 =============================================================================

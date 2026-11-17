@@ -1728,82 +1728,84 @@ effectIt.effect.each([
   { evidence: "unsent", expected: "Steering request" },
   { evidence: "unsupported" },
   { evidence: "unavailable" },
-] as const)("resumes a stopped steering replacement with $evidence evidence", (scenario) =>
-  Effect.gen(function* () {
-    const { evidence } = scenario;
-    const harness = makeLocalCommandHarness({
-      text: "",
-      previousTurn: { runStatus: "interrupted", turnStatus: "interrupted", supersededTurn: true },
-      nativeResume: evidence === "unsupported" ? "unsupported" : "supported",
-      ...(evidence === "unavailable"
-        ? {
-            resumeFailure: new ProviderAdapter.ProviderAdapterProtocolError({
-              driver: ProviderDriverKind.make("codex"),
-              detail: "The recorded conversation is unavailable.",
-            }),
-          }
-        : {}),
-    });
-    const projection = harness.projection();
-    const [stopped, resume] = projection.runs;
-    const original = requirePresent(projection.messages[0]);
-    const source = requirePresent(stopped);
-    const current = requirePresent(resume);
-    const userMessageId = MessageId.make("stopped-steering-request");
-    const sourceAccepted = evidence === "accepted" || evidence === "unsupported";
-    harness.setProjection({
-      ...projection,
-      runs: [
-        { ...source, userMessageId },
-        { ...current, manualContinuationOfRunId: source.id },
-      ],
-      attempts: projection.attempts.map((attempt) =>
-        attempt.id !== source.activeAttemptId || sourceAccepted
-          ? attempt
-          : {
-              ...attempt,
-              providerTurnId: null,
-              startedAt: evidence === "unsent" ? null : attempt.startedAt,
-              ...(evidence === "refused" ? { promptRefused: true } : {}),
-            },
-      ),
-      providerTurns: projection.providerTurns.filter(
-        (turn) => sourceAccepted || turn.runAttemptId !== source.activeAttemptId,
-      ),
-      messages: [
-        {
-          ...original,
-          id: userMessageId,
-          runId: source.id,
-          nodeId: source.rootNodeId,
-          text: "Steering request",
-        },
-        original,
-      ],
-    });
+] as const)(
+  "[control:int-native-stopped-resume] resumes a stopped steering replacement with $evidence evidence",
+  (scenario) =>
+    Effect.gen(function* () {
+      const { evidence } = scenario;
+      const harness = makeLocalCommandHarness({
+        text: "",
+        previousTurn: { runStatus: "interrupted", turnStatus: "interrupted", supersededTurn: true },
+        nativeResume: evidence === "unsupported" ? "unsupported" : "supported",
+        ...(evidence === "unavailable"
+          ? {
+              resumeFailure: new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: ProviderDriverKind.make("codex"),
+                detail: "The recorded conversation is unavailable.",
+              }),
+            }
+          : {}),
+      });
+      const projection = harness.projection();
+      const [stopped, resume] = projection.runs;
+      const original = requirePresent(projection.messages[0]);
+      const source = requirePresent(stopped);
+      const current = requirePresent(resume);
+      const userMessageId = MessageId.make("stopped-steering-request");
+      const sourceAccepted = evidence === "accepted" || evidence === "unsupported";
+      harness.setProjection({
+        ...projection,
+        runs: [
+          { ...source, userMessageId },
+          { ...current, manualContinuationOfRunId: source.id },
+        ],
+        attempts: projection.attempts.map((attempt) =>
+          attempt.id !== source.activeAttemptId || sourceAccepted
+            ? attempt
+            : {
+                ...attempt,
+                providerTurnId: null,
+                startedAt: evidence === "unsent" ? null : attempt.startedAt,
+                ...(evidence === "refused" ? { promptRefused: true } : {}),
+              },
+        ),
+        providerTurns: projection.providerTurns.filter(
+          (turn) => sourceAccepted || turn.runAttemptId !== source.activeAttemptId,
+        ),
+        messages: [
+          {
+            ...original,
+            id: userMessageId,
+            runId: source.id,
+            nodeId: source.rootNodeId,
+            text: "Steering request",
+          },
+          original,
+        ],
+      });
 
-    yield* harness.start;
+      yield* harness.start;
 
-    if ("expected" in scenario) {
-      const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
-      expect(start.resume).toBe(scenario.expected === "");
-      expect(start.message.text).toBe(scenario.expected);
-      expect(start.providerThread.nativeThreadRef?.nativeId).toBe("existing-native-conversation");
-      return;
-    }
-    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-    expect(harness.projection().turnItems).toContainEqual(
-      expect.objectContaining({
-        type: "error",
-        title: "Native resume is unavailable",
-        failure: expect.objectContaining({
-          message: "Send a new message to continue this conversation.",
+      if ("expected" in scenario) {
+        const start = requirePresent(harness.startRootRun.mock.calls[0]?.[0]);
+        expect(start.resume).toBe(scenario.expected === "");
+        expect(start.message.text).toBe(scenario.expected);
+        expect(start.providerThread.nativeThreadRef?.nativeId).toBe("existing-native-conversation");
+        return;
+      }
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Native resume is unavailable",
+          failure: expect.objectContaining({
+            message: "Send a new message to continue this conversation.",
+          }),
         }),
-      }),
-    );
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
-  }),
+      );
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+    }),
 );
 
 effectIt.effect.each([

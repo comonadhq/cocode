@@ -11,7 +11,7 @@ const BASE = {
 } as const;
 
 describe("default theme adoption", () => {
-  it("adopts the stock theme only when the environment requests it", () => {
+  it("[control:int-theme-stock-choice] adopts the stock theme only when the environment requests it", () => {
     expect(defaultThemeToApply({ ...BASE, defaultTheme: "" })).toBe(`@${BASE.defaultThemeSetAt}`);
     expect(defaultThemeToApply({ ...BASE, defaultTheme: "", defaultThemeSetAt: "" })).toBeNull();
   });
