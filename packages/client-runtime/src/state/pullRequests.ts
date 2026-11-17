@@ -6,18 +6,18 @@ import {
   PullRequestReviewGuideResult,
   PullRequestListResult,
   PullRequestChecks,
+  PullRequestDiffInput,
   PullRequestDiffResult,
   PullRequestChangeBreakdown,
   PullRequestFilesViewedResult,
   PullRequestLinkedThreadsResult,
-  type EnvironmentId,
+  EnvironmentId,
   type PullRequestActor,
   type PullRequestActionInput,
   type PullRequestListInput,
   type PullRequestListStatsInput,
   type PullRequestListStatsResult,
   type PullRequestDetail,
-  type PullRequestDiffInput,
   type PullRequestListEntry,
   type PullRequestRef,
   type PullRequestMergeMethod,
@@ -64,6 +64,15 @@ export class EnvironmentHttpConnectionNotReadyError extends Schema.TaggedError<E
 ) {}
 
 const LINKED_PULL_REQUEST_IDLE_TTL_MS = 5_000;
+const decodeDiffFilesKey = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      input: PullRequestDiffInput,
+      paths: Schema.Array(Schema.NonEmptyString),
+    }),
+  ),
+);
 
 function normalizePullRequestQuery<A>(
   query: (target: { readonly environmentId: EnvironmentId; readonly input: PullRequestRef }) => A,
@@ -629,6 +638,18 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     }
     return yield* loader.load(prepared.value, input);
   });
+  const diff = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:pull-requests:diff",
+    persistence: persistQuery(PullRequestDiffResult),
+    staleTimeMs: 60_000,
+    execute: loadDiff,
+  });
+  const diffFiles = Atom.family((key: string) => {
+    const { environmentId, input, paths } = decodeDiffFilesKey(key);
+    return Atom.make((get) =>
+      paths.map((path) => get(diff({ environmentId, input: { ...input, path } }))),
+    );
+  });
 
   const runAction = Effect.fn("PullRequests.runAction")(function* (
     input: PullRequestActionInput & {
@@ -789,12 +810,9 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.cursor]),
       },
     }),
-    diff: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:pull-requests:diff",
-      persistence: persistQuery(PullRequestDiffResult),
-      staleTimeMs: 60_000,
-      execute: loadDiff,
-    }),
+    diff,
+    diffFiles: (target: Parameters<typeof diff>[0], paths: ReadonlyArray<string>) =>
+      diffFiles(JSON.stringify({ ...target, paths })),
     diffFileContents: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pull-requests:diff-file-contents",
       tag: WS_METHODS.pullRequestsDiffFileContents,

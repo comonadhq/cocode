@@ -47,6 +47,9 @@ export interface NativeReviewDiffRow {
   readonly commentText?: string;
   readonly commentRangeLabel?: string;
   readonly commentSectionTitle?: string;
+  readonly tone?: "warning";
+  readonly actionable?: boolean;
+  readonly cutNoteStartUtf16?: number;
 }
 
 export interface NativeReviewDiffWordDiffRange {
@@ -74,6 +77,8 @@ export interface NativeReviewDiffTheme {
   readonly deleteBar: string;
   readonly addText: string;
   readonly deleteText: string;
+  readonly warningText: string;
+  readonly warningBackground: string;
 }
 
 export interface NativeReviewDiffStyle {
@@ -151,6 +156,9 @@ export interface NativeReviewDiffViewProps extends ViewProps {
     }>,
   ) => void;
   readonly onToggleComment?: (event: NativeSyntheticEvent<{ readonly commentId?: string }>) => void;
+  readonly onPressNotice?: (
+    event: NativeSyntheticEvent<{ readonly rowId?: string; readonly fileId?: string }>,
+  ) => void;
 }
 
 export interface NativeReviewDiffViewHandle {

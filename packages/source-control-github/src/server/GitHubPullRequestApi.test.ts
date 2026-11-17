@@ -3147,6 +3147,37 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("cuts one withheld file out of GitHub's whole diff", () =>
+    Effect.gen(function* () {
+      const sdk = "diff --git a/patches/sdk.patch b/patches/sdk.patch\n@@ -1 +1 @@\n-old\n+new\n";
+      const patch = `diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-a\n+b\n${sdk}diff --git a/z.ts b/z.ts\n@@ -1 +1 @@\n-y\n+z\n`;
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output(patch)));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const request = {
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.example.com",
+        number: 7,
+        path: "patches/sdk.patch",
+      };
+      const file = yield* cli.getPullRequestDiff(request);
+      expect(file).toEqual({ patch: sdk, truncated: false, nextCursor: null });
+      expect(pathAt(0)).toBe("repos/acme/web/pulls/7");
+      expect(callAt(0)).toMatchObject({
+        host: request.host,
+        accept: "application/vnd.github.diff",
+      });
+      const header = "diff --git a/patches/sdk.patch b/patches/sdk.patch\n@@ -1 +1 @@\n-old\n";
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output(`${header}+${"a".repeat(1200)}\n`)));
+      expect((yield* cli.getPullRequestDiff(request)).patch).toBe(
+        `${header}+${"a".repeat(1000)} …[200 more characters]\n`,
+      );
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output(patch, true)));
+      const error = yield* Effect.flip(cli.getPullRequestDiff(request));
+      expect(error._tag).toBe("GitHubPullRequestReadError");
+    }),
+  );
+
   it.effect("hands back a cursor for the next page rather than walking on by itself", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.fail(diffRefused));

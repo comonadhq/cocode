@@ -1,6 +1,10 @@
 import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-control-clients";
 import type { PullRequestDiffResult } from "@cocode/contracts";
-import { buildReviewParsedDiff, type ReviewParsedDiff } from "../review/reviewModel";
+import {
+  buildReviewParsedDiff,
+  type ReviewParsedDiff,
+  type ReviewRenderableFile,
+} from "../review/reviewModel";
 
 export interface PullRequestDiffPage {
   readonly cursor: string | null;
@@ -61,6 +65,9 @@ export function retainPullRequestDiffPage(
     (previous?.patch === result.patch &&
       previous.truncated === result.truncated &&
       previous.nextCursor === result.nextCursor &&
+      previous.withheldFilesReadable === result.withheldFilesReadable &&
+      JSON.stringify(previous.withheldFilePaths ?? []) ===
+        JSON.stringify(result.withheldFilePaths ?? []) &&
       JSON.stringify(previous.omittedFileStats ?? []) ===
         JSON.stringify(result.omittedFileStats ?? []))
   )
@@ -78,13 +85,28 @@ export function combinePullRequestDiffPages(
     const cached = cache.get(page.result);
     if (cached) return cached;
     let value = buildReviewParsedDiff(page.result.patch, `${scope}:${page.cursor ?? "first"}`);
-    if (value.kind === "files" && page.result.omittedFileStats?.length) {
+    if (
+      value.kind === "files" &&
+      (page.result.omittedFileStats?.length || page.result.withheldFilePaths?.length)
+    ) {
       const omittedFileStats = new Map(
-        page.result.omittedFileStats.map((stat) => [stat.path, stat]),
+        (page.result.omittedFileStats ?? []).map((stat) => [stat.path, stat]),
       );
+      const omittedPaths = new Set([
+        ...omittedFileStats.keys(),
+        ...(page.result.withheldFilePaths ?? []),
+      ]);
       const files = value.files.map((file) => {
         const stat = omittedFileStats.get(file.path);
-        return stat ? { ...file, additions: stat.additions, deletions: stat.deletions } : file;
+        return omittedPaths.has(file.path)
+          ? {
+              ...file,
+              ...(stat === undefined
+                ? {}
+                : { additions: stat.additions, deletions: stat.deletions }),
+              ...(file.rows.length === 0 ? { withheld: true } : {}),
+            }
+          : file;
       });
       value = {
         ...value,
@@ -109,5 +131,61 @@ export function combinePullRequestDiffPages(
       parsed.some((page) => page.kind === "raw" || (page.kind === "files" && page.notice !== null))
         ? `Some file contents are unavailable. Open the ${terminology.singular} on its provider to see the full changes.`
         : null,
+  };
+}
+
+export type WithheldFileLoad =
+  | { readonly status: "loading" | "error" }
+  | { readonly status: "loaded"; readonly result: PullRequestDiffResult };
+
+const withheldFileParses = new WeakMap<PullRequestDiffResult, ReviewRenderableFile | null>();
+
+function parseWithheldFile(result: PullRequestDiffResult, scope: string) {
+  if (withheldFileParses.has(result)) return withheldFileParses.get(result) ?? null;
+  const parsed = buildReviewParsedDiff(result.patch, scope);
+  const file = parsed.kind === "files" && parsed.files.length === 1 ? parsed.files[0] : undefined;
+  const renderable = file !== undefined && file.rows.length > 0 ? file : null;
+  withheldFileParses.set(result, renderable);
+  return renderable;
+}
+
+function withheldFileNotice(load: WithheldFileLoad | undefined, canLoad: boolean): string {
+  if (load === undefined) {
+    return canLoad
+      ? "Diff too large to display. Tap to load it."
+      : "Diff too large to display here.";
+  }
+  if (load.status === "loading") return "Loading diff…";
+  if (load.status === "error") return "Couldn't load this diff. Tap to try again.";
+  return "No text diff for this file.";
+}
+
+export function withWithheldFiles(
+  parsed: ReviewParsedDiff,
+  loads: ReadonlyMap<string, WithheldFileLoad>,
+  canLoad: boolean,
+  scope: string,
+): ReviewParsedDiff {
+  if (parsed.kind !== "files" || !parsed.files.some((file) => file.withheld)) return parsed;
+  const files = parsed.files.map((file): ReviewRenderableFile => {
+    if (!file.withheld) return file;
+    const load = loads.get(file.path);
+    const loaded =
+      load?.status === "loaded"
+        ? parseWithheldFile(load.result, `${scope}:withheld:${file.path}`)
+        : null;
+    if (loaded?.path === file.path) return { ...loaded, id: file.id };
+    return {
+      ...file,
+      notice: withheldFileNotice(load, canLoad),
+      noticeTone: "warning",
+      noticeActionable: canLoad && (load === undefined || load.status === "error"),
+    };
+  });
+  return {
+    ...parsed,
+    files,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
   };
 }

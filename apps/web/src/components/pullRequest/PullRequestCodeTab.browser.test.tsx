@@ -13,7 +13,7 @@ import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 
-const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
+const diffFixtures = await vi.hoisted(async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const filePatch = (path: string) =>
     [
@@ -46,6 +46,20 @@ const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
     },
     "page-2": { patch: filePatch("late.test.ts"), truncated: false, nextCursor: null },
   };
+  const withheldPage: PullRequestDiffResult = {
+    patch: "diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n",
+    truncated: true,
+    nextCursor: null,
+    withheldFilePaths: ["large.ts"],
+    withheldFilesReadable: true,
+  };
+  const fileAtom = Atom.make(() =>
+    AsyncResult.success<PullRequestDiffResult>({
+      patch: filePatch("large.ts"),
+      truncated: false,
+      nextCursor: null,
+    }),
+  );
   return {
     // An environment query whose refetch returns equal content hands back the previous value
     // itself, so a refresh publishes a new result around the very same page.
@@ -53,15 +67,24 @@ const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
     pagedDiffAtom: Atom.family((cursor: string) =>
       Atom.make(() => AsyncResult.success(pages[cursor]!)),
     ),
+    withheldPageAtom: Atom.make(() => AsyncResult.success(withheldPage)),
+    fileAtom,
+    fileResultsAtom: Atom.make((get) => [get(fileAtom)]),
+    noFileResultsAtom: Atom.make(() => []),
   };
 });
 
-const mocks = vi.hoisted(() => ({
-  paged: false,
-  diffCommits: [] as Array<string | undefined>,
-  viewedPaths: null as ReadonlySet<string> | null,
-  viewedListeners: new Set<() => void>(),
-}));
+const mocks = vi.hoisted(() => {
+  const requestedFiles: Array<{ readonly path: string; readonly expectedHeadSha?: string }> = [];
+  return {
+    paged: false,
+    withheld: false,
+    requestedFiles,
+    diffCommits: [] as Array<string | undefined>,
+    viewedPaths: null as ReadonlySet<string> | null,
+    viewedListeners: new Set<() => void>(),
+  };
+});
 
 function deliverViewedPaths(paths: ReadonlySet<string> | null) {
   mocks.viewedPaths = paths;
@@ -99,10 +122,28 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
     ...actual,
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
-      diff: (({ input }: { input: { cursor?: string; commit?: string } }) => {
+      diff: (({
+        input,
+      }: {
+        input: { cursor?: string; commit?: string; path?: string; expectedHeadSha?: string };
+      }) => {
+        if (input.path !== undefined) {
+          mocks.requestedFiles.push({
+            path: input.path,
+            ...(input.expectedHeadSha === undefined
+              ? {}
+              : { expectedHeadSha: input.expectedHeadSha }),
+          });
+          return diffFixtures.fileAtom;
+        }
         mocks.diffCommits.push(input.commit);
-        return mocks.paged ? pagedDiffAtom(input.cursor ?? "first") : diffAtom;
+        if (mocks.withheld) return diffFixtures.withheldPageAtom;
+        return mocks.paged
+          ? diffFixtures.pagedDiffAtom(input.cursor ?? "first")
+          : diffFixtures.diffAtom;
       }) as never,
+      diffFiles: (_target, paths) =>
+        paths.length === 0 ? diffFixtures.noFileResultsAtom : diffFixtures.fileResultsAtom,
     },
   };
 });
@@ -162,10 +203,12 @@ const detail: PullRequestDetailView = {
   },
 };
 
-function setup({ paged }: { paged: boolean }) {
+function setup({ paged, withheld = false }: { paged: boolean; withheld?: boolean }) {
   window.localStorage.removeItem("cocode.diffHideTestFiles");
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   mocks.paged = paged;
+  mocks.withheld = withheld;
+  mocks.requestedFiles.length = 0;
   mocks.diffCommits = [];
   mocks.viewedPaths = null;
   mocks.viewedListeners.clear();
@@ -176,12 +219,13 @@ const tab = (
   revealRequest: { readonly path: string; readonly nonce: number } | null = null,
   revealUrl?: string,
   onRevealSettled?: (url: string) => void,
+  headSha?: string,
 ) => (
   <PullRequestCodeTab
     scrollerRef={() => {}}
     environmentId={EnvironmentId.make("environment")}
     reference={detail}
-    detail={detail}
+    detail={headSha === undefined ? detail : { ...detail, headSha }}
     selectedCommitOid={null}
     onSelectedCommitChange={() => {}}
     onRefresh={() => {}}
@@ -191,6 +235,25 @@ const tab = (
     onRevealSettled={onRevealSettled}
   />
 );
+
+it("loads the selected withheld patch for the displayed review head", async () => {
+  setup({ paged: false, withheld: true });
+  const headSha = "a".repeat(40);
+  const container = pagedContainer();
+  await using screen = await render(tab(0), { container });
+  await screen.getByRole("button", { name: "Expand diff" }).click();
+  const load = screen.getByRole("button", { name: "Load diff" });
+  await expect
+    .element(screen.getByText("Diff too large to display.", { exact: true }))
+    .toBeVisible();
+  await expect.element(load).not.toBeInTheDocument();
+  await screen.rerender(tab(0, null, undefined, undefined, headSha));
+  await expect.element(load).toBeVisible();
+  expect(mocks.requestedFiles).toEqual([]);
+  await load.click();
+  await expect.element(screen.getByText("after()", { exact: true })).toBeVisible();
+  expect(mocks.requestedFiles).toEqual([{ path: "large.ts", expectedHeadSha: headSha }]);
+});
 
 it("keeps the diff after a refresh that brings back the same page", async () => {
   setup({ paged: false });

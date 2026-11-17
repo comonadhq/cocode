@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -110,6 +111,20 @@ type PullRequestReading = Pick<
   PullRequestSummary,
   "state" | "isDraft" | "updatedAt" | "observedAt"
 >;
+
+const MAX_WITHHELD_FILE_BYTES = 2 * 1024 * 1024;
+const decodeDiffCacheKey = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      reference: Schema.String,
+      cursor: Schema.optional(Schema.String),
+      commit: Schema.optional(Schema.String),
+      path: Schema.optional(Schema.String),
+      expectedHeadSha: Schema.optional(Schema.String),
+      summaryVersion: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
 
 function supersedesReading(current: PullRequestReading | undefined, next: PullRequestReading) {
   if (current === undefined) return true;
@@ -732,6 +747,7 @@ const observeRead = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A,
 });
 
 export const make = Effect.gen(function* () {
+  const withheldFileReadPermits = yield* Semaphore.make(2);
   const mergedPullRequests = yield* PubSub.sliding<PullRequestMergeEvent>(64);
   const stateChanges = yield* PubSub.sliding<ThreadPullRequestKey>(64);
   const pullRequestRefreshes = yield* SubscriptionRef.make(0);
@@ -2029,28 +2045,89 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const diffUncached: PullRequestService["Service"]["diff"] = (input) =>
-    requireProject(input).pipe(
-      Effect.flatMap((project) =>
-        project.api.capabilities.diff
-          ? project.api
-              .getDiff({
-                cwd: project.project.workspaceRoot,
-                repository: project.repository,
-                host: project.host,
-                number: input.number,
-                ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-                ...(input.commit === undefined ? {} : { commit: input.commit }),
-              })
-              .pipe(Effect.mapError(toPullRequestError("diff")))
-          : Effect.fail(
-              new PullRequestOperationError({
-                operation: "diff",
-                detail: "This host cannot provide a diff for a change request.",
-              }),
+  const diffUncached: PullRequestService["Service"]["diff"] = Effect.fn(
+    "PullRequestService.diffUncached",
+  )(function* (input) {
+    const project = yield* requireProject(input);
+    if (!project.api.capabilities.diff) {
+      return yield* new PullRequestOperationError({
+        operation: "diff",
+        detail: "This host cannot provide a diff for a change request.",
+      });
+    }
+    const target = {
+      cwd: project.project.workspaceRoot,
+      repository: project.repository,
+      host: project.host,
+      number: input.number,
+    };
+    if (input.path === undefined) {
+      return yield* project.api
+        .getDiff({
+          ...target,
+          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          ...(input.commit === undefined ? {} : { commit: input.commit }),
+        })
+        .pipe(Effect.mapError(toPullRequestError("diff")));
+    }
+    if (project.api.capabilities.withheldFileDiff !== true) {
+      return yield* new PullRequestOperationError({
+        operation: "diff",
+        detail: "This host cannot read one file of a change request's diff.",
+      });
+    }
+    if (
+      input.cursor !== undefined ||
+      (input.commit === undefined && input.expectedHeadSha === undefined)
+    ) {
+      return yield* new PullRequestOperationError({
+        operation: "diff",
+        detail: "A file diff requires a review revision and no page cursor.",
+      });
+    }
+    const expectedHeadSha = input.expectedHeadSha;
+    const verifyHead =
+      expectedHeadSha === undefined
+        ? Effect.void
+        : Effect.suspend(
+            (): Effect.Effect<
+              { readonly headSha?: string | null | undefined },
+              PullRequestProviderError
+            > => (project.api.getChangeRequestSummary ?? project.api.getChangeRequest)(target),
+          ).pipe(
+            Effect.mapError(toPullRequestError("diff")),
+            Effect.filterOrFail(
+              (summary) => summary.headSha === expectedHeadSha,
+              () =>
+                new PullRequestOperationError({
+                  operation: "diff",
+                  detail:
+                    "The change request has a different revision. Refresh the diff and try again.",
+                }),
             ),
-      ),
-    );
+          );
+
+    yield* verifyHead;
+    const result = yield* project.api
+      .getDiff({
+        ...target,
+        path: input.path,
+        ...(input.commit === undefined ? {} : { commit: input.commit }),
+      })
+      .pipe(withheldFileReadPermits.withPermits(1), Effect.mapError(toPullRequestError("diff")));
+    if (
+      result.truncated ||
+      result.nextCursor !== null ||
+      Buffer.byteLength(result.patch) > MAX_WITHHELD_FILE_BYTES
+    ) {
+      return yield* new PullRequestOperationError({
+        operation: "diff",
+        detail: "This file's diff is too large to display. Open it on its source control host.",
+      });
+    }
+    yield* verifyHead;
+    return result;
+  });
 
   const readDiffFileContents: PullRequestService["Service"]["diffFileContents"] = (input) =>
     requireProject(input).pipe(
@@ -3494,16 +3571,24 @@ export const make = Effect.gen(function* () {
 
   const diffCache = yield* Cache.makeWith(
     (key: string) => {
-      const [reference, cursor, commit] = JSON.parse(key) as [string, string | null, string | null];
+      const { reference, cursor, commit, path, expectedHeadSha } = decodeDiffCacheKey(key);
       return diffUncached({
         ...refOfCacheKey(reference),
-        ...(cursor === null ? {} : { cursor }),
-        ...(commit === null ? {} : { commit }),
-      } as PullRequestDiffInput).pipe(
+        ...(path === undefined ? {} : { path }),
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(commit === undefined ? {} : { commit }),
+        ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+      }).pipe(
         observeRead,
         Effect.tap(({ value, observedAt }) => {
           // Keep the loader's epoch and read time if a refresh occurs during the provider read.
-          diffFiles.record(JSON.stringify([reference, cursor, commit]), value, observedAt);
+          if (path === undefined) {
+            diffFiles.record(
+              JSON.stringify([reference, cursor ?? null, commit ?? null]),
+              value,
+              observedAt,
+            );
+          }
           return Effect.void;
         }),
       );
@@ -3512,8 +3597,10 @@ export const make = Effect.gen(function* () {
       capacity: DIFF_CACHE_CAPACITY,
       timeToLive: (exit, key) => {
         if (!Exit.isSuccess(exit)) return Duration.zero;
-        const commit = (JSON.parse(key) as ReadonlyArray<unknown>)[2];
-        const ttl = Duration.toMillis(commit === null ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL);
+        const { commit } = decodeDiffCacheKey(key);
+        const ttl = Duration.toMillis(
+          commit === undefined ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL,
+        );
         return Duration.millis(
           Math.max(0, exit.value.observedAt + ttl - clock.currentTimeMillisUnsafe()),
         );
@@ -3543,14 +3630,16 @@ export const make = Effect.gen(function* () {
     }),
   );
   const readDiff = (input: PullRequestDiffInput) => {
-    const key = JSON.stringify([
-      refCacheKey(input),
-      input.cursor ?? null,
-      input.commit ?? null,
-      input.commit === undefined
-        ? (lastGoodSummary.peek(refCacheKey(input))?.updatedAt ?? null)
-        : null,
-    ]);
+    const reference = refCacheKey(input);
+    const key = JSON.stringify({
+      reference,
+      cursor: input.cursor,
+      commit: input.commit,
+      path: input.path,
+      expectedHeadSha: input.expectedHeadSha,
+      summaryVersion:
+        input.commit === undefined ? (lastGoodSummary.peek(reference)?.updatedAt ?? null) : null,
+    });
     const evictDiffs = Cache.entries(diffCache).pipe(
       Effect.flatMap((entries) =>
         Effect.forEach(
@@ -3568,6 +3657,7 @@ export const make = Effect.gen(function* () {
   };
   const diff: PullRequestService["Service"]["diff"] = (input) => {
     const { key, read } = readDiff(input);
+    if (input.path !== undefined) return read.pipe(Effect.map((result) => result.value));
     return staleDiff.serve(key, read.pipe(Effect.map((read) => read.value)));
   };
 

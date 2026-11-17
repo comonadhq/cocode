@@ -5,8 +5,8 @@ import {
   type PullRequestListEntry,
   type PullRequestSummary,
 } from "@cocode/contracts";
-import { useAtomRefresh } from "@effect/atom-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useContext, useLayoutEffect, useMemo, useState } from "react";
 
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
@@ -14,7 +14,9 @@ import { usePullToRefresh } from "../../state/use-pull-to-refresh";
 import {
   getCachedPullRequestDiffPages,
   retainPullRequestDiffPage,
+  withWithheldFiles,
   type PullRequestDiffPage,
+  type WithheldFileLoad,
 } from "./pullRequestDiffPages";
 
 export type PullRequestParams = {
@@ -43,6 +45,7 @@ export function pullRequestTarget(params: PullRequestParams) {
 }
 
 const NO_PAGES: readonly PullRequestDiffPage[] = [];
+const NO_PATHS: readonly string[] = [];
 
 export function usePullRequestDiffEntry(navigation: {
   readonly addListener: (
@@ -88,6 +91,7 @@ export function usePullRequestDiffEntry(navigation: {
 export function usePullRequestDiff(
   params: PullRequestDiffParams,
   terminology: ChangeRequestTerminology,
+  expectedHeadSha?: string,
 ) {
   const reference = pullRequestTarget(params);
   const target = {
@@ -110,16 +114,62 @@ export function usePullRequestDiff(
       input: { ...target.input, ...(cursor ? { cursor } : {}) },
     }),
   );
-  const pages = useMemo(() => {
-    const loaded = state.key === key ? state.pages : NO_PAGES;
-    return query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
-  }, [cursor, key, query.data, state.key, state.pages]);
+  const loaded = state.key === key ? state.pages : NO_PAGES;
+  const pages = query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
   if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages });
 
-  const parsed = useMemo(
+  const [withheldLoads, setWithheldLoads] = useState<{
+    readonly key: string;
+    readonly paths: readonly string[];
+  }>({ key: "", paths: NO_PATHS });
+  const withheldScope = JSON.stringify([key, params.commit ?? expectedHeadSha ?? null]);
+  const withheldPaths = withheldLoads.key === withheldScope ? withheldLoads.paths : NO_PATHS;
+  const withheldTarget = {
+    ...target,
+    input: {
+      ...target.input,
+      ...(params.commit === undefined && expectedHeadSha !== undefined ? { expectedHeadSha } : {}),
+    },
+  };
+  const withheldFilesReadable =
+    (params.commit !== undefined || expectedHeadSha !== undefined) &&
+    pages[0]?.result.withheldFilesReadable === true;
+  const withheldResults = useAtomValue(
+    composerPullRequests.diffFiles(withheldTarget, withheldPaths),
+  );
+  const registry = useContext(RegistryContext);
+  const withheldFileDiff = (path: string) =>
+    composerPullRequests.diff({ ...withheldTarget, input: { ...withheldTarget.input, path } });
+  const refreshWithheldFiles = () => {
+    for (const path of withheldPaths) registry.refresh(withheldFileDiff(path));
+  };
+  const loadWithheldFile = (path: string) => {
+    if (!withheldFilesReadable) return;
+    registry.refresh(withheldFileDiff(path));
+    if (!withheldPaths.includes(path))
+      setWithheldLoads({ key: withheldScope, paths: [...withheldPaths, path] });
+  };
+  const withheldRefetching = withheldResults.some((result) => result.waiting);
+  const pagesParsed = useMemo(
     () => getCachedPullRequestDiffPages(pages, key, terminology),
     [key, pages, terminology],
   );
+  const parsed = useMemo(() => {
+    const loads = new Map<string, WithheldFileLoad>();
+    withheldPaths.forEach((path, index) => {
+      const result = withheldResults[index];
+      if (result === undefined) return;
+      loads.set(
+        path,
+        result._tag === "Failure"
+          ? { status: "error" }
+          : result._tag === "Success"
+            ? { status: "loaded", result: result.value }
+            : { status: "loading" },
+      );
+    });
+    return withWithheldFiles(pagesParsed, loads, withheldFilesReadable, withheldScope);
+  }, [pagesParsed, withheldPaths, withheldResults, withheldFilesReadable, withheldScope]);
   const patch = useMemo(() => pages.map((page) => page.result.patch).join("\n"), [pages]);
   const nextCursor = pages.at(-1)?.result.nextCursor ?? null;
   const canLoadMore =
@@ -136,15 +186,19 @@ export function usePullRequestDiff(
     }
     setState({ key, cursor: null, pages: NO_PAGES });
     refreshFirstPage();
+    refreshWithheldFiles();
   };
   const onPullRefresh = () => {
     setState({ key, cursor: null, pages: NO_PAGES });
     onRefresh();
+    refreshWithheldFiles();
   };
   return {
     ...query,
     refresh,
     parsed,
+    loadWithheldFile,
+    withheldRefetching,
     patch,
     nextCursor,
     canLoadMore,

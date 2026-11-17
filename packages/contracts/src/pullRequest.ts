@@ -319,6 +319,7 @@ export const PullRequestCapabilities = Schema.Struct({
    * reported rather than that the repository runs none. Absent means an empty list says nothing.
    */
   checksAlwaysReport: Schema.optional(Schema.Boolean),
+  withheldFileDiff: Schema.optional(Schema.Boolean),
 });
 export type PullRequestCapabilities = typeof PullRequestCapabilities.Type;
 
@@ -721,6 +722,8 @@ export const PullRequestDiffInput = Schema.Struct({
   ...PullRequestRef.fields,
   cursor: Schema.optional(TrimmedNonEmptyString),
   commit: Schema.optional(TrimmedNonEmptyString),
+  path: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(4096))),
+  expectedHeadSha: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
 });
 export type PullRequestDiffInput = typeof PullRequestDiffInput.Type;
 
@@ -737,6 +740,8 @@ export const PullRequestDiffResult = Schema.Struct({
   truncated: Schema.Boolean,
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
   omittedFileStats: Schema.optional(Schema.Array(PullRequestOmittedFileStat)),
+  withheldFilePaths: Schema.optional(Schema.Array(Schema.NonEmptyString)),
+  withheldFilesReadable: Schema.optional(Schema.Boolean),
 });
 export type PullRequestDiffResult = typeof PullRequestDiffResult.Type;
 
