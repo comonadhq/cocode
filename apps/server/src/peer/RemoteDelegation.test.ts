@@ -277,6 +277,10 @@ const boxToolkitLayer = (thread: BoxThread) => {
   const layerBoxThreads = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: shellOf,
     getProjectThreadRecords: (input) => projectionOf(input.threadId),
+    getProjectThreadRunSummary: (input) =>
+      projectionOf(input.threadId).pipe(
+        Effect.map((projection) => ({ ...projection, runCount: projection.runs.length })),
+      ),
     getThreadRecords: (threadId) => projectionOf(threadId),
     waitForThread: (input) =>
       Effect.gen(function* () {

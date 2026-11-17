@@ -426,6 +426,13 @@ export interface ThreadManagementServiceShape {
     ProjectionRecords<K>,
     ThreadManagementProjectionLoadError | ThreadManagementThreadNotFoundError
   >;
+  readonly getProjectThreadRunSummary: (
+    input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
+    runLimit: number,
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadRunSummary"]>>,
+    ThreadManagementProjectionLoadError | ThreadManagementThreadNotFoundError
+  >;
   readonly getAgentAwarenessSnapshot: Orchestrator.OrchestratorV2["Service"]["getAgentAwarenessSnapshot"];
   readonly getShellSnapshot: (
     options?: Pick<
@@ -817,6 +824,23 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+
+  const getProjectThreadRunSummary: ThreadManagementServiceShape["getProjectThreadRunSummary"] =
+    Effect.fn("ThreadManagementService.getProjectThreadRunSummary")(function (input, runLimit) {
+      return ensureProjectionTranscript(input.threadId).pipe(
+        Effect.andThen(
+          orchestrator.getThreadRunSummary(input.threadId, {
+            runLimit,
+            activeRunStatuses: ACTIVE_RUN_STATUSES,
+          }),
+        ),
+        Effect.mapError((cause) => new ThreadManagementProjectionLoadError({ ...input, cause })),
+        Effect.filterOrFail(
+          ({ thread }) => thread.projectId === input.projectId && thread.deletedAt === null,
+          () => new ThreadManagementThreadNotFoundError(input),
+        ),
+      );
+    });
 
   const listProjectThreads: ThreadManagementServiceShape["listProjectThreads"] = (input) =>
     orchestrator.listActiveThreads(input.projectId).pipe(
@@ -1713,6 +1737,7 @@ const make = Effect.gen(function* () {
     getThreadTranscript,
     getThreadSnapshotWindow,
     getProjectThreadRecords,
+    getProjectThreadRunSummary,
     getAgentAwarenessSnapshot: orchestrator.getAgentAwarenessSnapshot,
     getShellSnapshot: orchestrator.getShellSnapshot,
     listActiveSubagentThreadIds: orchestrator.listActiveSubagentThreadIds,

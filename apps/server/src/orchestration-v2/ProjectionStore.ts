@@ -412,6 +412,15 @@ export type ProjectionRecords<K extends ProjectionRecordField> = Pick<
   "thread" | K
 >;
 
+interface ThreadRunSummaryOptions {
+  readonly runLimit: number;
+  readonly activeRunStatuses: ReadonlyArray<OrchestrationV2Run["status"]>;
+}
+
+type ThreadRunSummary = ProjectionRecords<"runs" | "providerTurns" | "runtimeRequests"> & {
+  readonly runCount: number;
+};
+
 export interface ProjectionTimelinePageOptions {
   readonly afterPosition?: number;
   readonly beforePosition?: number;
@@ -490,6 +499,10 @@ export interface ProjectionStoreV2Shape {
     readonly threadId: ThreadId;
     readonly attachmentIds: ReadonlyArray<string>;
   }) => Effect.Effect<ReadonlySet<string>, ProjectionStoreV2Error>;
+  readonly getThreadRunSummary: (
+    threadId: ThreadId,
+    options: ThreadRunSummaryOptions,
+  ) => Effect.Effect<ThreadRunSummary, ProjectionStoreV2Error>;
   readonly getThreadHistoryPage: (
     threadId: ThreadId,
     cursor: string,
@@ -6445,6 +6458,61 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         Effect.mapError(controlReadError(threadId)),
       );
 
+    const getThreadRunSummary: ProjectionStoreV2Shape["getThreadRunSummary"] = Effect.fn(
+      "ProjectionStore.getThreadRunSummary",
+    )(
+      function* (threadId, { runLimit, activeRunStatuses }) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const { thread, runtimeRequests } = yield* getThreadRecords(
+              threadId,
+              ["runtimeRequests"],
+              { runtimeRequestStatuses: ["pending"] },
+            );
+            const [selectedRuns, counts] = yield* Effect.all([
+              sql<PayloadRow>`
+                SELECT payload_json FROM orchestration_v2_projection_runs
+                WHERE +thread_id = ${threadId} AND run_id IN (
+                  SELECT run_id FROM (
+                    SELECT run_id FROM orchestration_v2_projection_runs
+                    WHERE thread_id = ${threadId}
+                    ORDER BY ordinal DESC
+                    LIMIT ${runLimit}
+                  )
+                  UNION
+                  SELECT run_id FROM orchestration_v2_projection_runs
+                  WHERE thread_id = ${threadId}
+                    AND status IN (SELECT value FROM json_each(${encodeIdList(activeRunStatuses)}))
+                )
+                ORDER BY ordinal ASC`,
+              sql<{ readonly count: number }>`
+                SELECT COUNT(*) AS count FROM orchestration_v2_projection_runs
+                WHERE thread_id = ${threadId}`,
+            ]);
+            const runs = yield* decodeRows(decodeRunPayload, threadId)(selectedRuns);
+            const attemptIds = runs.flatMap((run) => run.activeAttemptId ?? []);
+            const providerTurns =
+              attemptIds.length === 0
+                ? []
+                : yield* sql<PayloadRow>`
+                SELECT payload_json FROM orchestration_v2_projection_provider_turns
+                WHERE thread_id = ${threadId}
+                  AND run_attempt_id IN (SELECT value FROM json_each(${encodeIdList(attemptIds)}))
+                ORDER BY provider_thread_id ASC, ordinal ASC
+              `.pipe(Effect.flatMap(decodeRows(decodeProviderTurnPayload, threadId)));
+            return {
+              thread,
+              runs,
+              providerTurns,
+              runtimeRequests,
+              runCount: counts[0]?.count ?? 0,
+            };
+          }),
+        );
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
     const getThreadSnapshot: ProjectionStoreV2Shape["getThreadSnapshot"] = (threadId) =>
       sql
         .withTransaction(
@@ -6643,7 +6711,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
 
     const readTimelineWindow = Effect.fn("ProjectionStore.readTimelineWindow")(function* (
       threadId: ThreadId,
-      runs: ProjectionRecords<"runs">["runs"],
       includePersistentOutput: boolean,
       where: Statement.Fragment,
       limit: Statement.Fragment = sql``,
@@ -6651,6 +6718,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       const rows = yield* sql<{
         turn_item_id: string;
         run_id: string | null;
+        run_status: OrchestrationV2Run["status"] | null;
         node_id: string | null;
         parent_item_id: string | null;
         type: OrchestrationV2TurnItem["type"];
@@ -6663,6 +6731,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         attempt_id: string | null;
         attempt_status: string | null;
       }>`SELECT item.turn_item_id, item.run_id, item.node_id, item.parent_item_id, item.type, item.status, item.ordinal,
+          run.status AS run_status,
           ${includePersistentOutput ? sql`attempt.attempt_id` : sql`NULL`} AS attempt_id,
           ${includePersistentOutput ? sql`attempt.status` : sql`NULL`} AS attempt_status,
           ${
@@ -6672,6 +6741,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
           CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id
         FROM orchestration_v2_projection_turn_items AS item
+        LEFT JOIN orchestration_v2_projection_runs AS run
+          ON run.run_id = item.run_id AND run.thread_id = item.thread_id
         ${
           includePersistentOutput
             ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
@@ -6684,7 +6755,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         }
         WHERE item.thread_id = ${threadId} ${where}
         ORDER BY item.ordinal ASC, item.turn_item_id ASC ${limit}`;
-      const runStatuses = new Map(runs.map((run) => [String(run.id), run.status]));
       return rows.map((row): TimelineIndexItem => ({
         id: TurnItemId.make(row.turn_item_id),
         threadId,
@@ -6694,7 +6764,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         type: row.type,
         status: row.status,
         ordinal: row.ordinal,
-        runStatus: row.run_id === null ? undefined : runStatuses.get(row.run_id),
+        runStatus: row.run_status ?? undefined,
         attemptId: row.attempt_id,
         attemptStatus: row.attempt_status,
         persistentOutput: row.persistent_output === 1,
@@ -6728,9 +6798,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
             AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
       if (ownRowsOnly.length === 0) return null;
-      const records = yield* getThreadRecords(threadId, ["runs", "attempts"]);
+      const records = yield* getThreadRecords(threadId, []);
       if (inheritedRunFork(records.thread) !== null) return null;
-      const superseded = records.attempts.filter((attempt) => attempt.status === "superseded");
+      const [hiddenRunCandidates, supersededAttempts] = yield* Effect.all([
+        sql<{ readonly run_id: string; readonly status: OrchestrationV2Run["status"] }>`
+          SELECT run_id, status FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${threadId} AND status IN ('rolled_back', 'queued', 'cancelled')`,
+        sql<{ readonly run_id: string; readonly root_node_id: string }>`
+          SELECT run_id, root_node_id FROM orchestration_v2_projection_run_attempts
+          WHERE thread_id = ${threadId} AND status = 'superseded'`,
+      ]);
+      const hidingRuns = hiddenRunCandidates.map(({ run_id, status }) => ({
+        id: RunId.make(run_id),
+        status,
+      }));
+      const superseded = supersededAttempts.map(({ run_id, root_node_id }) => ({
+        runId: RunId.make(run_id),
+        rootNodeId: NodeId.make(root_node_id),
+        status: "superseded" as const,
+      }));
       const stopRequests =
         superseded.length === 0
           ? []
@@ -6738,8 +6824,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               SELECT DISTINCT run_id FROM orchestration_v2_projection_turn_items
               WHERE thread_id = ${threadId} AND type = 'run_interrupt_request'`;
       const isVisible = createOrchestrationV2TurnItemVisibility({
-        runs: records.runs,
-        attempts: records.attempts,
+        runs: hidingRuns,
+        attempts: superseded,
         items: stopRequests.map((row) => ({
           type: "run_interrupt_request" as const,
           runId: row.run_id === null ? null : RunId.make(row.run_id),
@@ -6748,7 +6834,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       });
       const stoppedRuns = new Set(stopRequests.map((row) => row.run_id));
       const runsWithStatus = (...statuses: ReadonlyArray<OrchestrationV2Run["status"]>) =>
-        records.runs.flatMap((run) => (statuses.includes(run.status) ? [String(run.id)] : []));
+        hidingRuns.flatMap((run) => (statuses.includes(run.status) ? [String(run.id)] : []));
       const rolledBack = runsWithStatus("rolled_back");
       const heldInput = runsWithStatus("queued", "cancelled");
       const steered = [...new Set(superseded.map((attempt) => String(attempt.runId)))].filter(
@@ -6817,7 +6903,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         hidden,
         visibleBefore,
         read: (where: Statement.Fragment, limit?: Statement.Fragment) =>
-          readTimelineWindow(threadId, records.runs, includePersistentOutput, where, limit),
+          readTimelineWindow(threadId, includePersistentOutput, where, limit),
       };
     });
     type LocalTimeline = NonNullable<Effect.Success<ReturnType<typeof openLocalTimeline>>>;
@@ -9160,6 +9246,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
       getTimelinePage: readOnReader(getTimelinePage),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
+      getThreadRunSummary: readOnReader(getThreadRunSummary),
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),

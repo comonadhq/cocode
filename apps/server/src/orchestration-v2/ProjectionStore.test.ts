@@ -318,6 +318,11 @@ it.effect("routes full projection reads to readers and retains uncommitted write
     const { queries, trace } = traceSqlRouting();
     yield* store.getAgentAwarenessSnapshot().pipe(trace);
     const projection = yield* store.getThreadProjection(threadId).pipe(trace);
+    const readRunSummary = store.getThreadRunSummary(threadId, {
+      runLimit: 2,
+      activeRunStatuses: ["running"],
+    });
+    assert.equal((yield* readRunSummary.pipe(trace)).thread.id, threadId);
     assert.equal(projection.thread.id, threadId);
     assert.deepEqual(
       projection.visibleTurnItems
@@ -399,6 +404,7 @@ it.effect("routes full projection reads to readers and retains uncommitted write
           (yield* store.getThreadProjection(threadId)).thread.title,
           "Uncommitted title",
         );
+        assert.equal((yield* readRunSummary).thread.title, "Uncommitted title");
       }),
     );
   }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(layerReaderDatabase)))),
@@ -714,6 +720,34 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       .join("\n");
     assert.notInclude(runPlan, "orchestration_v2_projection_runs_thread_ordinal_idx");
     assert.match(runPlan, /SEARCH orchestration_v2_projection_runs USING INDEX \w*status\w*/);
+    const summaryRead = traceSqlStatements();
+    const summary = yield* store
+      .getThreadRunSummary(threadId, {
+        runLimit: 2,
+        activeRunStatuses: ["rolled_back"],
+      })
+      .pipe(Effect.withTracer(summaryRead.tracer));
+    assert.equal(summary.runCount, 5);
+    assert.deepEqual(
+      summary.runs.map((run) => run.ordinal),
+      [1, 4, 5],
+    );
+    assert.deepEqual(
+      summary.runtimeRequests.map((request) => request.status),
+      ["pending"],
+    );
+    const summaryQuery = summaryRead.statements.find(
+      (statement) =>
+        statement.includes("WHERE +thread_id") &&
+        statement.includes("FROM orchestration_v2_projection_runs"),
+    );
+    assert.isDefined(summaryQuery);
+    assert.match(
+      (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${summaryQuery}`))
+        .map((row) => row.detail)
+        .join("\n"),
+      /^SEARCH orchestration_v2_projection_runs USING INDEX \w+ \(run_id=\?\)/,
+    );
     const byId = traceSqlStatements();
     const found = yield* store
       .getThreadRecords(threadId, ["runs", "nodes", "subagents", "messages"], {
@@ -5481,6 +5515,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               statement,
             ) && !/\bLIMIT\b/.test(statement),
         ).length;
+      const coldTimeline = traceSqlStatements();
+      const coldPage = yield* projectionStore
+        .getTimelinePage(threadId, { view: "activity", beforePosition: Infinity, limit: 100 })
+        .pipe(Effect.withTracer(coldTimeline.tracer));
+      assert.strictEqual(coldPage.totalItems, itemCount);
+      assert.deepEqual(
+        coldPage.items.map((row) => row.item.ordinal),
+        Array.from({ length: 100 }, (_, index) => itemCount - 100 + index),
+      );
+      assert.isFalse(
+        coldTimeline.statements.some((statement) =>
+          /SELECT payload_json\s+FROM orchestration_v2_projection_(runs|run_attempts)\s/.test(
+            statement,
+          ),
+        ),
+      );
       const snapshot = yield* projectionStore.getThreadSnapshot(threadId);
 
       const history = traceSqlStatements();

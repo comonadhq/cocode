@@ -215,9 +215,9 @@ it("readThread preserves caller access errors and prefers activity-run status ov
                       } as unknown as OrchestrationV2ThreadShell)
                     : null,
                 ),
-          getProjectThreadRecords: (input) =>
+          getProjectThreadRunSummary: (input) =>
             input.threadId === parentThreadId
-              ? Effect.succeed(projection)
+              ? Effect.succeed({ ...projection, runCount: projection.runs.length })
               : Effect.die(`unexpected thread ${input.threadId}`),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ServerSettings.layerTest(),
@@ -340,7 +340,8 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -446,7 +447,8 @@ it("readThread returns the newest items that fit the response budget", async () 
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -550,7 +552,8 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -841,6 +844,12 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                     threadId: input.threadId,
                   }),
                 ),
+          getProjectThreadRunSummary: (input) => {
+            const projection = foreignProjection(input.threadId);
+            return input.threadId === foreignThreadId && input.projectId === foreignProjectId
+              ? Effect.succeed({ ...projection, runCount: projection.runs.length })
+              : Effect.fail(new ThreadManagementService.ThreadManagementThreadNotFoundError(input));
+          },
           sendToThread: () =>
             Effect.succeed({
               run: { id: "run-foreign", status: "queued" },
