@@ -591,10 +591,6 @@
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
     },
-    "./locales": {
-      "types": "./src/locales.ts",
-      "default": "./src/locales.ts"
-    },
     "./scheduled-task-time-zone": {
       "types": "./src/scheduledTaskTimeZone.ts",
       "default": "./src/scheduledTaskTimeZone.ts"

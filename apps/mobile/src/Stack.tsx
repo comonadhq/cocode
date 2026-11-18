@@ -106,7 +106,6 @@ import {
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsSharedContextRouteScreen } from "./features/settings/SettingsSharedContextRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
-import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
   SettingsThreadsRouteScreen,
@@ -273,18 +272,13 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProjectGrouping: createNativeStackScreen({
     screen: SettingsProjectGroupingRouteScreen,
-    linking: "settings/project-grouping",
+    linking: { path: "settings/project-grouping", alias: ["settings/language"] },
     options: settingsPage("General"),
   }),
   SettingsOrganization: createNativeStackScreen({
     screen: SettingsProjectGroupingRouteScreen,
     linking: "settings/organization",
     options: settingsPage("General"),
-  }),
-  SettingsLanguage: createNativeStackScreen({
-    screen: SettingsLanguageRouteScreen,
-    linking: "settings/language",
-    options: settingsPage("Language"),
   }),
   SettingsProjectOverview: createNativeStackScreen({
     screen: SettingsProjectOverviewRouteScreen,

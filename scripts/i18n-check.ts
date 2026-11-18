@@ -21,8 +21,8 @@ const Catalog = Schema.Record(Schema.String, Schema.Unknown);
 const decodeCatalog = Schema.decodeEffect(Schema.fromJsonString(Catalog));
 const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const Config = Schema.Struct({
-  defaultLocale: Schema.String,
-  locales: Schema.Array(Schema.String),
+  defaultLocale: Schema.Literal("en"),
+  locales: Schema.Tuple([]),
   files: Schema.Struct({ gt: Schema.Struct({ output: Schema.String }) }),
 });
 const decodeConfig = Schema.decodeUnknownEffect(Config);
@@ -51,29 +51,6 @@ function compareSource(
   return problems;
 }
 
-function compareTranslation(
-  app: string,
-  sourceFile: string,
-  localeFile: string,
-  source: typeof Catalog.Type,
-  translated: typeof Catalog.Type,
-): string[] {
-  const problems: string[] = [];
-  for (const key of Object.keys(source)) {
-    if (!Object.hasOwn(translated, key)) {
-      problems.push(
-        app + ": " + localeFile + " is missing " + key + " " + JSON.stringify(source[key]),
-      );
-    }
-  }
-  for (const key of Object.keys(translated)) {
-    if (!Object.hasOwn(source, key)) {
-      problems.push(app + ": " + localeFile + " has " + key + ", which " + sourceFile + " lacks");
-    }
-  }
-  return problems;
-}
-
 const checkCatalogs = Effect.fn("i18nCheck.checkCatalogs")(function* ([app, generator]: [
   string,
   ReadonlyArray<string>,
@@ -86,7 +63,7 @@ const checkCatalogs = Effect.fn("i18nCheck.checkCatalogs")(function* ([app, gene
   const readCatalog = (file: string) =>
     fileSystem.readFileString(file).pipe(Effect.flatMap(decodeCatalog));
   const rawConfig = yield* readCatalog(path.join(appDir, "gt.config.json"));
-  const { defaultLocale, locales, files } = yield* decodeConfig(rawConfig);
+  const { defaultLocale, files } = yield* decodeConfig(rawConfig);
   const catalogDir = path.join(appDir, path.dirname(files.gt.output));
   const sourceFile = defaultLocale + ".json";
   const source = yield* readCatalog(path.join(catalogDir, sourceFile));
@@ -118,10 +95,11 @@ const checkCatalogs = Effect.fn("i18nCheck.checkCatalogs")(function* ([app, gene
 
   const generated = yield* readCatalog(path.join(scratch, sourceFile));
   const problems = compareSource(app, sourceFile, source, generated);
-  for (const locale of locales) {
-    const localeFile = locale + ".json";
-    const translated = yield* readCatalog(path.join(catalogDir, localeFile));
-    problems.push(...compareTranslation(app, sourceFile, localeFile, source, translated));
+  const filesInCatalog = yield* fileSystem.readDirectory(catalogDir);
+  for (const file of filesInCatalog) {
+    if (file !== sourceFile && file.endsWith(".json")) {
+      problems.push(app + ": unexpected language catalog " + file);
+    }
   }
   return problems;
 }, Effect.scoped);
