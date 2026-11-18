@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import ts from "typescript-legacy";
 
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
@@ -249,10 +250,13 @@ try {
     cwd: tempRoot,
     encoding: "utf8",
   }).trim();
-  if (version !== `cocode v${serverPackageJson.version}`) {
-    throw new Error(
-      `Expected the CLI executable to report v${serverPackageJson.version}, got ${version}.`,
-    );
+  const expectedVersion = resolveTaggedSourceVersion(
+    repoRoot,
+    serverPackageJson.version,
+    Effect.runSync(HostProcess.Environment).APP_VERSION,
+  );
+  if (version !== `cocode v${expectedVersion}`) {
+    throw new Error(`Expected the CLI executable to report v${expectedVersion}, got ${version}.`);
   }
   Effect.runSync(Console.log(`[control:release-cli-executable] ${version}`));
 

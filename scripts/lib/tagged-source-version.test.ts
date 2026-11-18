@@ -26,7 +26,7 @@ function makeRoot() {
   };
 }
 
-it("reports the single stable tag on HEAD unless a release manifest was edited", () => {
+it("[control:release-cli-build-version] selects the explicit version, then the stable tag, then the manifest", () => {
   using repo = makeRoot();
   for (const relativePath of releasePackageFiles) repo.writeManifest(relativePath, "0.1.5");
   repo.git("init", "--quiet");
@@ -39,6 +39,8 @@ it("reports the single stable tag on HEAD unless a release manifest was edited",
 
   repo.git("tag", "--no-sign", "-a", "v0.1.6", "-m", "release");
   expect(resolve()).toBe("0.1.6");
+  expect(resolveTaggedSourceVersion(repo.root, "0.1.5", " 0.1.8 ")).toBe("0.1.8");
+  expect(resolveTaggedSourceVersion(repo.root, "0.1.5", " ")).toBe("0.1.6");
 
   // A nightly or preview job on the tagged commit aligns the manifests to its own version.
   repo.writeManifest("apps/web/package.json", "0.1.7-preview.1");

@@ -22,9 +22,11 @@ export { shouldBundleCliDependency };
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
-const buildVersion =
-  process.env.APP_VERSION?.trim() ||
-  resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
+const buildVersion = resolveTaggedSourceVersion(
+  NodePath.join(import.meta.dirname, "../.."),
+  packageJson.version,
+  process.env.APP_VERSION,
+);
 const cliBuildChannel = /^[^-+]+-(?:nightly|preview)\./.test(buildVersion) ? "nightly" : "latest";
 // Official release workflows set the telemetry channel; local builds and forks use "dev".
 const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
@@ -102,6 +104,17 @@ export default mergeConfig(
             };
           },
         },
+        ...(packExecutable
+          ? [
+              {
+                name: "cocode-cli-undici-from-disk",
+                resolveId: (source: string, importer: string | undefined) =>
+                  isPlatformNodeUndiciImport(source, importer)
+                    ? NodePath.join(import.meta.dirname, "src/cliUndici.ts")
+                    : null,
+              },
+            ]
+          : []),
       ],
       // SEA embeds one entry; expose the history worker as a hidden subcommand.
       entry: packBootstrap
@@ -113,20 +126,7 @@ export default mergeConfig(
       sourcemap: !packExecutable,
       clean: true,
       // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
-      ...(packExecutable
-        ? {
-            outputOptions: { codeSplitting: false },
-            plugins: [
-              {
-                name: "cocode-cli-undici-from-disk",
-                resolveId: (source: string, importer: string | undefined) =>
-                  isPlatformNodeUndiciImport(source, importer)
-                    ? NodePath.join(import.meta.dirname, "src/cliUndici.ts")
-                    : null,
-              },
-            ],
-          }
-        : {}),
+      ...(packExecutable ? { outputOptions: { codeSplitting: false } } : {}),
       ...(packMode === "1"
         ? {
             exe: {

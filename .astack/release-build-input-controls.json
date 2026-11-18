@@ -1,6 +1,6 @@
 {
   "specs": ["docs/adr/0016-cli-and-hosted-release-build-inputs.md"],
-  "tests": ["scripts/release-smoke.ts"],
+  "tests": ["scripts/release-smoke.ts", "scripts/lib/tagged-source-version.test.ts"],
   "links": [
     {
       "criterion": "RELEASE-CLI-CSS-DATA",
@@ -9,6 +9,10 @@
     {
       "criterion": "RELEASE-FEED-COMPILER-ROOT",
       "controls": ["release-feed-compiler-root"]
+    },
+    {
+      "criterion": "RELEASE-CLI-VERSION",
+      "controls": ["release-cli-executable", "release-cli-build-version"]
     }
   ],
   "exemptions": [

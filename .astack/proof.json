@@ -6,12 +6,17 @@
     {
       "path": "apps/server/vite.config.ts",
       "obligation": "RELEASE-CLI-CSS-DATA",
-      "modelRefs": ["CliDataSelfContained"]
+      "modelRefs": ["CliDataSelfContained", "CliVersionPreserved"]
     },
     {
       "path": "scripts/release-smoke.ts",
       "obligation": "RELEASE-CLI-CSS-DATA",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": "apps/web/api/tsconfig.json",
@@ -21,32 +26,72 @@
     {
       "path": "docs/adr/0016-cli-and-hosted-release-build-inputs.md",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": "docs/adr/README.md",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": ".astack/models/ReleaseBuildInputs.tla",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": ".astack/models/ReleaseBuildInputs.cfg",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": ".astack/release-build-input-controls.json",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
     },
     {
       "path": ".astack/proof.json",
       "obligation": "RELEASE-FEED-COMPILER-ROOT",
-      "modelRefs": ["CliDataSelfContained", "WebRootsExcluded", "ReleaseHandlerRetained"]
+      "modelRefs": [
+        "CliDataSelfContained",
+        "WebRootsExcluded",
+        "ReleaseHandlerRetained",
+        "CliVersionPreserved"
+      ]
+    },
+    {
+      "path": "scripts/lib/tagged-source-version.ts",
+      "obligation": "RELEASE-CLI-VERSION",
+      "modelRefs": ["CliVersionPreserved"]
+    },
+    {
+      "path": "scripts/lib/tagged-source-version.test.ts",
+      "obligation": "RELEASE-CLI-VERSION",
+      "modelRefs": ["CliVersionPreserved"]
     }
   ],
   "domain": {
@@ -69,6 +114,10 @@
       {
         "name": "The hosted function compiler excludes unrelated roots",
         "modelRef": "WebRootsExcluded"
+      },
+      {
+        "name": "The executable reports its resolved build version",
+        "modelRef": "CliVersionPreserved"
       }
     ],
     "adrs": [
@@ -83,7 +132,7 @@
     ],
     "controls": {
       "matrix": ".astack/release-build-input-controls.json",
-      "criteria": ["RELEASE-CLI-CSS-DATA", "RELEASE-FEED-COMPILER-ROOT"]
+      "criteria": ["RELEASE-CLI-CSS-DATA", "RELEASE-FEED-COMPILER-ROOT", "RELEASE-CLI-VERSION"]
     }
   },
   "category": {
@@ -119,6 +168,20 @@
           "path": "scripts/release-smoke.ts",
           "symbol": "fileNames"
         }
+      },
+      {
+        "name": "BuildVersionInputs",
+        "link": {
+          "path": "scripts/lib/tagged-source-version.ts",
+          "symbol": "resolveTaggedSourceVersion"
+        }
+      },
+      {
+        "name": "ResolvedBuildVersion",
+        "link": {
+          "path": "apps/server/vite.config.ts",
+          "symbol": "buildVersion"
+        }
       }
     ],
     "arrows": [
@@ -141,50 +204,60 @@
           "symbol": "include"
         },
         "effects": []
+      },
+      {
+        "name": "resolveTaggedSourceVersion",
+        "from": "BuildVersionInputs",
+        "to": "ResolvedBuildVersion",
+        "link": {
+          "path": "scripts/lib/tagged-source-version.ts",
+          "symbol": "resolveTaggedSourceVersion"
+        },
+        "effects": ["fs-read"]
       }
     ],
     "composites": [],
-    "equality": "The executable reports the expected version and the package retains the same parser exports. The hosted function compiler receives exactly the production handler as its root, with dependencies resolved by TypeScript.",
+    "equality": "The executable reports the expected version and the package retains the same parser exports. The hosted function compiler receives exactly the production handler as its root, with dependencies resolved by TypeScript. The executable reports the value selected from an explicit override, a single stable tag, or the manifest.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The artifact contract declares two independent selection arrows. It declares no composition, functor or monad."
+        "reason": "The artifact contract declares independent selection arrows. It declares no composition, functor or monad."
       }
     ],
     "typedWitness": "docs/adr/0016-cli-and-hosted-release-build-inputs.md"
@@ -193,7 +266,8 @@
     "hides": "The packaged executable does not need CSS Tree's internal directory layout. The hosting compiler does not need the full client project.",
     "callersKnow": [
       "The executable supports --version without its source tree.",
-      "The hosted release handler keeps its route and inherited compiler settings."
+      "The hosted release handler keeps its route and inherited compiler settings.",
+      "Both the executable and its smoke check use the same release version precedence."
     ],
     "deletionTest": "Removing the CSS Tree alias restores a directory-relative JSON load. Removing the hosted API project restores Vercel's selection of the web project.",
     "alternatives": [
@@ -220,6 +294,13 @@
           "symbol": "include"
         },
         "modelAction": "ChooseHostedProject"
+      },
+      {
+        "concrete": {
+          "path": "scripts/lib/tagged-source-version.ts",
+          "symbol": "resolveTaggedSourceVersion"
+        },
+        "modelAction": "ChooseCliSource"
       }
     ],
     "omitted": [
@@ -232,21 +313,28 @@
     "dependencies": [],
     "bounds": [
       "One parser entry, one parser distribution, and one data asset.",
-      "One release handler, one web application root, and one web test root."
+      "One release handler, one web application root, and one web test root.",
+      "One manifest version, one stable tag version, and one explicit build version."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "CliDataSelfContained", "ReleaseHandlerRetained", "WebRootsExcluded"],
+    "invariants": [
+      "TypeOK",
+      "CliDataSelfContained",
+      "ReleaseHandlerRetained",
+      "WebRootsExcluded",
+      "CliVersionPreserved"
+    ],
     "properties": []
   },
   "negative": {
     "file": ".astack/models/ReleaseBuildInputs.tla",
     "action": "ChooseCliSource",
-    "original": "cliSource' = CssDistribution",
-    "replacement": "cliSource' = CssPackageEntry",
-    "defect": "The binary tries to load its CSS data at a path relative to the original package entry.",
+    "original": "reported |-> SelectedVersion(source)",
+    "replacement": "reported |-> ManifestVersion",
+    "defect": "The executable reports its manifest version even when the packager or stable tag selects another version.",
     "expect": {
       "kind": "invariant",
-      "name": "CliDataSelfContained"
+      "name": "CliVersionPreserved"
     }
   },
   "limits": [
