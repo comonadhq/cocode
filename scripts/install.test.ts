@@ -75,19 +75,20 @@ it.effect("still sends the token to a plain-http release feed on localhost", () 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("keeps a relative home literal when the current directory ends with a newline", () =>
+it.effect("runs the absolute executable with literal path and arguments", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const temporaryRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
     const cwd = path.join(temporaryRoot, "cwd\n");
-    const homeName = "-custom home\\home\n";
+    const homeName = "-custom home's path\\data\n";
     const target = path.join(cwd, homeName, "runtime/versions/1.2.3");
     const launcher = path.join(temporaryRoot, "bin/cocode");
     yield* fs.makeDirectory(target, { recursive: true });
     yield* fs.writeFileString(path.join(target, ".install-complete"), "1.2.3\n");
-    yield* fs.writeFileString(path.join(target, "cocode"), "#!/bin/sh\necho 'cocode v1.2.3'\n");
+    const executable = path.join(target, "cocode");
+    yield* fs.writeFileString(executable, '#!/bin/sh\nprintf \'%s\\n\' "$0" "$@"\n');
     yield* fs.chmod(path.join(target, "cocode"), 0o755);
     const installer = yield* spawner.spawn(
       ChildProcess.make("sh", [path.join(import.meta.dirname, "install.sh")], {
@@ -109,15 +110,14 @@ it.effect("keeps a relative home literal when the current directory ends with a 
       { concurrency: "unbounded" },
     );
     assert.equal(exitCode, 0, stderr);
-    assert.equal(yield* fs.readLink(launcher), path.join(target, "cocode"));
     const installed = yield* spawner.spawn(
-      ChildProcess.make(launcher, ["--version"], { cwd: temporaryRoot }),
+      ChildProcess.make(launcher, ["--version", "two words"], { cwd: temporaryRoot }),
     );
     const [stdout, installedExit] = yield* Effect.all(
       [collect(installed.stdout), installed.exitCode.pipe(Effect.map(Number))],
       { concurrency: "unbounded" },
     );
-    assert.equal(stdout.trim(), "cocode v1.2.3");
+    assert.equal(stdout, `${executable}\n--version\ntwo words\n`);
     assert.equal(installedExit, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -247,7 +247,10 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       yield* fs.symlink(path.join(home, "bin/cocode"), link);
       const overDesktop = yield* installOver({ root, home: `${home}//`, binDir: `${binDir}/` });
       assert.equal(overDesktop.exitCode, 0, overDesktop.output);
-      assert.equal(yield* fs.readLink(link), path.join(home, "runtime/versions/1.2.3/cocode"));
+      assert.equal(
+        yield* fs.readFileString(link),
+        `#!/bin/sh\nexec '${path.join(home, "runtime/versions/1.2.3/cocode")}' "$@"\n`,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -344,6 +347,9 @@ it.live(
         "cocode",
         ".install-complete",
       ]);
-      assert.equal(yield* fs.readLink(path.join(bin, "cocode")), path.join(target, "cocode"));
+      assert.equal(
+        yield* fs.readFileString(path.join(bin, "cocode")),
+        `#!/bin/sh\nexec '${path.join(target, "cocode")}' "$@"\n`,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

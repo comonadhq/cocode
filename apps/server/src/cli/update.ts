@@ -27,7 +27,9 @@ import {
   pinnedRuntimeVersionsDir,
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
+  findPosixLauncher,
   resolveLauncherPath,
+  writePosixLauncher,
   windowsShimTarget,
 } from "../cloud/pinnedRuntime.ts";
 import {
@@ -141,22 +143,15 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
     return Option.some(shimPath);
   }
 
-  const linkTarget = yield* fs.readLink(input.launchedAs).pipe(Effect.option);
-  if (Option.isNone(linkTarget)) return Option.none<string>();
-  const resolvedTarget = path.resolve(path.dirname(input.launchedAs), linkTarget.value);
-  if (!ownsTarget(resolvedTarget)) return Option.none<string>();
-  yield* remember(input.launchedAs);
-  const tempLink = `${input.launchedAs}.${process.pid}.tmp`;
-  yield* fs.symlink(input.targetEntryPath, tempLink).pipe(
-    Effect.andThen(fs.rename(tempLink, input.launchedAs)),
+  const launcher = yield* findPosixLauncher({ launchedAs: input.launchedAs, versionsDir });
+  if (launcher === undefined) return Option.none<string>();
+  yield* remember(launcher);
+  yield* writePosixLauncher({ launcher, executable: input.targetEntryPath }).pipe(
     Effect.mapError(
-      () =>
-        new CliUpdateError({
-          reason: `Could not repoint the cocode launcher at ${input.launchedAs}.`,
-        }),
+      () => new CliUpdateError({ reason: `Could not repoint the cocode launcher at ${launcher}.` }),
     ),
   );
-  return Option.some(input.launchedAs);
+  return Option.some(launcher);
 });
 
 /** Windows executables see their own path, so find the installer shim by matching cocode.cmd targets on PATH. */

@@ -454,6 +454,110 @@ export function isVersionExecutable(
   return !path.isAbsolute(relative) && /^(?!\.\.)[^\\/]+[\\/]cocode(?:\.exe)?$/i.test(relative);
 }
 
+const POSIX_LAUNCHER_PREFIX = "#!/bin/sh\nexec '";
+const POSIX_LAUNCHER_SUFFIX = '\' "$@"\n';
+
+export const posixLauncherScript = (executable: string): string =>
+  POSIX_LAUNCHER_PREFIX + executable.replaceAll("'", "'\\''") + POSIX_LAUNCHER_SUFFIX;
+
+const readGeneratedPosixLauncher = Effect.fn("cloud.pinned_runtime.read_generated_posix_launcher")(
+  function* (launcher: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(launcher).pipe(Effect.option);
+    if (Option.isNone(info) || info.value.type !== "File" || info.value.size > 4096n) return;
+    const contents = yield* fs.readFileString(launcher).pipe(Effect.option);
+    if (
+      Option.isNone(contents) ||
+      !contents.value.startsWith(POSIX_LAUNCHER_PREFIX) ||
+      !contents.value.endsWith(POSIX_LAUNCHER_SUFFIX)
+    )
+      return;
+    const target = contents.value
+      .slice(POSIX_LAUNCHER_PREFIX.length, -POSIX_LAUNCHER_SUFFIX.length)
+      .replaceAll("'\\''", "'");
+    return target.startsWith("/") && posixLauncherScript(target) === contents.value
+      ? target
+      : undefined;
+  },
+);
+
+export const readPosixLauncher = Effect.fn("cloud.pinned_runtime.read_posix_launcher")(function* (
+  launcher: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const link = yield* fs.readLink(launcher).pipe(Effect.option);
+  const target = Option.isSome(link)
+    ? path.resolve(path.dirname(launcher), link.value)
+    : yield* readGeneratedPosixLauncher(launcher);
+  if (target !== undefined) {
+    const executable = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+    return { target, executable };
+  }
+});
+
+export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
+  function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const environment = yield* HostProcess.Environment;
+    const home = yield* HostProcess.HomeDirectory;
+    const cwd = yield* HostProcess.WorkingDirectory;
+    const resolve = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
+    const realVersionsDir = (yield* resolve(input.versionsDir)) ?? input.versionsDir;
+    const owned = (executable: string) =>
+      isVersionExecutable(path, input.versionsDir, executable) ||
+      isVersionExecutable(path, realVersionsDir, executable);
+    const direct = yield* readPosixLauncher(input.launchedAs);
+    if (direct !== undefined && owned(direct.executable)) return input.launchedAs;
+
+    const executable = yield* resolve(input.launchedAs);
+    if (executable === undefined || !owned(executable)) return;
+    const recorded = yield* fs
+      .readFileString(path.join(path.dirname(input.versionsDir), PINNED_RUNTIME_LAUNCHERS_FILE))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const candidates = new Set([
+      ...(environment.PATH ?? "")
+        .split(":")
+        .filter(Boolean)
+        .map((directory) => path.resolve(cwd, directory, "cocode")),
+      path.resolve(
+        environment.COCODE_INSTALL_BIN_DIR || path.join(home, ".local", "bin"),
+        "cocode",
+      ),
+      ...recorded.split(/\r?\n/).filter((file) => path.isAbsolute(file)),
+    ]);
+    for (const candidate of candidates) {
+      if (yield* fs.readLink(candidate).pipe(Effect.isSuccess)) continue;
+      const script = yield* resolve(candidate);
+      if (script === undefined || script === executable) continue;
+      const info = yield* fs.stat(script).pipe(Effect.option);
+      if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
+      const target: string | undefined = yield* readGeneratedPosixLauncher(script);
+      if (target !== undefined && (yield* resolve(target)) === executable) return script;
+    }
+  },
+);
+
+export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
+  function* (input: {
+    readonly launcher: string;
+    readonly executable: string;
+    readonly exclusive?: boolean;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({
+      directory: path.dirname(input.launcher),
+      prefix: ".cocode-launcher-",
+    });
+    const staged = path.join(directory, "cocode");
+    yield* fs.writeFileString(staged, posixLauncherScript(input.executable), { mode: 0o755 });
+    yield* input.exclusive ? fs.link(staged, input.launcher) : fs.rename(staged, input.launcher);
+  },
+  Effect.scoped,
+);
+
 /** The executable a `cocode.cmd` shim written by the install script or `cocode update` runs. */
 export const windowsShimTarget = (contents: string) => /^"([^"]+)"/m.exec(contents)?.[1];
 
@@ -497,8 +601,8 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
             Effect.map(windowsShimTarget),
             Effect.orElseSucceed(() => undefined),
           )
-        : // Fully resolved, through chained links and a symlinked CoCode home alike.
-          yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined));
+        : ((yield* readPosixLauncher(launcher))?.executable ??
+          (yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined))));
     if (target === undefined) continue;
     const entryDir = path.dirname(path.resolve(launcher));
     const parentPath = path.dirname(entryDir);

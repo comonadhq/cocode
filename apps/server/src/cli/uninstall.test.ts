@@ -16,6 +16,7 @@ import { afterEach, expect, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
 import { findOwnedLauncher, findRecordedLaunchers, uninstallCommand } from "./uninstall.ts";
 
 vi.mock("node:child_process", { spy: true });
@@ -182,6 +183,11 @@ it.layer(NodeServices.layer)("cocode uninstall launcher", (it) => {
       // recorded launchers: through a symlinked home, and dangling after a prune.
       const throughAlias = path.join(root, "bin/cocode-alias");
       const pruned = path.join(root, "bin/cocode-pruned");
+      const wrapper = path.join(root, "bin/cocode-wrapper");
+      const editedWrapper = path.join(root, "bin/cocode-edited");
+      const script = posixLauncherScript(exe);
+      yield* fs.writeFileString(wrapper, script, { mode: 0o755 });
+      yield* fs.writeFileString(editedWrapper, `${script}# edited\n`, { mode: 0o755 });
       yield* fs.symlink(root, path.join(root, "alias"));
       yield* fs.symlink(path.join(root, "alias/runtime/versions/1.0.0/cocode"), throughAlias);
       yield* fs.symlink(path.join(versionsDir, "0.9.0/cocode"), pruned);
@@ -190,11 +196,25 @@ it.layer(NodeServices.layer)("cocode uninstall launcher", (it) => {
       yield* fs.symlink(path.join(versionsDir, "1.0.0/node"), sibling);
       yield* fs.writeFileString(
         path.join(root, "runtime/launchers"),
-        [ours, theirs, copy, throughAlias, pruned, sibling, path.join(root, "missing")].join("\n") +
-          "\n",
+        [
+          ours,
+          theirs,
+          copy,
+          throughAlias,
+          pruned,
+          wrapper,
+          editedWrapper,
+          sibling,
+          path.join(root, "missing"),
+        ].join("\n") + "\n",
       );
       for (const dir of [versionsDir, path.join(root, "alias/runtime/versions")]) {
-        assert.deepStrictEqual(yield* findRecordedLaunchers(dir), [ours, throughAlias, pruned]);
+        assert.deepStrictEqual(yield* findRecordedLaunchers(dir), [
+          ours,
+          throughAlias,
+          pruned,
+          wrapper,
+        ]);
       }
 
       // On Windows only an unedited cocode.cmd is ours; a hand-edited wrapper belongs to the user.

@@ -18,6 +18,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import {
   pinnedRuntimePaths,
+  posixLauncherScript,
   prunePinnedRuntimes,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
@@ -64,6 +65,36 @@ it.effect("pages the hosted release feed until the requested channel is found", 
 );
 
 it.layer(NodeServices.layer)("cocode update launcher", (it) => {
+  it.effect("repoints a POSIX wrapper found from the running executable", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode update 'home " });
+      const oldExe = path.join(root, "runtime/versions/1.0.0/cocode");
+      const newExe = path.join(root, "runtime/versions/2.0.0/cocode");
+      const launcher = path.join(root, "bin/cocode");
+      for (const file of [oldExe, newExe, launcher]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      }
+      yield* fs.writeFileString(oldExe, "");
+      yield* fs.writeFileString(newExe, "");
+      const script = (target: string) =>
+        "#!/bin/sh\nexec '" + target.replaceAll("'", "'\\''") + '\' "$@"\n';
+      yield* fs.writeFileString(launcher, script(oldExe), { mode: 0o755 });
+
+      const repointed = yield* repointLauncher({
+        launchedAs: oldExe,
+        baseDir: root,
+        targetEntryPath: newExe,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, { PATH: path.dirname(launcher) }),
+        Effect.provideService(HostProcess.HomeDirectory, root),
+      );
+      assert.equal(Option.getOrUndefined(repointed), yield* fs.realPath(launcher));
+      assert.equal(yield* fs.readFileString(launcher), script(newExe));
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("repoints a symlink that lives in a runtime versions tree", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -86,7 +117,7 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       });
 
       assert.deepStrictEqual(Option.getOrUndefined(repointed), launcher);
-      assert.equal(yield* fs.readLink(launcher), newExe);
+      assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(newExe));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
@@ -144,10 +175,9 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       );
 
       assert.deepStrictEqual(removed, ["1.0.0"]);
-      // macOS temp dirs sit behind the /var -> /private/var symlink, so compare canonical paths.
       assert.equal(
-        yield* fs.realPath(launcher),
-        yield* fs.realPath(path.join(root, "runtime/versions/2.0.0/cocode")),
+        yield* fs.readFileString(launcher),
+        posixLauncherScript(path.join(root, "runtime/versions/2.0.0/cocode")),
       );
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
@@ -226,7 +256,7 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
           Effect.exit,
         );
 
-        const repointed = (yield* fs.readLink(launcher)) === newExe;
+        const repointed = (yield* fs.readFileString(launcher)) === posixLauncherScript(newExe);
         const recorded = (yield* fs
           .readFileString(launchersFile)
           .pipe(Effect.orElseSucceed(() => "")))
@@ -504,7 +534,11 @@ it.layer(NodeServices.layer)("cocode update preflight", (it) => {
           ],
         ]);
         assert.equal(Exit.isFailure(result), fails);
-        assert.equal(yield* fs.readLink(launcher), fails ? current.entryPath : target.entryPath);
+        if (fails) {
+          assert.equal(yield* fs.readLink(launcher), current.entryPath);
+        } else {
+          assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(target.entryPath));
+        }
       }),
   );
 });

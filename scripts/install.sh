@@ -10,7 +10,6 @@
 #                            command shown there; it includes a short-lived token.
 #   COCODE_VERSION           exact version to install (default: newest release)
 #   COCODE_HOME              CoCode home directory (default: ~/.cocode)
-#   COCODE_INSTALL_BIN_DIR   where the `cocode` symlink goes (default: ~/.local/bin)
 #   COCODE_RELEASES_URL      release feed (default: https://code.comonad.co.uk/releases)
 #
 # This script is a public bootstrap only. Releases come from the private
@@ -267,8 +266,26 @@ fi
 
 step "Setting up the cocode command..."
 mkdir -p "$bin_dir"
-# Replace only this home's own cocode links: into its versions, or the desktop app's launcher.
-# Anything that is not a symlink (a script, a copied binary) belongs to someone else.
+nl='
+'
+launcher_head="#!/bin/sh${nl}exec '"
+launcher_tail="' \"\$@\"${nl}"
+launcher_script() {
+  quoted="$(printf '%sx' "$1" | sed "s/'/'\\\\''/g")"
+  printf '%s%s%s' "$launcher_head" "${quoted%x}" "$launcher_tail"
+}
+read_launcher_script() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 4096 ] || return 0
+  contents="$(cat "$1"; printf x)"
+  contents="${contents%x}"
+  case "$contents" in "$launcher_head"*"$launcher_tail") ;; *) return 0 ;; esac
+  quoted="${contents#"$launcher_head"}"
+  target="$(printf '%sx' "${quoted%"$launcher_tail"}" | sed "s/'\\\\''/'/g")"
+  target="${target%x}"
+  case "$target" in /*) ;; *) return 0 ;; esac
+  [ "$(launcher_script "$target"; printf x)" = "${contents}x" ] && printf '%s' "$target"
+  return 0
+}
 # Exactly <versions>/<version>/cocode ($1 under $2), never another program inside a version.
 is_version_launcher() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
@@ -281,10 +298,12 @@ if [ -e "${bin_dir}/cocode" ] || [ -L "${bin_dir}/cocode" ]; then
   if [ -L "${bin_dir}/cocode" ]; then
     existing="$(readlink "${bin_dir}/cocode" 2>/dev/null || true)"
     case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
+  else
+    existing="$(read_launcher_script "${bin_dir}/cocode")"
+  fi
+  if [ -n "$existing" ]; then
     real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
-    # Through a symlinked CoCode home the link text names the alias; resolve its folder to compare.
     existing_dir="$(CDPATH='' cd -P -- "$(dirname -- "$existing")" 2>/dev/null && pwd || true)"
-    # The text alone counts only without . or .. segments (a pruned version leaves a dangling link).
     case "$existing" in
       */./* | */../* | */. | */..) ;;
       *)
@@ -298,16 +317,24 @@ if [ -e "${bin_dir}/cocode" ] || [ -L "${bin_dir}/cocode" ]; then
   fi
   "$owned" || fail "another cocode is already at ${bin_dir}/cocode. Remove it and run this again, or run ${target_dir}/cocode directly."
 fi
-# An empty spot is linked without -f, so a file that appears after the check above is kept.
+launcher_tmp="$(mktemp "${bin_dir}/.cocode.XXXXXX")"
+trap 'rm -f "$auth_header_file" "$launcher_tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+launcher_script "${target_dir}/cocode" > "$launcher_tmp"
+chmod 755 "$launcher_tmp"
 if "$slot_empty"; then
-  if ! ln -s "${target_dir}/cocode" "${bin_dir}/cocode" 2>/dev/null; then
-    [ "$(readlink "${bin_dir}/cocode" 2>/dev/null || true)" = "${target_dir}/cocode" ] ||
-      fail "could not link ${bin_dir}/cocode; something else was created there."
+  if [ "$platform" = linux ]; then link_option=-T; else link_option=-h; fi
+  if ! ln "$link_option" "$launcher_tmp" "${bin_dir}/cocode" 2>/dev/null; then
+    [ "$(read_launcher_script "${bin_dir}/cocode")" = "${target_dir}/cocode" ] ||
+      fail "could not write ${bin_dir}/cocode; something else was created there."
   fi
 else
-  # Known race, accepted: a file written here after the ownership check above is overwritten.
-  ln -sfn "${target_dir}/cocode" "${bin_dir}/cocode"
+  if [ "$platform" = linux ]; then move_option=-T; else move_option=-h; fi
+  mv -f "$move_option" "$launcher_tmp" "${bin_dir}/cocode"
 fi
+rm -f "$launcher_tmp"
+trap 'rm -f "$auth_header_file"' EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/cocode"
 launchers="${cocode_home}/runtime/launchers"

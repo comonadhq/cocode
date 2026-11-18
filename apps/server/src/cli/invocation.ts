@@ -10,7 +10,12 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveCommandPath } from "@cocode/shared/shell";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { resolveLauncherPath } from "../cloud/pinnedRuntime.ts";
+import {
+  findPosixLauncher,
+  pinnedRuntimeVersionsDir,
+  readPosixLauncher,
+  resolveLauncherPath,
+} from "../cloud/pinnedRuntime.ts";
 
 const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/cocode$/;
 
@@ -78,15 +83,23 @@ export const resolveServerInstallation = Effect.gen(function* () {
   const entry = yield* fs.realPath(yield* resolveEntryPath);
   const runtime = PINNED_RUNTIME_ENTRY.exec(entry);
   if (runtime) {
-    const launcher = yield* resolveLauncherPath;
+    const realBaseDir = runtime[1] || "/";
+    const launchedAs = yield* resolveLauncherPath;
+    if (launchedAs === undefined || platform === "win32") return null;
+    const launcher = yield* findPosixLauncher({
+      launchedAs,
+      versionsDir: pinnedRuntimeVersionsDir(path, realBaseDir),
+    });
     if (launcher === undefined) return null;
-    const link = yield* fs.readLink(launcher);
-    const linked = PINNED_RUNTIME_ENTRY.exec(path.resolve(path.dirname(launcher), link));
-    if (!linked || (yield* fs.realPath(linked[1] || "/")) !== (runtime[1] || "/")) return null;
+    const command = yield* readPosixLauncher(launcher);
+    if (command === undefined) return null;
+    const owned = PINNED_RUNTIME_ENTRY.exec(command.executable);
+    if (!owned || (owned[1] || "/") !== realBaseDir) return null;
+    const original = PINNED_RUNTIME_ENTRY.exec(command.target);
     return {
       kind: "cocode-launcher",
       launcher,
-      baseDir: linked[1] || "/",
+      baseDir: original ? original[1] || "/" : realBaseDir,
     } satisfies ServerInstallation;
   }
   const entrySuffix = NPM_GLOBAL_ENTRY_SUFFIXES.find((suffix) => entry.endsWith(suffix));
@@ -192,7 +205,11 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
             ),
           )
         : null;
-    if (own === null || own === (yield* real(onPath))) {
+    if (
+      own === null ||
+      own === (yield* real(onPath)) ||
+      (platform !== "win32" && !shim && own === (yield* readPosixLauncher(onPath))?.executable)
+    ) {
       return { command: withArgs(command), launcher: false };
     }
   }

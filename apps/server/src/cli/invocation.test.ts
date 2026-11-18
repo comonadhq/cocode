@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
 import {
   resolveHostCliCommand,
   resolveRootCliCommand,
@@ -377,6 +378,12 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       expect(yield* resolve(launcher)).toEqual({ kind: "cocode-launcher", launcher, baseDir });
       expect(yield* resolve(executable)).toBeNull();
       expect(yield* resolve(copy)).toBeNull();
+      yield* fs.remove(launcher);
+      const script = posixLauncherScript(path.join(baseDir, "runtime/versions/1.0.0/cocode"));
+      yield* fs.writeFileString(launcher, script, { mode: 0o755 });
+      expect(yield* resolve(executable)).toEqual({ kind: "cocode-launcher", launcher, baseDir });
+      yield* fs.writeFileString(launcher, `${script}# edited\n`);
+      expect(yield* resolve(executable)).toBeNull();
     }),
   );
 

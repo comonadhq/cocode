@@ -15,7 +15,9 @@ import packageJson from "../../package.json" with { type: "json" };
 import {
   generatedWindowsShimTarget,
   isVersionExecutable,
+  readPosixLauncher,
   recordPinnedRuntimeLauncher,
+  writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
 import { detectCliRunner, resolveCliCommand, resolveEntryPath } from "./invocation.ts";
 
@@ -41,7 +43,7 @@ const standaloneRuntime = Effect.gen(function* () {
   return Option.some({ executable, versionsDir, runtimeDir });
 });
 
-/** Links this runtime as the `cocode` command the way the install scripts do, replacing only our own link. */
+/** Installs the `cocode` command, replacing only a launcher owned by this installation. */
 export const installCli = Effect.fn("cli.install.install")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -78,12 +80,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     .pipe(Effect.orElseSucceed(() => versionsDir));
   const current = windows
     ? yield* fs.readFileString(link).pipe(Effect.map(generatedWindowsShimTarget), Effect.option)
-    : yield* fs.readLink(link).pipe(
-        Effect.flatMap((target) =>
-          fs.realPath(link).pipe(Effect.orElseSucceed(() => path.resolve(binDir, target))),
-        ),
-        Effect.option,
-      );
+    : Option.fromUndefinedOr((yield* readPosixLauncher(link))?.executable);
   // A dangling symlink is occupied too: writing the shim would follow it.
   const occupied =
     Option.isSome(current) ||
@@ -113,22 +110,10 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     yield* fs
       .writeFileString(link, `@echo off\r\n"${executable}" %*`, occupied ? {} : { flag: "wx" })
       .pipe(Effect.mapError(failed(`Could not write ${link}.`)));
-  } else if (!occupied) {
-    yield* fs.symlink(executable, link).pipe(Effect.mapError(failed(`Could not link ${link}.`)));
   } else {
-    // Swap a temporary link into place so a running `cocode` never sees the command missing.
-    const staging = `${link}.${process.pid}.tmp`;
-    // Clean up only a staging link this call made, never a file that was already there.
-    yield* fs
-      .symlink(executable, staging)
-      .pipe(
-        Effect.andThen(
-          fs
-            .rename(staging, link)
-            .pipe(Effect.tapError(() => fs.remove(staging, { force: true }).pipe(Effect.ignore))),
-        ),
-        Effect.mapError(failed(`Could not link ${link}.`)),
-      );
+    yield* writePosixLauncher({ launcher: link, executable, exclusive: !occupied }).pipe(
+      Effect.mapError(failed(`Could not write ${link}.`)),
+    );
   }
 
   // Pruning keeps what recorded launchers point at; a background service cannot see binDir otherwise.
