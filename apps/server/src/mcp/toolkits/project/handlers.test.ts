@@ -761,6 +761,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
     const destinationPath = path.join(parent, "repo");
     const started = yield* Deferred.make<void>();
     const transferred = yield* Deferred.make<void>();
+    const invalidated = yield* Deferred.make<string>();
     const { dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
@@ -773,6 +774,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
       ),
       Layer.provide(
         Layer.mock(GitVcsDriver.GitVcsDriver)({
+          invalidateRefs: (cwd) => Deferred.succeed(invalidated, cwd).pipe(Effect.asVoid),
           execute: (input) =>
             Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Deferred.await(transferred)),
@@ -817,6 +819,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
     yield* Deferred.succeed(transferred, undefined);
 
     expect((yield* Fiber.join(clone)).at(-1)?.result).toMatchObject({ cwd: destinationPath });
+    expect(yield* Deferred.await(invalidated)).toBe(destinationPath);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
