@@ -27,6 +27,7 @@ import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,
 } from "../desktopUpdate.logic";
+import type { EnvironmentPresentation } from "../../state/environments";
 
 /** Keep terminal:read with terminal:operate to avoid creating unseen shells on every script run. */
 export function togglePairingScopeSelection(
@@ -448,20 +449,25 @@ export function endpointShareHint(endpoint: AdvertisedEndpoint, url: string): st
   }
 }
 
-export function resolveAccessEnvironmentId(input: {
+interface AccessEnvironmentCandidate {
+  readonly environmentId: EnvironmentId;
+  readonly entry: Pick<EnvironmentPresentation["entry"], "enabled">;
+  readonly connection: Pick<EnvironmentPresentation["connection"], "phase">;
+}
+
+export function resolveAccessEnvironment<Candidate extends AccessEnvironmentCandidate>(input: {
   readonly primaryEnvironmentId: EnvironmentId | null;
-  readonly environments: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly connected: boolean;
-  }>;
+  readonly environments: ReadonlyArray<Candidate>;
   readonly selected: EnvironmentId | null;
-}): EnvironmentId | null {
-  const isListed = (environmentId: EnvironmentId | null) =>
-    input.environments.some((environment) => environment.environmentId === environmentId);
-  if (isListed(input.selected)) return input.selected;
-  if (isListed(input.primaryEnvironmentId)) return input.primaryEnvironmentId;
-  return (
-    (input.environments.find((environment) => environment.connected) ?? input.environments[0])
-      ?.environmentId ?? null
+}) {
+  const candidates = input.environments.filter(
+    (environment) =>
+      environment.environmentId === input.primaryEnvironmentId || environment.entry.enabled,
   );
+  const selected =
+    candidates.find((environment) => environment.environmentId === input.selected) ??
+    candidates.find((environment) => environment.environmentId === input.primaryEnvironmentId) ??
+    candidates.find((environment) => environment.connection.phase === "connected") ??
+    candidates[0];
+  return { candidates, environmentId: selected?.environmentId ?? null };
 }
