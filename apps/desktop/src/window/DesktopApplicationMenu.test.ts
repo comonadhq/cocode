@@ -20,6 +20,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { applyLanguage } from "../i18n/messages.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -223,6 +224,26 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
   });
 
 describe("DesktopApplicationMenu", () => {
+  it.effect("renders the native menu in an installed Swedish catalog", () => {
+    const switchLanguage = (locale: string) =>
+      applyLanguage(locale).pipe(Effect.provide(layerElectronApp));
+    return Effect.gen(function* () {
+      yield* switchLanguage("sv");
+      const applicationMenuTemplate =
+        yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate);
+      const template = yield* Deferred.await(applicationMenuTemplate);
+      const edit = template.find((item) => item.label === "Redigera");
+      if (!Array.isArray(edit?.submenu)) {
+        throw new Error("Expected the localized Edit menu to contain a submenu.");
+      }
+      assert.include(
+        edit.submenu.map((item) => item.label),
+        "Klistra in som text",
+      );
+    }).pipe(Effect.ensuring(switchLanguage("en")));
+  });
+
   it.effect("leaves the accelerator to Chromium instead of injecting a paste", () =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();

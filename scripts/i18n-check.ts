@@ -5,7 +5,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-const apps = ["apps/web", "apps/mobile"];
+const generators = {
+  "apps/web": ["node_modules/gt/bin/main.js", "generate"],
+  "apps/mobile": ["node_modules/gt/bin/main.js", "generate"],
+  "apps/desktop": ["scripts/i18n-generate.mjs"],
+};
 const root = NodePath.resolve(import.meta.dirname, "..");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -18,7 +22,7 @@ function readObject(path: string): Record<string, unknown> {
   return value;
 }
 
-function checkCatalogs(app: string): string[] {
+function checkCatalogs([app, generator]: [string, string[]]): string[] {
   const appDir = NodePath.join(root, app);
   const config = readObject(NodePath.join(appDir, "gt.config.json"));
   const { defaultLocale, locales, files } = config;
@@ -47,10 +51,9 @@ function checkCatalogs(app: string): string[] {
         files: { gt: { output: NodePath.join(scratch, "[locale].json") } },
       }),
     );
-    const gt = NodePath.join(appDir, "node_modules", "gt", "bin", "main.js");
     const generation = NodeChildProcess.spawnSync(
       process.execPath,
-      [gt, "generate", "--config", scratchConfig],
+      [...generator, "--config", scratchConfig],
       { cwd: appDir, encoding: "utf8" },
     );
     if (generation.status !== 0) {
@@ -95,11 +98,11 @@ function checkCatalogs(app: string): string[] {
   }
 }
 
-const problems = apps.flatMap(checkCatalogs);
+const problems = Object.entries(generators).flatMap(checkCatalogs);
 if (problems.length > 0) {
   console.error(problems.join("\n"));
   console.error("\nRun vp run i18n:generate in the app and update all locale catalogs.");
   process.exitCode = 1;
 } else {
-  console.log(`i18n catalogs match the source in ${apps.join(", ")}.`);
+  console.log(`i18n catalogs match the source in ${Object.keys(generators).join(", ")}.`);
 }
