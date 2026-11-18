@@ -4,6 +4,16 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/web/src/components/ChatView.logic.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["CompactionRequiresConversation"]
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.test.ts",
+      "obligation": "INT-BOUNDED-PROJECTION-READS",
+      "modelRefs": ["CompactionRequiresConversation"]
+    },
+    {
       "path": "apps/web/src/lib/composerContextRecords.ts",
       "obligation": "INT-MARKUP-BOUNDARIES",
       "modelRefs": ["MarkupKeepsItsBoundaries"]
@@ -416,7 +426,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "CompactionRequiresConversation"]
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
@@ -546,7 +556,7 @@
     {
       "path": "apps/web/src/components/ChatView.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["CompactionRequiresConversation", "ShownWallpaperMatchesIdentity"]
     },
     {
       "path": "apps/web/src/appInit.tsx",
@@ -1498,6 +1508,7 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
+        "CompactionRequiresConversation",
         "LiveOrReservedAttachmentExists",
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
@@ -1780,6 +1791,7 @@
         "AtomicFreshView",
         "BindingAuthority",
         "CarriedFileHasRefusedOwner",
+        "CompactionRequiresConversation",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -2318,6 +2330,10 @@
       {
         "name": "Text serialization preserves complete characters, rule syntax, and document-scope anchors.",
         "modelRef": "MarkupKeepsItsBoundaries"
+      },
+      {
+        "name": "Compaction requires evidence of stored or currently visible conversation.",
+        "modelRef": "CompactionRequiresConversation"
       }
     ],
     "adrs": [
@@ -3313,6 +3329,13 @@
           "symbol": "splitMarkdownBlocks"
         },
         "modelAction": "RenderMarkup"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/ChatView.logic.ts",
+          "symbol": "hasCompactableConversation"
+        },
+        "modelAction": "OfferCompaction"
       }
     ],
     "omitted": [
@@ -3516,7 +3539,8 @@
       "RepairKeepsOtherOptions",
       "RetryDeadlineRespectsStop",
       "AnswerRetainsScopeAndAnnotation",
-      "MarkupKeepsItsBoundaries"
+      "MarkupKeepsItsBoundaries",
+      "CompactionRequiresConversation"
     ],
     "properties": []
   },

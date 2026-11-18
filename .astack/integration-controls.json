@@ -1272,7 +1272,8 @@
         "int-cold-timeline",
         "int-message-ordinal-index",
         "int-inline-output-index",
-        "int-active-shell-upgrade"
+        "int-active-shell-upgrade",
+        "int-compact-earlier-conversation"
       ]
     },
     {

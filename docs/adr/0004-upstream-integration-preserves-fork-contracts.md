@@ -759,6 +759,7 @@ A title update uses the current navigation and load result.
 Bounded timeline and summary reads keep live work and requested history.
 Message ordinal lookups use the decoded message IDs.
 The work output classification is derived from its existing payload and maintained by SQLite.
+The bounded thread snapshot also reports stored conversation eligibility for compaction.
 
 [criterion:INT-BOUNDED-PROJECTION-READS] The selected read preserves matching items, counts, and live work.
 

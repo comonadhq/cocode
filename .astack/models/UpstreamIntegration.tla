@@ -244,4 +244,5 @@ RepairKeepsOtherOptions == IF branch = "promptAndRecovery" THEN PromptAndRecover
 RetryDeadlineRespectsStop == IF branch = "promptAndRecovery" THEN PromptAndRecovery!RetryDeadlineRespectsStop ELSE TRUE
 AnswerRetainsScopeAndAnnotation == IF branch = "promptAndRecovery" THEN PromptAndRecovery!AnswerRetainsScopeAndAnnotation ELSE TRUE
 MarkupKeepsItsBoundaries == IF branch = "promptAndRecovery" THEN PromptAndRecovery!MarkupKeepsItsBoundaries ELSE TRUE
+CompactionRequiresConversation == IF branch = "deferredReads" THEN DeferredReads!CompactionRequiresConversation ELSE TRUE
 =============================================================================

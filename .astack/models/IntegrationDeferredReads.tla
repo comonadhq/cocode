@@ -12,6 +12,8 @@ Git == [mode: {"git"}, rootsComplete: BOOLEAN, hasUntrackedRoots: BOOLEAN, skipp
 Routing == [mode: {"route"}, sameInstance: BOOLEAN, sameSettings: BOOLEAN,
             knownRoute: BOOLEAN, usesReportedRoute: BOOLEAN]
 
+Compaction == [mode: {"compact"}, historical: BOOLEAN, visible: BOOLEAN, offered: BOOLEAN]
+
 Init ==
   \/ state \in [mode: {"import"}, sameProject: BOOLEAN, matchingHistory: BOOLEAN,
                 createsThread: BOOLEAN, certified: {FALSE}, counted: {FALSE}]
@@ -22,6 +24,7 @@ Init ==
   \/ state \in [mode: {"git"}, rootsComplete: BOOLEAN, hasUntrackedRoots: BOOLEAN, skipped: {FALSE}]
   \/ state \in [mode: {"route"}, sameInstance: BOOLEAN, sameSettings: BOOLEAN,
                 knownRoute: BOOLEAN, usesReportedRoute: {FALSE}]
+  \/ state \in [mode: {"compact"}, historical: BOOLEAN, visible: BOOLEAN, offered: {FALSE}]
 
 CertifyImport ==
   /\ state.mode = "import" /\ state.sameProject /\ state.matchingHistory
@@ -44,9 +47,13 @@ UseReportedRoute ==
   /\ state.mode = "route" /\ state.sameInstance /\ state.sameSettings /\ state.knownRoute
   /\ state' = [state EXCEPT !.usesReportedRoute = TRUE]
 
+OfferCompaction ==
+  /\ state.mode = "compact" /\ (state.historical \/ state.visible)
+  /\ state' = [state EXCEPT !.offered = TRUE]
+
 Next == CertifyImport \/ PublishTitle \/ ReadProjection \/ SkipUntrackedScan
-        \/ UseReportedRoute \/ UNCHANGED state
-TypeOK == state \in Transcripts \cup Browser \cup Projection \cup Git \cup Routing
+        \/ UseReportedRoute \/ OfferCompaction \/ UNCHANGED state
+TypeOK == state \in Transcripts \cup Browser \cup Projection \cup Git \cup Routing \cup Compaction
 
 ImportCertifiesRetainedHistory ==
   IF state.mode = "import" THEN
@@ -67,4 +74,6 @@ SkippedUntrackedScanHasEvidence ==
 ProviderRouteMatchesSettings ==
   IF state.mode = "route" THEN state.usesReportedRoute => state.sameInstance /\ state.sameSettings /\ state.knownRoute
   ELSE TRUE
+CompactionRequiresConversation ==
+  IF state.mode = "compact" THEN state.offered => state.historical \/ state.visible ELSE TRUE
 =============================================================================
