@@ -209,8 +209,8 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       });
       assert.equal(upgrade.exitCode, 0, upgrade.output);
       assert.equal(
-        yield* fs.readLink(link),
-        path.join(root, "alias/runtime/versions/1.2.3/cocode"),
+        yield* fs.readFileString(link),
+        `#!/bin/sh\nexec '${path.join(upgrade.target, "cocode")}' "$@"\n`,
       );
       assert.include(
         upgrade.output,
