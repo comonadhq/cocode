@@ -6,7 +6,6 @@ import {
   type IssueComment,
   type IssueEvent,
   type IssueExternalTemplate,
-  type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueReaction,
   IssueReactionContent,
@@ -17,6 +16,7 @@ import {
 } from "@cocode/contracts";
 import {
   IssueTrackerError,
+  type IssueInvolvementFilter,
   type StandaloneIssueTrackerApi,
   type TrackerIssueSummary,
 } from "@cocode/source-control-core/server/IssueTracker";
@@ -296,10 +296,7 @@ export function toTemplate(
   };
 }
 
-function involvementFilter(input: {
-  readonly involvement: IssueInvolvement;
-  readonly viewer: string;
-}): LinearApi.IssueFilter {
+function involvementFilter(input: IssueInvolvementFilter): LinearApi.IssueFilter {
   switch (input.involvement) {
     case "assigned":
       return { assignee: { displayName: { eq: input.viewer } } };

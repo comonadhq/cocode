@@ -387,6 +387,7 @@ describe("IssueService", () => {
     Effect.gen(function* () {
       const listed: string[] = [];
       let failContinuation = true;
+      let viewerReads = 0;
       const service = yield* makeService({
         projects: [
           project({ id: "web", repository: "Acme/Web" }),
@@ -403,6 +404,11 @@ describe("IssueService", () => {
         ],
         trackers: [
           fakeTracker({
+            getViewer: () =>
+              Effect.sync(() => {
+                viewerReads += 1;
+                return "julius";
+              }),
             listIssues: (input) =>
               Effect.gen(function* () {
                 listed.push(input.scope);
@@ -449,7 +455,8 @@ describe("IssueService", () => {
       expect(result.errors).toEqual([
         { projectId: "api", projectTitle: "api", message: "The issue tracker request failed." },
       ]);
-      expect(result.viewers).toEqual({ "github.com": "julius" });
+      expect(result.viewers).toEqual({});
+      expect(viewerReads).toBe(0);
       expect(result.trackers).toEqual([
         expect.objectContaining({ host: "github.com", projectCount: 4, configured: true }),
         expect.objectContaining({
@@ -462,7 +469,13 @@ describe("IssueService", () => {
       ]);
 
       // Narrowing to one host still names every tracker, so the client can switch between them.
-      const narrowed = yield* service.list({ state: "open", host: "github.com" });
+      const narrowed = yield* service.list({
+        state: "open",
+        host: "github.com",
+        involvement: "assigned",
+      });
+      expect(narrowed.viewers).toEqual({ "github.com": "julius" });
+      expect(viewerReads).toBe(1);
       expect(narrowed.entries.every((entry) => entry.host === "github.com")).toBe(true);
       expect(narrowed.trackers.map((tracker) => tracker.host)).toEqual([
         "github.com",

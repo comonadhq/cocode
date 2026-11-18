@@ -33,6 +33,7 @@ import * as SourceControlRateLimit from "@cocode/source-control-core/server/Sour
 import {
   IssueTrackerError,
   isStandaloneIssueTracker,
+  type IssueInvolvementFilter,
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
   type TrackerIssueDetail,
@@ -324,22 +325,32 @@ const make = Effect.gen(function* () {
     const errors: IssueListProjectError[] = [];
     const nextCursors: Record<string, string> = {};
 
-    const viewerRequests = new Map<string, Effect.Effect<string, IssueTrackerError>>();
+    const involvement = input.involvement ?? "all";
+    const filterRequests = new Map<
+      string,
+      Effect.Effect<IssueInvolvementFilter, IssueTrackerError>
+    >();
     const scopeRequests = new Array<{
       project: SupportedProject;
-      viewerRequest: Effect.Effect<string, IssueTrackerError>;
+      filterRequest: Effect.Effect<IssueInvolvementFilter, IssueTrackerError>;
     }>();
     for (const project of scopes.values()) {
-      let viewerRequest = viewerRequests.get(project.host);
-      if (viewerRequest === undefined) {
-        viewerRequest = yield* Effect.cached(
-          project.api
-            .getViewer({ cwd: project.project.workspaceRoot, host: project.host })
-            .pipe(Effect.tap((viewer) => Effect.sync(() => viewers.set(project.host, viewer)))),
-        );
-        viewerRequests.set(project.host, viewerRequest);
+      let filterRequest = filterRequests.get(project.host);
+      if (filterRequest === undefined) {
+        filterRequest =
+          involvement === "all"
+            ? Effect.succeed({ involvement })
+            : yield* Effect.cached(
+                project.api
+                  .getViewer({ cwd: project.project.workspaceRoot, host: project.host })
+                  .pipe(
+                    Effect.tap((viewer) => Effect.sync(() => viewers.set(project.host, viewer))),
+                    Effect.map((viewer) => ({ involvement, viewer })),
+                  ),
+              );
+        filterRequests.set(project.host, filterRequest);
       }
-      scopeRequests.push({ project, viewerRequest });
+      scopeRequests.push({ project, filterRequest });
     }
 
     // Every project counts, including worktrees of a scope read once below.
@@ -371,21 +382,20 @@ const make = Effect.gen(function* () {
 
     yield* Effect.forEach(
       scopeRequests,
-      ({ project, viewerRequest }) =>
+      ({ project, filterRequest }) =>
         Effect.gen(function* () {
           const key = listCursorKey(project.host, project.scope);
           // A continuation names the scopes it wants; one not named has nothing to add.
           if (continuing !== undefined && continuing[key] === undefined) return;
           const cursor = continuing?.[key];
-          const page = yield* viewerRequest.pipe(
-            Effect.flatMap((viewer) =>
+          const page = yield* filterRequest.pipe(
+            Effect.flatMap((filter) =>
               project.api.listIssues({
+                ...filter,
                 cwd: project.project.workspaceRoot,
                 host: project.host,
                 scope: project.scope,
                 state: input.state,
-                involvement: input.involvement ?? "all",
-                viewer,
                 limit,
                 query: input.query,
                 labels: input.labels,
