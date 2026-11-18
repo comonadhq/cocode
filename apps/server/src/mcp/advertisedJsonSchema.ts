@@ -1,5 +1,7 @@
+import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
-import { Tool } from "effect/ai";
+import * as Schema from "effect/Schema";
+import { type McpProtocol, McpSchema, Tool } from "effect/ai";
 
 type Json = unknown;
 type JsonObject = { [key: string]: Json };
@@ -113,3 +115,70 @@ const compact = (schema: Json, optional = false): Json => {
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
   compact(Tool.getJsonSchema(tool)) as ReturnType<typeof Tool.getJsonSchema>;
+
+const withoutNonStringEnums = (schema: Json): Json => {
+  if (Array.isArray(schema)) return schema.map(withoutNonStringEnums);
+  if (!Predicate.isObject(schema)) return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(
+        ([key, value]) =>
+          key !== "enum" ||
+          !Array.isArray(value) ||
+          value.every((item) => typeof item === "string"),
+      )
+      .map(([key, value]) => [key, withoutNonStringEnums(value)]),
+  );
+};
+
+const isToolJson = Schema.is(McpSchema.ToolJson);
+const geminiClientName = /^(?:google[ -]+)?gemini(?:[ _-]|$)/i;
+
+type ToolListInvocation = {
+  readonly protocol: { readonly clientInfo?: McpSchema.Implementation | undefined };
+};
+
+type ToolListCore = {
+  readonly tools: {
+    readonly list: (
+      invocation: ToolListInvocation,
+    ) => Effect.Effect<ReadonlyArray<McpSchema.Tool>, Error>;
+  };
+};
+
+// Project tool declarations per negotiated client after visibility has selected the tools.
+export const withGeminiToolSchemas = <
+  Version extends McpProtocol.ProtocolVersion,
+  Requirements,
+  Runtime extends McpProtocol.RuntimeDescriptor,
+>(
+  protocol: McpProtocol.AnyProtocolAdapter<Version, Requirements, Runtime>,
+): McpProtocol.AnyProtocolAdapter<Version, Requirements, Runtime> => ({
+  ...protocol,
+  installHandlers: (core: ToolListCore, lifecycle: unknown, target: unknown) =>
+    protocol.installHandlers(
+      {
+        ...core,
+        tools: {
+          ...core.tools,
+          list: (invocation: ToolListInvocation) => {
+            const listed = core.tools.list(invocation);
+            const name = invocation.protocol.clientInfo?.name ?? "";
+            if (!geminiClientName.test(name)) return listed;
+            return listed.pipe(
+              Effect.map((tools) =>
+                tools.map((tool) => {
+                  const inputSchema = withoutNonStringEnums(tool.inputSchema);
+                  return isToolJson(inputSchema)
+                    ? new McpSchema.Tool({ ...tool, inputSchema })
+                    : tool;
+                }),
+              ),
+            );
+          },
+        },
+      },
+      lifecycle,
+      target,
+    ),
+});

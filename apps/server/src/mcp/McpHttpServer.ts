@@ -42,7 +42,7 @@ import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
-import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { advertisedJsonSchema, withGeminiToolSchemas } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpCallCancellation from "./McpCallCancellation.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -1234,8 +1234,11 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
         version: packageJson.version,
         path: MCP_HTTP_PATH,
         protocols: [
-          protocol,
-          { ...McpProtocol.v2026_07_28, normalizeCancellation: protocol.normalizeCancellation },
+          withGeminiToolSchemas(protocol),
+          withGeminiToolSchemas({
+            ...McpProtocol.v2026_07_28,
+            normalizeCancellation: protocol.normalizeCancellation,
+          }),
         ],
         allowSessionTermination: true,
         registrations,
