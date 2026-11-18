@@ -29,6 +29,7 @@ import * as RelayClient from "@cocode/shared/relayClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
+import * as RelayClientLedger from "./RelayClientLedger.ts";
 
 const layerRelayClientAvailable = Layer.succeed(
   RelayClient.RelayClient,
@@ -66,12 +67,14 @@ const runtimeDependencies = (
   relayClientLayer = layerRelayClientAvailable,
   httpClient = unusedHttpClient,
   secretStoreLayer = emptySecretStoreLayer,
+  ledgerLayer = RelayClientLedger.layerTest,
 ) =>
   Layer.mergeAll(
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Layer.succeed(HttpClient.HttpClient, httpClient),
     relayClientLayer,
     secretStoreLayer,
+    ledgerLayer,
     ServerConfig.layerTest(process.cwd(), { prefix: "cocode-managed-endpoint-" }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -122,6 +125,41 @@ function makeHandle(input: {
 }
 
 describe("CloudManagedEndpointRuntime", () => {
+  it.effect("records the relay child and forgets it after the connector stops", () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const pid = 711;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.acquireRelease(
+          Effect.succeed(makeHandle({ pid, onKill: () => events.push(`stop ${pid}`) })),
+          (child) => child.kill().pipe(Effect.ignore),
+        ),
+      );
+      const ledger = Layer.succeed(RelayClientLedger.RelayClientLedger, {
+        track: (childPid) =>
+          Effect.sync(() => {
+            events.push(`track ${childPid}`);
+            return Effect.sync(() => {
+              events.push(`forget ${childPid}`);
+            });
+          }),
+      });
+      const runtime = ManagedEndpointRuntime.layer.pipe(
+        Layer.provide(runtimeDependencies(spawner, undefined, undefined, undefined, ledger)),
+      );
+      yield* Effect.gen(function* () {
+        const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
+        expect(
+          yield* runtime.applyConfig({
+            providerKind: "cloudflare_tunnel",
+            connectorToken: "fixture",
+          }),
+        ).toMatchObject({ status: "running", pid });
+        expect(yield* runtime.applyConfig(null)).toEqual({ status: "disabled" });
+        expect(events).toEqual([`track ${pid}`, `stop ${pid}`, `forget ${pid}`]);
+      }).pipe(Effect.provide(runtime));
+    }),
+  );
   it.effect("serializes updates to persisted cloud link state", () =>
     Effect.gen(function* () {
       const firstEntered = yield* Deferred.make<void>();
