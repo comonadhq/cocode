@@ -861,11 +861,22 @@ it.live(
     }),
 );
 
-it.live.each(["active", "idle", "selection-command", "pooled", "separate-home"] as const)(
+const accountSwitchModes = [
+  "active",
+  "idle",
+  "selection-command",
+  "pooled",
+  "separate-home",
+  "active-separate-home",
+] as const;
+
+it.live.each(accountSwitchModes)(
   "preserves native history only for compatible account switches (%s)",
   (mode) =>
     Effect.gen(function* () {
       const name = `shared-home-${mode}`;
+      const active = mode === "active" || mode === "active-separate-home";
+      const separateHome = mode === "separate-home" || mode === "active-separate-home";
       const cwd = yield* checkpointWorkspace(name);
       const threadId = ThreadId.make(`thread:${name}`);
       const targetId = ProviderInstanceId.make("codex-shadow-account");
@@ -914,8 +925,7 @@ it.live.each(["active", "idle", "selection-command", "pooled", "separate-home"] 
         getMetadata: (instanceId) =>
           Effect.succeed({
             driver,
-            continuationKey:
-              mode === "separate-home" ? `codex:home:/${instanceId}` : "codex:home:/shared",
+            continuationKey: separateHome ? `codex:home:/${instanceId}` : "codex:home:/shared",
             enabled: true,
             capabilities,
           }),
@@ -925,7 +935,7 @@ it.live.each(["active", "idle", "selection-command", "pooled", "separate-home"] 
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const selection = {
           ...initialSelection,
-          model: mode === "active" ? initialSelection.model : "complete",
+          model: active ? initialSelection.model : "complete",
         };
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -945,7 +955,7 @@ it.live.each(["active", "idle", "selection-command", "pooled", "separate-home"] 
           Effect.gen(function* () {
             const terminal = yield* orchestrator.streamDomainEvents.pipe(
               Stream.filter((event) =>
-                mode === "active" && step === "first"
+                active && step === "first"
                   ? event.type === "provider-turn.updated" && event.payload.status === "running"
                   : event.type === "run.updated" && event.payload.status === "completed",
               ),
@@ -987,17 +997,23 @@ it.live.each(["active", "idle", "selection-command", "pooled", "separate-home"] 
           });
           yield* worker.drain();
         }
-        const second = yield* dispatch(
-          "second",
-          targetSelection,
-          mode === "active" ? first.runs[0]!.id : undefined,
-        );
+        const firstRun = first.runs[0];
+        assert.isDefined(firstRun);
+        const second = yield* dispatch("second", targetSelection, active ? firstRun.id : undefined);
         const targetThread = second.providerThreads.find(
           (thread) => thread.id === second.thread.activeProviderThreadId,
         )!;
-        if (mode === "separate-home") {
+        if (separateHome) {
           assert.notEqual(targetThread.id, originalThread.id);
           assert.lengthOf(second.contextHandoffs, 1);
+          const handoff = second.contextHandoffs[0];
+          assert.isDefined(handoff);
+          assert.deepEqual(
+            second.turnItems.flatMap((item) =>
+              item.type === "handoff" ? [item.contextHandoffId] : [],
+            ),
+            [handoff.id],
+          );
           assert.lengthOf(second.contextTransfers, 1);
           assert.isEmpty(resumes);
           assert.notEqual(messages[1], "second");

@@ -1214,6 +1214,24 @@ describe("adding a remark to the chat", () => {
       ].join("\n\n"),
     );
 
+    const beforeRecord = reviewCommentContextRecord(
+      requirePresent(
+        buildPullRequestCommentContext(
+          {
+            ...pullRequest,
+            reviewThreads: reviewThreads.map((thread) => ({ ...thread, side: "left" })),
+            reviewThreadsTruncated: false,
+          },
+          { kind: "comment", comment: review },
+        ),
+      ),
+    );
+    const beforePrompt = projectComposerContextForProvider({
+      text: formatComposerContextReference(beforeRecord),
+      records: [beforeRecord],
+    });
+    expect(beforePrompt).toContain("`src/main.rs` line 12 (before)");
+
     const sent = reviewCommentContextRecord(
       requirePresent(
         buildPullRequestCommentContext(

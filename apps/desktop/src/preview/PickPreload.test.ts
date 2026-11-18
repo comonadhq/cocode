@@ -1,9 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { START_PICK_CHANNEL } from "./GuestProtocol.ts";
+import { ELEMENT_PICKED_CHANNEL, START_PICK_CHANNEL } from "./GuestProtocol.ts";
 import "./PickPreload.ts";
 
 const ipcListeners = vi.hoisted(() => new Map<string, Array<(...args: unknown[]) => void>>());
+const ipcSend = vi.hoisted(() => vi.fn<(...args: unknown[]) => void>());
 
 vi.mock("electron", () => ({
   ipcRenderer: {
@@ -11,7 +12,7 @@ vi.mock("electron", () => ({
       ipcListeners.set(channel, [...(ipcListeners.get(channel) ?? []), listener]);
     },
     off: () => {},
-    send: () => {},
+    send: ipcSend,
     invoke: async () => undefined,
   },
 }));
@@ -105,3 +106,38 @@ it("keeps the annotation when Escape dismisses an IME candidate in the comment",
   expect(shadowRoot.host.isConnected).toBe(true);
   expect(comment.value).toBe("draft");
 });
+
+it.each([
+  { scrolled: false, rect: { x: 40, y: 60, width: 200, height: 120 } },
+  { scrolled: true, rect: { x: 0, y: 0, width: 0, height: 0 } },
+])(
+  "submits a replaced element's last rect unless the page scrolled ($scrolled)",
+  async ({ scrolled, rect }) => {
+    ipcSend.mockClear();
+    const card = document.body.appendChild(document.createElement("div"));
+    const pickedRect = new DOMRect(40, 60, 200, 120);
+    using _rect = vi
+      .spyOn(card, "getBoundingClientRect")
+      .mockImplementation(() => (card.isConnected ? pickedRect : new DOMRect()));
+    document.elementsFromPoint = () => [card];
+    const shadowRoot = startAnnotation();
+
+    card.dispatchEvent(
+      new PointerEvent("pointerdown", { button: 0, clientX: 100, clientY: 100, bubbles: true }),
+    );
+    card.replaceWith(document.createElement("div"));
+    if (scrolled) window.dispatchEvent(new Event("scroll"));
+    const attach = Array.from(shadowRoot.querySelectorAll("button")).find(
+      (button) => button.textContent === "Attach",
+    );
+    if (!attach) throw new Error("Attach button not found");
+    attach.click();
+
+    await vi.waitFor(() =>
+      expect(ipcSend.mock.calls.some(([channel]) => channel === ELEMENT_PICKED_CHANNEL)).toBe(true),
+    );
+    const [, annotation] =
+      ipcSend.mock.calls.find(([channel]) => channel === ELEMENT_PICKED_CHANNEL) ?? [];
+    expect(annotation).toMatchObject({ elements: [{ rect }] });
+  },
+);
