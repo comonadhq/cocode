@@ -27,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
+import { scratchFolderRoot } from "./scratchFolderRoot.ts";
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
   "ScratchUnavailableError",
@@ -66,10 +67,6 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
     return "Failed to create the project for threads without a project.";
   }
 }
-
-/** Where No project threads keep their folders, whether or not this CoCode home allows them. */
-export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
-  path.resolve(baseDir, "scratch");
 
 export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
 

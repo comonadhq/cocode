@@ -407,11 +407,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
-      const project = yield* mutateProjectWithClone(projects, clones, {
-        ...input,
-        type: "project.delete",
-        commandId: yield* newCommandId(),
-      }).pipe(Effect.mapError(projectFailure));
+      const project = yield* mutateProjectWithClone(
+        projects,
+        clones,
+        {
+          ...input,
+          type: "project.delete",
+          commandId: yield* newCommandId(),
+        },
+        "mcp",
+      ).pipe(Effect.mapError(projectFailure));
       return { ...project, sharedHistory: localSharedHistoryOutcome };
     }),
   ),
