@@ -35,7 +35,14 @@ const CursorAgentSdkReplayTranscript = Schema.Struct({
   protocol: Schema.Literal(CursorAgentSdk.CURSOR_AGENT_SDK_PROTOCOL),
   version: Schema.String,
   scenario: Schema.String,
-  metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  metadata: Schema.optional(
+    Schema.StructWithRest(
+      Schema.Struct({
+        runCheckpoints: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
+      }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
   entries: Schema.Array(ProviderReplayEntry),
 });
 export type CursorAgentSdkReplayTranscript = typeof CursorAgentSdkReplayTranscript.Type;
@@ -215,6 +222,7 @@ export function makeCursorAgentSdkReplayRunner(
   transcript: CursorAgentSdkReplayTranscript,
 ): CursorAgentSdk.CursorAgentSdkRunner["Service"] {
   const steerAcks = new Map<string, Deferred.Deferred<SteerAckOutcome>>();
+  const runCheckpoints = new Map(Object.entries(transcript.metadata?.runCheckpoints ?? {}));
   let cursor = 0;
   let failure: CursorAgentSdkReplayError | null = null;
   let cursorAdvanced = makeSignal();
@@ -438,6 +446,8 @@ export function makeCursorAgentSdkReplayRunner(
           const opened = consumeInbound("agent.opened");
           const session: CursorAgentSdk.CursorAgentSdkSession = {
             agentId: opened.agentId,
+            runCheckpointed: (runId) =>
+              Effect.succeed(runId === undefined ? undefined : runCheckpoints.get(runId)),
             send: (sendInput) =>
               Effect.try({
                 try: () => {
