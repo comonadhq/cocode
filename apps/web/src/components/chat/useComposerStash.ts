@@ -146,6 +146,9 @@ export function useComposerStash(input: {
     (store) => store.clearComposerPromptAndImages,
   );
   const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
+  const setComposerDraftEnvironmentContexts = useComposerDraftStore(
+    (store) => store.setEnvironmentContexts,
+  );
   const [isStashMenuOpen, setIsStashMenuOpen] = useState(false);
   // Each stash bumps the key; the badge replays its one-shot pulse animation per key.
   const [stashPulseKey, setStashPulseKey] = useState(0);
@@ -160,6 +163,21 @@ export function useComposerStash(input: {
     setStashPulseKey((key) => key + 1);
   };
 
+  const refuseMachineStashInAnswer = useStableCallback((entry: PromptStashEntry) => {
+    if (
+      pendingUserInputs.length === 0 ||
+      !entry.records?.some((record) => record.kind === "environment")
+    ) {
+      return false;
+    }
+    toastManager.add({
+      type: "error",
+      title: "Stashed machines cannot go in an answer",
+      description: "Restore this prompt after the agent's question is answered.",
+    });
+    return true;
+  });
+
   const restoreStashEntry = async (menuEntry: PromptStashEntry) => {
     const filesToVerify = menuEntry.files ?? [];
     if (filesToVerify.some((file) => file.environmentId !== environmentId)) {
@@ -170,6 +188,7 @@ export function useComposerStash(input: {
       });
       return;
     }
+    if (refuseMachineStashInAnswer(menuEntry)) return;
     setIsStashMenuOpen(false);
 
     // An expired upload restores as a needs-reattach row instead of a reference
@@ -192,7 +211,8 @@ export function useComposerStash(input: {
     // so abort and leave the entry restorable where the user now is.
     if (
       isRevertingCheckpoint() ||
-      !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget))
+      !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget)) ||
+      refuseMachineStashInAnswer(menuEntry)
     ) {
       return;
     }
@@ -459,7 +479,8 @@ export function useComposerStash(input: {
       });
       return;
     }
-    const replyTo = getComposerDraft(composerDraftTarget)?.replyTo;
+    const draft = getComposerDraft(composerDraftTarget);
+    const replyTo = draft?.replyTo;
     const trimmedPrompt = promptRef.current.trim();
     const endsWithChip =
       collectComposerPromptInlineTokens(promptRef.current).at(-1)?.end ===
@@ -471,6 +492,7 @@ export function useComposerStash(input: {
     const stashedRecords: ComposerContextRecord[] = [
       ...(replyTo ? [replyTo] : []),
       ...composerThreadContexts,
+      ...(draft?.environmentContexts ?? []),
       ...readTerminalContexts().map(terminalContextRecord),
       ...composerReviewComments.map(reviewCommentContextRecord),
       ...composerPreviewAnnotations.map((annotation) =>
@@ -584,6 +606,7 @@ export function useComposerStash(input: {
       clearComposerDraftPromptAndImages(stashTarget);
       clearComposerDraftTerminalContexts(stashTarget);
       setComposerDraftThreadContexts(stashTarget, []);
+      setComposerDraftEnvironmentContexts(stashTarget, []);
       setComposerDraftReplyTo(stashTarget, null);
       for (const comment of composerReviewComments) {
         removeComposerDraftReviewComment(stashTarget, comment.id);
