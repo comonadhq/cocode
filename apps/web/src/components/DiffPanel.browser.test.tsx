@@ -141,6 +141,7 @@ function setup(failedBaseRef: string | null) {
       branchBaseRefByThreadKey: {},
     });
     useDiffPanelSessionStore.setState({ collapsedFileKeysByScopeKey: {} });
+    useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
   };
   reset();
   state.diffFilesCollapsed = false;
@@ -249,6 +250,38 @@ it.each([
     });
   },
 );
+
+it("opens a file with a literal backslash from a nested project", async () => {
+  using context = setup("origin/orphan");
+  state.thread = { ...requirePresent(state.thread), worktreePath: null };
+  const path = "project/back\\slash.txt";
+  const metadata = preview();
+  const source = {
+    ...requirePresent(metadata.sources[0]),
+    files: [{ path, previousPath: null, additions: 1, deletions: 0 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  const status = requirePresent(
+    AsyncResult.getOrElse(context.registry.get(state.status), () => null),
+  );
+  state.status = Atom.make(
+    AsyncResult.success({
+      ...status,
+      hasPrimaryRemote: false,
+      workingTree: { ...status.workingTree, rootPath: "/" },
+    }),
+  );
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+    </RegistryContext.Provider>,
+  );
+  await userEvent.click(screen.getByText(path, { exact: true }));
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
+  ).toMatchObject({ activeSurfaceId: "file:back\\slash.txt" });
+});
 
 it.each([false, true])(
   "expands an unloaded file on the first click with default collapse %s",
