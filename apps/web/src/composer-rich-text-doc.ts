@@ -1074,11 +1074,19 @@ export function buildTiptapContent(
       openQuote.content.push(entry.quote.inline);
       continue;
     }
-    // The serializer separates a quote from the prose after it with one blank line; it is not an empty paragraph.
-    const quoteSeparator =
-      openQuote !== null && isProseLine(entry, true) && isProseLine(entries[entryIndex + 1], false);
+    let proseIndex = entryIndex + 1;
+    if (openQuote === null && rootLists.length > 0 && isProseLine(entry, true)) {
+      while (isProseLine(entries[proseIndex], true)) proseIndex += 1;
+    }
+    const blockSeparator =
+      (openQuote !== null || rootLists.length > 0) &&
+      isProseLine(entry, true) &&
+      isProseLine(entries[proseIndex], false);
     flushQuote();
-    if (quoteSeparator) continue;
+    if (blockSeparator) {
+      flushLists();
+      continue;
+    }
     if ("code" in entry) {
       flushLists();
       blocks.push(entry.code);
@@ -1222,9 +1230,17 @@ function horizontalRuleSource(block: ProseMirrorNode): string {
   return typeof source === "string" && source ? source : "---";
 }
 
-// A blank line keeps prose out of a quote (lazy continuation) and a dash rule from
-// underlining the line above into a setext heading; an empty paragraph already separates them.
-function needsBlankLineBetween(previous: ProseMirrorNode, block: ProseMirrorNode): boolean {
+function needsBlankLineBetween(blocks: readonly ProseMirrorNode[], index: number): boolean {
+  const previous = blocks[index - 1];
+  const block = blocks[index];
+  if (previous === undefined || block === undefined) return false;
+  if (LIST_NODE_NAMES.has(previous.type.name)) {
+    let next = index;
+    while (blocks[next]?.type.name === "paragraph" && blocks[next]?.content.size === 0) {
+      next += 1;
+    }
+    return blocks[next]?.type.name === "paragraph";
+  }
   if (previous.type.name === "blockquote") {
     return block.type.name === "paragraph" && block.content.size > 0;
   }
@@ -1698,7 +1714,7 @@ function serializeDoc(doc: ProseMirrorNode): RichDocMap {
   let pmBlockStart = 0;
   blocks.forEach((block, blockIndex) => {
     if (blockIndex > 0 && !isTrailingLineAfterRule(doc, blockIndex)) pushBreakRun(acc);
-    if (blockIndex > 0 && needsBlankLineBetween(blocks[blockIndex - 1]!, block)) {
+    if (blockIndex > 0 && needsBlankLineBetween(blocks, blockIndex)) {
       pushBlankLineRun(acc, pmBlockStart + 1);
     }
     if (LIST_NODE_NAMES.has(block.type.name)) {
