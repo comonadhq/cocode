@@ -566,7 +566,7 @@ const isStale = (result: AsyncResult.AsyncResult<unknown, unknown>, staleTimeMs:
   return Date.now() - success.timestamp >= staleTimeMs;
 };
 
-const revalidateOnMount =
+export const revalidateOnMount =
   (staleTimeMs: number) =>
   <A, E>(
     self: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
