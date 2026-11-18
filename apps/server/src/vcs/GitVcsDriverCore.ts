@@ -5708,10 +5708,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         remoteName: "origin",
         branchName: input.refName,
       };
-      // `<remote>/HEAD` is the remote's default-branch pointer, not a branch it can serve.
-      return remoteNames.includes(remoteName) && branchName !== "HEAD"
-        ? { remoteName, branchName }
-        : null;
+      if (!remoteNames.includes(remoteName) || branchName === "HEAD" || branchName.startsWith("-"))
+        return null;
+      const validation = yield* executeGit(
+        "GitVcsDriver.resolveWorktreeBaseRemote.validateBranch",
+        input.cwd,
+        ["check-ref-format", `refs/heads/${branchName}`],
+        { allowNonZeroExit: true },
+      );
+      return validation.exitCode === 0 ? { remoteName, branchName } : null;
     });
 
   const fetchWorktreeBaseCommit: GitVcsDriver.GitVcsDriver["Service"]["fetchWorktreeBaseCommit"] =

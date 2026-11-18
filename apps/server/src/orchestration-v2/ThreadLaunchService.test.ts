@@ -2173,7 +2173,7 @@ it.effect("schedules an accepted preparing message exactly once across concurren
         command: "command:launch:accepted-before-fork",
         thread: "thread:launch:accepted-before-fork",
         message: "Resume preparation",
-        workspace: { type: "worktree", baseRef: "main" },
+        workspace: { type: "worktree", baseRef: "main", startFromOrigin: true },
       });
       const messageId = MessageId.make("message:launch:accepted-before-fork");
 
@@ -2208,7 +2208,11 @@ it.effect("schedules an accepted preparing message exactly once across concurren
 
       const retry = {
         ...input,
-        workspaceStrategy: { type: "worktree" as const, baseRef: "another-branch" },
+        workspaceStrategy: {
+          type: "worktree" as const,
+          baseRef: "another-branch",
+          startFromOrigin: false,
+        },
       };
       const [first, second] = yield* Effect.all([launches.launch(retry), launches.launch(retry)], {
         concurrency: "unbounded",
@@ -2218,7 +2222,7 @@ it.effect("schedules an accepted preparing message exactly once across concurren
       assert.isTrue(second.resumed);
       assert.deepEqual(
         harness.createWorktree.mock.calls.map(([request]) => request.refName),
-        ["main"],
+        ["remote-main-sha"],
       );
       assert.equal(harness.runSetup.mock.calls.length, 1);
       yield* Deferred.succeed(allowSetup, undefined);

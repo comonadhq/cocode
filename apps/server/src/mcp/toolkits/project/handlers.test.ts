@@ -48,6 +48,8 @@ import { ProjectToolkit } from "./tools.ts";
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly defaultRuntimeMode?: RuntimeMode;
+  readonly newWorktreesStartFromOrigin?: boolean;
+  readonly projectNewWorktreesStartFromOrigin?: boolean;
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
@@ -75,12 +77,23 @@ const clientLaunchHarness = (input: {
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
-      ...(input.overrideModel === undefined
+      ...(input.newWorktreesStartFromOrigin === undefined
+        ? {}
+        : { newWorktreesStartFromOrigin: input.newWorktreesStartFromOrigin }),
+      ...(input.overrideModel === undefined &&
+      input.projectNewWorktreesStartFromOrigin === undefined
         ? {}
         : {
             projectSettingsFolded: true,
             projectSettingsOverrides: {
-              [projectId]: { defaultModelSelection: input.overrideModel },
+              [projectId]: {
+                ...(input.overrideModel === undefined
+                  ? {}
+                  : { defaultModelSelection: input.overrideModel }),
+                ...(input.projectNewWorktreesStartFromOrigin === undefined
+                  ? {}
+                  : { newWorktreesStartFromOrigin: input.projectNewWorktreesStartFromOrigin }),
+              },
             },
           }),
     }),
@@ -586,6 +599,48 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
 
     expect((yield* launchFrom("main")).at(-1)?.result).toMatchObject({ projectId });
     expect(launched).toHaveLength(1);
+  }),
+);
+
+it.effect.each([
+  { precedence: "environment default", project: undefined, given: undefined, expected: true },
+  { precedence: "project override", project: false, given: undefined, expected: false },
+  { precedence: "explicit request", project: undefined, given: false, expected: false },
+])("a worktree launch uses the $precedence for its base", ({ project, given, expected }) =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const checked: Array<ThreadLaunch.ThreadLaunchWorkspaceStrategy> = [];
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      newWorktreesStartFromOrigin: true,
+      ...(project === undefined ? {} : { projectNewWorktreesStartFromOrigin: project }),
+      launched,
+      checkWorktreeBase: ({ workspaceStrategy }) =>
+        Effect.sync(() => {
+          checked.push(workspaceStrategy);
+        }),
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("cocode_thread_launch", {
+        title: "Fix",
+        projectId,
+        modelSelection,
+        workspaceStrategy: {
+          type: "worktree",
+          baseRef: "main",
+          ...(given === undefined ? {} : { startFromOrigin: given }),
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    const strategy = { type: "worktree", baseRef: "main", startFromOrigin: expected };
+    expect(result.at(-1)?.result).toMatchObject({ projectId });
+    expect(checked).toEqual([strategy]);
+    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([strategy]);
   }),
 );
 

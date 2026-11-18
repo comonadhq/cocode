@@ -206,7 +206,23 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (provider !== undefined)
             yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
         }
-        const strategy = input.workspaceStrategy;
+        const requestedStrategy = input.workspaceStrategy;
+        const inheritsWorktreeBase =
+          requestedStrategy?.type === "worktree" && requestedStrategy.startFromOrigin === undefined;
+        const projectSettings =
+          !replaying && project !== undefined && (caller === undefined || inheritsWorktreeBase)
+            ? yield* ServerSettings.ServerSettingsService.pipe(
+                Effect.flatMap((settings) => settings.getSettings),
+                Effect.mapError(unavailable),
+                Effect.map(
+                  (settings) => resolveProjectSettings(settings, projectId, project).settings,
+                ),
+              )
+            : undefined;
+        const strategy =
+          inheritsWorktreeBase && projectSettings !== undefined
+            ? { ...requestedStrategy, startFromOrigin: projectSettings.newWorktreesStartFromOrigin }
+            : requestedStrategy;
         if (!replaying && strategy?.type === "worktree")
           yield* ThreadLaunch.ThreadLaunchService.pipe(
             Effect.flatMap((launches) =>
@@ -223,16 +239,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // A caller outside a thread has nothing to inherit, so it starts with the
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
-        const projectDefaults =
-          !replaying && caller === undefined && project !== undefined
-            ? yield* ServerSettings.ServerSettingsService.pipe(
-                Effect.flatMap((settings) => settings.getSettings),
-                Effect.mapError(unavailable),
-                Effect.map(
-                  (settings) => resolveProjectSettings(settings, projectId, project).settings,
-                ),
-              )
-            : undefined;
+        const projectDefaults = caller === undefined ? projectSettings : undefined;
         const modelSelection =
           launchedModel ??
           input.modelSelection ??
@@ -279,7 +286,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelSelection,
           runtimeMode: startedRuntimeMode,
           interactionMode,
-          workspaceStrategy: input.workspaceStrategy ?? { type: "root" },
+          workspaceStrategy: strategy ?? { type: "root" },
           ...(input.message === undefined && attachments.length === 0
             ? {}
             : {
