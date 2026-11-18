@@ -27,6 +27,10 @@ const UNUSED_REPOSITORY_MS = 30 * 24 * 60 * 60 * 1000;
 const ABANDONED_STAGING_MS = 24 * 60 * 60 * 1000;
 const ABANDONED_TRASH_MS = 10 * 60 * 1000;
 const STAT_BATCH = 512;
+
+export const lstatWorktreePath = (root: string, relativePath: string) =>
+  NodeFSP.lstat(relativePath === "" ? root : `${root}/${relativePath}`, { bigint: true });
+
 const TREE_ID = /^[0-9a-f]{40}$/;
 // `<tree>-<fingerprint>`: checkouts of one tree under different settings never replace each other.
 const ENTRY_NAME = /^([0-9a-f]{40})-([0-9a-f]{16})$/;
@@ -282,13 +286,10 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
         for (let start = 0; start < paths.length; start += STAT_BATCH) {
           const batch = await Promise.all(
             paths.slice(start, start + STAT_BATCH).map((entryPath) =>
-              NodeFSP.lstat(`${root}/${entryPath}`, { bigint: true }).then(
-                indexEntryStat,
-                (error) => {
-                  if (error?.code === "ENOENT") return undefined;
-                  throw error;
-                },
-              ),
+              lstatWorktreePath(root, entryPath).then(indexEntryStat, (error) => {
+                if (error?.code === "ENOENT") return undefined;
+                throw error;
+              }),
             ),
           );
           stats.push(...batch);
@@ -334,7 +335,7 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
       try: () =>
         Promise.all(
           directories.map((directory) =>
-            NodeFSP.lstat(directory === "" ? root : `${root}/${directory}`, { bigint: true }).then(
+            lstatWorktreePath(root, directory).then(
               (stat) => String(stat.mtimeNs),
               () => "missing",
             ),

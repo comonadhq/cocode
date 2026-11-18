@@ -1,5 +1,6 @@
 import * as NodeBuffer from "node:buffer";
 
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -46,6 +47,7 @@ import {
   splitNullSeparatedGitStdoutPaths,
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
+import * as CheckpointUntrackedBlobs from "./checkpointUntrackedBlobs.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -1068,6 +1070,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       }),
     );
 
+  const untrackedBlobs = CheckpointUntrackedBlobs.make(execute, fileSystem);
+
   const checkpoints: VcsDriver.VcsCheckpointOps = {
     captureCheckpoint: Effect.fn("GitVcsDriver.checkpoints.captureCheckpoint")(function* (input) {
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
@@ -1091,6 +1095,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         lastMove !== undefined && lastMove.to === head
           ? `${lastMove.at} ${headMoves.filter((move) => move.at === lastMove.at).length}`
           : undefined;
+      const startedAt = yield* Clock.currentTimeMillis;
       const indexId = yield* random.uuidV4();
       const tempIndexPath = path.join(gitCommonDir, `cocode-checkpoint-index-${indexId}`);
       const hostEnv = yield* HostProcess.Environment;
@@ -1377,6 +1382,53 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           }
         }
 
+        // Untracked files have no stat data in a new index, so git add would rehash every one.
+        const untracked =
+          topLevel === undefined || head === undefined || sparseConfigured || workspaceIgnored
+            ? undefined
+            : { cwd: input.cwd, topLevel, head, env: commitEnv };
+        const reuse =
+          untracked === undefined
+            ? CheckpointUntrackedBlobs.noReuse
+            : yield* untrackedBlobs.prepareReuse({
+                ...untracked,
+                indexConfig,
+                indexPath: tempIndexPath,
+              });
+        const rebuildIndex = (head: string) =>
+          cleanupTempIndex.pipe(
+            Effect.andThen(
+              execute({
+                operation,
+                cwd: input.cwd,
+                args: [...indexConfig, "read-tree", head],
+                env: commitEnv,
+              }),
+            ),
+          );
+        let reused = reuse.reused;
+        const reuseIndexTime = reuse.indexTime;
+        if (untracked !== undefined && reuseIndexTime !== undefined) {
+          reused = yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: [
+              ...indexConfig,
+              "-c",
+              "core.ignorestat=true",
+              "update-index",
+              "-z",
+              "--index-info",
+            ],
+            stdin: reuse.reused.map((blob) => `${blob.mode} ${blob.oid}\t${blob.path}\0`).join(""),
+            env: commitEnv,
+          }).pipe(
+            Effect.andThen(fileSystem.utimes(tempIndexPath, reuseIndexTime, reuseIndexTime)),
+            Effect.as(reuse.reused),
+            Effect.catch(() => rebuildIndex(untracked.head).pipe(Effect.as([]))),
+          );
+        }
+
         const stageFiles = (exclusions: ReadonlyArray<string>) =>
           execute({
             operation,
@@ -1398,7 +1450,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             ],
             env: commitEnv,
           });
-        yield* stageFiles([]).pipe(
+        const stagingAt = yield* Clock.currentTimeMillis;
+        const stageWorkspace = stageFiles([]).pipe(
           Effect.catchTags({
             VcsProcessExitError: (error) =>
               Effect.gen(function* () {
@@ -1455,6 +1508,18 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
               ),
           }),
         );
+        yield* stageWorkspace;
+        if (
+          untracked !== undefined &&
+          reused.length > 0 &&
+          !(yield* untrackedBlobs.matchesAfterStaging(untracked, reused, reuse.before))
+        ) {
+          yield* rebuildIndex(untracked.head);
+          reused = [];
+          yield* stageWorkspace;
+        }
+
+        const stagingMs = (yield* Clock.currentTimeMillis) - stagingAt;
 
         const writeTreeResult = yield* execute({
           operation,
@@ -1711,6 +1776,16 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: [...durableWrite, "update-ref", input.checkpointRef, commitOid],
         });
+        if (untracked !== undefined) {
+          yield* untrackedBlobs.remember({
+            ...untracked,
+            tree: treeOid,
+            startedAt,
+            stagingMs,
+            reused,
+            before: reuse.before,
+          });
+        }
         return sparseConfigured;
       }).pipe(Effect.ensuring(cleanupTempIndex));
 
