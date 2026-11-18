@@ -129,7 +129,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           })),
         );
 
-        return { requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
+        return { baseDir, requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -173,6 +173,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         const { requests } = yield* runConnect(deadPid, { command: "status" });
 
         assert.deepEqual(requests, []);
+      }),
+    );
+
+    it.effect("status suggests commands for the same CoCode home", () =>
+      Effect.gen(function* () {
+        const { baseDir, printed } = yield* runConnect(deadPid, { command: "status" });
+        assert.include(printed, `connect link --base-dir ${baseDir}`);
+        assert.include(printed, `service status --base-dir ${baseDir}`);
       }),
     );
 

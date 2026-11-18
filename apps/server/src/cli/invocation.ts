@@ -204,6 +204,19 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
   return { command: withArgs(`${call} ${subcommand}`), launcher: true };
 });
 
+export const resolveHostCliHint = (
+  subcommand: string,
+  baseDir: Option.Option<string>,
+  args: ReadonlyArray<string> = [],
+) =>
+  Effect.map(
+    resolveHostCliCommand(
+      subcommand,
+      Option.isSome(baseDir) ? ["--base-dir", baseDir.value, ...args] : args,
+    ),
+    ({ command }) => command,
+  );
+
 /**
  * `sudo` resets PATH on most distributions, which drops a user-installed Node
  * (nvm, fnm, a tarball) and with it `npx` or a global `cocode`, so the command
