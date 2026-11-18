@@ -106,6 +106,29 @@ it.effect("reads SSE line endings across byte-chunk boundaries without splitting
   }),
 );
 
+it.effect("delivers a large MCP event received in small chunks", () =>
+  Effect.gen(function* () {
+    const text = "x".repeat(8 * 1024 * 1024);
+    const bytes = new TextEncoder().encode(
+      "data: " + JSON.stringify({ id: 1, result: text }) + "\r\n\r\n",
+    );
+    let offset = 0;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (offset === bytes.length) return controller.close();
+          const next = Math.min(offset + 256, bytes.length);
+          controller.enqueue(bytes.subarray(offset, next));
+          offset = next;
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+    const payloads = yield* Stream.runCollect(responsePayloads(response, String));
+    expect(Array.from(payloads)).toEqual([{ id: 1, result: text }]);
+  }),
+);
+
 it.effect("picks the SSE reader from the media type alone, whatever its case", () =>
   Effect.gen(function* () {
     const response = new Response('data: {"id":1}\n\n', {

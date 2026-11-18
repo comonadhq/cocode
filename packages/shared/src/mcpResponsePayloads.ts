@@ -2,24 +2,38 @@
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-const SSE_EVENT_SEPARATOR = /(?:\r\n|\r(?!\n)|\n){2}/u;
+const SSE_EVENT_SEPARATOR = /(?:\r\n|\r(?!\n)|\n){2}/gu;
+// A four-character CRLF pair can start in the previous chunk's last three characters.
+const SSE_SEPARATOR_OVERLAP = 3;
 
-function sseDataLines(buffer: string, chunk: string): readonly [string, ReadonlyArray<string>] {
-  let buffered = buffer + chunk;
+interface SseEventBuffer {
+  readonly parts: string[];
+  readonly overlap: string;
+}
+
+function sseDataLines(
+  buffer: SseEventBuffer,
+  chunk: string,
+): readonly [SseEventBuffer, ReadonlyArray<string>] {
+  const text = buffer.overlap + chunk;
+  const parts = buffer.parts;
   const messages: string[] = [];
-  let separator = SSE_EVENT_SEPARATOR.exec(buffered);
-  while (separator !== null) {
-    const rawEvent = buffered.slice(0, separator.index);
-    buffered = buffered.slice(separator.index + separator[0].length);
-    const data = rawEvent
+  let cursor = 0;
+  for (const separator of text.matchAll(SSE_EVENT_SEPARATOR)) {
+    parts.push(text.slice(cursor, separator.index));
+    const data = parts
+      .join("")
       .split(/\r\n|\r|\n/u)
       .filter((line) => line.startsWith("data:"))
       .map((line) => line.slice("data:".length).trimStart())
       .join("\n");
     if (data.length > 0) messages.push(data);
-    separator = SSE_EVENT_SEPARATOR.exec(buffered);
+    parts.length = 0;
+    cursor = separator.index + separator[0].length;
   }
-  return [buffered, messages];
+  const overlapStart = Math.max(cursor, text.length - SSE_SEPARATOR_OVERLAP);
+  if (cursor < overlapStart) parts.push(text.slice(cursor, overlapStart));
+  return [{ parts, overlap: text.slice(overlapStart) }, messages];
 }
 
 export const discardResponseBody = (response: Response): Effect.Effect<void> =>
@@ -38,7 +52,7 @@ export function responsePayloads<E>(
   const text = Stream.fromReadableStream({ evaluate: () => body, onError }).pipe(Stream.decodeText);
   const records =
     mediaType === "text/event-stream"
-      ? text.pipe(Stream.mapAccum(() => "", sseDataLines))
+      ? text.pipe(Stream.mapAccum((): SseEventBuffer => ({ parts: [], overlap: "" }), sseDataLines))
       : Stream.fromEffect(
           text.pipe(
             Stream.runFold(
