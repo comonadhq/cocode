@@ -50,6 +50,47 @@ function presentations(providers: readonly ServerProvider[] = [provider()]) {
 }
 
 describe("subscription widget snapshots", () => {
+  it("keeps anonymous account positions for Android without exposing provider identities", () => {
+    const snapshots = presentations([
+      provider({
+        displayName: "Private personal account",
+        usageLimits: {
+          checkedAt,
+          windows: [{ ...window, windowDurationMins: 300 }],
+        },
+      }),
+      provider({
+        instanceId: ProviderInstanceId.make("codex-2"),
+        displayName: "Private work account",
+        auth: { status: "authenticated", email: "someone@work.test" },
+        usageLimits: {
+          checkedAt,
+          windows: [{ ...window, id: "weekly", kind: "weekly" }],
+        },
+      }),
+    ]);
+    const snapshot = buildSubscriptionUsageSnapshot(snapshots, deepLink, {
+      includeAccountBreakdown: true,
+    });
+    const session = snapshot.providers[0]?.windows.find((entry) => entry.kind === "session");
+    expect(session).toMatchObject({
+      accounts: [
+        {
+          slot: 1,
+          remaining: 60,
+          refill: 40,
+          resetsAt: now + 600_000,
+          durationMs: 300 * 60_000,
+        },
+        { slot: 2 },
+      ],
+    });
+    expect(JSON.stringify(snapshot)).not.toMatch(/Private (personal|work) account|@|codex-2/);
+    expect(
+      buildSubscriptionUsageSnapshot(snapshots, deepLink).providers[0]?.windows[0],
+    ).not.toHaveProperty("accounts");
+  });
+
   it("uses provider data and its observation time without exposing account emails", () => {
     const snapshot = buildSubscriptionUsageSnapshot(
       presentations([provider({ displayName: "private@example.com" })]),

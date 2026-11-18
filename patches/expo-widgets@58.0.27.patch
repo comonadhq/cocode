@@ -1,3 +1,14 @@
+diff --git a/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt b/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
+--- a/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
++++ b/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
+@@ -25,5 +25,6 @@
+     val layout = WidgetsLayoutRegistry.layout(appContext, widgetName)
+       ?: return createErrorRoot("No layout found for $widgetName")
+     val props = WidgetsLayoutRegistry.props(appContext, widgetName)
+-    val environment = getWidgetEnvironment(appContext)
++    val environment = getWidgetEnvironment(appContext) +
++      mapOf("width" to size.width.value.toDouble(), "height" to size.height.value.toDouble())
+     val node = evaluateLayout(appContext, layout, props, environment)
 diff --git a/build/ExpoWidgets.js b/build/ExpoWidgets.js
 index 85f3fbd..05b8dd8 100644
 --- a/build/ExpoWidgets.js
@@ -38,10 +49,18 @@ index cc1efce..3ce8897 100644
  /**
   * Creates a dismissal policy that removes the Live Activity at the specified time within a four-hour window.
 diff --git a/build/Widgets.types.d.ts b/build/Widgets.types.d.ts
-index 4c474bb..dbfb8b1 100644
 --- a/build/Widgets.types.d.ts
 +++ b/build/Widgets.types.d.ts
-@@ -98,6 +98,10 @@ export type LiveActivityEnvironment = {
+@@ -50,6 +50,8 @@
+      * The color scheme of the widget's environment.
+      */
+     colorScheme?: 'light' | 'dark';
++    width?: number;
++    height?: number;
+     /**
+      * A Boolean value that indicates whether the display or environment currently requires reduced luminance.
+      *
+@@ -98,6 +100,10 @@
       * @platform ios
       */
      colorScheme: 'light' | 'dark';
@@ -52,7 +71,7 @@ index 4c474bb..dbfb8b1 100644
      /**
       * Whether the activity is displayed in a context with reduced luminance.
       * @platform iOS 16+
-@@ -307,6 +311,7 @@ export declare class NativeLiveActivityFactory extends SharedObject {
+@@ -307,6 +313,7 @@
      constructor(name: string, layout: string);
      start(props?: string, url?: string, staleDate?: number): NativeLiveActivity;
      getInstances(): NativeLiveActivity[];
@@ -244,10 +263,18 @@ index 814b312..9818907 100644
 +  }
  }
 diff --git a/src/Widgets.types.ts b/src/Widgets.types.ts
-index 690d069..c60dd79 100644
 --- a/src/Widgets.types.ts
 +++ b/src/Widgets.types.ts
-@@ -112,6 +112,10 @@ export type LiveActivityEnvironment = {
+@@ -63,6 +63,8 @@
+    * The color scheme of the widget's environment.
+    */
+   colorScheme?: 'light' | 'dark';
++  width?: number;
++  height?: number;
+   /**
+    * A Boolean value that indicates whether the display or environment currently requires reduced luminance.
+    *
+@@ -112,6 +114,10 @@
     * @platform ios
     */
    colorScheme: 'light' | 'dark';
@@ -258,7 +285,7 @@ index 690d069..c60dd79 100644
    /**
     * Whether the activity is displayed in a context with reduced luminance.
     * @platform iOS 16+
-@@ -337,4 +341,5 @@ export declare class NativeLiveActivityFactory extends SharedObject {
+@@ -337,4 +343,5 @@
    constructor(name: string, layout: string);
    start(props?: string, url?: string, staleDate?: number): NativeLiveActivity;
    getInstances(): NativeLiveActivity[];

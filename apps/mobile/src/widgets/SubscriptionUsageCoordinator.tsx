@@ -15,7 +15,9 @@ const snapshotAtom = Atom.make((get) =>
   buildSubscriptionUsageSnapshot(
     get(environmentPresentations.presentationsWithProvidersAtom),
     Linking.createURL("settings/usage", { queryParams: { tab: "limits" } }),
-    Platform.OS === "android" ? Infinity : 6,
+    Platform.OS === "android"
+      ? { maxWindowsPerProvider: 9, includeAccountBreakdown: true }
+      : undefined,
   ),
 ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
 

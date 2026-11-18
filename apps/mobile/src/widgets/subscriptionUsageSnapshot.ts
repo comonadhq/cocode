@@ -1,12 +1,24 @@
+import { normalizeProviderAccentColor } from "@cocode/client-runtime/state/provider-instance-display";
 import {
   collectLimitAccounts,
   collectLimitPools,
+  remainingPercent,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@cocode/shared/usageLimits";
 
+import { providerColors } from "../features/usage/providerColors";
 import type { WidgetTheme } from "./widgetTheme";
+
+export interface WidgetLimitAccount {
+  readonly slot: number;
+  readonly color?: string;
+  readonly remaining?: number;
+  readonly refill?: number;
+  readonly resetsAt?: number;
+  readonly durationMs?: number;
+}
 
 export interface SubscriptionUsageSnapshot {
   theme?: WidgetTheme;
@@ -14,8 +26,15 @@ export interface SubscriptionUsageSnapshot {
   checkedAt: number;
   providers: Array<{
     name: string;
+    colors?: { light: string; dark: string };
     detail: string;
-    windows: Array<{ kind?: string; label: string; remaining: number; reset: string }>;
+    windows: Array<{
+      kind?: string;
+      label: string;
+      remaining: number;
+      reset: string;
+      accounts?: WidgetLimitAccount[];
+    }>;
     expiresAt: number;
     totalWindows: number;
   }>;
@@ -48,11 +67,31 @@ export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>)
 const isUpcoming = (reset: LimitPoolWindow["resets"][number]) =>
   reset.at > Date.parse(reset.member.account.limits.checkedAt);
 
+function accountSlots(window: LimitPoolWindow): WidgetLimitAccount[] {
+  return window.columns.map((column, index) => {
+    const slot = index + 1;
+    if (column.window === null) return { slot };
+    const color = normalizeProviderAccentColor(column.account.accentColor);
+    const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
+    const upcoming = resetsAt > Date.parse(column.account.limits.checkedAt);
+    const durationMins = column.window.windowDurationMins ?? 0;
+    return {
+      slot,
+      ...(color ? { color } : {}),
+      remaining: remainingPercent(column.window),
+      refill: upcoming ? column.refillPercent : 0,
+      ...(upcoming ? { resetsAt } : {}),
+      ...(upcoming && durationMins > 0 ? { durationMs: durationMins * 60_000 } : {}),
+    };
+  });
+}
+
 function subscriptionUsageProps(
   accounts: readonly LimitAccount[],
   now: number,
   configuredDrivers: ReadonlySet<string>,
   maxWindowsPerProvider: number,
+  includeAccountBreakdown: boolean,
 ): SubscriptionUsageSnapshot {
   const pools = collectLimitPools(accounts, now);
   const checked = accounts
@@ -68,9 +107,14 @@ function subscriptionUsageProps(
       .map((driver) => {
         const pool = pools.find((candidate) => candidate.driver === driver);
         const name = driver === "codex" ? "Codex" : "Claude";
+        const kind = driver === "codex" ? "codex" : "claude";
+        const presentation = includeAccountBreakdown
+          ? { colors: { light: providerColors("light")[kind], dark: providerColors("dark")[kind] } }
+          : {};
         if (!pool)
           return {
             name,
+            ...presentation,
             detail: "No limits available",
             windows: [],
             expiresAt: 0,
@@ -99,6 +143,7 @@ function subscriptionUsageProps(
           .sort((a, b) => a.remainingPercent - b.remainingPercent);
         return {
           name,
+          ...presentation,
           detail: !fresh
             ? "Open CoCode to refresh"
             : pool.accounts.length > 1
@@ -121,6 +166,9 @@ function subscriptionUsageProps(
                       minute: "2-digit",
                     })}`
                   : "Reset time unavailable",
+                ...(includeAccountBreakdown && window.columns.length <= 5
+                  ? { accounts: accountSlots(window) }
+                  : {}),
               }))
             : [],
         };
@@ -131,7 +179,10 @@ function subscriptionUsageProps(
 export function buildSubscriptionUsageSnapshot(
   presentations: LimitPresentations,
   url: string,
-  maxWindowsPerProvider = 6,
+  options: {
+    readonly maxWindowsPerProvider?: number;
+    readonly includeAccountBreakdown?: boolean;
+  } = {},
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -151,7 +202,8 @@ export function buildSubscriptionUsageSnapshot(
       collectLimitAccounts(presentations),
       0,
       configuredDrivers,
-      maxWindowsPerProvider,
+      options.maxWindowsPerProvider ?? 6,
+      options.includeAccountBreakdown === true,
     ),
     url,
   };
