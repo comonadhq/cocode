@@ -64,7 +64,7 @@ class CoCodeReviewDiffModule : Module() {
         view.setInitialFileId(fileId)
       }
 
-      Events(*REVIEW_DIFF_EVENTS)
+      Events(REVIEW_DIFF_EVENTS)
 
       AsyncFunction("scrollToFile") { view: CoCodeReviewDiffView, id: String, animated: Boolean ->
         view.scrollToFile(id, animated)
