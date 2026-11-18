@@ -41,6 +41,7 @@ import {
   resolveThreadListV2SwipeActions,
   resolveThreadListV2SnoozePresets,
   resolveThreadListV2Status,
+  resolveThreadListV2RowStatus,
   resolveThreadListV2WokeAt,
   threadListV2ListItemsAreEqual,
   threadListV2RowAccessibilityLabel,
@@ -150,6 +151,21 @@ describe("layoutThreadListV2RowMenuActions", () => {
 });
 
 describe("resolveThreadListV2Status", () => {
+  it("clears the row badge at a synced visit while keeping the run failed", () => {
+    const thread = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        status: "failed",
+        latestRunId: RunId.make("run-failed"),
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-06-01T23:59:00.000Z"),
+        lastVisitedAt: DateTime.makeUnsafe(NOW),
+      }),
+    );
+    expect(resolveThreadListV2Status(thread)).toBe("failed");
+    expect(resolveThreadListV2RowStatus(thread)).toBe("ready");
+    expect(resolveThreadListV2RowStatus({ ...thread, lastVisitedAt: null })).toBe("failed");
+  });
+
   it("presents decoded thread waits as Waiting while preserving requests and older servers", () => {
     const raw = makeRawThreadShell({
       status: "running",

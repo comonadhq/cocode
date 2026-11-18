@@ -27,6 +27,7 @@ import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@cocode/co
 import type { AsyncResult } from "effect/reactivity";
 import {
   effectiveSnoozed,
+  hasUnseenRunFailure,
   type ThreadSnoozeShell,
 } from "@cocode/client-runtime/state/thread-settled";
 import {
@@ -775,16 +776,6 @@ export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
   return completedAt > lastVisitedAt;
 }
 
-/** Unopened threads' failures still count as unseen, unlike completions. */
-function hasUnseenFailure(thread: ThreadStatusInput): boolean {
-  if (thread.latestRun?.status !== "failed") return false;
-  if (!thread.lastVisitedAt) return true;
-  const completedAt = Date.parse(thread.latestRun.completedAt ?? "");
-  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(completedAt) || Number.isNaN(lastVisitedAt)) return true;
-  return completedAt > lastVisitedAt;
-}
-
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
 export function isTrailingDoubleClick(detail: number): boolean {
   return detail > 1;
@@ -973,6 +964,15 @@ export function resolveWindowTitleThreadStatus(thread: SidebarThreadStatusInput)
     default:
       return null;
   }
+}
+
+export function resolveSidebarRowStatus(thread: ThreadStatusInput): SidebarThreadStatus {
+  const status = resolveSidebarThreadStatus(thread);
+  return status === "failed" &&
+    thread.latestRun?.status === "failed" &&
+    !hasUnseenRunFailure(thread)
+    ? "ready"
+    : status;
 }
 
 export type SidebarV2TopStatusKind =
@@ -1166,7 +1166,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (hasUnseenFailure(thread)) {
+  if (hasUnseenRunFailure(thread)) {
     return {
       label: "Failed",
       colorClass: "text-red-600 dark:text-red-300/90",

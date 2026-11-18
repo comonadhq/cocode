@@ -15,6 +15,7 @@ import {
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveSidebarThreadStatus,
+  resolveSidebarRowStatus,
   resolveThreadStatusPill,
   resolveWindowTitleThreadStatus,
   resolveWorkingStartedAt,
@@ -511,19 +512,22 @@ describe("resolveThreadStatusPill", () => {
     ).toMatchObject({ label: "Failed" });
   });
 
-  it("drops the failed pill once the failure has been seen", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:06:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-        },
-      }),
-    ).toBeNull();
-  });
+  it.each([makeLatestRun().completedAt, null])(
+    "drops a seen failure pill with completion time %s",
+    (completedAt) => {
+      const thread = {
+        ...baseThread,
+        interactionMode: "default" as const,
+        latestRun: { ...makeLatestRun(), status: "failed" as const, completedAt },
+        lastVisitedAt: "2026-03-09T10:06:00.000Z",
+        runtime: { ...baseThread.runtime, status: "failed" as const, activeRunId: null },
+      };
+      expect(resolveSidebarThreadStatus(thread)).toBe("failed");
+      expect(resolveSidebarRowStatus(thread)).toBe("ready");
+      expect(resolveThreadStatusPill({ thread })).toBeNull();
+      expect(resolveSidebarRowStatus({ ...thread, lastVisitedAt: null })).toBe("failed");
+    },
+  );
 });
 
 function makeProject(overrides: Partial<Project> = {}): Project {
