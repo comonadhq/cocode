@@ -27,9 +27,12 @@ describe("Duo list clearance", () => {
     { sidebarPicker: true, keyboardHeight: 70, clearance: 114 },
     { sidebarPicker: true, keyboardHeight: 300, clearance: 316 },
     { sidebarPicker: false, keyboardHeight: 0, clearance: 50 },
-  ])("clears a visible picker or the keyboard: %j", ({ clearance, ...input }) => {
-    expect(duoSidebarBottomClearance({ bottomInset: 34, ...input })).toBe(clearance);
-  });
+  ])(
+    "[control:selected-composer-placement] clears the picker or keyboard: %j",
+    ({ clearance, ...input }) => {
+      expect(duoSidebarBottomClearance({ bottomInset: 34, ...input })).toBe(clearance);
+    },
+  );
 
   it.each([18, 60])(
     "scrolls the last row above search with a %s-point native bar inset",

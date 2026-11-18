@@ -72,7 +72,7 @@ import * as MacPermissions from "../permissions/MacPermissions.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 
 it.effect.each([false, true])(
-  "overlaps local startup tasks and stops backends before flushing history, stop defect=%s",
+  "[control:selected-desktop-ready] joins startup and publishes history after stop: %s",
   (stopDefect) =>
     Effect.gen(function* () {
       const windowStarted = yield* Deferred.make<void>();

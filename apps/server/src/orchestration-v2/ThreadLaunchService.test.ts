@@ -662,7 +662,7 @@ it.effect("provisions independent launches concurrently instead of behind a glob
 );
 
 it.effect.each([false, true])(
-  "begins durable worktree setup during a full reply read, reuse empty thread=%s",
+  "[control:selected-launch-setup] starts worktree setup during reply, reuse=%s",
   (reuseExistingThread) =>
     Effect.gen(function* () {
       const readingReply = yield* Deferred.make<void>();

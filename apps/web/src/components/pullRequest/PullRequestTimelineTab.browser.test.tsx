@@ -91,7 +91,7 @@ it("mounts only the timeline rows near the viewport of a huge pull request", asy
 it.each([
   { provider: "gitcafe", reactions: 0 },
   { provider: "github", reactions: 1 },
-])("shows $reactions review reactions on $provider", async ({ provider, reactions }) => {
+])("[control:review-kind] $provider has $reactions reactions", async ({ provider, reactions }) => {
   const review: PullRequestDetailView = {
     ...detail,
     provider: SourceControlProviderKind.make(provider),

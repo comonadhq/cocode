@@ -172,7 +172,16 @@
     "apps/web/src/lib/attachmentUploadQueue.test.ts",
     "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
     "apps/mobile/src/features/home/thread-swipe-actions.test.tsx",
-    "apps/server/src/usage/UsageLimitSources.test.ts"
+    "apps/server/src/usage/UsageLimitSources.test.ts",
+    "apps/server/src/project/ManagedProjectFolders.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+    "apps/server/src/usage/UsageService.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+    "apps/mobile/src/lib/sentImageHandoff.test.ts",
+    "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+    "apps/web/src/components/AppRouteModal.browser.test.tsx",
+    "scripts/scenarios/start-app.test.ts",
+    "apps/desktop/src/app/DesktopApp.test.ts"
   ],
   "links": [
     {
@@ -1712,6 +1721,62 @@
     {
       "criterion": "INT-COMPAT-STORED-USAGE",
       "controls": ["compat-usage-identity"]
+    },
+    {
+      "criterion": "INT-SELECTED-LATIN-NAMES",
+      "controls": ["selected-latin-names"]
+    },
+    {
+      "criterion": "INT-SELECTED-REVIEW-REACTIONS",
+      "controls": ["review-kind"]
+    },
+    {
+      "criterion": "INT-SELECTED-RETENTION",
+      "controls": ["selected-retention"]
+    },
+    {
+      "criterion": "INT-SELECTED-COMPOSER-PLACEMENT",
+      "controls": ["selected-composer-placement"]
+    },
+    {
+      "criterion": "INT-SELECTED-IMAGE-SIZE",
+      "controls": ["selected-image-size"]
+    },
+    {
+      "criterion": "INT-SELECTED-LOCALE",
+      "controls": ["selected-locale"]
+    },
+    {
+      "criterion": "INT-SELECTED-DIFF-PATH",
+      "controls": ["selected-diff-path"]
+    },
+    {
+      "criterion": "INT-SELECTED-ACCOUNT-MODAL",
+      "controls": ["selected-account-modal"]
+    },
+    {
+      "criterion": "INT-SELECTED-STARTUP-EXIT",
+      "controls": ["selected-startup-exit"]
+    },
+    {
+      "criterion": "INT-SELECTED-PROVIDER-READY",
+      "controls": ["selected-desktop-ready"]
+    },
+    {
+      "criterion": "INT-SELECTED-ISSUE-LIST",
+      "controls": ["issue-all"]
+    },
+    {
+      "criterion": "INT-SELECTED-PENDING-FEED",
+      "controls": ["selected-pending-feed"]
+    },
+    {
+      "criterion": "INT-SELECTED-CONNECTION-STATUS",
+      "controls": ["selected-connection-status"]
+    },
+    {
+      "criterion": "INT-SELECTED-LAUNCH-SETUP",
+      "controls": ["selected-launch-setup"]
     }
   ],
   "exemptions": [

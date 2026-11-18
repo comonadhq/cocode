@@ -1158,6 +1158,37 @@ A failed usage read can keep the earlier same-login value and timestamp.
 The [compatibility model](../../.astack/models/IntegrationCompatibility.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D27. Preserve local identities and operate on admitted work
+
+Issue listing uses the account only for personal filters.
+Provider startup waits for server readiness. Worktree preparation uses one command reservation and its stored run.
+Local usage retention applies the current policy to cached history.
+
+The mobile composer keeps its editor and shell controls when revealing the model toolbar.
+The feed displays admitted work. The header reports reconnect attempts and the offline action stays accessible.
+The editor and image projection keep the dimensions for their scoped content.
+
+Catalog checks regenerate source keys offline and compare every installed language.
+Platform paths keep their native identities, and nested dialogs return control to their parent.
+
+[criterion:INT-SELECTED-LATIN-NAMES] Generated names keep supported Latin letters together after folding.
+[criterion:INT-SELECTED-REVIEW-REACTIONS] A review summary offers reactions only when the provider supports them.
+[criterion:INT-SELECTED-RETENTION] A scan can discard old local usage only under its current finite policy.
+[criterion:INT-SELECTED-COMPOSER-PLACEMENT] Composer controls retain their tab and keyboard clearance as the editor changes form.
+[criterion:INT-SELECTED-IMAGE-SIZE] An image can keep its known dimensions across the same scoped handoff.
+[criterion:INT-SELECTED-LOCALE] A language installation uses its current catalog and complete source keys.
+[criterion:INT-SELECTED-DIFF-PATH] The diff action targets a path in its workspace and preserves literal POSIX filename characters.
+[criterion:INT-SELECTED-ACCOUNT-MODAL] Escape closes the active account dialog and leaves its parent Settings dialog open.
+[criterion:INT-SELECTED-STARTUP-EXIT] The mobile fixture reports the observed server exit before it starts Metro.
+[criterion:INT-SELECTED-PROVIDER-READY] Startup can overlap independent work and waits for prerequisites before publishing readiness.
+[criterion:INT-SELECTED-ISSUE-LIST] All Issues uses no account read. A personal listing uses its admitted viewer.
+[criterion:INT-SELECTED-PENDING-FEED] Only a dispatched or accepted turn can reserve pending feed rows.
+[criterion:INT-SELECTED-CONNECTION-STATUS] The header reports reconnection while the offline pill keeps its recovery action.
+[criterion:INT-SELECTED-LAUNCH-SETUP] An admitted owner schedules the stored workspace once before assembling the full reply.
+
+The [follow-up model](../../.astack/models/IntegrationSelectedFollowup.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

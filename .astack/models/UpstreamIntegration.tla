@@ -36,8 +36,9 @@ DeferredRuntime == INSTANCE IntegrationDeferredRuntime WITH state <- state
 NightlySupplement == INSTANCE IntegrationNightlySupplement WITH state <- state
 DeferredQuality == INSTANCE IntegrationDeferredQuality WITH state <- state
 Compatibility == INSTANCE IntegrationCompatibility WITH state <- state
+SelectedFollowup == INSTANCE IntegrationSelectedFollowup WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -73,6 +74,7 @@ Init == branch \in Branches
              [] branch = "nightlySupplement" -> NightlySupplement!Init
              [] branch = "deferredQuality" -> DeferredQuality!Init
              [] branch = "compatibility" -> Compatibility!Init
+             [] branch = "selectedFollowup" -> SelectedFollowup!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -108,6 +110,7 @@ Next == UNCHANGED branch
              [] branch = "nightlySupplement" -> NightlySupplement!Next
              [] branch = "deferredQuality" -> DeferredQuality!Next
              [] branch = "compatibility" -> Compatibility!Next
+             [] branch = "selectedFollowup" -> SelectedFollowup!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -144,6 +147,7 @@ TypeOK == branch \in Branches
                [] branch = "nightlySupplement" -> NightlySupplement!TypeOK
                [] branch = "deferredQuality" -> DeferredQuality!TypeOK
                [] branch = "compatibility" -> Compatibility!TypeOK
+               [] branch = "selectedFollowup" -> SelectedFollowup!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -345,4 +349,16 @@ UploadsKeepDraftAndMedia == IF branch = "compatibility" THEN Compatibility!Uploa
 ComposerKeepsListAndProse == IF branch = "compatibility" THEN Compatibility!ComposerKeepsListAndProse ELSE TRUE
 IssueReturnsOneVerifiedRead == IF branch = "compatibility" THEN Compatibility!IssueReturnsOneVerifiedRead ELSE TRUE
 UsageKeepsKnownIdentity == IF branch = "compatibility" THEN Compatibility!UsageKeepsKnownIdentity ELSE TRUE
+GeneratedNameRetainsWord == IF branch = "selectedFollowup" THEN SelectedFollowup!GeneratedNameRetainsWord ELSE TRUE
+ReactionUsesSupportedComment == IF branch = "selectedFollowup" THEN SelectedFollowup!ReactionUsesSupportedComment ELSE TRUE
+RetentionDropsOnlyExpiredFiniteHistory == IF branch = "selectedFollowup" THEN SelectedFollowup!RetentionDropsOnlyExpiredFiniteHistory ELSE TRUE
+ComposerFollowsStableClearance == IF branch = "selectedFollowup" THEN SelectedFollowup!ComposerFollowsStableClearance ELSE TRUE
+MediaRetainsScopedSize == IF branch = "selectedFollowup" THEN SelectedFollowup!MediaRetainsScopedSize ELSE TRUE
+LocaleRequiresExactCatalog == IF branch = "selectedFollowup" THEN SelectedFollowup!LocaleRequiresExactCatalog ELSE TRUE
+DiffPathKeepsPlatformIdentity == IF branch = "selectedFollowup" THEN SelectedFollowup!DiffPathKeepsPlatformIdentity ELSE TRUE
+EscapeClosesActiveAccount == IF branch = "selectedFollowup" THEN SelectedFollowup!EscapeClosesActiveAccount ELSE TRUE
+StartupRespectsReadinessAndExit == IF branch = "selectedFollowup" THEN SelectedFollowup!StartupRespectsReadinessAndExit ELSE TRUE
+AllUsesNoViewer == IF branch = "selectedFollowup" THEN SelectedFollowup!AllUsesNoViewer ELSE TRUE
+ThreadStatusFollowsDispatchAndConnection == IF branch = "selectedFollowup" THEN SelectedFollowup!ThreadStatusFollowsDispatchAndConnection ELSE TRUE
+WorktreeUsesAdmittedRunBeforeReply == IF branch = "selectedFollowup" THEN SelectedFollowup!WorktreeUsesAdmittedRunBeforeReply ELSE TRUE
 =============================================================================

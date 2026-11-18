@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 
 import { startApp } from "./start-app.ts";
 
-it.live("reports that the mobile fixture server exited before listening", () =>
+it.live("[control:selected-startup-exit] reports exit before mobile readiness", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

@@ -224,7 +224,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
   });
 
 describe("DesktopApplicationMenu", () => {
-  it.effect("renders the native menu in an installed Swedish catalog", () => {
+  it.effect("[control:selected-locale] uses the installed Swedish menu catalog", () => {
     const switchLanguage = (locale: string) =>
       applyLanguage(locale).pipe(Effect.provide(layerElectronApp));
     return Effect.gen(function* () {

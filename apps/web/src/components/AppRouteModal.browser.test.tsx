@@ -11,7 +11,7 @@ function CommitOnBlurField({ onCommit }: { onCommit: (next: string) => void }) {
 }
 
 describe("AppRouteModal", () => {
-  it("closes the account dialog first after Settings takes focus", async () => {
+  it("[control:selected-account-modal] closes the account before Settings", async () => {
     const settingsPage = (showAccount: boolean) => (
       <AppRouteModal label="Settings">
         {showAccount ? (

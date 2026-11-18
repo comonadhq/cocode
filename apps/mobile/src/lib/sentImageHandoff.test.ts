@@ -4,7 +4,7 @@ import { expect, it } from "vite-plus/test";
 import { resolveMarkdownImageDisplaySize } from "../features/threads/markdownImageSize";
 import { rememberDraftImageSize, rememberSentImageSize, sentImageSize } from "./sentImageHandoff";
 
-it("reserves the sent image size across draft, pending, and stored media", () => {
+it("[control:selected-image-size] keeps sent size across draft and stored media", () => {
   const environment = EnvironmentId.make("image-environment");
   const draftId = "first-draft";
   const mediaKey = "image-environment:thread:message:0";

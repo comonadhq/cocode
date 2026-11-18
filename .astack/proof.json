@@ -4,6 +4,501 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/client-runtime/src/userMessage.ts",
+      "obligation": "INT-SELECTED-PENDING-FEED",
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
+      "obligation": "INT-SELECTED-PENDING-FEED",
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-context-divider.tsx",
+      "obligation": "INT-SELECTED-PENDING-FEED",
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+      "obligation": "INT-SELECTED-PENDING-FEED",
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubIssueTracker.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubIssueTracker.test.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/source-control-forgejo/src/server/ForgejoIssueTracker.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/source-control-forgejo/src/server/ForgejoIssueTracker.test.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/source-control-core/src/server/IssueTracker.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/LinearIssueTracker.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/contracts/src/issue.ts",
+      "obligation": "INT-SELECTED-ISSUE-LIST",
+      "modelRefs": ["AllUsesNoViewer"]
+    },
+    {
+      "path": "packages/provider-core/src/server/managedProvider.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "packages/provider-core/src/server/managedProvider.test.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "packages/provider-core/src/server/ProviderHost.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/server/src/serverRuntimeStartup.test.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/server/src/serverLifecycleEvents.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderHostLive.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.test.ts",
+      "obligation": "INT-SELECTED-PROVIDER-READY",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "scripts/scenarios/start-app.test.ts",
+      "obligation": "INT-SELECTED-STARTUP-EXIT",
+      "modelRefs": ["StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/web/src/components/AppRouteModal.browser.test.tsx",
+      "obligation": "INT-SELECTED-ACCOUNT-MODAL",
+      "modelRefs": ["EscapeClosesActiveAccount"]
+    },
+    {
+      "path": "apps/web/src/diffFileActions.ts",
+      "obligation": "INT-SELECTED-DIFF-PATH",
+      "modelRefs": ["DiffPathKeepsPlatformIdentity"]
+    },
+    {
+      "path": "apps/web/src/diffFileActions.test.ts",
+      "obligation": "INT-SELECTED-DIFF-PATH",
+      "modelRefs": ["DiffPathKeepsPlatformIdentity"]
+    },
+    {
+      "path": "scripts/i18n-check.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/zh.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/ru.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/pt-BR.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/ko.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/ja.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/fr.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/es.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/web/src/i18n/translations/de.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/zh.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/ru.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/pt-BR.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/ko.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/ja.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/fr.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/es.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/de.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/I18nProvider.tsx",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsLanguageRouteScreen.tsx",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/index.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopWindow.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopApplicationMenu.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/preview/Passkeys.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/preview/BrowserSession.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/permissions/MacPermissionHelper.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/permissions/MacPermission.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/window.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/snapShot.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/clientSettings.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/zh.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/sv.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/ru.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/pt-BR.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/ko.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/ja.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/fr.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/es.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/en.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/translations/de.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/i18n/messages.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopHomeOwner.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendPool.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopStartupRecovery.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.ts",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog", "StartupRespectsReadinessAndExit"]
+    },
+    {
+      "path": "apps/desktop/scripts/i18n-generate.mjs",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/package.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/desktop/gt.config.json",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "INT-SELECTED-LOCALE",
+      "modelRefs": ["LocaleRequiresExactCatalog"]
+    },
+    {
+      "path": "apps/mobile/src/lib/sentImageHandoff.ts",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/lib/sentImageHandoff.test.ts",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/worktree-setup-state.ts",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/worktree-setup-state.test.ts",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/worktree-setup-card.tsx",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/components/ComposerAttachmentStrip.tsx",
+      "obligation": "INT-SELECTED-IMAGE-SIZE",
+      "modelRefs": ["MediaRetainsScopedSize"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.ts",
+      "obligation": "INT-SELECTED-COMPOSER-PLACEMENT",
+      "modelRefs": ["ComposerFollowsStableClearance"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+      "obligation": "INT-SELECTED-COMPOSER-PLACEMENT",
+      "modelRefs": ["ComposerFollowsStableClearance"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
+      "obligation": "INT-SELECTED-COMPOSER-PLACEMENT",
+      "modelRefs": ["ComposerFollowsStableClearance"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/accountCache.ts",
+      "obligation": "INT-SELECTED-RETENTION",
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/accountCache.test.ts",
+      "obligation": "INT-SELECTED-RETENTION",
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/CursorUsageAccounts.ts",
+      "obligation": "INT-SELECTED-RETENTION",
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory"]
+    },
+    {
+      "path": "docs/user/usage.md",
+      "obligation": "INT-SELECTED-RETENTION",
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory"]
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestReactions.ts",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestPermissions.ts",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestReactions.tsx",
+      "obligation": "INT-SELECTED-REVIEW-REACTIONS",
+      "modelRefs": ["ReactionUsesSupportedComment"]
+    },
+    {
+      "path": "packages/shared/src/path.ts",
+      "obligation": "INT-SELECTED-LATIN-NAMES",
+      "modelRefs": ["GeneratedNameRetainsWord"]
+    },
+    {
+      "path": "packages/shared/src/path.test.ts",
+      "obligation": "INT-SELECTED-LATIN-NAMES",
+      "modelRefs": ["GeneratedNameRetainsWord"]
+    },
+    {
+      "path": "packages/shared/src/git.ts",
+      "obligation": "INT-SELECTED-LATIN-NAMES",
+      "modelRefs": ["GeneratedNameRetainsWord"]
+    },
+    {
+      "path": "packages/shared/src/git.test.ts",
+      "obligation": "INT-SELECTED-LATIN-NAMES",
+      "modelRefs": ["GeneratedNameRetainsWord"]
+    },
+    {
+      "path": ".astack/models/IntegrationSelectedFollowup.tla",
+      "obligation": "INT-SELECTED-LATIN-NAMES",
+      "modelRefs": ["GeneratedNameRetainsWord"]
+    },
+    {
       "path": "apps/server/src/usage/UsageLimitSources.ts",
       "obligation": "INT-COMPAT-STORED-USAGE",
       "modelRefs": ["UsageKeepsKnownIdentity"]
@@ -61,7 +556,11 @@
     {
       "path": "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
       "obligation": "INT-COMPAT-MEDIA-PROJECTION",
-      "modelRefs": ["UploadsKeepDraftAndMedia"]
+      "modelRefs": [
+        "MediaRetainsScopedSize",
+        "ThreadStatusFollowsDispatchAndConnection",
+        "UploadsKeepDraftAndMedia"
+      ]
     },
     {
       "path": "apps/mobile/src/features/threads/ThreadMarkdownVideo.tsx",
@@ -236,12 +735,12 @@
     {
       "path": "apps/mobile/src/features/threads/threadContentPresentation.ts",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "apps/mobile/src/features/threads/threadContentPresentation.test.ts",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "apps/mobile/src/features/threads/thread-inspector-preview.tsx",
@@ -251,17 +750,17 @@
     {
       "path": "apps/mobile/src/features/threads/floating-working-status.ts",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "apps/mobile/src/features/threads/floating-working-control.tsx",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
@@ -426,12 +925,12 @@
     {
       "path": "apps/web/src/components/DiffPanel.tsx",
       "obligation": "INT-DIFF-BLOCK-IDENTITY",
-      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+      "modelRefs": ["DiffFoldUsesBlockIdentity", "DiffPathKeepsPlatformIdentity"]
     },
     {
       "path": "apps/web/src/components/DiffPanel.browser.test.tsx",
       "obligation": "INT-DIFF-BLOCK-IDENTITY",
-      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+      "modelRefs": ["DiffFoldUsesBlockIdentity", "DiffPathKeepsPlatformIdentity"]
     },
     {
       "path": "apps/web/src/components/files/sourceSelection.ts",
@@ -616,7 +1115,7 @@
     {
       "path": "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
       "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
-      "modelRefs": ["VisibleMessageUsesSuccess"]
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "apps/server/src/orchestration-v2/WireProjection.ts",
@@ -636,17 +1135,22 @@
     {
       "path": "apps/mobile/src/lib/threadActivity.ts",
       "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
-      "modelRefs": ["VisibleMessageUsesSuccess"]
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "apps/mobile/src/lib/threadActivity.test.ts",
       "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
-      "modelRefs": ["VisibleMessageUsesSuccess"]
+      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "apps/mobile/src/features/threads/pending-thread-feed.ts",
       "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
-      "modelRefs": ["UploadsKeepDraftAndMedia", "VisibleMessageUsesSuccess"]
+      "modelRefs": [
+        "MediaRetainsScopedSize",
+        "ThreadStatusFollowsDispatchAndConnection",
+        "UploadsKeepDraftAndMedia",
+        "VisibleMessageUsesSuccess"
+      ]
     },
     {
       "path": "packages/client-runtime/src/state/runtime.ts",
@@ -846,7 +1350,7 @@
     {
       "path": "packages/source-control-gitlab/src/server/GitLabIssueTracker.ts",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
-      "modelRefs": ["IssueReadsUseBoundDestination"]
+      "modelRefs": ["AllUsesNoViewer", "IssueReadsUseBoundDestination"]
     },
     {
       "path": "packages/source-control-gitlab/src/server/GitLabIssueTracker.test.ts",
@@ -916,12 +1420,16 @@
     {
       "path": "apps/server/src/issue/IssueService.ts",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
-      "modelRefs": ["IssueReadsUseBoundDestination", "IssueReturnsOneVerifiedRead"]
+      "modelRefs": [
+        "AllUsesNoViewer",
+        "IssueReadsUseBoundDestination",
+        "IssueReturnsOneVerifiedRead"
+      ]
     },
     {
       "path": "apps/server/src/issue/IssueService.test.ts",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
-      "modelRefs": ["IssueReadsUseBoundDestination"]
+      "modelRefs": ["AllUsesNoViewer", "IssueReadsUseBoundDestination"]
     },
     {
       "path": "packages/ssh/src/tunnel.ts",
@@ -1374,7 +1882,11 @@
     {
       "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
       "obligation": "INT-CLIENT-FILE-IDENTITY",
-      "modelRefs": ["FilesChooseMatchingWorktree", "VisibleMessageUsesSuccess"]
+      "modelRefs": [
+        "DiffPathKeepsPlatformIdentity",
+        "FilesChooseMatchingWorktree",
+        "VisibleMessageUsesSuccess"
+      ]
     },
     {
       "path": "apps/web/src/components/ChatMarkdown.tsx",
@@ -1654,12 +2166,12 @@
     {
       "path": "apps/server/src/usage/UsageService.ts",
       "obligation": "INT-LOCAL-USAGE-IDENTITY",
-      "modelRefs": ["UsageCountsEachRecordOnce"]
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory", "UsageCountsEachRecordOnce"]
     },
     {
       "path": "apps/server/src/usage/UsageService.test.ts",
       "obligation": "INT-LOCAL-USAGE-IDENTITY",
-      "modelRefs": ["UsageCountsEachRecordOnce"]
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory", "UsageCountsEachRecordOnce"]
     },
     {
       "path": "apps/server/src/provider/Drivers/codexUsage.ts",
@@ -1711,6 +2223,8 @@
       "obligation": "INT-NATIVE-VIEWER-REVISION",
       "modelRefs": [
         "FilesChooseMatchingWorktree",
+        "MediaRetainsScopedSize",
+        "ThreadStatusFollowsDispatchAndConnection",
         "UploadsKeepDraftAndMedia",
         "ViewerReopensAfterNativeClose",
         "VisibleMessageUsesSuccess"
@@ -1804,7 +2318,7 @@
     {
       "path": "apps/desktop/src/preview/Manager.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "LocaleRequiresExactCatalog"]
     },
     {
       "path": "apps/desktop/src/preview/Manager.test.ts",
@@ -1839,7 +2353,11 @@
     {
       "path": "scripts/scenarios/start-app.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
-      "modelRefs": ["FilesChooseMatchingWorktree", "ForwardRetainsEnvironment"]
+      "modelRefs": [
+        "FilesChooseMatchingWorktree",
+        "ForwardRetainsEnvironment",
+        "StartupRespectsReadinessAndExit"
+      ]
     },
     {
       "path": "packages/client-runtime/src/state/session.ts",
@@ -2099,7 +2617,7 @@
     {
       "path": "apps/server/src/project/ManagedProjectFolders.test.ts",
       "obligation": "INT-RUN-PROCESS-OWNERSHIP",
-      "modelRefs": ["RunChangesUseCurrentOwner"]
+      "modelRefs": ["GeneratedNameRetainsWord", "RunChangesUseCurrentOwner"]
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts",
@@ -2314,7 +2832,11 @@
     {
       "path": "apps/server/src/project/ManagedProjectFolders.ts",
       "obligation": "INT-MCP-RESERVED-PROJECT",
-      "modelRefs": ["McpProtectsReservedProject", "RunChangesUseCurrentOwner"]
+      "modelRefs": [
+        "GeneratedNameRetainsWord",
+        "McpProtectsReservedProject",
+        "RunChangesUseCurrentOwner"
+      ]
     },
     {
       "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
@@ -2483,7 +3005,7 @@
     {
       "path": "package.json",
       "obligation": "INT-LEGACY-MODEL-OPTIONS",
-      "modelRefs": ["RepairKeepsOtherOptions"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "RepairKeepsOtherOptions"]
     },
     {
       "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.ts",
@@ -2595,8 +3117,10 @@
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
       "modelRefs": [
         "CompactChoiceUsesOrdinaryComposer",
+        "MediaRetainsScopedSize",
         "OneSendClaimPerThread",
-        "ThreadPresentationKeepsScope"
+        "ThreadPresentationKeepsScope",
+        "ThreadStatusFollowsDispatchAndConnection"
       ]
     },
     {
@@ -2604,6 +3128,7 @@
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
       "modelRefs": [
         "CompactChoiceUsesOrdinaryComposer",
+        "ComposerFollowsStableClearance",
         "ForwardRetainsEnvironment",
         "OneSendClaimPerThread"
       ]
@@ -3876,12 +4401,20 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["LaunchKeepsRequestedPlacement", "RetryMatchesAuthority"]
+      "modelRefs": [
+        "LaunchKeepsRequestedPlacement",
+        "RetryMatchesAuthority",
+        "WorktreeUsesAdmittedRunBeforeReply"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["LaunchKeepsRequestedPlacement", "RetryMatchesAuthority"]
+      "modelRefs": [
+        "LaunchKeepsRequestedPlacement",
+        "RetryMatchesAuthority",
+        "WorktreeUsesAdmittedRunBeforeReply"
+      ]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
@@ -4042,12 +4575,12 @@
     {
       "path": "apps/server/src/serverSettings.test.ts",
       "obligation": "INT-CREDENTIAL-DESTINATION",
-      "modelRefs": ["SavedCredentialStaysAtDestination"]
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory", "SavedCredentialStaysAtDestination"]
     },
     {
       "path": "apps/server/src/serverSettings.ts",
       "obligation": "INT-CREDENTIAL-DESTINATION",
-      "modelRefs": ["SavedCredentialStaysAtDestination"]
+      "modelRefs": ["RetentionDropsOnlyExpiredFiniteHistory", "SavedCredentialStaysAtDestination"]
     },
     {
       "path": "apps/server/src/settingsSecrets.ts",
@@ -4072,7 +4605,7 @@
     {
       "path": "packages/contracts/src/settings.ts",
       "obligation": "INT-CREDENTIAL-DESTINATION",
-      "modelRefs": ["NamedCredentialRequiresProvider"]
+      "modelRefs": ["NamedCredentialRequiresProvider", "RetentionDropsOnlyExpiredFiniteHistory"]
     },
     {
       "path": "packages/contracts/src/settingsSecretValue.ts",
@@ -4511,6 +5044,7 @@
         "CursorResumeHasEvidence",
         "ExclusionsStayOut",
         "LaunchChecksStayOffCaller",
+        "LocaleRequiresExactCatalog",
         "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
         "ReleasePeersCompatible",
@@ -5228,6 +5762,62 @@
       {
         "name": "A refused usage read reuses an earlier value only after exact identity matches.",
         "modelRef": "UsageKeepsKnownIdentity"
+      },
+      {
+        "name": "Generated names keep supported Latin letters together after folding.",
+        "modelRef": "GeneratedNameRetainsWord"
+      },
+      {
+        "name": "A review summary offers reactions only when the provider supports them.",
+        "modelRef": "ReactionUsesSupportedComment"
+      },
+      {
+        "name": "A scan can discard old local usage only under its current finite policy.",
+        "modelRef": "RetentionDropsOnlyExpiredFiniteHistory"
+      },
+      {
+        "name": "Composer controls retain their tab and keyboard clearance as the editor changes form.",
+        "modelRef": "ComposerFollowsStableClearance"
+      },
+      {
+        "name": "An image can keep its known dimensions across the same scoped handoff.",
+        "modelRef": "MediaRetainsScopedSize"
+      },
+      {
+        "name": "A language installation uses its current catalog and complete source keys.",
+        "modelRef": "LocaleRequiresExactCatalog"
+      },
+      {
+        "name": "The diff action targets a path in its workspace and preserves literal POSIX filename characters.",
+        "modelRef": "DiffPathKeepsPlatformIdentity"
+      },
+      {
+        "name": "Escape closes the active account dialog and leaves its parent Settings dialog open.",
+        "modelRef": "EscapeClosesActiveAccount"
+      },
+      {
+        "name": "The mobile fixture reports the observed server exit before it starts Metro.",
+        "modelRef": "StartupRespectsReadinessAndExit"
+      },
+      {
+        "name": "Startup can overlap independent work and waits for prerequisites before publishing readiness.",
+        "modelRef": "StartupRespectsReadinessAndExit"
+      },
+      {
+        "name": "All Issues uses no account read. A personal listing uses its admitted viewer.",
+        "modelRef": "AllUsesNoViewer"
+      },
+      {
+        "name": "Only a dispatched or accepted turn can reserve pending feed rows.",
+        "modelRef": "ThreadStatusFollowsDispatchAndConnection"
+      },
+      {
+        "name": "The header reports reconnection while the offline pill keeps its recovery action.",
+        "modelRef": "ThreadStatusFollowsDispatchAndConnection"
+      },
+      {
+        "name": "An admitted owner schedules the stored workspace once before assembling the full reply.",
+        "modelRef": "WorktreeUsesAdmittedRunBeforeReply"
       }
     ],
     "adrs": [
@@ -5334,6 +5924,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D26"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D27"
       }
     ],
     "controls": {
@@ -5526,7 +6120,21 @@
         "INT-COMPAT-COMPOSER-LIST",
         "INT-COMPAT-LINEAR-READ",
         "INT-COMPAT-LIST-TRANSITION",
-        "INT-COMPAT-STORED-USAGE"
+        "INT-COMPAT-STORED-USAGE",
+        "INT-SELECTED-LATIN-NAMES",
+        "INT-SELECTED-REVIEW-REACTIONS",
+        "INT-SELECTED-RETENTION",
+        "INT-SELECTED-COMPOSER-PLACEMENT",
+        "INT-SELECTED-IMAGE-SIZE",
+        "INT-SELECTED-LOCALE",
+        "INT-SELECTED-DIFF-PATH",
+        "INT-SELECTED-ACCOUNT-MODAL",
+        "INT-SELECTED-STARTUP-EXIT",
+        "INT-SELECTED-PROVIDER-READY",
+        "INT-SELECTED-ISSUE-LIST",
+        "INT-SELECTED-PENDING-FEED",
+        "INT-SELECTED-CONNECTION-STATUS",
+        "INT-SELECTED-LAUNCH-SETUP"
       ]
     }
   },
@@ -5629,7 +6237,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation.",
     "laws": [
       {
         "law": "id-left",
@@ -5715,7 +6323,10 @@
       "A native history operation proves the stored boundary before it mutates a session.",
       "An exact generated launcher gives its executable and preserves literal arguments.",
       "Only the known current hub login may receive its previous good quota after a failed read.",
-      "An already validated Linear issue is available for the rest of this invocation."
+      "An already validated Linear issue is available for the rest of this invocation.",
+      "An All Issues read can list results without resolving the viewer.",
+      "The pending run occupies its feed only after dispatch or acceptance.",
+      "An admitted worktree uses the selected persisted run and one reservation."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -6930,6 +7541,104 @@
           "symbol": "keepLastGoodReadings"
         },
         "modelAction": "ResolveUsageReading"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/path.ts",
+          "symbol": "foldLatinDiacritics"
+        },
+        "modelAction": "FoldWord"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/pullRequestReactions.ts",
+          "symbol": "canReactPullRequestComment"
+        },
+        "modelAction": "OfferReaction"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/usage/UsageService.ts",
+          "symbol": "scanSummary"
+        },
+        "modelAction": "DropExpiredUsage"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.ts",
+          "symbol": "duoSidebarBottomClearance"
+        },
+        "modelAction": "PlaceComposer"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/lib/sentImageHandoff.ts",
+          "symbol": "sentImageSize"
+        },
+        "modelAction": "AdoptImageSize"
+      },
+      {
+        "concrete": {
+          "path": "scripts/i18n-check.ts",
+          "symbol": "checkCatalogs"
+        },
+        "modelAction": "CheckCatalog"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/diffFileActions.ts",
+          "symbol": "resolveDiffPathForWorkspace"
+        },
+        "modelAction": "OpenDiffPath"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/AppRouteModal.tsx",
+          "symbol": "AppRouteModal"
+        },
+        "modelAction": "SendEscape"
+      },
+      {
+        "concrete": {
+          "path": "scripts/scenarios/start-app.ts",
+          "symbol": "startApp"
+        },
+        "modelAction": "ObserveStartup"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-core/src/server/managedProvider.ts",
+          "symbol": "makeManagedServerProvider"
+        },
+        "modelAction": "StartProbes"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/issue/IssueService.ts",
+          "symbol": "IssueService"
+        },
+        "modelAction": "ListIssues"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/pending-thread-feed.ts",
+          "symbol": "appendPendingTurnRows"
+        },
+        "modelAction": "ProjectStatus"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/threadContentPresentation.ts",
+          "symbol": "threadConnectionStatusLabel"
+        },
+        "modelAction": "ProjectStatus"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+          "symbol": "schedulePreparation"
+        },
+        "modelAction": "ScheduleSetup"
       }
     ],
     "omitted": [
@@ -6986,10 +7695,11 @@
       ".astack/models/IntegrationDeferredRuntime.tla",
       ".astack/models/IntegrationNightlySupplement.tla",
       ".astack/models/IntegrationDeferredQuality.tla",
-      ".astack/models/IntegrationCompatibility.tla"
+      ".astack/models/IntegrationCompatibility.tla",
+      ".astack/models/IntegrationSelectedFollowup.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-four independent branches.",
+      "The root selects one of thirty-five independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -7023,7 +7733,8 @@
       "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks.",
       "The supplemental model handles one target and at most five new reader chunks.",
       "The deferred quality model uses two scopes and up to three source offsets.",
-      "The compatibility model uses two identities, two source rows, and at most two issue reads."
+      "The compatibility model uses two identities, two source rows, and at most two issue reads.",
+      "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation."
     ],
     "fairness": [],
     "invariants": [
@@ -7222,19 +7933,31 @@
       "UploadsKeepDraftAndMedia",
       "ComposerKeepsListAndProse",
       "IssueReturnsOneVerifiedRead",
-      "UsageKeepsKnownIdentity"
+      "UsageKeepsKnownIdentity",
+      "GeneratedNameRetainsWord",
+      "ReactionUsesSupportedComment",
+      "RetentionDropsOnlyExpiredFiniteHistory",
+      "ComposerFollowsStableClearance",
+      "MediaRetainsScopedSize",
+      "LocaleRequiresExactCatalog",
+      "DiffPathKeepsPlatformIdentity",
+      "EscapeClosesActiveAccount",
+      "StartupRespectsReadinessAndExit",
+      "AllUsesNoViewer",
+      "ThreadStatusFollowsDispatchAndConnection",
+      "WorktreeUsesAdmittedRunBeforeReply"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationCompatibility.tla",
-    "action": "ReturnVerifiedIssue",
-    "original": "!.reads = state.reads",
-    "replacement": "!.reads = state.reads + 1",
-    "defect": "Returning a verified issue consumes a second issue read.",
+    "file": ".astack/models/IntegrationSelectedFollowup.tla",
+    "action": "ListIssues",
+    "original": "!.calls = IF state.all THEN 0 ELSE 1",
+    "replacement": "!.calls = 1",
+    "defect": "An unfiltered issue list reads the signed-in account.",
     "expect": {
       "kind": "invariant",
-      "name": "IssueReturnsOneVerifiedRead"
+      "name": "AllUsesNoViewer"
     }
   },
   "limits": [
@@ -7277,6 +8000,7 @@
     "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations.",
     "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact.",
     "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label.",
-    "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage."
+    "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage.",
+    "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries."
   ]
 }

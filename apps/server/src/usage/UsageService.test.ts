@@ -3641,7 +3641,7 @@ describe("UsageService", () => {
     }),
   );
 
-  it.effect("keeps cached history when a shorter policy scan finishes after retention widens", () =>
+  it.effect("[control:selected-retention] keeps cached history when retention widens", () =>
     Effect.gen(function* () {
       const { transcript, settings, home } = yield* setup;
       yield* TestClock.setTime(CURSOR_NOW);

@@ -383,7 +383,7 @@ describe("IssueService", () => {
     }),
   );
 
-  it.effect("deduplicates and pages repositories despite partial failures", () =>
+  it.effect("[control:issue-all] lists without a viewer", () =>
     Effect.gen(function* () {
       const listed: string[] = [];
       let failContinuation = true;

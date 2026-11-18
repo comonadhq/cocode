@@ -251,7 +251,7 @@ it.each([
   },
 );
 
-it("opens a file with a literal backslash from a nested project", async () => {
+it("[control:selected-diff-path] opens the literal nested POSIX filename", async () => {
   using context = setup("origin/orphan");
   state.thread = { ...requirePresent(state.thread), worktreePath: null };
   const path = "project/back\\slash.txt";

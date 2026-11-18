@@ -59,7 +59,7 @@ const delivered = (
   },
 });
 
-it("reserves the pending run's feed rows only while the last message actually starts", () => {
+it("[control:selected-pending-feed] reserves feed rows when the pending turn starts", () => {
   const message = pending("queued");
   const feed = appendPendingThreadMessages([], [], [message]);
   const options = { dispatchingMessageId: null, mayStart: true, zen: false };

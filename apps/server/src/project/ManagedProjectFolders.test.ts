@@ -271,7 +271,7 @@ it.effect("recreates the Scratch folder after it is deleted", () =>
   ),
 );
 
-it.effect("gives each Scratch thread its own folder, named from its message", () =>
+it.effect("[control:selected-latin-names] keeps Latin letters in scratch names", () =>
   withScratch(() =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;

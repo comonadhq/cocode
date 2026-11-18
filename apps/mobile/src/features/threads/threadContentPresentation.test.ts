@@ -37,7 +37,7 @@ describe("thread content presentation", () => {
 });
 
 describe("thread sync subtitle", () => {
-  it("reserves the connection pill for offline recovery, with retry status in the header", () => {
+  it("[control:selected-connection-status] shows retry in the header and offline action in the pill", () => {
     const onReconnect = vi.fn();
     const connection = {
       connectionError: "The laptop is asleep.",
