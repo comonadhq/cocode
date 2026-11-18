@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { spawnMspConnection, type MspHandshake, type SpawnedMspConnection } from "@muse-code/sdk";
 import { it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -24,6 +25,7 @@ import {
 } from "./sdk.ts";
 
 vi.mock("node:fs/promises", { spy: true });
+vi.mock("@cocode/shared/envTrampoline", { spy: true });
 
 vi.mock("@muse-code/sdk", () => ({ spawnMspConnection: vi.fn() }));
 
@@ -220,7 +222,8 @@ describe("Muse SDK host", () => {
 
   it.effect("closes a fulfilled host when interruption wins before acquisition is delivered", () =>
     Effect.gen(function* () {
-      const started = pending<void>();
+      using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
+      const started = pending<Parameters<typeof createMuseSdkHost>[0]>();
       const startup = pending<MuseSdkHost>();
       const closing = pending<void>();
       const shutdown = pending<void>();
@@ -232,8 +235,8 @@ describe("Muse SDK host", () => {
       } as unknown as MuseSdkHost;
       let released = false;
       const fiber = yield* Effect.forkChild(
-        createMuseSdkHostEffect({ binaryPath: "muse" }, () => {
-          started.resolve();
+        createMuseSdkHostEffect({ binaryPath: "muse", cwd: "/project fixture" }, (options) => {
+          started.resolve(options);
           return startup.promise;
         }).pipe(
           Effect.ensuring(
@@ -243,7 +246,7 @@ describe("Muse SDK host", () => {
           ),
         ),
       );
-      yield* Effect.promise(() => started.promise);
+      const options = yield* Effect.promise(() => started.promise);
       startup.resolve(host);
       const interrupted = yield* Fiber.interrupt(fiber).pipe(
         Effect.forkChild({ startImmediately: true }),
@@ -254,7 +257,12 @@ describe("Muse SDK host", () => {
       yield* Fiber.join(interrupted);
       expect(released).toBe(true);
       expect(host.close).toHaveBeenCalledOnce();
-    }),
+      expect(options.launch).toEqual({
+        command: "/usr/bin/env",
+        args: ["-C", "/project fixture", "--", "muse"],
+      });
+      expect(options.cwd).toBeUndefined();
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });
 

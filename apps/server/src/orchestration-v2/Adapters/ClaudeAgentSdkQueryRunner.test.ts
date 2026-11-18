@@ -814,9 +814,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   it.effect("records the CLI before it runs and forgets it once it exits", () =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(
-        ['dir=$(dirname "$0")', 'printf \'%s %s\' "$$" "$(cat "$dir/record")" > "$dir/seen"'].join(
-          "\n",
-        ),
+        [
+          'dir=$(dirname "$0")',
+          'printf \'%s %s %s\' "$$" "$(cat "$dir/record")" "$(pwd -P)" > "$dir/seen"',
+        ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "seen")]);
@@ -846,9 +847,31 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const seen = yield* Effect.promise(() =>
         NodeFS.promises.readFile(NodePath.join(dir, "seen"), "utf8"),
       );
-      assert.equal(seen, `${registered} ${registered}`);
+      assert.equal(seen, `${registered} ${registered} ${NodeFS.realpathSync(dir)}`);
       yield* Deferred.await(forgotten);
     }),
+  );
+
+  it.live("lets the owned child handle a missing working directory", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const stopped = yield* Effect.promise(
+        (signal) =>
+          new Promise((resolve) => {
+            const child = spawnClaudeProcessGroup({
+              command: "/bin/true",
+              args: [],
+              cwd: NodePath.join(cwd, "missing"),
+              env: {},
+              signal,
+            });
+            child.once("exit", (code) => resolve(code));
+            child.once("error", (error) => resolve(error));
+          }),
+      );
+      assert.equal(stopped, 125);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("marks the CLI's jobs with its thread and counts it as an agent until it exits", () => {

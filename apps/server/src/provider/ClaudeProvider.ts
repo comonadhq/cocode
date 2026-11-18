@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the Claude SDK requires a native process callback.
+import * as NodeChildProcess from "node:child_process";
+
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
 import {
   type ClaudeSettings,
@@ -18,6 +21,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createModelCapabilities } from "@cocode/shared/model";
+import { envTrampoline, supportsEnvChdir } from "@cocode/shared/envTrampoline";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import {
   query as claudeQuery,
@@ -27,6 +32,7 @@ import {
   type SDKControlGetUsageResponse,
   type SDKUserMessage,
   type SettingSource,
+  type SpawnOptions as ClaudeSpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import {
@@ -231,14 +237,26 @@ const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
   "local",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
+function spawnClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
+  const launch = envTrampoline(command, args, cwd);
+  return NodeChildProcess.spawn(launch?.command ?? command, launch?.args ?? args, {
+    ...(launch === undefined ? { cwd } : {}),
+    env,
+    signal,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+}
+
 export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly executablePath: string;
   readonly abortController: AbortController;
   readonly environment: NodeJS.ProcessEnv;
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
+  readonly spawnThroughEnv?: boolean;
 }): ClaudeQueryOptions {
   return {
+    ...(input.spawnThroughEnv ? { spawnClaudeCodeProcess: spawnClaudeProbe } : {}),
     persistSession: false,
     pathToClaudeCodeExecutable: input.executablePath,
     abortController: input.abortController,
@@ -467,6 +485,8 @@ const probeClaudeCapabilities = (
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
         })
       : 0;
+    const spawnThroughEnv =
+      (yield* HostProcess.Platform) === "linux" && (yield* Effect.promise(supportsEnvChdir));
     return yield* Effect.tryPromise({
       try: async () => {
         const q = claudeQuery({
@@ -480,6 +500,7 @@ const probeClaudeCapabilities = (
             environment: claudeEnvironment,
             cwd,
             managedMcpConfig,
+            spawnThroughEnv,
           }),
         });
         const init = await q.initializationResult();

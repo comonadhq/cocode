@@ -5,6 +5,7 @@ import { vi } from "vite-plus/test";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -17,6 +18,7 @@ import {
 } from "./ClaudeProvider.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
+vi.mock("@cocode/shared/envTrampoline", { spy: true });
 
 const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
 
@@ -50,8 +52,11 @@ it.effect("reports a deleted worktree's scan as finished, not pending", () =>
 it.effect("keeps the probe subprocess alive while gateway model discovery can finish", () =>
   Effect.gen(function* () {
     let abortSignal: AbortSignal | undefined;
+    let spawnProbe: ClaudeSdk.Options["spawnClaudeCodeProcess"];
+    using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
     const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(({ options }) => {
       abortSignal = options?.abortController?.signal;
+      spawnProbe = options?.spawnClaudeCodeProcess;
       return {
         initializationResult: async () => ({
           account: { email: "dev@example.com", subscriptionType: "pro", tokenSource: "oauth" },
@@ -79,6 +84,7 @@ it.effect("keeps the probe subprocess alive while gateway model discovery can fi
       yield* decodeClaudeSettings({ binaryPath: "claude" }),
       { PATH: (yield* HostProcess.Environment).PATH, CLAUDE_CONFIG_DIR: configDir },
     );
+    assert.isFunction(spawnProbe);
     assert.deepEqual(
       capabilities.models?.map((model) => model.value),
       ["gateway/claude-relay"],
@@ -86,5 +92,9 @@ it.effect("keeps the probe subprocess alive while gateway model discovery can fi
     assert.equal(abortSignal?.aborted, false);
     yield* TestClock.adjust("3 seconds");
     assert.equal(abortSignal?.aborted, true);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+    Effect.provideService(HostProcess.Platform, "linux"),
+  ),
 );

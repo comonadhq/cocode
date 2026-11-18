@@ -10,6 +10,7 @@ import {
   type SpawnedMspConnection,
 } from "@muse-code/sdk";
 import type { RuntimeMode } from "@cocode/contracts";
+import { envTrampoline, supportsEnvChdir } from "@cocode/shared/envTrampoline";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import * as Effect from "effect/Effect";
@@ -227,10 +228,17 @@ export const createMuseSdkHostEffect = Effect.fn("createMuseSdkHostEffect")(func
   createHost: typeof createMuseSdkHost = createMuseSdkHost,
 ) {
   const launch = options.launch ?? (yield* museLaunch(options.binaryPath, options.environment));
+  const wrapped =
+    (yield* HostProcess.Platform) === "linux" && (yield* Effect.promise(supportsEnvChdir))
+      ? envTrampoline(launch.command, launch.args, options.cwd)
+      : undefined;
+  const { cwd: _cwd, ...withoutCwd } = options;
+  const hostOptions =
+    wrapped === undefined ? { ...options, launch } : { ...withoutCwd, launch: wrapped };
   let startup: Promise<MuseSdkHost> | undefined;
   return yield* Effect.tryPromise({
     try: (signal) => {
-      startup = createHost({ ...options, launch, signal });
+      startup = createHost({ ...hostOptions, signal });
       return startup;
     },
     catch: (cause) => new MuseSdkError({ operation: "start", cause }),
