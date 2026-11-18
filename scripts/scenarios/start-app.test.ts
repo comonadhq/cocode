@@ -1,0 +1,39 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import * as NetService from "@cocode/shared/Net";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import { startApp } from "./start-app.ts";
+
+it.live("reports that the mobile fixture server exited before listening", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped();
+    const scripts = path.join(root, "scripts");
+    yield* fileSystem.makeDirectory(scripts);
+    yield* fileSystem.writeFileString(
+      path.join(scripts, "dev-runner.ts"),
+      "process.exitCode = 19;\n",
+    );
+    const failure = yield* startApp({
+      surface: "mobile",
+      home: path.join(root, "test-home"),
+      ports: ["12345", "12346", "127.0.0.1"],
+    }).pipe(
+      Effect.provideService(HostProcess.WorkingDirectory, root),
+      Effect.provide(
+        Layer.mock(NetService.NetService)({ hasListenerOnHost: () => Effect.succeed(false) }),
+      ),
+      Effect.flip,
+    );
+    expect(failure).toMatchObject({
+      _tag: "ScenarioError",
+      message: "The mobile scenario server exited with code 19 before listening.",
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

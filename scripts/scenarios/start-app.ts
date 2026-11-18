@@ -109,7 +109,7 @@ export const start = Effect.fn("startApp.start")(function* (input: {
   return child;
 });
 
-const startApp = Effect.fn("startApp")(function* (input: {
+export const startApp = Effect.fn("startApp")(function* (input: {
   readonly surface: "web" | "mobile";
   readonly home: string;
   readonly ports: ReadonlyArray<string>;
@@ -198,13 +198,22 @@ const startApp = Effect.fn("startApp")(function* (input: {
     env,
     onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
   });
-  yield* net.hasListenerOnHost(Number(serverPort), "127.0.0.1").pipe(
+  const listening = net.hasListenerOnHost(Number(serverPort), "127.0.0.1").pipe(
     Effect.filterOrFail(
       (listening) => listening,
       () => new ScenarioError({ message: "The server is not listening yet." }),
     ),
     Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 600 }),
   );
+  const exited = server.exitCode.pipe(
+    Effect.flatMap(
+      (code) =>
+        new ScenarioError({
+          message: `The mobile scenario server exited with code ${code} before listening.`,
+        }),
+    ),
+  );
+  yield* Effect.raceFirst(listening, exited);
   const metro = yield* start({
     cwd: path.join(checkout, "apps/mobile"),
     command: "npx",
