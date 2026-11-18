@@ -712,9 +712,15 @@ describe("DesktopShellEnvironment", () => {
           Effect.gen(function* () {
             assert.isTrue(yield* service.awaitDiscovery);
             assert.equal(env.PATH, "/usr/bin");
+            const published = yield* service.updates.pipe(
+              Stream.filter((snapshot) => snapshot.environment.PATH === "/fish/bin:/usr/bin"),
+              Stream.runHead,
+              Effect.forkChild({ startImmediately: true }),
+            );
 
             fishReady = true;
             yield* TestClock.adjust("30 seconds");
+            assert.isTrue(Option.isSome(yield* Fiber.join(published)));
             assert.equal(env.PATH, "/fish/bin:/usr/bin");
             return true;
           }),
