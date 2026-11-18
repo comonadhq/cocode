@@ -1,4 +1,5 @@
-import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import type { EnvironmentThreadStatus } from "@cocode/client-runtime/state/threads";
 
 export type ThreadContentPresentation =
   | { readonly kind: "ready" }
@@ -8,6 +9,10 @@ export type ThreadContentPresentation =
       readonly title: string;
       readonly detail: string;
     };
+
+function connectionCanLoadThreadDetail(state: EnvironmentConnectionPhase): boolean {
+  return state === "connected" || state === "connecting" || state === "reconnecting";
+}
 
 export function projectThreadContentPresentation(input: {
   readonly hasDetail: boolean;
@@ -32,11 +37,7 @@ export function projectThreadContentPresentation(input: {
       detail: input.detailError,
     };
   }
-  if (
-    input.connectionState === "connected" ||
-    input.connectionState === "connecting" ||
-    input.connectionState === "reconnecting"
-  ) {
+  if (connectionCanLoadThreadDetail(input.connectionState)) {
     return { kind: "loading" };
   }
   return {
@@ -44,4 +45,23 @@ export function projectThreadContentPresentation(input: {
     title: "Messages not cached",
     detail: "Reconnect this environment to load the conversation.",
   };
+}
+
+export function threadSyncStatusLabel(input: {
+  readonly status: EnvironmentThreadStatus;
+  readonly presentation: ThreadContentPresentation["kind"];
+  readonly connectionState: EnvironmentConnectionPhase;
+  readonly detailError: string | null;
+}): string | null {
+  const pending =
+    input.status === "empty" || input.status === "cached" || input.status === "synchronizing";
+  if (
+    !pending ||
+    !connectionCanLoadThreadDetail(input.connectionState) ||
+    input.detailError !== null
+  ) {
+    return null;
+  }
+  if (input.presentation === "ready") return "Syncing messages…";
+  return input.presentation === "loading" ? "Loading messages…" : null;
 }
