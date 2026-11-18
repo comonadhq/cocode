@@ -2803,7 +2803,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     { name: "parent instance", parentEnabled: true, model: "gpt-5.4" },
     { name: "alternate instance", parentEnabled: false, model: "gpt-5.5" },
   ])(
-    "replays accepted creation on the $name without authorizing new disabled work",
+    "[control:mcp-atomic-first-run] commits the prompted run once on the $name",
     ({ parentEnabled, model }) =>
       Effect.gen(function* () {
         const altInstanceId = ProviderInstanceId.make("codex-alt");

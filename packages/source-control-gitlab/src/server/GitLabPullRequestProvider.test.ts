@@ -19,8 +19,8 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
       const readHosts: string[] = [];
       const mergedHosts: string[] = [];
       const native = yield* GitLabCli.make.pipe(
-        Effect.provide(FileSystem.layerNoop({})),
-        Effect.provide(
+        Effect.provide([
+          FileSystem.layerNoop({}),
           TestSourceControlHost.layer({
             process: {
               run: (input) => {
@@ -78,7 +78,7 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
               },
             },
           }),
-        ),
+        ]),
       );
       const cli = yield* GitLabPullRequestCli.make.pipe(
         Effect.provideService(GitLabCli.GitLabCli, native),

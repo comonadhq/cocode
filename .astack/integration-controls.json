@@ -200,7 +200,13 @@
     "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
     "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
-    "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx"
+    "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx",
+    "apps/web/src/lib/sidebarTree.browser.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+    "apps/web/src/components/chat/HtmlRenderFrame.browser.test.tsx",
+    "apps/server/src/preview/ServerBrowserContexts.test.ts",
+    "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+    "apps/desktop/src/ipc/methods/fileDrag.test.ts"
   ],
   "links": [
     {
@@ -1904,6 +1910,34 @@
     {
       "criterion": "INT-CONTROL-DICTATE",
       "controls": ["voice-draft-owner"]
+    },
+    {
+      "criterion": "INT-OWNED-LAUNCH",
+      "controls": ["mcp-atomic-first-run"]
+    },
+    {
+      "criterion": "INT-OWNED-MENU",
+      "controls": ["sidebar-keyboard-source"]
+    },
+    {
+      "criterion": "INT-OWNED-MR",
+      "controls": ["gitlab-description-stdin"]
+    },
+    {
+      "criterion": "INT-OWNED-FRAME",
+      "controls": ["retained-html-height"]
+    },
+    {
+      "criterion": "INT-OWNED-WORKER",
+      "controls": ["preview-worker-identity"]
+    },
+    {
+      "criterion": "INT-OWNED-RECOVER",
+      "controls": ["image-recovery-draft"]
+    },
+    {
+      "criterion": "INT-OWNED-DRAG",
+      "controls": ["desktop-file-drag"]
     }
   ],
   "exemptions": [

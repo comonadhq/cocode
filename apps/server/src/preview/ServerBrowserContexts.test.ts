@@ -417,45 +417,50 @@ describe("ServerBrowserContexts", () => {
     }
   });
 
-  effectIt.live("uses the same preview browser identity through a service worker", () =>
-    Effect.gen(function* () {
-      const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
-      yield* Effect.promise(async () => {
-        const probe = await launchChromium();
-        const version = probe.version();
-        await probe.close();
-        launches.launch.mockImplementation(({ executablePath: _fixturePath, ...options } = {}) =>
-          launchChromium(options),
-        );
-        const server = NodeHttp.createServer((request, response) => {
-          if (request.url === "/worker.js") {
-            response.writeHead(200, { "content-type": "text/javascript" }).end(
-              `addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+  effectIt.live(
+    "[control:preview-worker-identity] uses one preview browser identity through its service worker",
+    () =>
+      Effect.gen(function* () {
+        const host = {
+          platform: yield* HostProcess.Platform,
+          arch: yield* HostProcess.Architecture,
+        };
+        yield* Effect.promise(async () => {
+          const probe = await launchChromium();
+          const version = probe.version();
+          await probe.close();
+          launches.launch.mockImplementation(({ executablePath: _fixturePath, ...options } = {}) =>
+            launchChromium(options),
+          );
+          const server = NodeHttp.createServer((request, response) => {
+            if (request.url === "/worker.js") {
+              response.writeHead(200, { "content-type": "text/javascript" }).end(
+                `addEventListener("activate", (event) => event.waitUntil(clients.claim()));
                addEventListener("fetch", (event) => event.respondWith(fetch(event.request)));`,
-            );
-          } else if (request.url === "/identity") {
-            response.end(request.headers["user-agent"] ?? "");
-          } else {
-            response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
-          }
-        });
-        const listening = NodeEvents.once(server, "listening");
-        server.listen(0, "127.0.0.1");
-        await listening;
-        const pool = new ServerBrowserContexts({
-          ...options(),
-          env: { ...process.env, COCODE_SERVER_BROWSER_SANDBOX: "0" },
-          chrome: { version, platform: host.platform },
-        });
-        try {
-          const address = server.address();
-          if (!address || typeof address === "string") throw new Error("No fixture port.");
-          const context = await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID);
-          const page = await context.newPage();
-          const cdp = await context.newCDPSession(page);
-          await presentAsChrome(cdp, host);
-          await page.goto(`http://127.0.0.1:${address.port}/`);
-          const identities: unknown = await page.evaluate(`(async () => {
+              );
+            } else if (request.url === "/identity") {
+              response.end(request.headers["user-agent"] ?? "");
+            } else {
+              response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
+            }
+          });
+          const listening = NodeEvents.once(server, "listening");
+          server.listen(0, "127.0.0.1");
+          await listening;
+          const pool = new ServerBrowserContexts({
+            ...options(),
+            env: { ...process.env, COCODE_SERVER_BROWSER_SANDBOX: "0" },
+            chrome: { version, platform: host.platform },
+          });
+          try {
+            const address = server.address();
+            if (!address || typeof address === "string") throw new Error("No fixture port.");
+            const context = await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID);
+            const page = await context.newPage();
+            const cdp = await context.newCDPSession(page);
+            await presentAsChrome(cdp, host);
+            await page.goto(`http://127.0.0.1:${address.port}/`);
+            const identities: unknown = await page.evaluate(`(async () => {
             const read = () => fetch("/identity").then((response) => response.text());
             const fromPage = await read();
             const controlled = new Promise((resolve) =>
@@ -465,18 +470,18 @@ describe("ServerBrowserContexts", () => {
             await controlled;
             return [fromPage, await read()];
           })()`);
-          const token = `Chrome/${version.split(".")[0]}.0.0.0`;
-          expect(identities).toEqual([
-            expect.stringContaining(token),
-            expect.stringContaining(token),
-          ]);
-          if (Array.isArray(identities)) expect(identities[1]).toBe(identities[0]);
-        } finally {
-          await pool.close();
-          server.closeAllConnections();
-          await new Promise<void>((resolve) => server.close(() => resolve()));
-        }
-      });
-    }),
+            const token = `Chrome/${version.split(".")[0]}.0.0.0`;
+            expect(identities).toEqual([
+              expect.stringContaining(token),
+              expect.stringContaining(token),
+            ]);
+            if (Array.isArray(identities)) expect(identities[1]).toBe(identities[0]);
+          } finally {
+            await pool.close();
+            server.closeAllConnections();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+          }
+        });
+      }),
   );
 });

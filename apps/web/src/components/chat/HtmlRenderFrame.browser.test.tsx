@@ -42,7 +42,7 @@ describe("HtmlRenderFrame", () => {
     expect(onFullscreenChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("reuses live frame height only for the same environment and width", async () => {
+  it("[control:retained-html-height] reuses frame height within its environment and width", async () => {
     const notification = {
       jsonrpc: "2.0",
       method: "ui/notifications/size-changed",

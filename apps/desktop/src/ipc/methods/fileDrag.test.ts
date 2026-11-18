@@ -88,7 +88,7 @@ it.effect("drags a readable host file only from the current app frame", () =>
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, desktop))),
 );
 
-it.effect("passes a drive-qualified Windows host file to Explorer", () =>
+it.effect("[control:desktop-file-drag] drags a drive-qualified Windows host file to Explorer", () =>
   Effect.gen(function* () {
     startDrag.mockClear();
     getFileIcon.mockReset().mockResolvedValue("file-icon");

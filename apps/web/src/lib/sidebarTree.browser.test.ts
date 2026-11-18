@@ -80,7 +80,7 @@ describe("sidebar keyboard navigation", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("reports the keyboard source when Shift+F10 opens a row menu", () => {
+  it("[control:sidebar-keyboard-source] reports keyboard source on Shift+F10", () => {
     using tree = setup();
     tree.row("first");
     const selected = tree.row("selected");

@@ -51,7 +51,7 @@ it.each([
   { interruption: true, message: "Message may not have been sent" },
   { interruption: false, message: "Message not sent" },
 ])(
-  "keeps an occupied composer on an image-only launch failure ($message)",
+  "[control:image-recovery-draft] keeps the new composer text on launch failure ($message)",
   async ({ interruption, message }) => {
     using _environment = installFakeEnvironment([]);
     __setClientSettingsForTests({

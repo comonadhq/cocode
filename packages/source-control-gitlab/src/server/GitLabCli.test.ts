@@ -220,37 +220,39 @@ layer("GitLabCli.layer", (it) => {
       }),
   );
 
-  it.effect("creates a merge request with the exact description on standard input", () =>
-    Effect.gen(function* () {
-      mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
-      const glab = yield* GitLabCli.GitLabCli;
-      yield* glab.createMergeRequest({
-        cwd: "/repo",
-        baseBranch: "main",
-        headSelector: "feature/fix",
-        title: "Fix remote flow",
-        bodyFile,
-      });
-      expect(mockedRun).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          stdin: description,
-          args: [
-            "api",
-            "--method",
-            "POST",
-            "projects/:fullpath/merge_requests",
-            "--raw-field",
-            "source_branch=feature/fix",
-            "--raw-field",
-            "target_branch=main",
-            "--raw-field",
-            "title=Fix remote flow",
-            "--field",
-            "description=@-",
-          ],
-        }),
-      );
-    }),
+  it.effect(
+    "[control:gitlab-description-stdin] sends the exact merge request description on standard input",
+    () =>
+      Effect.gen(function* () {
+        mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
+        const glab = yield* GitLabCli.GitLabCli;
+        yield* glab.createMergeRequest({
+          cwd: "/repo",
+          baseBranch: "main",
+          headSelector: "feature/fix",
+          title: "Fix remote flow",
+          bodyFile,
+        });
+        expect(mockedRun).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            stdin: description,
+            args: [
+              "api",
+              "--method",
+              "POST",
+              "projects/:fullpath/merge_requests",
+              "--raw-field",
+              "source_branch=feature/fix",
+              "--raw-field",
+              "target_branch=main",
+              "--raw-field",
+              "title=Fix remote flow",
+              "--field",
+              "description=@-",
+            ],
+          }),
+        );
+      }),
   );
 
   it.effect("keeps an unreadable description from creating a merge request", () =>

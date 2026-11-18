@@ -1273,6 +1273,25 @@ Dictation belongs to the original draft until the user finishes or discards it.
 The [thread controls model](../../.astack/models/IntegrationThreadControls.tla) checks these states.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D32. Keep launches, documents and file operations in scope
+
+A new prompted MCP thread commits with its first run.
+Sidebar menus preserve their input source. Regenerating titles get one visible pass when motion is allowed.
+GitLab merge requests accept a description from standard input.
+HTML measurements stay with their environment and width. A service worker uses the preview identity.
+An image refusal retains a recovery draft. Native drag requires a readable file on the desktop host.
+
+[criterion:INT-OWNED-LAUNCH] A prompted MCP thread and its first run share one commit.
+[criterion:INT-OWNED-MENU] Sidebar menus follow their input source. The title indicator glimmers once.
+[criterion:INT-OWNED-MR] The GitLab CLI gets the exact readable description through its input pipe.
+[criterion:INT-OWNED-FRAME] An HTML frame retains height for the same environment, attachment and pane width.
+[criterion:INT-OWNED-WORKER] The preview page and its service worker use the same browser identity.
+[criterion:INT-OWNED-RECOVER] An image-only send failure keeps newer text. Definite refusal and uncertain delivery keep their distinct outcomes.
+[criterion:INT-OWNED-DRAG] A host file drag requires the current app frame, local ownership and read permission.
+
+The [owned operations model](../../.astack/models/IntegrationOwnedOperations.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

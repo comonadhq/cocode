@@ -4,6 +4,126 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/web/src/components/chat/UserMessageContextChips.tsx",
+      "obligation": "INT-OWNED-DRAG",
+      "modelRefs": ["NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
+      "obligation": "INT-OWNED-DRAG",
+      "modelRefs": ["NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/fileDrag.ts",
+      "obligation": "INT-OWNED-DRAG",
+      "modelRefs": ["NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/fileDrag.test.ts",
+      "obligation": "INT-OWNED-DRAG",
+      "modelRefs": ["NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+      "obligation": "INT-OWNED-RECOVER",
+      "modelRefs": ["ImageRecoveryPreservesNewDraft"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.ts",
+      "obligation": "INT-OWNED-WORKER",
+      "modelRefs": ["BrowserIdentityMatchesWorker"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.test.ts",
+      "obligation": "INT-OWNED-WORKER",
+      "modelRefs": ["BrowserIdentityMatchesWorker"]
+    },
+    {
+      "path": "apps/server/src/preview/PreviewBrowser.ts",
+      "obligation": "INT-OWNED-WORKER",
+      "modelRefs": ["BrowserIdentityMatchesWorker"]
+    },
+    {
+      "path": "apps/web/src/useNativeFileDrag.ts",
+      "obligation": "INT-OWNED-FRAME",
+      "modelRefs": ["FrameHeightRequiresItsScope", "NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "apps/web/src/components/chat/HtmlRenderFrame.tsx",
+      "obligation": "INT-OWNED-FRAME",
+      "modelRefs": ["FrameHeightRequiresItsScope"]
+    },
+    {
+      "path": "apps/web/src/components/chat/HtmlRenderFrame.browser.test.tsx",
+      "obligation": "INT-OWNED-FRAME",
+      "modelRefs": ["FrameHeightRequiresItsScope", "NativeDragRequiresHostPermission"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabSourceControlProvider.git.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.rateLimit.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestCli.legacy.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+      "obligation": "INT-OWNED-MR",
+      "modelRefs": ["DescriptionStaysOnPipe"]
+    },
+    {
+      "path": "apps/web/src/localApi.ts",
+      "obligation": "INT-OWNED-MENU",
+      "modelRefs": ["SidebarKeepsInputAndMotion"]
+    },
+    {
+      "path": "apps/web/src/lib/sidebarTree.ts",
+      "obligation": "INT-OWNED-MENU",
+      "modelRefs": ["SidebarKeepsInputAndMotion"]
+    },
+    {
+      "path": "apps/web/src/lib/sidebarTree.browser.test.ts",
+      "obligation": "INT-OWNED-MENU",
+      "modelRefs": ["SidebarKeepsInputAndMotion"]
+    },
+    {
+      "path": "apps/web/src/contextMenuFallback.ts",
+      "obligation": "INT-OWNED-MENU",
+      "modelRefs": ["SidebarKeepsInputAndMotion"]
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineRowParts.tsx",
+      "obligation": "INT-OWNED-MENU",
+      "modelRefs": ["SidebarKeepsInputAndMotion"]
+    },
+    {
+      "path": ".astack/models/IntegrationOwnedOperations.tla",
+      "obligation": "INT-OWNED-LAUNCH",
+      "modelRefs": ["PromptedLaunchIsAtomic"]
+    },
+    {
       "path": "packages/shared/src/speechRecommendationPolicy.json",
       "obligation": "INT-CONTROL-DICTATE",
       "modelRefs": ["DictationStaysWithItsDraft"]
@@ -151,7 +271,7 @@
     {
       "path": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
       "obligation": "INT-CONTROL-DICTATE",
-      "modelRefs": ["DictationStaysWithItsDraft"]
+      "modelRefs": ["DictationStaysWithItsDraft", "NativeDragRequiresHostPermission"]
     },
     {
       "path": "apps/desktop/src/electron/ElectronAudio.ts",
@@ -566,12 +686,12 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "obligation": "INT-ROUTE-SIDEBAR-TITLE",
-      "modelRefs": ["TitleUsesDrawnText", "VisitChangesBadgeOnly"]
+      "modelRefs": ["SidebarKeepsInputAndMotion", "TitleUsesDrawnText", "VisitChangesBadgeOnly"]
     },
     {
       "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
       "obligation": "INT-ROUTE-SIDEBAR-TITLE",
-      "modelRefs": ["TitleUsesDrawnText"]
+      "modelRefs": ["SidebarKeepsInputAndMotion", "TitleUsesDrawnText"]
     },
     {
       "path": "apps/web/src/components/sidebar/SidebarDraftBlock.browser.test.tsx",
@@ -1204,7 +1324,11 @@
     {
       "path": "apps/web/src/components/chat/useComposerSend.ts",
       "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
-      "modelRefs": ["OnlyAcceptedTargetCanSteer", "UploadsKeepDraftAndMedia"]
+      "modelRefs": [
+        "ImageRecoveryPreservesNewDraft",
+        "OnlyAcceptedTargetCanSteer",
+        "UploadsKeepDraftAndMedia"
+      ]
     },
     {
       "path": "apps/web/src/components/chat/composerSend.logic.ts",
@@ -1462,7 +1586,7 @@
     {
       "path": "apps/web/src/components/chat/MarkdownFileLink.tsx",
       "obligation": "INT-COMPAT-FEEDBACK",
-      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+      "modelRefs": ["NativeDragRequiresHostPermission", "OnlyRoutineToastsAreOmitted"]
     },
     {
       "path": "apps/web/src/components/KeybindingsUpdateToast.tsx",
@@ -2520,7 +2644,7 @@
     {
       "path": "apps/web/src/components/ChatMarkdown.tsx",
       "obligation": "INT-CLIENT-FILE-IDENTITY",
-      "modelRefs": ["FilesChooseMatchingWorktree"]
+      "modelRefs": ["FilesChooseMatchingWorktree", "NativeDragRequiresHostPermission"]
     },
     {
       "path": "apps/server/src/speech/customWords.ts",
@@ -2580,7 +2704,7 @@
     {
       "path": "apps/web/test/fakeEnvironment.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "ImageRecoveryPreservesNewDraft"]
     },
     {
       "path": "apps/web/src/lib/contextWindow.test.ts",
@@ -2914,7 +3038,11 @@
     {
       "path": "packages/contracts/src/ipc.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
+      "modelRefs": [
+        "BrowserClosesAfterUnloadOrLimit",
+        "DictationStaysWithItsDraft",
+        "NativeDragRequiresHostPermission"
+      ]
     },
     {
       "path": "apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx",
@@ -2979,7 +3107,11 @@
     {
       "path": "apps/desktop/src/preload.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
+      "modelRefs": [
+        "BrowserClosesAfterUnloadOrLimit",
+        "DictationStaysWithItsDraft",
+        "NativeDragRequiresHostPermission"
+      ]
     },
     {
       "path": "apps/desktop/src/ipc/methods/preview.ts",
@@ -2989,7 +3121,11 @@
     {
       "path": "apps/desktop/src/ipc/channels.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
+      "modelRefs": [
+        "BrowserClosesAfterUnloadOrLimit",
+        "DictationStaysWithItsDraft",
+        "NativeDragRequiresHostPermission"
+      ]
     },
     {
       "path": "scripts/scenarios/start-app.ts",
@@ -3597,7 +3733,7 @@
     {
       "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
       "obligation": "INT-MARKUP-BOUNDARIES",
-      "modelRefs": ["MarkupKeepsItsBoundaries"]
+      "modelRefs": ["MarkupKeepsItsBoundaries", "NativeDragRequiresHostPermission"]
     },
     {
       "path": "packages/client-runtime/src/state/pendingUserInput.ts",
@@ -4032,7 +4168,11 @@
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
       "obligation": "INT-CURRENT-BROWSER-TITLE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "PublishedTitleFollowsNavigation"]
+      "modelRefs": [
+        "BrowserClosesAfterUnloadOrLimit",
+        "BrowserIdentityMatchesWorker",
+        "PublishedTitleFollowsNavigation"
+      ]
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.test.ts",
@@ -4126,7 +4266,7 @@
     {
       "path": "apps/web/src/index.css",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "SidebarKeepsInputAndMotion"]
     },
     {
       "path": "apps/web/src/components/settings/ThemeWallpaperField.tsx",
@@ -4896,6 +5036,7 @@
         "LiveOrReservedAttachmentExists",
         "MonitorLineDoesNotWakeOwner",
         "OnlyAcceptedTargetCanSteer",
+        "PromptedLaunchIsAtomic",
         "ReplayFillsMissingKeptHistory",
         "RestoreRequiresChildCheckpoint",
         "RunChangesUseCurrentOwner",
@@ -5120,6 +5261,7 @@
         "BoundedReadKeepsMatchingItems",
         "DelegateReturnsAcceptedHandle",
         "IssueReadsUseBoundDestination",
+        "PromptedLaunchIsAtomic",
         "RetryMatchesAuthority",
         "TaskViewsProtectWebhook",
         "WaitUsesOwnActionableWork"
@@ -5130,6 +5272,7 @@
       "obligation": "INT-MCP-LAUNCH-RETRY",
       "modelRefs": [
         "DelegateReturnsAcceptedHandle",
+        "PromptedLaunchIsAtomic",
         "RetryMatchesAuthority",
         "TaskViewsProtectWebhook",
         "WaitUsesOwnActionableWork"
@@ -5543,6 +5686,7 @@
         "DraftKeepsSupportedChoice",
         "ForwardRetainsEnvironment",
         "HistoryUsesVerifiedSource",
+        "PromptedLaunchIsAtomic",
         "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative",
@@ -5576,6 +5720,7 @@
         "BindingAuthority",
         "DraftKeepsSupportedChoice",
         "OnlyRoutineToastsAreOmitted",
+        "SidebarKeepsInputAndMotion",
         "TypeOK"
       ]
     },
@@ -6623,6 +6768,34 @@
       {
         "name": "A dictation recording keeps its original draft and becomes unusable when that draft is discarded.",
         "modelRef": "DictationStaysWithItsDraft"
+      },
+      {
+        "name": "A prompted MCP thread and its first run share one commit.",
+        "modelRef": "PromptedLaunchIsAtomic"
+      },
+      {
+        "name": "Sidebar menus follow their input source. The title indicator glimmers once.",
+        "modelRef": "SidebarKeepsInputAndMotion"
+      },
+      {
+        "name": "The GitLab CLI gets the exact readable description through its input pipe.",
+        "modelRef": "DescriptionStaysOnPipe"
+      },
+      {
+        "name": "An HTML frame retains height for the same environment, attachment and pane width.",
+        "modelRef": "FrameHeightRequiresItsScope"
+      },
+      {
+        "name": "The preview page and its service worker use the same browser identity.",
+        "modelRef": "BrowserIdentityMatchesWorker"
+      },
+      {
+        "name": "An image-only send failure keeps newer text. Definite refusal and uncertain delivery keep their distinct outcomes.",
+        "modelRef": "ImageRecoveryPreservesNewDraft"
+      },
+      {
+        "name": "A host file drag requires the current app frame, local ownership and read permission.",
+        "modelRef": "NativeDragRequiresHostPermission"
       }
     ],
     "adrs": [
@@ -6749,6 +6922,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D31"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D32"
       }
     ],
     "controls": {
@@ -6982,7 +7159,14 @@
         "INT-CONTROL-PIN",
         "INT-CONTROL-STEER",
         "INT-CONTROL-VIEWED",
-        "INT-CONTROL-DICTATE"
+        "INT-CONTROL-DICTATE",
+        "INT-OWNED-LAUNCH",
+        "INT-OWNED-MENU",
+        "INT-OWNED-MR",
+        "INT-OWNED-FRAME",
+        "INT-OWNED-WORKER",
+        "INT-OWNED-RECOVER",
+        "INT-OWNED-DRAG"
       ]
     }
   },
@@ -7085,7 +7269,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry. These changes compare accepted styles, captured context, visits, device scope, pin order, active targets and draft ownership.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry. These changes compare accepted styles, captured context, visits, device scope, pin order, active targets and draft ownership. The owned operations compare committed launch order, input source, renderer identity, draft recovery and native path ownership.",
     "laws": [
       {
         "law": "id-left",
@@ -7186,7 +7370,10 @@
       "Retained feed geometry belongs to the measured pane.",
       "CSS retains its appearance and cannot load remote resources.",
       "A queue edit promotes only its live target.",
-      "A recording can continue in its original draft while another thread is open."
+      "A recording can continue in its original draft while another thread is open.",
+      "A prompted launch first appears with its accepted run.",
+      "The browser worker shares the preview page identity.",
+      "A drag stops when the frame or environment changes."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -8695,6 +8882,62 @@
           "symbol": "ChatHeader"
         },
         "modelAction": "OpenPreferences"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "dispatchThreadCreate"
+        },
+        "modelAction": "CommitLaunch"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/lib/sidebarTree.ts",
+          "symbol": "installSidebarTree"
+        },
+        "modelAction": "OpenMenu"
+      },
+      {
+        "concrete": {
+          "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+          "symbol": "createMergeRequest"
+        },
+        "modelAction": "SendDescription"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/HtmlRenderFrame.tsx",
+          "symbol": "HtmlRenderFrame"
+        },
+        "modelAction": "OpenFrame"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/preview/ServerBrowserContexts.ts",
+          "symbol": "workerUserAgent"
+        },
+        "modelAction": "OpenBrowser"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/useComposerSend.ts",
+          "symbol": "useComposerSend"
+        },
+        "modelAction": "HandleImageResult"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/ipc/methods/fileDrag.ts",
+          "symbol": "startFileDrag"
+        },
+        "modelAction": "StartDrag"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/TimelineRowParts.tsx",
+          "symbol": "ActivityShimmerOverlay"
+        },
+        "modelAction": "OpenMenu"
       }
     ],
     "omitted": [
@@ -8756,10 +8999,11 @@
       ".astack/models/IntegrationViewerBoundaries.tla",
       ".astack/models/IntegrationScopedRoutes.tla",
       ".astack/models/IntegrationNativeUse.tla",
-      ".astack/models/IntegrationThreadControls.tla"
+      ".astack/models/IntegrationThreadControls.tla",
+      ".astack/models/IntegrationOwnedOperations.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-nine independent branches.",
+      "The root selects one of forty independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -8798,7 +9042,8 @@
       "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read.",
       "The scoped route model uses two repositories, four pairing schemes, and one interface locale.",
       "The native model bounds the gallery to two pages and the widget to three anonymous slots.",
-      "The thread controls model has two competing pins, one queued edit, one file and two draft owners."
+      "The thread controls model has two competing pins, one queued edit, one file and two draft owners.",
+      "The owned operations model uses one launch, two outcomes for each scope, and one attachment at a time."
     ],
     "fairness": [],
     "invariants": [
@@ -9034,19 +9279,26 @@
       "ConcurrentPinsAreDistinct",
       "OnlyAcceptedTargetCanSteer",
       "ReaderChoiceOverridesViewed",
-      "DictationStaysWithItsDraft"
+      "DictationStaysWithItsDraft",
+      "PromptedLaunchIsAtomic",
+      "SidebarKeepsInputAndMotion",
+      "DescriptionStaysOnPipe",
+      "FrameHeightRequiresItsScope",
+      "BrowserIdentityMatchesWorker",
+      "ImageRecoveryPreservesNewDraft",
+      "NativeDragRequiresHostPermission"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationThreadControls.tla",
-    "action": "StartQueuedEdit",
-    "original": "/\\ state.kind = \"steer\" /\\ state.explicit /\\ state.saved /\\ state.current",
-    "replacement": "/\\ state.kind = \"steer\" /\\ state.explicit /\\ state.saved",
-    "defect": "An accepted edit can steer after its target has changed.",
+    "file": ".astack/models/IntegrationOwnedOperations.tla",
+    "action": "CommitLaunch",
+    "original": "!.sameReceipt = state.permitted /\\ state.prompt",
+    "replacement": "!.sameReceipt = FALSE",
+    "defect": "Prompted creation splits its thread and run into different commits.",
     "expect": {
       "kind": "invariant",
-      "name": "OnlyAcceptedTargetCanSteer"
+      "name": "PromptedLaunchIsAtomic"
     }
   },
   "limits": [
@@ -9094,6 +9346,7 @@
     "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set.",
     "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results.",
     "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks.",
-    "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership."
+    "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership.",
+    "The model abstracts Electron drag, CSS motion, Chromium identity details and the GitLab process. Concrete browser and process fixtures check the native IPC contract, pointer and keyboard events, and payload."
   ]
 }

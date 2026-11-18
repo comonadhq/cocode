@@ -41,8 +41,9 @@ ViewerBoundaries == INSTANCE IntegrationViewerBoundaries WITH state <- state
 ScopedRoutes == INSTANCE IntegrationScopedRoutes WITH state <- state
 NativeUse == INSTANCE IntegrationNativeUse WITH state <- state
 ThreadControls == INSTANCE IntegrationThreadControls WITH state <- state
+OwnedOperations == INSTANCE IntegrationOwnedOperations WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse", "threadControls"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse", "threadControls", "ownedOperations"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -83,6 +84,7 @@ Init == branch \in Branches
              [] branch = "scopedRoutes" -> ScopedRoutes!Init
              [] branch = "nativeUse" -> NativeUse!Init
              [] branch = "threadControls" -> ThreadControls!Init
+             [] branch = "ownedOperations" -> OwnedOperations!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -123,6 +125,7 @@ Next == UNCHANGED branch
              [] branch = "scopedRoutes" -> ScopedRoutes!Next
              [] branch = "nativeUse" -> NativeUse!Next
              [] branch = "threadControls" -> ThreadControls!Next
+             [] branch = "ownedOperations" -> OwnedOperations!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -164,6 +167,7 @@ TypeOK == branch \in Branches
                [] branch = "scopedRoutes" -> ScopedRoutes!TypeOK
                [] branch = "nativeUse" -> NativeUse!TypeOK
                [] branch = "threadControls" -> ThreadControls!TypeOK
+               [] branch = "ownedOperations" -> OwnedOperations!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -402,4 +406,11 @@ ConcurrentPinsAreDistinct == IF branch = "threadControls" THEN ThreadControls!Co
 OnlyAcceptedTargetCanSteer == IF branch = "threadControls" THEN ThreadControls!OnlyAcceptedTargetCanSteer ELSE TRUE
 ReaderChoiceOverridesViewed == IF branch = "threadControls" THEN ThreadControls!ReaderChoiceOverridesViewed ELSE TRUE
 DictationStaysWithItsDraft == IF branch = "threadControls" THEN ThreadControls!DictationStaysWithItsDraft ELSE TRUE
+PromptedLaunchIsAtomic == IF branch = "ownedOperations" THEN OwnedOperations!PromptedLaunchIsAtomic ELSE TRUE
+SidebarKeepsInputAndMotion == IF branch = "ownedOperations" THEN OwnedOperations!SidebarKeepsInputAndMotion ELSE TRUE
+DescriptionStaysOnPipe == IF branch = "ownedOperations" THEN OwnedOperations!DescriptionStaysOnPipe ELSE TRUE
+FrameHeightRequiresItsScope == IF branch = "ownedOperations" THEN OwnedOperations!FrameHeightRequiresItsScope ELSE TRUE
+BrowserIdentityMatchesWorker == IF branch = "ownedOperations" THEN OwnedOperations!BrowserIdentityMatchesWorker ELSE TRUE
+ImageRecoveryPreservesNewDraft == IF branch = "ownedOperations" THEN OwnedOperations!ImageRecoveryPreservesNewDraft ELSE TRUE
+NativeDragRequiresHostPermission == IF branch = "ownedOperations" THEN OwnedOperations!NativeDragRequiresHostPermission ELSE TRUE
 =============================================================================
