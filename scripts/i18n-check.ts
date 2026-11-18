@@ -111,8 +111,9 @@ const checkCatalogs = Effect.fn("i18nCheck.checkCatalogs")(function* ([app, gene
     ],
     { concurrency: "unbounded" },
   );
-  if (Number(status) !== 0) {
-    return [app + ": GT generation failed\n" + output + errors];
+  const diagnostics = output + errors;
+  if (Number(status) !== 0 || diagnostics.includes("Error parsing file ")) {
+    return [app + ": GT generation failed\n" + diagnostics];
   }
 
   const generated = yield* readCatalog(path.join(scratch, sourceFile));
