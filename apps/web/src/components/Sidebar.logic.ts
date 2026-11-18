@@ -909,7 +909,7 @@ export function shouldRecedeSidebarThread(input: {
 }
 
 type SidebarThreadStatusInput = Pick<
-  SidebarThreadSummary,
+  ThreadStatusInput,
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
@@ -966,7 +966,9 @@ export function resolveWindowTitleThreadStatus(thread: SidebarThreadStatusInput)
   }
 }
 
-export function resolveSidebarRowStatus(thread: ThreadStatusInput): SidebarThreadStatus {
+export function resolveSidebarRowStatus(
+  thread: SidebarThreadStatusInput & Pick<ThreadStatusInput, "lastVisitedAt" | "latestRun">,
+): SidebarThreadStatus {
   const status = resolveSidebarThreadStatus(thread);
   return status === "failed" &&
     thread.latestRun?.status === "failed" &&
