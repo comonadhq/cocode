@@ -553,7 +553,10 @@ private object ReviewDiffTypefaces {
   }
 }
 
-private fun splitAtNote(runs: List<DiffToken>, cutNoteStartUtf16: Int?): List<Pair<DiffToken, Boolean>> {
+private fun splitAtNote(
+  runs: List<DiffToken>,
+  cutNoteStartUtf16: Int?
+): List<Pair<DiffToken, Boolean>> {
   if (cutNoteStartUtf16 == null) return runs.map { it to false }
   return buildList {
     var offset = 0
