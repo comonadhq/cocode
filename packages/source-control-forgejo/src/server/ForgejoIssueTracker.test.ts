@@ -318,6 +318,55 @@ describe("ForgejoIssueTracker", () => {
     }),
   );
 
+  it.effect("pages recent updates in order when the repository API sorts by creation", () =>
+    Effect.gen(function* () {
+      const issues = [
+        { ...ISSUE, number: 6, updated_at: "2026-07-04T00:00:00Z" },
+        { ...ISSUE, number: 5, updated_at: "2026-07-05T00:00:00Z" },
+        { ...ISSUE, number: 4, updated_at: "2026-07-05T00:00:00Z" },
+        { ...ISSUE, number: 3, updated_at: "2026-07-02T00:00:00Z" },
+        { ...ISSUE, number: 2, updated_at: "2026-07-06T00:00:00Z" },
+        { ...ISSUE, number: 1, updated_at: "2026-07-01T00:00:00Z" },
+      ];
+      const api = yield* tracker(({ path }) => {
+        const url = new URL(path, "https://forgejo.test/");
+        expect(url.pathname).toBe("/repos/acme/web/issues");
+        expect(url.searchParams.get("assigned_by")).toBe("theo");
+        const since = url.searchParams.get("since");
+        const before = url.searchParams.get("before");
+        const candidates = issues.filter((issue) => {
+          const updated = Date.parse(issue.updated_at);
+          return (
+            (since === null || updated > Date.parse(since)) &&
+            (before === null || updated < Date.parse(before))
+          );
+        });
+        const offset = (Number(url.searchParams.get("page")) - 1) * 2;
+        return {
+          stdout: encode(candidates.slice(offset, offset + 2)),
+          stderr: `X-Total-Count: ${candidates.length}\n`,
+        };
+      });
+      const input = {
+        cwd: "/w",
+        host: "forgejo.test:3000",
+        scope: "acme/web",
+        state: "open",
+        involvement: "all",
+        assignee: "theo",
+        sort: "updated",
+        limit: 2,
+      } as const;
+      const first = yield* api.listIssues(input);
+      expect(first.items.map((issue) => issue.key)).toEqual(["2", "5"]);
+      const second = yield* api.listIssues({ ...input, cursor: requirePresent(first.nextCursor) });
+      expect(second.items.map((issue) => issue.key)).toEqual(["4", "6"]);
+      const last = yield* api.listIssues({ ...input, cursor: requirePresent(second.nextCursor) });
+      expect(last.items.map((issue) => issue.key)).toEqual(["3", "1"]);
+      expect(last.nextCursor).toBeNull();
+    }),
+  );
+
   it.effect("lists issues by page and leaves pull requests out of the rows", () =>
     Effect.gen(function* () {
       const paths: string[] = [];
@@ -367,7 +416,7 @@ describe("ForgejoIssueTracker", () => {
         (yield* api.listIssues({ ...mine, viewer: "Theo" })).items.map((item) => item.key),
       ).toEqual(["42"]);
       expect(paths).toEqual([
-        "repos/acme/web/issues?type=issues&state=open&sort=recentupdate&created_by=julius&limit=50&page=2",
+        "repos/acme/web/issues?type=issues&state=open&created_by=julius&limit=50&page=2",
         "repos/acme/web/issues?type=issues&state=open&sort=latest&labels=bug%2Cp1&assigned_by=theo&limit=50&page=1",
         "repos/acme/web/issues?type=issues&state=open&sort=latest&assigned_by=theo&limit=50&page=1",
         "repos/acme/web/issues?type=issues&state=open&sort=latest&assigned_by=theo&limit=50&page=1",

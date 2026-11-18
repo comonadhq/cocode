@@ -1,4 +1,6 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -12,6 +14,7 @@ import { decodeJsonResult } from "@cocode/shared/schemaJson";
 import {
   IssueTrackerError,
   type IssueTrackerApi,
+  type TrackerIssueSummary,
 } from "@cocode/source-control-core/server/IssueTracker";
 
 import * as ForgejoCli from "./ForgejoCli.ts";
@@ -73,6 +76,24 @@ function parseNumber(key: string): number | null {
 function parsePage(cursor: string | undefined): number | null {
   if (cursor === undefined) return 1;
   return /^[1-9]\d{0,6}$/.test(cursor) ? Number(cursor) : null;
+}
+
+interface IssueUpdatePosition {
+  readonly updatedAt: DateTime.Utc;
+  readonly number: number;
+}
+
+function parseUpdatePosition(cursor: string): IssueUpdatePosition | null {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)\|([1-9]\d*)$/.exec(cursor);
+  const date = match?.[1];
+  const number = Number(match?.[2]);
+  if (date === undefined || !Number.isSafeInteger(number)) return null;
+  const updatedAt = DateTime.make(date);
+  return Option.isSome(updatedAt) ? { updatedAt: updatedAt.value, number } : null;
+}
+
+function compareIssueUpdates(left: IssueUpdatePosition, right: IssueUpdatePosition): number {
+  return DateTime.Order(right.updatedAt, left.updatedAt) || right.number - left.number;
 }
 
 function reasonFor(error: ForgejoCli.ForgejoCliError): IssueTrackerError["reason"] {
@@ -386,14 +407,11 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
 
       listIssues: Effect.fn("ForgejoIssueTracker.listIssues")(function* (input) {
         const page = parsePage(input.cursor);
-        if (page === null) {
-          return yield* refused("listIssues", "The cursor was not one Forgejo handed out.");
-        }
         const params = new URLSearchParams({
           type: "issues",
           state: input.state,
-          sort: input.sort === "created" ? "latest" : "recentupdate",
         });
+        if (input.sort === "created") params.set("sort", "latest");
         const labels = input.labels ?? [];
         if (labels.length > 0) params.set("labels", labels.join(","));
         const text = input.query?.trim() ?? "";
@@ -407,24 +425,101 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
           input.involvement === "assigned" && input.assignee !== undefined
             ? input.viewer.toLowerCase()
             : null;
-        const { rows, nextCursor } = yield* readPage(
-          input,
-          "listIssues",
-          `${repoPath(input.scope)}/issues?${params}`,
-          page,
-          ForgejoIssue,
-        );
-        return {
-          items: rows
+        const matchingItems = (rows: ReadonlyArray<typeof ForgejoIssue.Type>) =>
+          rows
             .flatMap((issue) => (issue.pull_request ? [] : [forgejoIssue(issue)]))
-            // Forgejo documents `labels` as matching any of them; every one is what was asked.
             .filter(
               (issue) =>
                 labels.every((label) => issue.labels.some((carried) => carried.name === label)) &&
                 (alsoAssignedTo === null ||
                   issue.assignees.some((actor) => actor.login.toLowerCase() === alsoAssignedTo)),
-            ),
-          nextCursor,
+            );
+        const path = `${repoPath(input.scope)}/issues`;
+        if (input.sort === "created" || (input.cursor !== undefined && page !== null)) {
+          if (page === null) {
+            return yield* refused("listIssues", "The cursor was not one Forgejo handed out.");
+          }
+          const { rows, nextCursor } = yield* readPage(
+            input,
+            "listIssues",
+            `${path}?${params}`,
+            page,
+            ForgejoIssue,
+          );
+          return { items: matchingItems(rows), nextCursor };
+        }
+
+        const after = input.cursor === undefined ? undefined : parseUpdatePosition(input.cursor);
+        if (after === null) {
+          return yield* refused("listIssues", "The cursor was not one Forgejo handed out.");
+        }
+        // Gitea's updated-time filters compare whole seconds.
+        if (after !== undefined) {
+          params.set("before", DateTime.formatIso(DateTime.add(after.updatedAt, { seconds: 1 })));
+        }
+        const lookahead = input.limit + 1;
+        const scan = Effect.fn("ForgejoIssueTracker.scanIssueUpdates")(function* (
+          search: URLSearchParams,
+          mode: "sample" | "interval",
+        ) {
+          let items: ReadonlyArray<{
+            readonly position: IssueUpdatePosition;
+            readonly item: TrackerIssueSummary;
+          }> = [];
+          const seenPageEnds = new Set<number>();
+          for (let page = 1; ; page += 1) {
+            const { rows, nextCursor } = yield* readPage(
+              input,
+              "listIssues",
+              `${path}?${search}`,
+              page,
+              ForgejoIssue,
+            );
+            const end = rows.at(-1)?.number;
+            if (end !== undefined && seenPageEnds.has(end)) {
+              return yield* refused("listIssues", "Forgejo did not advance the issue page.");
+            }
+            if (end !== undefined) seenPageEnds.add(end);
+            const candidates = new Map(items.map((entry) => [entry.item.key, entry]));
+            for (const item of matchingItems(rows)) {
+              const updatedAt = DateTime.make(item.updatedAt);
+              if (Option.isNone(updatedAt)) {
+                return yield* refused(
+                  "listIssues",
+                  "Forgejo returned an invalid issue update date.",
+                );
+              }
+              const position = { updatedAt: updatedAt.value, number: Number(item.key) };
+              if (after === undefined || compareIssueUpdates(position, after) > 0) {
+                candidates.set(item.key, { position, item });
+              }
+            }
+            items = [...candidates.values()]
+              .sort((left, right) => compareIssueUpdates(left.position, right.position))
+              .slice(0, lookahead);
+            if (nextCursor === null || (mode === "sample" && items.length === lookahead)) {
+              return { items, complete: nextCursor === null };
+            }
+          }
+        });
+
+        // Gitea's repository issues endpoint orders by creation time.
+        const sample = yield* scan(params, "sample");
+        const oldest = sample.items.at(-1);
+        if (!sample.complete && oldest !== undefined) {
+          params.set(
+            "since",
+            DateTime.formatIso(DateTime.subtract(oldest.position.updatedAt, { seconds: 1 })),
+          );
+        }
+        const { items } = sample.complete ? sample : yield* scan(params, "interval");
+        const last = items.at(input.limit - 1)?.position;
+        return {
+          items: items.slice(0, input.limit).map((entry) => entry.item),
+          nextCursor:
+            items.length > input.limit && last !== undefined
+              ? `${DateTime.formatIso(last.updatedAt)}|${last.number}`
+              : null,
         };
       }),
 
