@@ -196,6 +196,16 @@ itself, or **Skip** to leave them for a setup script. It resolves in the same or
 workspace default: a `"worktreeSubmodules"` value in the `cocode.json` of the branch being checked out
 applies when the project and environment are both on **Inherit**.
 
+## Sparse worktrees
+
+To limit the files in new worktrees, set `worktreeSparsePatternsPath` in `cocode.json`.
+Use a repository-relative path to a file with Git sparse-checkout patterns in non-cone syntax.
+CoCode reads both files from the selected commit. A missing pattern file stops worktree creation.
+The **Submodules** setting also applies when sparse patterns exclude `.gitmodules` or the submodule paths.
+
+Sparse worktrees require Git 2.35 or later. Git enables `extensions.worktreeConfig` to store the
+sparse settings for the new worktree. [Git sparse-checkout reference](https://git-scm.com/docs/git-sparse-checkout/2.35.0)
+
 ## Worktree location
 
 New worktrees go in the `worktrees` folder of the CoCode home directory. To put them somewhere else,

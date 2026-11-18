@@ -5031,6 +5031,41 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  const readWorktreeSparseCheckout = Effect.fn("GitVcsDriver.createWorktree.readSparseCheckout")(
+    function* (cwd: string, refName: string) {
+      const ref = refName === "-" ? "@{-1}" : refName;
+      const config = yield* executeGit(
+        "GitVcsDriver.createWorktree.readProjectFile",
+        cwd,
+        ["cat-file", "blob", `${ref}:${COCODE_PROJECT_FILE_NAME}`],
+        { allowNonZeroExit: true },
+      );
+      if (config.exitCode !== 0 || config.stdoutTruncated) return null;
+      const projectFile = parseCoCodeProjectFile(config.stdout);
+      if (projectFile?.worktreeSparsePatternsPath === undefined) return null;
+      const configuredPath = projectFile.worktreeSparsePatternsPath;
+      const patternPath = configuredPath.replace(/^(?:\.\/)+/, "");
+      const patterns =
+        patternPath === "" || path.isAbsolute(patternPath) || patternPath.split("/").includes("..")
+          ? null
+          : yield* executeGit(
+              "GitVcsDriver.createWorktree.readSparsePatterns",
+              cwd,
+              ["cat-file", "blob", `${ref}:${patternPath}`],
+              { allowNonZeroExit: true },
+            );
+      if (patterns === null || patterns.exitCode !== 0 || patterns.stdoutTruncated) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.createWorktree",
+          command: "git worktree add",
+          cwd,
+          detail: `Could not read the sparse pattern file "${configuredPath}" from ${refName}.`,
+        });
+      }
+      return { projectFile, patterns: patterns.stdout };
+    },
+  );
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -5073,16 +5108,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         worktreePath = `${basePath}-${suffix}`;
       }
     }
+    worktreePath = path.resolve(input.cwd, worktreePath);
+    const sparseCheckout = yield* readWorktreeSparseCheckout(input.cwd, input.refName);
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
-    const addHelp = newRefName
-      ? yield* executeGit(
-          "GitVcsDriver.createWorktree.capabilities",
-          input.cwd,
-          ["worktree", "add", "-h"],
-          { allowNonZeroExit: true },
-        )
-      : null;
+    const addHelp =
+      newRefName || sparseCheckout !== null
+        ? yield* executeGit(
+            "GitVcsDriver.createWorktree.capabilities",
+            input.cwd,
+            ["worktree", "add", "-h"],
+            { allowNonZeroExit: true },
+          )
+        : null;
     const lockReason =
       addHelp && `${addHelp.stdout}\n${addHelp.stderr}`.includes("--reason")
         ? `cocode-create-${yield* random.uuidV4()}`
@@ -5110,8 +5148,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       { concurrency: "unbounded" },
     );
     const checkoutWorkers = configuredCheckoutWorkers ?? "0";
-    const fastCheckout = checkoutCache !== undefined && options?.fastCheckout === true;
+    const fastCheckout =
+      sparseCheckout === null && checkoutCache !== undefined && options?.fastCheckout === true;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
+    const checkoutOptions: ExecuteGitOptions = {
+      timeoutMs: null,
+      appendTruncationMarker: true,
+      keepLineCallbacksAfterTruncation: true,
+      ...(onCheckoutProgress
+        ? {
+            env: { GIT_PROGRESS_DELAY: "0" },
+            progress: {
+              onStderrLine: (line) => {
+                const parsed = parseGitCheckoutProgressLine(line);
+                return parsed ? onCheckoutProgress(parsed) : Effect.void;
+              },
+            },
+          }
+        : {}),
+    };
     const stockCheckout = executeGitWithStableDiagnostics(
       "GitVcsDriver.createWorktree",
       input.cwd,
@@ -5120,34 +5175,49 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         `checkout.workers=${checkoutWorkers}`,
         "worktree",
         "add",
+        ...(sparseCheckout === null ? [] : ["--no-checkout"]),
         ...(lockReason ? ["--lock", "--reason", lockReason] : []),
         "--",
         worktreePath,
         checkoutRef,
       ],
       {
+        ...checkoutOptions,
         fallbackErrorDetail: "git worktree add failed",
-        // Large checkouts and post-checkout hooks can legitimately run for many
-        // minutes; a fixed deadline kills them and leaves an orphaned worktree.
-        timeoutMs: null,
-        // Hooks and filter drivers may print without bound; only progress lines are read.
-        appendTruncationMarker: true,
-        keepLineCallbacksAfterTruncation: true,
-        ...(onCheckoutProgress
-          ? {
-              // Git only prints checkout progress when stderr is a tty or the
-              // delay elapsed. GIT_PROGRESS_DELAY=0 forces it through the pipe.
-              env: { GIT_PROGRESS_DELAY: "0" },
-              progress: {
-                onStderrLine: (line) => {
-                  const parsed = parseGitCheckoutProgressLine(line);
-                  return parsed ? onCheckoutProgress(parsed) : Effect.void;
-                },
-              },
-            }
-          : {}),
       },
     );
+    const populateSparseCheckout =
+      sparseCheckout === null
+        ? Effect.void
+        : runGit(
+            "GitVcsDriver.createWorktree.configureSparseCheckout",
+            worktreePath,
+            ["sparse-checkout", "set", "--no-cone", "--stdin"],
+            {
+              stdin: sparseCheckout.patterns,
+              writesSharedConfig: true,
+              fallbackErrorDetail: "Git could not configure the sparse worktree.",
+            },
+          ).pipe(
+            Effect.andThen(
+              executeGitWithStableDiagnostics(
+                "GitVcsDriver.createWorktree.checkout",
+                worktreePath,
+                ["-c", `checkout.workers=${checkoutWorkers}`, "checkout"],
+                { ...checkoutOptions, fallbackErrorDetail: "git checkout failed" },
+              ),
+            ),
+            Effect.onError(() =>
+              (lockReason
+                ? releaseWorktreeRegistration(input.cwd, lockReason, true)
+                : removeWorktree({ cwd: input.cwd, path: worktreePath, force: true })
+              ).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("could not remove an incomplete sparse worktree", { cause }),
+                ),
+              ),
+            ),
+          );
     // Set inside the claim's uninterruptible region: a pending cancel still surfaces as it ends.
     let claimed = false;
     const onWorktreeClaimed = progress?.onWorktreeClaimed;
@@ -5164,6 +5234,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
         : stockCheckout
     ).pipe(
+      Effect.andThen(populateSparseCheckout),
       Effect.andThen(
         fastCheckout ? checkoutCache.schedule(worktreePath, cacheGeneration) : Effect.void,
       ),
@@ -5210,9 +5281,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
     // worktree add leaves submodules empty, potentially omitting project skills, tools or source.
-    const hasSubmodules = yield* fileSystem
-      .exists(path.join(worktreePath, ".gitmodules"))
-      .pipe(Effect.orElseSucceed(() => false));
+    const hasSubmodules =
+      sparseCheckout === null
+        ? yield* fileSystem
+            .exists(path.join(worktreePath, ".gitmodules"))
+            .pipe(Effect.orElseSucceed(() => false))
+        : yield* runGit("GitVcsDriver.createWorktree.findSubmodules", worktreePath, [
+            "cat-file",
+            "-e",
+            "HEAD:.gitmodules",
+          ]).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
     const submoduleMode = !hasSubmodules
       ? { value: "none" as const, source: "environment" as const }
       : resolveProjectFileBackedSetting(
@@ -5220,25 +5301,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           options?.submodules ?? null,
           options?.submodules != null
             ? null
-            : yield* fileSystem
-                .readFileString(path.join(worktreePath, COCODE_PROJECT_FILE_NAME))
-                .pipe(
-                  Effect.catch(() =>
-                    fileSystem.readFileString(path.join(worktreePath, LEGACY_PROJECT_FILE_NAME)),
-                  ),
-                  Effect.flatMap((contents) => {
-                    const file = parseCoCodeProjectFile(contents);
-                    return file === null
-                      ? Effect.logWarning(
-                          "cocode.json is invalid; initializing submodules recursively",
-                          {
-                            worktreePath,
-                          },
-                        ).pipe(Effect.as(null))
-                      : Effect.succeed(file);
-                  }),
-                  Effect.orElseSucceed(() => null),
-                ),
+            : (sparseCheckout?.projectFile ??
+                (yield* fileSystem
+                  .readFileString(path.join(worktreePath, COCODE_PROJECT_FILE_NAME))
+                  .pipe(
+                    Effect.catch(() =>
+                      fileSystem.readFileString(path.join(worktreePath, LEGACY_PROJECT_FILE_NAME)),
+                    ),
+                    Effect.flatMap((contents) => {
+                      const file = parseCoCodeProjectFile(contents);
+                      return file === null
+                        ? Effect.logWarning(
+                            "cocode.json is invalid; initializing submodules recursively",
+                            {
+                              worktreePath,
+                            },
+                          ).pipe(Effect.as(null))
+                        : Effect.succeed(file);
+                    }),
+                    Effect.orElseSucceed(() => null),
+                  ))),
         );
     if (hasSubmodules && submoduleMode.value === "none" && progress?.onSubmodulesDisabled) {
       yield* progress.onSubmodulesDisabled({
@@ -5279,7 +5361,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "GitVcsDriver.createWorktree.recoverClonedSubmodules",
       )(
         function* (cwd) {
-          if (!(yield* fileSystem.exists(path.join(cwd, ".gitmodules")))) return;
+          if (cwd !== worktreePath && !(yield* fileSystem.exists(path.join(cwd, ".gitmodules")))) {
+            return;
+          }
           const initialized = yield* executeGit(
             "GitVcsDriver.createWorktree.listClonedSubmodules",
             cwd,

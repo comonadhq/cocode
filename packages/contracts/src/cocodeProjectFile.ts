@@ -102,6 +102,15 @@ export const CoCodeProjectFile = Schema.Struct({
         'How new worktrees populate git submodules: "recursive" (the default) initializes nested submodules too, "top-level" initializes only those declared by this repository, and "none" leaves every submodule empty for a setup script to handle. A project or environment setting in CoCode overrides this.',
     }),
   ),
+  worktreeSparsePatternsPath: Schema.optionalKey(
+    trimmedNonEmpty(
+      {
+        description:
+          "Repository-relative file with Git sparse-checkout patterns in non-cone syntax. CoCode reads it from the selected commit before it creates a worktree.",
+      },
+      COCODE_PROJECT_FILE_PATH_MAX_LENGTH,
+    ),
+  ),
   scripts: Schema.optionalKey(
     Schema.Array(CoCodeProjectFileScript)
       .annotate({

@@ -6822,6 +6822,152 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }).pipe(withGitFileProtocol),
     );
 
+    it.effect.each(["recursive", "none"] as const)(
+      "uses committed sparse patterns and hidden submodule settings (%s)",
+      (mode) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const library = yield* makeTmpDir("git-submodule-");
+          yield* initRepoWithCommit(library);
+          yield* writeTextFile(library, "SHARED.md", "# shared\n");
+          yield* git(library, ["add", "SHARED.md"]);
+          yield* git(library, ["commit", "-m", "shared"]);
+          const gitlink = yield* git(library, ["rev-parse", "HEAD"]);
+          const missing = path.join(yield* makeTmpDir(), "missing.git");
+
+          const repo = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(repo);
+          yield* writeTextFile(repo, "src/main.ts", "export {};\n");
+          yield* writeTextFile(repo, "assets/large.bin", "large\n");
+          yield* git(repo, ["add", "."]);
+          yield* git(repo, ["commit", "-m", "full checkout"]);
+          yield* git(repo, ["switch", "-c", "sparse-source"]);
+          yield* git(repo, ["submodule", "add", NodeURL.pathToFileURL(library).href, "shared"]);
+          yield* git(repo, ["config", "-f", ".gitmodules", "submodule.missing.path", "missing"]);
+          yield* git(repo, [
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.missing.url",
+            NodeURL.pathToFileURL(missing).href,
+          ]);
+          yield* git(repo, ["update-index", "--add", "--cacheinfo", `160000,${gitlink},missing`]);
+          yield* writeTextFile(repo, "patterns", "/src/\n/shared/\n");
+          yield* writeTextFile(
+            repo,
+            "cocode.json",
+            JSON.stringify({ worktreeSparsePatternsPath: "./patterns", worktreeSubmodules: mode }),
+          );
+          yield* git(repo, ["add", ".gitmodules", "patterns", "cocode.json"]);
+          yield* git(repo, ["commit", "-m", "sparse worktree settings"]);
+          yield* git(repo, ["switch", initialBranch]);
+
+          const cwd = path.join(repo, "src");
+          const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "sparse");
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const submoduleResult = yield* Ref.make<boolean | "cocode.json" | "settings" | null>(
+            null,
+          );
+          const created = yield* driver.createWorktree(
+            {
+              cwd,
+              path: path.relative(cwd, worktreePath),
+              refName: "-",
+              newRefName: "feature/sparse",
+            },
+            {
+              progress: {
+                onSubmodulesFinished: ({ ok }) => Ref.set(submoduleResult, ok),
+                onSubmodulesDisabled: ({ source }) => Ref.set(submoduleResult, source),
+              },
+            },
+          );
+
+          assert.isTrue(yield* fs.exists(path.join(worktreePath, "src", "main.ts")));
+          for (const excluded of ["assets", ".gitmodules", "cocode.json"]) {
+            assert.isFalse(yield* fs.exists(path.join(worktreePath, excluded)));
+          }
+          assert.equal(created.worktree.path, worktreePath);
+          assert.equal(yield* git(worktreePath, ["sparse-checkout", "list"]), "/src/\n/shared/");
+          const shared = path.join(worktreePath, "shared", "SHARED.md");
+          if (mode === "recursive") {
+            assert.equal(yield* Ref.get(submoduleResult), false);
+            assert.equal(yield* fs.readFileString(shared), "# shared\n");
+          } else {
+            assert.equal(yield* Ref.get(submoduleResult), "cocode.json");
+            assert.isFalse(yield* fs.exists(shared));
+          }
+          assert.isTrue(yield* fs.exists(path.join(repo, "assets", "large.bin")));
+          assert.equal(
+            yield* git(repo, ["config", "--default", "false", "--get", "core.sparseCheckout"]),
+            "false",
+          );
+          assert.equal(yield* git(repo, ["branch", "--show-current"]), initialBranch);
+        }).pipe(withGitFileProtocol),
+    );
+
+    it.effect.each(["missing.txt", "directory", "../patterns"] as const)(
+      "leaves no worktree or branch for an invalid sparse pattern path (%s)",
+      (patternsPath) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* writeTextFile(cwd, "directory/keep", "/*\n");
+          yield* writeTextFile(
+            cwd,
+            "cocode.json",
+            JSON.stringify({ worktreeSparsePatternsPath: patternsPath }),
+          );
+          yield* git(cwd, ["add", "."]);
+          yield* git(cwd, ["commit", "-m", "invalid sparse patterns"]);
+          const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "invalid");
+          const newRefName = "feature/invalid-sparse";
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const error = yield* Effect.flip(
+            driver.createWorktree({ cwd, path: worktreePath, refName: initialBranch, newRefName }),
+          );
+
+          assert.include(error.detail, patternsPath);
+          assert.isFalse(yield* fs.exists(worktreePath));
+          assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), newRefName);
+          assert.equal(yield* git(cwd, ["branch", "--list", newRefName]), "");
+        }),
+    );
+
+    it.effect("removes a sparse worktree if its checkout fails before claim", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "patterns", "/README.md\n");
+        yield* writeTextFile(cwd, "cocode.json", '{"worktreeSparsePatternsPath":"patterns"}');
+        yield* git(cwd, ["add", "."]);
+        yield* git(cwd, ["commit", "-m", "sparse patterns"]);
+        yield* writeTextFile(cwd, ".git/hooks/post-checkout", "#!/bin/sh\nexit 1\n");
+        yield* fs.chmod(path.join(cwd, ".git/hooks/post-checkout"), 0o755);
+        const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "failed");
+        const newRefName = "feature/failed-sparse";
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const claimed = yield* Ref.make(false);
+        const error = yield* Effect.flip(
+          driver.createWorktree(
+            { cwd, path: worktreePath, refName: initialBranch, newRefName },
+            { progress: { onWorktreeClaimed: () => Ref.set(claimed, true) } },
+          ),
+        );
+
+        assert.equal(error.operation, "GitVcsDriver.createWorktree.checkout");
+        assert.equal(yield* Ref.get(claimed), false);
+        assert.isFalse(yield* fs.exists(worktreePath));
+        assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), newRefName);
+        assert.equal(yield* git(cwd, ["branch", "--list", newRefName]), "");
+      }),
+    );
+
     it.effect("creates worktrees under the configured worktrees directory", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
