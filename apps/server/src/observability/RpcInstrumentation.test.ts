@@ -29,7 +29,7 @@ const rpcs = RpcGroup.make(
   ),
 ).middleware(RpcInstrumentation);
 
-it.effect("keeps the staging grant without recording the staging request", () =>
+it.effect("[control:stage-keeps-grants] keeps the stage grant and omits telemetry", () =>
   Effect.gen(function* () {
     const input = { targetVersion: "1.2.3" };
     const staged = { ...input, method: "boot-service" } satisfies ServerSelfUpdateResult;

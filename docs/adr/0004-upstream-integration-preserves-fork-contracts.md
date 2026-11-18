@@ -1292,6 +1292,32 @@ An image refusal retains a recovery draft. Native drag requires a readable file 
 The [owned operations model](../../.astack/models/IntegrationOwnedOperations.tla) checks these states.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D33. Keep platform operations with the current owner
+
+A download acts on the current feed offer. Activation keeps the downloaded version.
+SSH, WSL and Windows discovery validate the selected runtime and preserve the launcher owner.
+Scenario project mutations use the current server session.
+Client read-ahead warms the current review. Saved display data requires current authorization before actions.
+Answer edits update the composer, and a failed document uses its original upload scope.
+A successful one-time task is spent at its scheduled instant. Codex text generation uses the existing client identity.
+Git review reads share current discovery and follow the current checkout.
+
+[criterion:INT-PLAT-UPDATE] Update staging requires Maintain and records no telemetry. Install uses the downloaded revision.
+[criterion:INT-PLAT-SCENARIO] Scenario project mutations share the owning server session and preserve authorization.
+[criterion:INT-PLAT-SSH] SSH accepts a valid release mirror and checks the runtime identity.
+[criterion:INT-PLAT-PATH] Windows discovery keeps editor order and reads provider installations from the current PATH.
+[criterion:INT-PLAT-WSL] WSL reuses the runtime version check and hands off its current listener.
+[criterion:INT-PLAT-LAUNCHER] Packaged startup refreshes the managed launcher and preserves an external launcher.
+[criterion:INT-PLAT-RENDER] Sidebar changes update affected rows. Answer draft subscriptions stay in the composer.
+[criterion:INT-PLAT-REVIEW] Review read-ahead is scoped by host, environment and revision. Saved display data cannot authorize a mutation.
+[criterion:INT-PLAT-RETRY] A failed document shows the existing Retry action in the owning composer.
+[criterion:INT-PLAT-TASK] A successful manual run before its scheduled instant keeps the one-time task.
+[criterion:INT-PLAT-TEXT] Codex text generation uses CoCode's existing identity and respects the provider override.
+[criterion:INT-PLAT-LAYOUT] Review discovery shares live work and follows the current checkout root and branch.
+
+The [platform operations model](../../.astack/models/IntegrationPlatformOperations.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

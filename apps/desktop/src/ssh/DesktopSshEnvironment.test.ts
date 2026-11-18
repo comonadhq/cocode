@@ -13,7 +13,7 @@ const packaged = {
   appVersion: "1.2.3",
 };
 
-it.effect("uses a release mirror discovered after desktop startup", () =>
+it.effect("[control:ssh-release-mirror] reads the current configured release mirror", () =>
   Effect.gen(function* () {
     const env: NodeJS.ProcessEnv = {};
     const runner = Effect.sync(() => resolveDesktopSshCliRunner(packaged, env));

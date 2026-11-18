@@ -42,8 +42,9 @@ ScopedRoutes == INSTANCE IntegrationScopedRoutes WITH state <- state
 NativeUse == INSTANCE IntegrationNativeUse WITH state <- state
 ThreadControls == INSTANCE IntegrationThreadControls WITH state <- state
 OwnedOperations == INSTANCE IntegrationOwnedOperations WITH state <- state
+PlatformOperations == INSTANCE IntegrationPlatformOperations WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse", "threadControls", "ownedOperations"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse", "threadControls", "ownedOperations", "platformOperations"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -85,6 +86,7 @@ Init == branch \in Branches
              [] branch = "nativeUse" -> NativeUse!Init
              [] branch = "threadControls" -> ThreadControls!Init
              [] branch = "ownedOperations" -> OwnedOperations!Init
+             [] branch = "platformOperations" -> PlatformOperations!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -126,6 +128,7 @@ Next == UNCHANGED branch
              [] branch = "nativeUse" -> NativeUse!Next
              [] branch = "threadControls" -> ThreadControls!Next
              [] branch = "ownedOperations" -> OwnedOperations!Next
+             [] branch = "platformOperations" -> PlatformOperations!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -168,6 +171,7 @@ TypeOK == branch \in Branches
                [] branch = "nativeUse" -> NativeUse!TypeOK
                [] branch = "threadControls" -> ThreadControls!TypeOK
                [] branch = "ownedOperations" -> OwnedOperations!TypeOK
+               [] branch = "platformOperations" -> PlatformOperations!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -413,4 +417,16 @@ FrameHeightRequiresItsScope == IF branch = "ownedOperations" THEN OwnedOperation
 BrowserIdentityMatchesWorker == IF branch = "ownedOperations" THEN OwnedOperations!BrowserIdentityMatchesWorker ELSE TRUE
 ImageRecoveryPreservesNewDraft == IF branch = "ownedOperations" THEN OwnedOperations!ImageRecoveryPreservesNewDraft ELSE TRUE
 NativeDragRequiresHostPermission == IF branch = "ownedOperations" THEN OwnedOperations!NativeDragRequiresHostPermission ELSE TRUE
+UpdateKeepsStagedVersion == IF branch = "platformOperations" THEN PlatformOperations!UpdateKeepsStagedVersion ELSE TRUE
+ProjectMutationUsesItsRoute == IF branch = "platformOperations" THEN PlatformOperations!ProjectMutationUsesItsRoute ELSE TRUE
+MirrorPreservesArchiveIdentity == IF branch = "platformOperations" THEN PlatformOperations!MirrorPreservesArchiveIdentity ELSE TRUE
+WindowsLookupKeepsEditorOrder == IF branch = "platformOperations" THEN PlatformOperations!WindowsLookupKeepsEditorOrder ELSE TRUE
+WslUsesOneVersionCheck == IF branch = "platformOperations" THEN PlatformOperations!WslUsesOneVersionCheck ELSE TRUE
+LauncherKeepsExternalOwner == IF branch = "platformOperations" THEN PlatformOperations!LauncherKeepsExternalOwner ELSE TRUE
+ViewEditsStayLocal == IF branch = "platformOperations" THEN PlatformOperations!ViewEditsStayLocal ELSE TRUE
+SavedReviewCannotAuthorize == IF branch = "platformOperations" THEN PlatformOperations!SavedReviewCannotAuthorize ELSE TRUE
+UploadRetryKeepsItsScope == IF branch = "platformOperations" THEN PlatformOperations!UploadRetryKeepsItsScope ELSE TRUE
+OneTimeTaskPersistsUntilDue == IF branch = "platformOperations" THEN PlatformOperations!OneTimeTaskPersistsUntilDue ELSE TRUE
+TextGenerationKeepsProviderIdentity == IF branch = "platformOperations" THEN PlatformOperations!TextGenerationKeepsProviderIdentity ELSE TRUE
+ReviewLayoutFollowsCurrentRoot == IF branch = "platformOperations" THEN PlatformOperations!ReviewLayoutFollowsCurrentRoot ELSE TRUE
 =============================================================================

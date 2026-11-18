@@ -198,55 +198,57 @@ function makeTestInstance(input: MakeInstanceInput) {
 }
 
 describe("DesktopBackendManager", () => {
-  it.effect("detects a WSL listener while its earlier connection attempts are still pending", () =>
-    Effect.gen(function* () {
-      const initialTime = yield* Clock.currentTimeMillis;
-      const started: number[] = [];
-      let cancelled = 0;
-      const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-      const instance = yield* makeTestInstance({
-        config: {
-          ...baseConfig,
-          runningDistro: "Ubuntu",
-          httpBaseUrl: new URL("http://172.20.84.98:3773"),
-        },
-        spawnerLayer: Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() =>
-            Effect.acquireRelease(
-              Effect.succeed(
-                makeProcess({
-                  exitCode: Deferred.await(exit),
-                  kill: () =>
-                    Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0)).pipe(Effect.asVoid),
-                }),
+  it.effect(
+    "[control:wsl-scoped-readiness] settles on the WSL listener while older probes wait",
+    () =>
+      Effect.gen(function* () {
+        const initialTime = yield* Clock.currentTimeMillis;
+        const started: number[] = [];
+        let cancelled = 0;
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const instance = yield* makeTestInstance({
+          config: {
+            ...baseConfig,
+            runningDistro: "Ubuntu",
+            httpBaseUrl: new URL("http://172.20.84.98:3773"),
+          },
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.acquireRelease(
+                Effect.succeed(
+                  makeProcess({
+                    exitCode: Deferred.await(exit),
+                    kill: () =>
+                      Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0)).pipe(Effect.asVoid),
+                  }),
+                ),
+                () => Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0)),
               ),
-              () => Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0)),
             ),
           ),
-        ),
-        httpClientLayer: layerHttpClient((request) =>
-          Clock.currentTimeMillis.pipe(
-            Effect.flatMap((time) => {
-              const elapsed = time - initialTime;
-              started.push(elapsed);
-              return elapsed < 300
-                ? Effect.sleep("1 second").pipe(
-                    Effect.as(responseForRequest(request, 503)),
-                    Effect.onInterrupt(() => Effect.sync(() => void (cancelled += 1))),
-                  )
-                : Effect.succeed(responseForRequest(request, 200));
-            }),
+          httpClientLayer: layerHttpClient((request) =>
+            Clock.currentTimeMillis.pipe(
+              Effect.flatMap((time) => {
+                const elapsed = time - initialTime;
+                started.push(elapsed);
+                return elapsed < 300
+                  ? Effect.sleep("1 second").pipe(
+                      Effect.as(responseForRequest(request, 503)),
+                      Effect.onInterrupt(() => Effect.sync(() => void (cancelled += 1))),
+                    )
+                  : Effect.succeed(responseForRequest(request, 200));
+              }),
+            ),
           ),
-        ),
-      });
-      yield* instance.start;
-      yield* TestClock.adjust("600 millis");
-      assert.isTrue((yield* instance.snapshot).ready);
-      assert.deepStrictEqual(started, [0, 250, 500]);
-      assert.equal(cancelled, 2);
-      yield* instance.stop();
-    }),
+        });
+        yield* instance.start;
+        yield* TestClock.adjust("600 millis");
+        assert.isTrue((yield* instance.snapshot).ready);
+        assert.deepStrictEqual(started, [0, 250, 500]);
+        assert.equal(cancelled, 2);
+        yield* instance.stop();
+      }),
   );
 
   it.effect("notifies readiness waiters on HTTP readiness and stop without clock advancement", () =>

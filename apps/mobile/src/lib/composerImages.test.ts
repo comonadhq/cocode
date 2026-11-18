@@ -305,7 +305,7 @@ describe("composerStripAttachments", () => {
     expect(composerStripAttachments([doc, image, video], () => false)).toEqual([image, video]);
   });
 
-  it("puts a failed document in the attachment strip alongside media", async () => {
+  it("[control:document-upload-retry] shows a failed document alongside media", async () => {
     const { composerStripAttachments } = await import("./composerImages");
     const waiting = { ...doc, id: "waiting-document" };
     expect(composerStripAttachments([doc, waiting, image], (id) => id === doc.id)).toEqual([

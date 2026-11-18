@@ -531,24 +531,26 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       override: { CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "configured-test-originator" },
       originator: "configured-test-originator",
     },
-  ] as const)("uses the $name Codex originator for exec", ({ override, originator }) =>
-    withFakeCodexEnv(
-      {
-        environment: { PATH: process.env.PATH, ...override },
-        managedRuntime: true,
-        output: JSON.stringify({ title: "Live title" }),
-        requireOriginator: originator,
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const result = yield* textGeneration.generateThreadTitle({
-            cwd: process.cwd(),
-            message: "Name this thread",
-            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          });
-          expect(result.title).toBe("Live title");
-        }),
-    ),
+  ] as const)(
+    "[control:text-generation-client-id] uses the $name Codex client identity",
+    ({ override, originator }) =>
+      withFakeCodexEnv(
+        {
+          environment: { PATH: process.env.PATH, ...override },
+          managedRuntime: true,
+          output: JSON.stringify({ title: "Live title" }),
+          requireOriginator: originator,
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const result = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Name this thread",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            });
+            expect(result.title).toBe("Live title");
+          }),
+      ),
   );
 
   it.effect("passes exec-safe launch args into codex exec", () =>

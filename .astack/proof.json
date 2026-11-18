@@ -4,6 +4,256 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/textGeneration/CodexTextGeneration.ts",
+      "obligation": "INT-PLAT-TEXT",
+      "modelRefs": ["TextGenerationKeepsProviderIdentity"]
+    },
+    {
+      "path": "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
+      "obligation": "INT-PLAT-TEXT",
+      "modelRefs": ["TextGenerationKeepsProviderIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.ts",
+      "obligation": "INT-PLAT-RETRY",
+      "modelRefs": ["UploadRetryKeepsItsScope"]
+    },
+    {
+      "path": "apps/mobile/src/lib/composerImages.test.ts",
+      "obligation": "INT-PLAT-RETRY",
+      "modelRefs": ["UploadRetryKeepsItsScope"]
+    },
+    {
+      "path": "apps/web/src/state/usePullRequestStack.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestIntentPrefetch.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestIntentPrefetch.browser.test.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestStackSnapshot.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestStackSnapshot.test.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDiffQuery.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestStackMenu.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestRow.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailLayout.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestStack.ts",
+      "obligation": "INT-PLAT-REVIEW",
+      "modelRefs": ["SavedReviewCannotAuthorize"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
+      "obligation": "INT-PLAT-RENDER",
+      "modelRefs": ["ViewEditsStayLocal"]
+    },
+    {
+      "path": "apps/desktop/src/wsl/DesktopWslEnvironment.ts",
+      "obligation": "INT-PLAT-WSL",
+      "modelRefs": ["WslUsesOneVersionCheck"]
+    },
+    {
+      "path": "apps/desktop/src/wsl/DesktopWslEnvironment.test.ts",
+      "obligation": "INT-PLAT-WSL",
+      "modelRefs": ["WslUsesOneVersionCheck"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendManager.ts",
+      "obligation": "INT-PLAT-WSL",
+      "modelRefs": ["WslUsesOneVersionCheck"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendManager.test.ts",
+      "obligation": "INT-PLAT-WSL",
+      "modelRefs": ["WslUsesOneVersionCheck"]
+    },
+    {
+      "path": "packages/shared/src/shell.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "packages/shared/src/shell.test.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderInstanceRegistryMutator.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderInstanceRegistryHydration.test.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderInstanceRegistry.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/server/src/os-jank.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/window.test.ts",
+      "obligation": "INT-PLAT-PATH",
+      "modelRefs": ["WindowsLookupKeepsEditorOrder"]
+    },
+    {
+      "path": "apps/desktop/src/ssh/DesktopSshEnvironment.ts",
+      "obligation": "INT-PLAT-SSH",
+      "modelRefs": ["MirrorPreservesArchiveIdentity"]
+    },
+    {
+      "path": "apps/desktop/src/ssh/DesktopSshEnvironment.test.ts",
+      "obligation": "INT-PLAT-SSH",
+      "modelRefs": ["MirrorPreservesArchiveIdentity"]
+    },
+    {
+      "path": "apps/desktop/src/main.ts",
+      "obligation": "INT-PLAT-SSH",
+      "modelRefs": ["MirrorPreservesArchiveIdentity"]
+    },
+    {
+      "path": "scripts/scenarios/projectState.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "scripts/scenarios/projectState.test.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "scripts/scenarios/cocode.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "scripts/scenarios/cocode-mobile.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "scripts/package.json",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "packages/shared/src/serverRuntimeState.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "docs/operations/scenarios.md",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "apps/server/src/serverRuntimeState.ts",
+      "obligation": "INT-PLAT-SCENARIO",
+      "modelRefs": ["ProjectMutationUsesItsRoute"]
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/useUpdateEverything.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/updateEverything.logic.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/updateEverything.logic.test.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.test.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/desktop/src/updates/DesktopUpdates.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/desktop/src/updates/DesktopUpdates.test.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/desktop/src/updates/DesktopRemoteUpdates.test.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopStartupRecovery.test.ts",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
+      "path": ".astack/models/IntegrationPlatformOperations.tla",
+      "obligation": "INT-PLAT-UPDATE",
+      "modelRefs": ["UpdateKeepsStagedVersion"]
+    },
+    {
       "path": "apps/web/src/components/chat/UserMessageContextChips.tsx",
       "obligation": "INT-OWNED-DRAG",
       "modelRefs": ["NativeDragRequiresHostPermission"]
@@ -686,7 +936,12 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "obligation": "INT-ROUTE-SIDEBAR-TITLE",
-      "modelRefs": ["SidebarKeepsInputAndMotion", "TitleUsesDrawnText", "VisitChangesBadgeOnly"]
+      "modelRefs": [
+        "SidebarKeepsInputAndMotion",
+        "TitleUsesDrawnText",
+        "ViewEditsStayLocal",
+        "VisitChangesBadgeOnly"
+      ]
     },
     {
       "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
@@ -871,7 +1126,7 @@
     {
       "path": "apps/desktop/src/app/DesktopApp.test.ts",
       "obligation": "INT-SELECTED-PROVIDER-READY",
-      "modelRefs": ["StartupRespectsReadinessAndExit"]
+      "modelRefs": ["LauncherKeepsExternalOwner", "StartupRespectsReadinessAndExit"]
     },
     {
       "path": "scripts/scenarios/start-app.test.ts",
@@ -1050,7 +1305,11 @@
     {
       "path": "apps/desktop/src/ipc/methods/window.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["DictationStaysWithItsDraft", "LocaleRequiresExactCatalog"]
+      "modelRefs": [
+        "DictationStaysWithItsDraft",
+        "LocaleRequiresExactCatalog",
+        "WindowsLookupKeepsEditorOrder"
+      ]
     },
     {
       "path": "apps/desktop/src/ipc/methods/snapShot.ts",
@@ -1080,12 +1339,16 @@
     {
       "path": "apps/desktop/src/app/DesktopStartupRecovery.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "apps/desktop/src/app/DesktopApp.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog", "StartupRespectsReadinessAndExit"]
+      "modelRefs": [
+        "LauncherKeepsExternalOwner",
+        "LocaleRequiresExactCatalog",
+        "StartupRespectsReadinessAndExit"
+      ]
     },
     {
       "path": "apps/desktop/scripts/i18n-generate.mjs",
@@ -1135,7 +1398,7 @@
     {
       "path": "apps/mobile/src/components/ComposerAttachmentStrip.tsx",
       "obligation": "INT-SELECTED-IMAGE-SIZE",
-      "modelRefs": ["MediaRetainsScopedSize"]
+      "modelRefs": ["MediaRetainsScopedSize", "UploadRetryKeepsItsScope"]
     },
     {
       "path": "apps/mobile/src/features/layout/workspace/workspace-tabs-state.ts",
@@ -1327,7 +1590,8 @@
       "modelRefs": [
         "ImageRecoveryPreservesNewDraft",
         "OnlyAcceptedTargetCanSteer",
-        "UploadsKeepDraftAndMedia"
+        "UploadsKeepDraftAndMedia",
+        "ViewEditsStayLocal"
       ]
     },
     {
@@ -1975,7 +2239,7 @@
     {
       "path": "apps/web/src/components/issue/IssuesPage.tsx",
       "obligation": "INT-ISSUES-PANEL-SHORTCUT",
-      "modelRefs": ["IssuePanelUsesItsOwnShortcut"]
+      "modelRefs": ["IssuePanelUsesItsOwnShortcut", "SavedReviewCannotAuthorize"]
     },
     {
       "path": "apps/server/src/cloud/bootService.ts",
@@ -2222,7 +2486,7 @@
     {
       "path": "apps/server/src/cloud/selfUpdate.test.ts",
       "obligation": "INT-SSH-RUNNING-OWNER",
-      "modelRefs": ["SshKeepsNewerLiveOwner"]
+      "modelRefs": ["SshKeepsNewerLiveOwner", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "apps/server/src/cli/sshHelper.ts",
@@ -2570,12 +2834,12 @@
     {
       "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
       "obligation": "INT-SCHEDULED-COMPLETION",
-      "modelRefs": ["OneTimeRemovalFollowsCompletion"]
+      "modelRefs": ["OneTimeRemovalFollowsCompletion", "OneTimeTaskPersistsUntilDue"]
     },
     {
       "path": "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
       "obligation": "INT-SCHEDULED-COMPLETION",
-      "modelRefs": ["OneTimeRemovalFollowsCompletion"]
+      "modelRefs": ["OneTimeRemovalFollowsCompletion", "OneTimeTaskPersistsUntilDue"]
     },
     {
       "path": "packages/shared/src/markdownPipeline.ts",
@@ -2778,7 +3042,7 @@
     {
       "path": "apps/web/src/components/chat/useComposerStash.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["BlockedStashRetainsMachine", "DraftKeepsSupportedChoice"]
+      "modelRefs": ["BlockedStashRetainsMachine", "DraftKeepsSupportedChoice", "ViewEditsStayLocal"]
     },
     {
       "path": "apps/web/src/components/chat/useComposerContextImport.ts",
@@ -2788,7 +3052,7 @@
     {
       "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "ViewEditsStayLocal"]
     },
     {
       "path": "apps/web/src/components/chat/composerAttachmentFiles.ts",
@@ -2957,12 +3221,12 @@
     {
       "path": "apps/desktop/src/backend/DesktopBackendConfiguration.ts",
       "obligation": "INT-LOCAL-USAGE-IDENTITY",
-      "modelRefs": ["UsageCountsEachRecordOnce"]
+      "modelRefs": ["UsageCountsEachRecordOnce", "WslUsesOneVersionCheck"]
     },
     {
       "path": "apps/desktop/src/backend/DesktopBackendConfiguration.test.ts",
       "obligation": "INT-LOCAL-USAGE-IDENTITY",
-      "modelRefs": ["UsageCountsEachRecordOnce"]
+      "modelRefs": ["UsageCountsEachRecordOnce", "WslUsesOneVersionCheck"]
     },
     {
       "path": "apps/mobile/src/lib/layout.ts",
@@ -3204,12 +3468,21 @@
     {
       "path": "apps/desktop/src/shell/DesktopShellEnvironment.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
-      "modelRefs": ["ForwardRetainsEnvironment"]
+      "modelRefs": [
+        "ForwardRetainsEnvironment",
+        "MirrorPreservesArchiveIdentity",
+        "WindowsLookupKeepsEditorOrder"
+      ]
     },
     {
       "path": "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
-      "modelRefs": ["ForwardRetainsEnvironment", "PathObservationFollowsPublication"]
+      "modelRefs": [
+        "ForwardRetainsEnvironment",
+        "MirrorPreservesArchiveIdentity",
+        "PathObservationFollowsPublication",
+        "WindowsLookupKeepsEditorOrder"
+      ]
     },
     {
       "path": "packages/shared/src/pullRequestAnchor.ts",
@@ -3229,7 +3502,7 @@
     {
       "path": "packages/client-runtime/src/state/pullRequests.test.ts",
       "obligation": "INT-PR-EDIT-SETTLEMENT",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "SavedReviewCannotAuthorize"]
     },
     {
       "path": "apps/web/src/state/pullRequests.ts",
@@ -3249,7 +3522,11 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
       "obligation": "INT-PR-EDIT-SETTLEMENT",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer", "OnlyRoutineToastsAreOmitted"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "OnlyRoutineToastsAreOmitted",
+        "SavedReviewCannotAuthorize"
+      ]
     },
     {
       "path": "apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx",
@@ -3264,7 +3541,11 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
       "obligation": "INT-PR-EDIT-SETTLEMENT",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer", "OnlyRoutineToastsAreOmitted"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "OnlyRoutineToastsAreOmitted",
+        "SavedReviewCannotAuthorize"
+      ]
     },
     {
       "path": "apps/web/src/components/diffs/useReviewFilePatches.ts",
@@ -3444,7 +3725,7 @@
     {
       "path": "packages/client-runtime/src/state/server.ts",
       "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
-      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "packages/client-runtime/src/state/server.test.ts",
@@ -3469,12 +3750,20 @@
     {
       "path": "apps/server/src/provider/ProviderRegistry.ts",
       "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
-      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision", "UsageCountsEachRecordOnce"]
+      "modelRefs": [
+        "SkillRepliesMatchWorkspaceAndRevision",
+        "UsageCountsEachRecordOnce",
+        "WindowsLookupKeepsEditorOrder"
+      ]
     },
     {
       "path": "apps/server/src/provider/ProviderRegistry.test.ts",
       "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
-      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision", "UsageCountsEachRecordOnce"]
+      "modelRefs": [
+        "SkillRepliesMatchWorkspaceAndRevision",
+        "UsageCountsEachRecordOnce",
+        "WindowsLookupKeepsEditorOrder"
+      ]
     },
     {
       "path": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
@@ -3773,7 +4062,11 @@
     {
       "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
       "obligation": "INT-SCOPED-ANSWER-CONTEXT",
-      "modelRefs": ["AnswerRetainsScopeAndAnnotation", "UploadsKeepDraftAndMedia"]
+      "modelRefs": [
+        "AnswerRetainsScopeAndAnnotation",
+        "UploadsKeepDraftAndMedia",
+        "ViewEditsStayLocal"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/EventSink.ts",
@@ -3837,7 +4130,8 @@
         "DictationStaysWithItsDraft",
         "OneSendClaimPerThread",
         "OnlyAcceptedTargetCanSteer",
-        "SelectionTraitsMatchModel"
+        "SelectionTraitsMatchModel",
+        "ViewEditsStayLocal"
       ]
     },
     {
@@ -3914,7 +4208,8 @@
         "CompactChoiceUsesOrdinaryComposer",
         "ComposerFollowsStableClearance",
         "ForwardRetainsEnvironment",
-        "OneSendClaimPerThread"
+        "OneSendClaimPerThread",
+        "UploadRetryKeepsItsScope"
       ]
     },
     {
@@ -3988,7 +4283,11 @@
     {
       "path": "packages/contracts/src/environment.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames", "PeerCodeMatchesPurpose"]
+      "modelRefs": [
+        "OnlyOwnedLocalSocketCanUsePlainFrames",
+        "PeerCodeMatchesPurpose",
+        "UpdateKeepsStagedVersion"
+      ]
     },
     {
       "path": "packages/contracts/src/auth.ts",
@@ -4018,7 +4317,7 @@
     {
       "path": "apps/server/src/environment/ServerEnvironment.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["PeerCodeMatchesPurpose", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "apps/server/src/auth/PairingGrantStore.ts",
@@ -4094,6 +4393,7 @@
         "LaunchKeepsRequestedPlacement",
         "RecoveryPreservesOwnedCheckout",
         "RestoreRequiresChildCheckpoint",
+        "ReviewLayoutFollowsCurrentRoot",
         "SkippedUntrackedScanHasEvidence",
         "SparseSubmoduleNeedsCommittedIdentity"
       ]
@@ -4107,6 +4407,7 @@
         "LaunchKeepsRequestedPlacement",
         "RecoveryPreservesOwnedCheckout",
         "RestoreRequiresChildCheckpoint",
+        "ReviewLayoutFollowsCurrentRoot",
         "SkippedUntrackedScanHasEvidence",
         "SparseSubmoduleNeedsCommittedIdentity"
       ]
@@ -4296,7 +4597,8 @@
         "DraftKeepsSupportedChoice",
         "OnlyAcceptedTargetCanSteer",
         "SelectionTraitsMatchModel",
-        "ShownWallpaperMatchesIdentity"
+        "ShownWallpaperMatchesIdentity",
+        "ViewEditsStayLocal"
       ]
     },
     {
@@ -4730,6 +5032,7 @@
         "LiteralOutputPreservesSource",
         "OverwriteCoversWholeWideCell",
         "PatchMatchesBoundedRevision",
+        "ProjectMutationUsesItsRoute",
         "ShownWallpaperMatchesIdentity",
         "ThemeIsLocalAndBounded"
       ]
@@ -4742,7 +5045,11 @@
     {
       "path": "packages/client-runtime/src/state/pullRequests.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "PatchMatchesBoundedRevision",
+        "SavedReviewCannotAuthorize"
+      ]
     },
     {
       "path": "apps/web/src/components/pullRequest/cutLineNotes.ts",
@@ -4756,7 +5063,8 @@
         "FailedPrEditKeepsHostAnswer",
         "ManagedFindRevealsMatches",
         "PatchMatchesBoundedRevision",
-        "ReaderChoiceOverridesViewed"
+        "ReaderChoiceOverridesViewed",
+        "SavedReviewCannotAuthorize"
       ]
     },
     {
@@ -5323,7 +5631,11 @@
     {
       "path": "apps/server/src/cloud/selfUpdate.ts",
       "obligation": "INT-CLI-UPDATE-PREFLIGHT",
-      "modelRefs": ["LauncherRequiresPreflight", "SshKeepsNewerLiveOwner"]
+      "modelRefs": [
+        "LauncherRequiresPreflight",
+        "SshKeepsNewerLiveOwner",
+        "UpdateKeepsStagedVersion"
+      ]
     },
     {
       "path": "apps/server/src/cloud/servicePreflight.ts",
@@ -5428,7 +5740,7 @@
     {
       "path": "packages/contracts/src/clientRpcPermissions.ts",
       "obligation": "INT-CREDENTIAL-DESTINATION",
-      "modelRefs": ["NamedCredentialRequiresProvider"]
+      "modelRefs": ["NamedCredentialRequiresProvider", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "packages/contracts/src/settings.ts",
@@ -5603,7 +5915,7 @@
     {
       "path": "apps/server/src/observability/RpcInstrumentation.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK"]
+      "modelRefs": ["TypeOK", "UpdateKeepsStagedVersion"]
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
@@ -5667,6 +5979,7 @@
         "OnlyOwnedLocalSocketCanUsePlainFrames",
         "RunChangesUseCurrentOwner",
         "ThreadAudience",
+        "UpdateKeepsStagedVersion",
         "UserPlanAuthority"
       ]
     },
@@ -5721,7 +6034,8 @@
         "DraftKeepsSupportedChoice",
         "OnlyRoutineToastsAreOmitted",
         "SidebarKeepsInputAndMotion",
-        "TypeOK"
+        "TypeOK",
+        "ViewEditsStayLocal"
       ]
     },
     {
@@ -5881,6 +6195,7 @@
         "ManagedFindRevealsMatches",
         "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
+        "ProjectMutationUsesItsRoute",
         "ReleasePeersCompatible",
         "ThemeIsLocalAndBounded",
         "WidgetSlotsOwnNoIdentity",
@@ -6796,6 +7111,54 @@
       {
         "name": "A host file drag requires the current app frame, local ownership and read permission.",
         "modelRef": "NativeDragRequiresHostPermission"
+      },
+      {
+        "name": "Update staging requires Maintain and records no telemetry. Install uses the downloaded revision.",
+        "modelRef": "UpdateKeepsStagedVersion"
+      },
+      {
+        "name": "Scenario project mutations share the owning server session and preserve authorization.",
+        "modelRef": "ProjectMutationUsesItsRoute"
+      },
+      {
+        "name": "SSH accepts a valid release mirror and checks the runtime identity.",
+        "modelRef": "MirrorPreservesArchiveIdentity"
+      },
+      {
+        "name": "Windows discovery keeps editor order and reads provider installations from the current PATH.",
+        "modelRef": "WindowsLookupKeepsEditorOrder"
+      },
+      {
+        "name": "WSL reuses the runtime version check and hands off its current listener.",
+        "modelRef": "WslUsesOneVersionCheck"
+      },
+      {
+        "name": "Packaged startup refreshes the managed launcher and preserves an external launcher.",
+        "modelRef": "LauncherKeepsExternalOwner"
+      },
+      {
+        "name": "Sidebar changes update affected rows. Answer draft subscriptions stay in the composer.",
+        "modelRef": "ViewEditsStayLocal"
+      },
+      {
+        "name": "Review read-ahead is scoped by host, environment and revision. Saved display data cannot authorize a mutation.",
+        "modelRef": "SavedReviewCannotAuthorize"
+      },
+      {
+        "name": "A failed document shows the existing Retry action in the owning composer.",
+        "modelRef": "UploadRetryKeepsItsScope"
+      },
+      {
+        "name": "A successful manual run before its scheduled instant keeps the one-time task.",
+        "modelRef": "OneTimeTaskPersistsUntilDue"
+      },
+      {
+        "name": "Codex text generation uses CoCode's existing identity and respects the provider override.",
+        "modelRef": "TextGenerationKeepsProviderIdentity"
+      },
+      {
+        "name": "Review discovery shares live work and follows the current checkout root and branch.",
+        "modelRef": "ReviewLayoutFollowsCurrentRoot"
       }
     ],
     "adrs": [
@@ -6926,6 +7289,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D32"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D33"
       }
     ],
     "controls": {
@@ -7166,7 +7533,19 @@
         "INT-OWNED-FRAME",
         "INT-OWNED-WORKER",
         "INT-OWNED-RECOVER",
-        "INT-OWNED-DRAG"
+        "INT-OWNED-DRAG",
+        "INT-PLAT-UPDATE",
+        "INT-PLAT-SCENARIO",
+        "INT-PLAT-SSH",
+        "INT-PLAT-PATH",
+        "INT-PLAT-WSL",
+        "INT-PLAT-LAUNCHER",
+        "INT-PLAT-RENDER",
+        "INT-PLAT-REVIEW",
+        "INT-PLAT-RETRY",
+        "INT-PLAT-TASK",
+        "INT-PLAT-TEXT",
+        "INT-PLAT-LAYOUT"
       ]
     }
   },
@@ -7269,7 +7648,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry. These changes compare accepted styles, captured context, visits, device scope, pin order, active targets and draft ownership. The owned operations compare committed launch order, input source, renderer identity, draft recovery and native path ownership.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry. These changes compare accepted styles, captured context, visits, device scope, pin order, active targets and draft ownership. The owned operations compare committed launch order, input source, renderer identity, draft recovery and native path ownership. Platform operations compare selected runtime versions, owner scope, current host reads, client update size and scheduled instants.",
     "laws": [
       {
         "law": "id-left",
@@ -7373,7 +7752,10 @@
       "A recording can continue in its original draft while another thread is open.",
       "A prompted launch first appears with its accepted run.",
       "The browser worker shares the preview page identity.",
-      "A drag stops when the frame or environment changes."
+      "A drag stops when the frame or environment changes.",
+      "Install uses the downloaded version that the user accepted.",
+      "A saved review can display before its own host answers.",
+      "The failed upload is retryable through the original environment."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -8938,6 +9320,90 @@
           "symbol": "ActivityShimmerOverlay"
         },
         "modelAction": "OpenMenu"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/sidebar/useUpdateEverything.ts",
+          "symbol": "useUpdateEverything"
+        },
+        "modelAction": "StageUpdate"
+      },
+      {
+        "concrete": {
+          "path": "scripts/scenarios/projectState.ts",
+          "symbol": "makeScenarioProjects"
+        },
+        "modelAction": "WriteProject"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/ssh/DesktopSshEnvironment.ts",
+          "symbol": "resolveDesktopSshCliRunner"
+        },
+        "modelAction": "InstallMirror"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/ipc/methods/window.ts",
+          "symbol": "probeRemoteEditors"
+        },
+        "modelAction": "ReadWindowsPath"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/backend/DesktopBackendManager.ts",
+          "symbol": "makeBackendInstance"
+        },
+        "modelAction": "CheckWsl"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/app/DesktopApp.ts",
+          "symbol": "program"
+        },
+        "modelAction": "RefreshLauncher"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
+          "symbol": "usePendingUserInputDraft"
+        },
+        "modelAction": "DispatchViewChange"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/pullRequest/usePullRequestIntentPrefetch.ts",
+          "symbol": "usePullRequestIntentPrefetch"
+        },
+        "modelAction": "ReadReview"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/lib/composerImages.ts",
+          "symbol": "composerStripAttachments"
+        },
+        "modelAction": "ProjectUpload"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+          "symbol": "recordRunOutcome"
+        },
+        "modelAction": "FinishTask"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/textGeneration/CodexTextGeneration.ts",
+          "symbol": "makeCodexTextGeneration"
+        },
+        "modelAction": "StartTextGeneration"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+          "symbol": "makeGitVcsDriverCore"
+        },
+        "modelAction": "ResolveReviewRoot"
       }
     ],
     "omitted": [
@@ -9000,10 +9466,11 @@
       ".astack/models/IntegrationScopedRoutes.tla",
       ".astack/models/IntegrationNativeUse.tla",
       ".astack/models/IntegrationThreadControls.tla",
-      ".astack/models/IntegrationOwnedOperations.tla"
+      ".astack/models/IntegrationOwnedOperations.tla",
+      ".astack/models/IntegrationPlatformOperations.tla"
     ],
     "bounds": [
-      "The root selects one of forty independent branches.",
+      "The root selects one of forty-one independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -9043,7 +9510,8 @@
       "The scoped route model uses two repositories, four pairing schemes, and one interface locale.",
       "The native model bounds the gallery to two pages and the widget to three anonymous slots.",
       "The thread controls model has two competing pins, one queued edit, one file and two draft owners.",
-      "The owned operations model uses one launch, two outcomes for each scope, and one attachment at a time."
+      "The owned operations model uses one launch, two outcomes for each scope, and one attachment at a time.",
+      "The platform branch compares two releases, one active connection and bounded client operations."
     ],
     "fairness": [],
     "invariants": [
@@ -9286,19 +9754,31 @@
       "FrameHeightRequiresItsScope",
       "BrowserIdentityMatchesWorker",
       "ImageRecoveryPreservesNewDraft",
-      "NativeDragRequiresHostPermission"
+      "NativeDragRequiresHostPermission",
+      "UpdateKeepsStagedVersion",
+      "ProjectMutationUsesItsRoute",
+      "MirrorPreservesArchiveIdentity",
+      "WindowsLookupKeepsEditorOrder",
+      "WslUsesOneVersionCheck",
+      "LauncherKeepsExternalOwner",
+      "ViewEditsStayLocal",
+      "SavedReviewCannotAuthorize",
+      "UploadRetryKeepsItsScope",
+      "OneTimeTaskPersistsUntilDue",
+      "TextGenerationKeepsProviderIdentity",
+      "ReviewLayoutFollowsCurrentRoot"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationOwnedOperations.tla",
-    "action": "CommitLaunch",
-    "original": "!.sameReceipt = state.permitted /\\ state.prompt",
-    "replacement": "!.sameReceipt = FALSE",
-    "defect": "Prompted creation splits its thread and run into different commits.",
+    "file": ".astack/models/IntegrationPlatformOperations.tla",
+    "action": "StageUpdate",
+    "original": "THEN state.available ELSE 0",
+    "replacement": "THEN state.checked ELSE 0",
+    "defect": "A download acts on the old check after the release feed advances.",
     "expect": {
       "kind": "invariant",
-      "name": "PromptedLaunchIsAtomic"
+      "name": "UpdateKeepsStagedVersion"
     }
   },
   "limits": [
@@ -9347,6 +9827,7 @@
     "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results.",
     "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks.",
     "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership.",
-    "The model abstracts Electron drag, CSS motion, Chromium identity details and the GitLab process. Concrete browser and process fixtures check the native IPC contract, pointer and keyboard events, and payload."
+    "The model abstracts Electron drag, CSS motion, Chromium identity details and the GitLab process. Concrete browser and process fixtures check the native IPC contract, pointer and keyboard events, and payload.",
+    "The platform model abstracts Windows registry calls, WSL processes, desktop installers, view renders and query timings. Process fixtures, measured browsers and native component tests cover the concrete paths."
   ]
 }

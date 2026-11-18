@@ -206,7 +206,16 @@
     "apps/web/src/components/chat/HtmlRenderFrame.browser.test.tsx",
     "apps/server/src/preview/ServerBrowserContexts.test.ts",
     "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
-    "apps/desktop/src/ipc/methods/fileDrag.test.ts"
+    "apps/desktop/src/ipc/methods/fileDrag.test.ts",
+    "apps/server/src/observability/RpcInstrumentation.test.ts",
+    "scripts/scenarios/projectState.test.ts",
+    "apps/desktop/src/ssh/DesktopSshEnvironment.test.ts",
+    "apps/desktop/src/ipc/methods/window.test.ts",
+    "apps/desktop/src/backend/DesktopBackendManager.test.ts",
+    "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
+    "apps/mobile/src/lib/composerImages.test.ts",
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts"
   ],
   "links": [
     {
@@ -1938,6 +1947,54 @@
     {
       "criterion": "INT-OWNED-DRAG",
       "controls": ["desktop-file-drag"]
+    },
+    {
+      "criterion": "INT-PLAT-UPDATE",
+      "controls": ["stage-keeps-grants"]
+    },
+    {
+      "criterion": "INT-PLAT-SCENARIO",
+      "controls": ["scenario-mutation-session"]
+    },
+    {
+      "criterion": "INT-PLAT-SSH",
+      "controls": ["ssh-release-mirror"]
+    },
+    {
+      "criterion": "INT-PLAT-PATH",
+      "controls": ["windows-editor-path-order"]
+    },
+    {
+      "criterion": "INT-PLAT-WSL",
+      "controls": ["wsl-scoped-readiness"]
+    },
+    {
+      "criterion": "INT-PLAT-LAUNCHER",
+      "controls": ["selected-desktop-ready"]
+    },
+    {
+      "criterion": "INT-PLAT-RENDER",
+      "controls": ["answer-draft-owner"]
+    },
+    {
+      "criterion": "INT-PLAT-REVIEW",
+      "controls": ["review-revision-intent"]
+    },
+    {
+      "criterion": "INT-PLAT-RETRY",
+      "controls": ["document-upload-retry"]
+    },
+    {
+      "criterion": "INT-PLAT-TASK",
+      "controls": ["int-one-time-run-completion"]
+    },
+    {
+      "criterion": "INT-PLAT-TEXT",
+      "controls": ["text-generation-client-id"]
+    },
+    {
+      "criterion": "INT-PLAT-LAYOUT",
+      "controls": ["current-review-root"]
     }
   ],
   "exemptions": [

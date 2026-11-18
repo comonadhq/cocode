@@ -212,7 +212,7 @@ it("can still add conflict resolution to an existing composer without checkout s
   expect(draft?.prompt).toContain(detail.url);
 });
 
-it("reads Code once on sustained intent for the current review", async () => {
+it("[control:review-revision-intent] reads Code once on sustained intent for the current revision", async () => {
   setup();
   const firstHead = "a".repeat(40);
   displayed.detail = { ...detail, headSha: firstHead };

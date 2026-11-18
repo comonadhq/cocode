@@ -117,7 +117,7 @@ function PendingRequestsProbe(props: ProbeProps) {
   return null;
 }
 
-it("retains answers, selections and question position after leaving chat, including while the projection reloads", async () => {
+it("[control:answer-draft-owner] retains scoped answers across navigation and reload", async () => {
   using _timers = fakeTimers();
   const environmentId = EnvironmentId.make("remount-environment");
   const projection = questionProjection(threadRef.threadId);

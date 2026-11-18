@@ -73,40 +73,42 @@ const makeFixture = Effect.fn("test.makeScenarioProjectFixture")(function* (stat
   return { fixture, commands, requests, fetch, writeRuntime, attempts: () => attempts };
 });
 
-it.effect("uses one scoped session per running server and cleans up by its project IDs", () =>
-  Effect.gen(function* () {
-    const { fixture, commands, requests, fetch, writeRuntime } = yield* makeFixture();
-    yield* writeRuntime(startedAt);
-    yield* Effect.gen(function* () {
-      yield* fixture.add("/fixture/first", "First");
-      yield* fixture.add("/fixture/second", "Second");
-      expect(commands).toHaveLength(1);
-      yield* writeRuntime("2026-11-18T02:00:00.000Z");
-      yield* fixture.cleanup;
-    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
-    const issueSession = [
-      "auth",
-      "session",
-      "issue",
-      "--token-only",
-      "--label",
-      "scenario",
-      "--scope",
-      "orchestration:operate",
-      "--ttl",
-      "1h",
-    ];
-    expect(commands).toEqual([issueSession, issueSession]);
-    expect(requests.map((request) => request.type)).toEqual([
-      "project.create",
-      "project.create",
-      "project.delete",
-      "project.delete",
-    ]);
-    expect(requests.slice(2).map((request) => request.projectId)).toEqual(
-      requests.slice(0, 2).map((request) => request.projectId),
-    );
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect(
+  "[control:scenario-mutation-session] uses one scoped session and cleans up by project ID",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, commands, requests, fetch, writeRuntime } = yield* makeFixture();
+      yield* writeRuntime(startedAt);
+      yield* Effect.gen(function* () {
+        yield* fixture.add("/fixture/first", "First");
+        yield* fixture.add("/fixture/second", "Second");
+        expect(commands).toHaveLength(1);
+        yield* writeRuntime("2026-11-18T02:00:00.000Z");
+        yield* fixture.cleanup;
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      const issueSession = [
+        "auth",
+        "session",
+        "issue",
+        "--token-only",
+        "--label",
+        "scenario",
+        "--scope",
+        "orchestration:operate",
+        "--ttl",
+        "1h",
+      ];
+      expect(commands).toEqual([issueSession, issueSession]);
+      expect(requests.map((request) => request.type)).toEqual([
+        "project.create",
+        "project.create",
+        "project.delete",
+        "project.delete",
+      ]);
+      expect(requests.slice(2).map((request) => request.projectId)).toEqual(
+        requests.slice(0, 2).map((request) => request.projectId),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("uses the CLI for an older server and remembers its missing mutation route", () =>

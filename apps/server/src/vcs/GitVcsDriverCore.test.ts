@@ -908,56 +908,61 @@ it.effect("shares one root query across concurrent file previews", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("reviews the current linked worktree after a project alias moves", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* makeTmpDir();
-      const { initialBranch } = yield* initRepoWithCommit(root);
-      const checkoutDir = yield* makeTmpDir("review-worktrees-");
-      const worktree = path.join(checkoutDir, "linked");
-      const alias = path.join(checkoutDir, "alias");
-      yield* git(root, ["worktree", "add", "-b", "review-linked", worktree]);
-      yield* writeTextFile(worktree, "branch-file.txt", "linked commit\n");
-      yield* git(worktree, ["add", "branch-file.txt"]);
-      yield* git(worktree, ["commit", "-m", "linked history"]);
-      const head = yield* git(worktree, ["rev-parse", "HEAD"]);
-      yield* writeTextFile(root, "file.txt", "main change\n");
-      yield* writeTextFile(worktree, "file.txt", "linked change\n");
-      yield* Effect.sync(() => NodeFS.symlinkSync(root, alias, "junction"));
-      const driver = yield* GitVcsDriver.GitVcsDriver;
-      const before = yield* driver.getReviewDiffPreview({ cwd: alias });
-      assert.equal(
-        before.sources.find((source) => source.kind === "branch-range")?.headRef,
-        initialBranch,
-      );
-      assert.include(
-        before.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
-        "+main change",
-      );
+it.effect(
+  "[control:current-review-root] reviews the current worktree after a project alias moves",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(root);
+        const checkoutDir = yield* makeTmpDir("review-worktrees-");
+        const worktree = path.join(checkoutDir, "linked");
+        const alias = path.join(checkoutDir, "alias");
+        yield* git(root, ["worktree", "add", "-b", "review-linked", worktree]);
+        yield* writeTextFile(worktree, "branch-file.txt", "linked commit\n");
+        yield* git(worktree, ["add", "branch-file.txt"]);
+        yield* git(worktree, ["commit", "-m", "linked history"]);
+        const head = yield* git(worktree, ["rev-parse", "HEAD"]);
+        yield* writeTextFile(root, "file.txt", "main change\n");
+        yield* writeTextFile(worktree, "file.txt", "linked change\n");
+        yield* Effect.sync(() => NodeFS.symlinkSync(root, alias, "junction"));
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const before = yield* driver.getReviewDiffPreview({ cwd: alias });
+        assert.equal(
+          before.sources.find((source) => source.kind === "branch-range")?.headRef,
+          initialBranch,
+        );
+        assert.include(
+          before.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+          "+main change",
+        );
 
-      yield* fs.remove(alias);
-      yield* Effect.sync(() => NodeFS.symlinkSync(worktree, alias, "junction"));
-      const after = yield* driver.getReviewDiffPreview({ cwd: alias });
-      assert.equal(
-        after.sources.find((source) => source.kind === "branch-range")?.headRef,
-        "review-linked",
-      );
-      assert.include(
-        after.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
-        "+linked change",
-      );
-      const commits = yield* driver.getReviewBranchCommits({ cwd: alias, baseRef: initialBranch });
-      assert.deepStrictEqual(
-        commits.commits.map(({ sha, subject }) => [sha, subject]),
-        [[head, "linked history"]],
-      );
+        yield* fs.remove(alias);
+        yield* Effect.sync(() => NodeFS.symlinkSync(worktree, alias, "junction"));
+        const after = yield* driver.getReviewDiffPreview({ cwd: alias });
+        assert.equal(
+          after.sources.find((source) => source.kind === "branch-range")?.headRef,
+          "review-linked",
+        );
+        assert.include(
+          after.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+          "+linked change",
+        );
+        const commits = yield* driver.getReviewBranchCommits({
+          cwd: alias,
+          baseRef: initialBranch,
+        });
+        assert.deepStrictEqual(
+          commits.commits.map(({ sha, subject }) => [sha, subject]),
+          [[head, "linked history"]],
+        );
 
-      yield* fs.remove(alias);
-      assert.isEmpty((yield* driver.getReviewDiffPreview({ cwd: alias })).sources);
-    }),
-  ).pipe(Effect.provide(layerTest)),
+        yield* fs.remove(alias);
+        assert.isEmpty((yield* driver.getReviewDiffPreview({ cwd: alias })).sources);
+      }),
+    ).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each([
