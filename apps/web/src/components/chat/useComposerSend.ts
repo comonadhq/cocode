@@ -19,6 +19,8 @@ import { isUsageLimitsCommand } from "@cocode/shared/usageLimits";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
+  EnvironmentAuthorizationError,
+  OrchestrationV2ThreadLaunchError,
   type EnvironmentId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -46,6 +48,7 @@ import {
 import { createModelSelection } from "@cocode/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -59,9 +62,9 @@ import {
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
@@ -1265,6 +1268,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
+    let attemptedInitialSend = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const bootstrap =
         isLocalDraftThread || baseBranchForWorktree
@@ -1305,6 +1309,7 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      attemptedInitialSend = isLocalDraftThread;
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1406,13 +1411,22 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      const error = squashAtomCommandFailure(failure);
+      const failedText = sendSnapshot.draftText;
+      const hasText = failedText.trim().length > 0;
+      const imageOnly = !hasText && sendSnapshot.images.length > 0;
+      const deliveryUnknown =
+        isAtomCommandInterrupted(failure) ||
+        (imageOnly &&
+          attemptedInitialSend &&
+          !Schema.is(OrchestrationV2ThreadLaunchError)(error) &&
+          !Schema.is(EnvironmentAuthorizationError)(error));
+      let recoveryDraftId: DraftId | null = null;
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,
           draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
-            ? newThreadId()
-            : threadIdForSend,
+          wasBootstrapThreadDeleted(error) ? newThreadId() : threadIdForSend,
         );
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
@@ -1426,28 +1440,57 @@ export function useComposerSend(input: ComposerSendInput) {
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
       ) {
-        const failedText = sendSnapshot.draftText;
-        if (failedText.trim().length > 0) {
+        let recoveryAction: { children: string; onClick: () => void } | undefined;
+        if (hasText) {
+          recoveryAction = {
+            children: "Copy message",
+            onClick: () => {
+              void writeTextToClipboard(failedText, "failed message").catch(() => undefined);
+            },
+          };
+        } else if (imageOnly && isLocalDraftThread && draftThread && !deliveryUnknown) {
+          const recovery = newDraftId();
+          restoreFailedDraftThread(recovery, draftThread, newThreadId());
+          restoreComposerDraft(recovery, sendSnapshot);
+          recoveryDraftId = recovery;
+          recoveryAction = {
+            children: "Open draft",
+            onClick: () => {
+              void navigate({
+                to: "/draft/$draftId",
+                params: buildDraftThreadRouteParams(recovery),
+              });
+            },
+          };
+        }
+        if (hasText || imageOnly) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: isAtomCommandInterrupted(failure)
-                ? "Message may not have been sent"
-                : "Message not sent",
-              description: "Your new draft was kept. Copy the failed message to send it again.",
+              title: deliveryUnknown ? "Message may not have been sent" : "Message not sent",
+              description: hasText
+                ? "Your new draft was kept. Copy the failed message to send it again."
+                : recoveryDraftId
+                  ? "Your new draft was kept. Open the failed draft to recover the image."
+                  : "Your new draft was kept.",
               timeout: 0,
               data: { hideCopyButton: true },
-              actionProps: {
-                children: "Copy message",
-                onClick: () => {
-                  void writeTextToClipboard(failedText, "failed message").catch(() => undefined);
-                },
-              },
+              ...(recoveryAction ? { actionProps: recoveryAction } : {}),
             }),
           );
         }
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        if (imageOnly && deliveryUnknown) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Message may not have been sent",
+              description: "Check the thread before you send the image again.",
+              timeout: 0,
+            }),
+          );
+        }
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerImagesRef.current = retryComposerImages;
@@ -1463,14 +1506,14 @@ export function useComposerSend(input: ComposerSendInput) {
           });
         }
       }
-      if (!isAtomCommandInterrupted(failure)) {
-        const error = squashAtomCommandFailure(failure);
+      if (!deliveryUnknown) {
         setThreadError(
           threadIdForSend,
           error instanceof Error ? error.message : "Failed to send message.",
         );
         if (
           draftId &&
+          recoveryDraftId === null &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
         ) {
           toastManager.add(
