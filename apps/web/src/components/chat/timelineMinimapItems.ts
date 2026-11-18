@@ -1,5 +1,9 @@
 import { parseThreadLinkHref } from "@cocode/shared/threadLinks";
-import { isAttachmentOnlyBootstrapPrompt } from "@cocode/shared/composerContextReferences";
+import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+} from "@cocode/shared/composerContextReferences";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -93,24 +97,23 @@ export function markdownPlainText(markdown: string): string {
   return markdownNodeText(markdownPreviewParser.parse(markdown)).replace(/\s+/g, " ").trim();
 }
 
-function compactMinimapPreview(text: string | null | undefined) {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? "";
-  return compact.length > 0 ? compact : null;
+function markdownMinimapPreview(markdown: string | null): string | null {
+  return markdown === null ? null : markdownPlainText(markdown.slice(0, 1_500)) || null;
 }
 
 export function resolveTimelineMinimapPreview(
   item: TimelineMinimapItem | null,
 ): TimelineMinimapItem | null {
-  return item === null
-    ? null
-    : {
-        ...item,
-        userText: compactMinimapPreview(item.userText),
-        // The tooltip shows three lines; bound parsing work while long responses stream.
-        assistantText: compactMinimapPreview(
-          item.assistantText === null
-            ? null
-            : markdownNodeText(markdownPreviewParser.parse(item.assistantText.slice(0, 1_500))),
-        ),
-      };
+  if (item === null) return null;
+  const userText =
+    item.userText === null
+      ? null
+      : assistantCitationsToPlainText(
+          replaceComposerContextReferences(item.userText, (reference) => reference.label),
+        );
+  return {
+    ...item,
+    userText: markdownMinimapPreview(userText),
+    assistantText: markdownMinimapPreview(item.assistantText),
+  };
 }
