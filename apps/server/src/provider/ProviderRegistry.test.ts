@@ -44,6 +44,7 @@ import {
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { resolveCommandPath, WindowsShellEnvironment } from "@cocode/shared/shell";
 import { deepMerge } from "@cocode/shared/Struct";
 import { createModelCapabilities } from "@cocode/shared/model";
 import { applyServerSettingsPatch } from "@cocode/shared/serverSettings";
@@ -79,6 +80,7 @@ import {
 } from "./providerStatusCache.ts";
 import { COMPACT_SLASH_COMMAND } from "@cocode/provider-core/server/snapshotProbe";
 import type {
+  ProviderDriver,
   ProviderInstance,
   ProviderWorkspaceSnapshot,
 } from "@cocode/provider-core/server/driver";
@@ -86,6 +88,7 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import { ProviderDriverError } from "@cocode/provider-core/server/errors";
 import { mergeProviderInstanceEnvironment } from "@cocode/provider-core/server/instanceEnvironment";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@cocode/provider-core/server/maintenanceResolver";
@@ -588,6 +591,132 @@ const layerTestNodeServices = Layer.mergeAll(
 it.layer(
   Layer.mergeAll(layerTestNodeServices, ServerSettingsModule.layerTest(), layerTestHttpClient),
 )("ProviderRegistry", (it) => {
+  it.effect("discovers a newly installed Windows CLI and keeps the existing provider scope", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-windows-provider-" });
+      const prior = path.join(root, "prior");
+      const newInstall = path.join(root, "new");
+      yield* fs.makeDirectory(prior);
+      yield* fs.makeDirectory(newInstall);
+      yield* fs.writeFileString(path.join(prior, "known.CMD"), "known fixture");
+      const env: NodeJS.ProcessEnv = { Path: prior, PATHEXT: ".cmd" };
+      let registryPath = prior;
+      const driver = ProviderDriverKind.make("codex");
+      const known = ProviderInstanceId.make("known");
+      const missing = ProviderInstanceId.make("missing");
+      const retired: ProviderInstanceId[] = [];
+      const unused = () => Effect.die("The fixture only probes executables.");
+      const fixtureDriver: ProviderDriver<string, FileSystem.FileSystem | Path.Path> = {
+        driverKind: driver,
+        metadata: { displayName: "Fixture" },
+        configSchema: Schema.String,
+        defaultConfig: () => "fixture",
+        create: Effect.fnUntraced(function* ({ instanceId, config }) {
+          const executable = yield* resolveCommandPath(config, { env: { ...env } });
+          const provider = {
+            instanceId,
+            driver,
+            status: executable === null ? "error" : "ready",
+            enabled: true,
+            installed: executable !== null,
+            auth: { status: "unknown" },
+            checkedAt: "2026-11-18T00:00:00.000Z",
+            version: executable === null ? null : "1.0.0",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          } satisfies ServerProvider;
+          yield* Effect.addFinalizer(() => Effect.sync(() => void retired.push(instanceId)));
+          return {
+            instanceId,
+            driverKind: driver,
+            continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+            displayName: undefined,
+            enabled: true,
+            snapshot: {
+              resolveMaintenance: () =>
+                Effect.succeed(
+                  makeManualOnlyProviderMaintenanceCapabilities({
+                    provider: driver,
+                    packageName: null,
+                  }),
+                ),
+              getSnapshot: Effect.succeed(provider),
+              refresh: Effect.succeed(provider),
+              streamChanges: Stream.empty,
+              applyUsageLimits: () => Effect.void,
+            },
+            orchestrationAdapter: {
+              instanceId,
+              driver,
+              getCapabilities: unused,
+              planSelectionTransition: unused,
+              openSession: unused,
+            },
+            textGeneration: {
+              generateSharedContextProposals: unused,
+              generateTranscriptionPostProcessing: unused,
+              generateCommitMessage: unused,
+              generatePrContent: unused,
+              generateBranchName: unused,
+              generateThreadTitle: unused,
+              generateReviewGuide: unused,
+            },
+          };
+        }),
+      };
+      yield* Effect.gen(function* () {
+        const instances = yield* ProviderInstanceRegistry.makeProviderInstanceRegistry({
+          drivers: [fixtureDriver],
+          configMap: {
+            [known]: { driver, config: known },
+            [missing]: { driver, config: missing },
+          },
+        }).pipe(Effect.provide(Layer.mock(SecretResolver.SecretResolver)({})));
+
+        yield* Effect.gen(function* () {
+          const registry = yield* ProviderRegistry.ProviderRegistry;
+          const before = yield* registry.refresh();
+          expect(before.find(({ instanceId }) => instanceId === known)?.installed).toBe(true);
+          expect(before.find(({ instanceId }) => instanceId === missing)?.installed).toBe(false);
+          yield* fs.writeFileString(path.join(newInstall, "missing.CMD"), "new fixture");
+          registryPath = [prior, newInstall].join(";");
+
+          const after = yield* registry.refreshInstance(missing);
+          expect(after.find(({ instanceId }) => instanceId === missing)?.installed).toBe(true);
+          expect(env).toEqual({ PATH: registryPath, PATHEXT: ".cmd" });
+          expect(retired).toEqual([missing]);
+        }).pipe(
+          Effect.provide(
+            ProviderRegistry.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(
+                    ProviderInstanceRegistry.ProviderInstanceRegistry,
+                    instances.registry,
+                  ),
+                  Layer.succeed(
+                    ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
+                    instances.mutator,
+                  ),
+                  ServerConfig.layerTest(root, { prefix: "cocode-windows-provider-registry-" }),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Environment, env),
+        Effect.provideService(WindowsShellEnvironment, () =>
+          Effect.succeed({ PATH: registryPath }),
+        ),
+      );
+    }),
+  );
+
   describe("checkCodexProviderStatus", () => {
     it.effect("uses the app-server account and model list for provider status", () =>
       Effect.gen(function* () {

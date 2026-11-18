@@ -257,6 +257,26 @@ describe("mergePathEntries", () => {
 });
 
 describe("readEnvironmentFromWindowsShell", () => {
+  effectIt.effect("reads Process, Machine and User PATH in that order", () =>
+    Effect.gen(function* () {
+      const queries: string[] = [];
+      const output = [
+        "__COCODE_ENV_PATH_START__",
+        "C:\\Process;C:\\Machine;C:\\User",
+        "__COCODE_ENV_PATH_END__",
+      ].join("\r\n");
+      const environment = yield* readEnvironmentFromWindowsShell(["PATH"], {}, (_file, args) => {
+        const command = args.at(-1) ?? "";
+        for (const match of command.matchAll(/GetEnvironmentVariable\('PATH','([^']+)'\)/gu)) {
+          if (match[1] !== undefined) queries.push(match[1]);
+        }
+        return Effect.succeedSome(output);
+      });
+      expect(environment).toEqual({ PATH: "C:\\Process;C:\\Machine;C:\\User" });
+      expect(queries).toEqual(["Process", "Machine", "User"]);
+    }),
+  );
+
   effectIt.effect("yields while the native shell probe is pending", () =>
     Effect.gen(function* () {
       let completed = false;

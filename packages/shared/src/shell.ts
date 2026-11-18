@@ -278,7 +278,7 @@ export function buildEnvironmentCaptureCommand(
     : command;
 }
 
-function buildWindowsEnvironmentCaptureCommand(names: ReadonlyArray<string>): string {
+export function buildWindowsEnvironmentCaptureCommand(names: ReadonlyArray<string>): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     ...names.flatMap((name) => {
@@ -286,9 +286,17 @@ function buildWindowsEnvironmentCaptureCommand(names: ReadonlyArray<string>): st
         throw new Error(`Unsupported environment variable name: ${name}`);
       }
 
+      const value =
+        name.toUpperCase() === "PATH"
+          ? "(@(" +
+            "[Environment]::GetEnvironmentVariable('PATH','Process')," +
+            "[Environment]::GetEnvironmentVariable('PATH','Machine')," +
+            "[Environment]::GetEnvironmentVariable('PATH','User')" +
+            ") | Where-Object { $_ }) -join ';'"
+          : `[Environment]::GetEnvironmentVariable('${name}')`;
       return [
         `Write-Output '${envCaptureStart(name)}'`,
-        `$value = [Environment]::GetEnvironmentVariable('${name}')`,
+        `$value = ${value}`,
         "if ($null -ne $value -and $value.Length -gt 0) { Write-Output $value }",
         `Write-Output '${envCaptureEnd(name)}'`,
       ];

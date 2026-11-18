@@ -5,10 +5,12 @@ import {
   extractEnvironmentValues,
   listLoginShellCandidates,
   mergePathEntries,
+  mergePathValues,
   readEnvironmentFromLoginShell,
   readPathFromLaunchctl,
   resolveWindowsEnvironment,
   setWindowsPath,
+  WindowsShellEnvironment,
 } from "@cocode/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -207,6 +209,16 @@ export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
   } else {
     yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
   }
+});
+
+export const refreshWindowsPath = Effect.fn("refreshWindowsPath")(function* () {
+  if ((yield* HostProcess.Platform) !== "win32") return undefined;
+  const env = yield* HostProcess.Environment;
+  const readEnvironment = yield* WindowsShellEnvironment;
+  const { PATH: registryPath } = yield* readEnvironment(["PATH"], { loadProfile: false });
+  const path = mergePathValues(env.PATH ?? env.Path ?? env.path, registryPath, "win32");
+  if (path !== undefined) setWindowsPath(env, path);
+  return path;
 });
 
 export const expandHomePath = Effect.fn(function* (input: string) {

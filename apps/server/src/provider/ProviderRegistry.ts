@@ -8,10 +8,12 @@ import {
   type ServerProvider,
   type ServerProviderUpdateState,
 } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Fiber from "effect/Fiber";
@@ -29,6 +31,7 @@ import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLa
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
+import { refreshWindowsPath } from "../os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
@@ -668,6 +671,29 @@ export const layer = Layer.effect(
       );
     });
 
+    const hostEnv = yield* HostProcess.Environment;
+    let providerPath = hostEnv.PATH ?? hostEnv.Path ?? hostEnv.path;
+    const refreshHostPath =
+      (yield* HostProcess.Platform) === "win32"
+        ? yield* Effect.gen(function* () {
+            const missing = (yield* Ref.get(providersRef))
+              .filter((provider) => provider.enabled && !provider.installed)
+              .map((provider) => provider.instanceId);
+            if (missing.length === 0) return;
+            const currentPath = yield* refreshWindowsPath();
+            if (currentPath === undefined || currentPath === providerPath) return;
+            yield* instanceRegistryMutator.rebuildMissingCli(missing).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  providerPath = currentPath;
+                }),
+              ),
+              Effect.forkIn(serviceScope),
+              Effect.flatMap(Fiber.join),
+            );
+          }).pipe(Effect.cachedWithTTL(Duration.zero))
+        : Effect.void;
+
     type RefreshAllCompletion = Deferred.Deferred<ReadonlyArray<ServerProvider>>;
     const refreshAllInFlightRef = yield* Ref.make<Option.Option<RefreshAllCompletion>>(
       Option.none(),
@@ -694,7 +720,8 @@ export const layer = Layer.effect(
       if (claimed.owner) {
         // Detach shared passes so the first caller's interruption cannot cancel other callers' work.
         // Syncing first keeps a refresh right after a rebuild from probing the replaced instance.
-        yield* manifestService.current.pipe(
+        yield* refreshHostPath.pipe(
+          Effect.andThen(manifestService.current),
           Effect.flatMap(({ updatedAt }) =>
             syncLiveSourcesAndContinue.pipe(
               Effect.andThen(Ref.get(liveSubsRef)),
@@ -723,16 +750,13 @@ export const layer = Layer.effect(
       if (provider === undefined) {
         return yield* refreshAll();
       }
-      const instance = (yield* Ref.get(liveSubsRef)).get(defaultInstanceIdForDriver(provider));
-      if (!instance) {
-        return yield* Ref.get(providersRef);
-      }
-      return yield* refreshOneSource(instance);
+      return yield* refreshInstance(defaultInstanceIdForDriver(provider));
     });
 
     const refreshInstance = Effect.fn("refreshInstance")(function* (
       instanceId: ProviderInstanceId,
     ) {
+      yield* refreshHostPath;
       yield* syncLiveSourcesAndContinue;
       const instance = (yield* Ref.get(liveSubsRef)).get(instanceId);
       if (!instance) {
