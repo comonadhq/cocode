@@ -790,7 +790,15 @@ function mayStartSubagentFollowup(
 ): boolean {
   if (command.scheduledTaskId !== undefined || command.restartContinuationOfRunId !== undefined)
     return false;
-  if (command.notification !== undefined) return command.notification.source.kind !== "monitor";
+  if (command.notification !== undefined) {
+    const { source, outcome } = command.notification;
+    return (
+      source.kind !== "monitor" ||
+      outcome === "completed" ||
+      outcome === "failed" ||
+      outcome === "cancelled"
+    );
+  }
   return (
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||

@@ -12269,85 +12269,85 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  const monitorFrames = (index: number, nextUuid: () => string) => {
+    const taskId = `monitor-task-${index}`;
+    const toolUseId = `toolu_monitor_${index}`;
+    const description = `Monitor ${index}`;
+    return {
+      taskId,
+      start: [
+        claudeSdkFrame({
+          type: "assistant",
+          message: {
+            model: "claude-sonnet-4-6",
+            id: `msg_monitor_${index}`,
+            type: "message",
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: toolUseId,
+                name: "Monitor",
+                input: { description, command: "sleep 8 && echo MONITOR_DONE" },
+              },
+            ],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          },
+          parent_tool_use_id: null,
+          uuid: nextUuid(),
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_started",
+          task_id: taskId,
+          tool_use_id: toolUseId,
+          description,
+          is_backgrounded: true,
+          task_type: "local_bash",
+          uuid: nextUuid(),
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+        claudeSdkFrame({
+          type: "user",
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: toolUseId,
+                content: `Monitor started (task ${taskId}).`,
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: nextUuid(),
+          session_id: WAKE_NATIVE_SESSION,
+          tool_use_result: { taskId, persistent: false },
+        }),
+      ],
+      end: claudeSdkFrame({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: toolUseId,
+        status: "completed",
+        output_file: `/tmp/claude-replay/tasks/${taskId}.output`,
+        summary: `Monitor "${description}" stream ended`,
+        uuid: nextUuid(),
+        session_id: WAKE_NATIVE_SESSION,
+      }),
+    };
+  };
+
   it.effect("keeps a running Claude monitor typed after many newer monitors end", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
       let frameNumber = 0;
       const nextUuid = () => `00000000-0000-4000-8000-${String(++frameNumber).padStart(12, "0")}`;
-      const monitorFrames = (index: number) => {
-        const taskId = `monitor-task-${index}`;
-        const toolUseId = `toolu_monitor_${index}`;
-        const description = `Monitor ${index}`;
-        return {
-          taskId,
-          start: [
-            claudeSdkFrame({
-              type: "assistant",
-              message: {
-                model: "claude-sonnet-4-6",
-                id: `msg_monitor_${index}`,
-                type: "message",
-                role: "assistant",
-                content: [
-                  {
-                    type: "tool_use",
-                    id: toolUseId,
-                    name: "Monitor",
-                    input: { description, command: "sleep 8 && echo MONITOR_DONE" },
-                  },
-                ],
-                stop_reason: null,
-                stop_sequence: null,
-                usage: { input_tokens: 1, output_tokens: 1 },
-              },
-              parent_tool_use_id: null,
-              uuid: nextUuid(),
-              session_id: WAKE_NATIVE_SESSION,
-            }),
-            claudeSdkFrame({
-              type: "system",
-              subtype: "task_started",
-              task_id: taskId,
-              tool_use_id: toolUseId,
-              description,
-              is_backgrounded: true,
-              task_type: "local_bash",
-              uuid: nextUuid(),
-              session_id: WAKE_NATIVE_SESSION,
-            }),
-            claudeSdkFrame({
-              type: "user",
-              message: {
-                role: "user",
-                content: [
-                  {
-                    type: "tool_result",
-                    tool_use_id: toolUseId,
-                    content: `Monitor started (task ${taskId}).`,
-                  },
-                ],
-              },
-              parent_tool_use_id: null,
-              uuid: nextUuid(),
-              session_id: WAKE_NATIVE_SESSION,
-              tool_use_result: { taskId, persistent: false },
-            }),
-          ],
-          end: claudeSdkFrame({
-            type: "system",
-            subtype: "task_notification",
-            task_id: taskId,
-            tool_use_id: toolUseId,
-            status: "completed",
-            output_file: `/tmp/claude-replay/tasks/${taskId}.output`,
-            summary: `Monitor "${description}" stream ended`,
-            uuid: nextUuid(),
-            session_id: WAKE_NATIVE_SESSION,
-          }),
-        };
-      };
-
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
           threadId: harness.threadId,
@@ -12358,12 +12358,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           attachments: [],
         }),
       );
-      const longRunning = monitorFrames(0);
+      const longRunning = monitorFrames(0, nextUuid);
       for (const frame of longRunning.start) {
         yield* Queue.offer(harness.sdkMessages, frame);
       }
       for (let index = 1; index <= 65; index++) {
-        const monitor = monitorFrames(index);
+        const monitor = monitorFrames(index, nextUuid);
         for (const frame of monitor.start) {
           yield* Queue.offer(harness.sdkMessages, frame);
         }
@@ -12497,6 +12497,133 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   const publishedRoster = (harness: Effect.Success<typeof makeWakeHarness>) =>
     providerThreadRosterEvents(harness.events).at(-1)?.providerThread.pendingBackgroundTasks ?? [];
+
+  it.effect.each(["finish", "schedule"] as const)(
+    "keeps a Claude Monitor line wake separate from a later %s",
+    (later) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        const now = yield* DateTime.now;
+        let frameNumber = 0;
+        const nextUuid = () => `00000000-0000-4000-8000-${String(++frameNumber).padStart(12, "0")}`;
+        const monitor = monitorFrames(0, nextUuid);
+        const start = Effect.fnUntraced(function* (text: string, ordinal: number, wake = false) {
+          const input = makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make(`attempt-claude-monitor-${ordinal}`),
+            text,
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+            ...(wake ? { messageCreatedBy: "agent", messageCreationSource: "provider" } : {}),
+          });
+          yield* harness.runtime.startTurn(input);
+          return input.runId;
+        });
+        yield* start("Watch the build.", 1);
+        for (const frame of monitor.start) yield* Queue.offer(harness.sdkMessages, frame);
+        if (later === "schedule") {
+          for (const frame of scheduleWakeupFrames({
+            toolUseId: "toolu_schedule_after_monitor",
+            uuids: [nextUuid(), nextUuid()],
+            toolInput: { delaySeconds: 300, prompt: "Check the build.", reason: "fallback" },
+            scheduledFor: DateTime.toEpochMillis(now) + 300_000,
+          })) {
+            yield* Queue.offer(harness.sdkMessages, frame);
+          }
+        }
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: nextUuid(), result: "Watching." }),
+        );
+        yield* harness.awaitTerminal(1);
+
+        const line = "The monitor saw one line.";
+        yield* harness.offerAndWait(claudeSdkFrame({ ...wakeTurnInit, uuid: nextUuid() }));
+        yield* harness.offerAndWait(makeAssistantTextFrame({ uuid: nextUuid(), text: line }));
+        yield* harness.awaitContinuation(1);
+        assert.deepEqual(harness.continuationRequests[0]?.notification, {
+          source: { kind: "monitor" },
+          outcome: "updated",
+          summary: "Monitor reported new output",
+        });
+        assert.isTrue(
+          backgroundWorkHoldsCompletion(
+            publishedRoster(harness).filter((task) => task.kind === "monitor"),
+          ),
+        );
+
+        let settled = 1;
+        if (later === "finish") {
+          yield* harness.offerAndWait(
+            makeResultFrame({
+              uuid: nextUuid(),
+              result: line,
+              origin: { kind: "task-notification" },
+            }),
+          );
+          yield* harness.offerAndWait(monitor.end);
+        } else {
+          yield* start("What did the monitor report?", 2);
+          yield* harness.until(() => harness.offeredMessages.length === 2);
+          yield* harness.offerAndWait(makeResultFrame({ uuid: nextUuid(), result: line }));
+          settled += 1;
+          yield* harness.awaitTerminal(settled);
+          yield* TestClock.adjust("5 minutes");
+        }
+        const laterText = later === "finish" ? "The monitor finished." : "Scheduled build check.";
+        yield* harness.offerAndWait(claudeSdkFrame({ ...wakeTurnInit, uuid: nextUuid() }));
+        yield* harness.offerAndWait(makeAssistantTextFrame({ uuid: nextUuid(), text: laterText }));
+        yield* harness.offerAndWait(
+          makeResultFrame({
+            uuid: nextUuid(),
+            result: laterText,
+            ...(later === "finish" ? { origin: { kind: "task-notification" } } : {}),
+          }),
+        );
+        assert.lengthOf(harness.continuationRequests, 1);
+
+        const lineRun = yield* start("Monitor progress", settled + 1, true);
+        yield* harness.awaitTerminal(settled + 1);
+        const assistantTexts = (runId: RunId) =>
+          harness.events.flatMap((event) =>
+            event.type === "message.updated" &&
+            event.message.role === "assistant" &&
+            event.message.runId === runId
+              ? [event.message.text]
+              : [],
+          );
+        assert.include(assistantTexts(lineRun), line);
+        assert.notInclude(assistantTexts(lineRun), laterText);
+        yield* harness.awaitContinuation(2);
+        assert.deepEqual(
+          harness.continuationRequests[1]?.notification,
+          later === "finish"
+            ? {
+                source: { kind: "monitor" },
+                outcome: "completed",
+                summary: 'Monitor "Monitor 0" finished',
+              }
+            : undefined,
+        );
+
+        const nextRun = yield* start("Background wake", settled + 2, true);
+        yield* harness.awaitTerminal(settled + 2);
+        assert.equal(harness.terminalEvents()[settled + 1]?.status, "completed");
+        assert.include(assistantTexts(nextRun), laterText);
+        assert.lengthOf(harness.continuationRequests, 2);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
 
   it.effect.each([
     { rescheduled: false, firedAfter: "60 seconds" },

@@ -2578,7 +2578,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     );
 
     it.effect.each(["live", "checkpoint-retry", "checkpoint-offer-retry"] as const)(
-      "delivers the run a background command's wake starts after the original result (%s)",
+      "delivers a terminal background wake after the original result (%s)",
       (delivery) =>
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -2636,30 +2636,79 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             ],
           });
 
-          // The shape ProviderContinuationService dispatches when the provider
-          // reports a background command (wire kind `background_command`) ended.
-          const wakeMessageId = MessageId.make(`message:background-wake-${delivery}`);
-          yield* orchestrator.dispatch({
+          const wakeInput = {
             type: "message.dispatch",
             createdBy: "agent",
             creationSource: "provider",
+            threadId: child.childThreadId,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          } as const;
+          if (delivery === "live") {
+            const lineId = MessageId.make("message:monitor-progress");
+            yield* orchestrator.dispatch({
+              ...wakeInput,
+              commandId: CommandId.make("command:monitor-progress"),
+              messageId: lineId,
+              text: "The monitor saw one line.",
+              notification: {
+                source: { kind: "monitor" },
+                outcome: "updated",
+                summary: "Monitor reported new output",
+              },
+            });
+            const progress = requirePresent(
+              (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
+                (run) => run.userMessageId === lineId,
+              ),
+            );
+            assert.isUndefined(progress.delegatedTaskId);
+            const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+            assert.equal(
+              parent.subagents.find((task) => task.id === child.taskId)?.completionDelivery?.state,
+              "acknowledged",
+            );
+            yield* eventSink.write({
+              commandId: reconcileCommandId("monitor-progress-finished"),
+              events: [
+                {
+                  id: EventId.make("event:monitor-progress-finished"),
+                  type: "run.updated",
+                  threadId: child.childThreadId,
+                  runId: progress.id,
+                  occurredAt: now,
+                  payload: { ...progress, status: "completed", startedAt: now, completedAt: now },
+                },
+              ],
+            });
+          }
+
+          const wakeMessageId = MessageId.make(`message:background-wake-${delivery}`);
+          yield* orchestrator.dispatch({
+            ...wakeInput,
             commandId:
               delivery === "live"
                 ? CommandId.make(`command:background-wake-${delivery}`)
                 : reconcileCommandId(`background-wake-${delivery}`),
-            threadId: child.childThreadId,
             messageId: wakeMessageId,
             text: "Background activity updated",
-            notification: {
-              source: { kind: "command" },
-              outcome: "completed",
-              summary: 'Command "sleep 60" finished',
-            },
-            attachments: [],
-            dispatchMode: { type: "queue_after_active" },
+            notification:
+              delivery === "live"
+                ? {
+                    source: { kind: "monitor" },
+                    outcome: "completed",
+                    summary: 'Monitor "Build output" finished',
+                  }
+                : {
+                    source: { kind: "command" },
+                    outcome: "completed",
+                    summary: 'Command "sleep 60" finished',
+                  },
           });
           const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
-          const run = childProjection.runs.find((row) => row.userMessageId === wakeMessageId)!;
+          const run = requirePresent(
+            childProjection.runs.find((row) => row.userMessageId === wakeMessageId),
+          );
           const scopeId = childProjection.nodes.find(
             (node) => node.id === run.rootNodeId,
           )!.checkpointScopeId!;
