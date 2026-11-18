@@ -527,7 +527,7 @@ const decodeTailscaleServeStatusJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.NullOr(TailscaleServeStatusJson)),
 );
 
-const reaches = (hostname: string, bindHost: string): "exact" | "either" | undefined => {
+const normalizeServeTargetHost = (hostname: string): string => {
   let address = normalizeHostname(hostname);
   // Compare IPv6 by value: 0:0:0:0:0:ffff:7f00:1 is ::ffff:7f00:1.
   if (address.includes(":") && URL.canParse(`http://[${address}]`)) {
@@ -542,14 +542,9 @@ const reaches = (hostname: string, bindHost: string): "exact" | "either" | undef
   } else if (address.startsWith("::ffff:")) {
     address = address.slice("::ffff:".length);
   }
-  // Strict, as Go's ParseIP is; anything else, such as `127.1` or `box.1`, goes to the resolver.
-  const literal =
-    address.includes(":") ||
-    /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/u.test(address);
-  if (!literal) return "either";
-  if (address === "::")
-    return bindHost === "127.0.0.1" || bindHost === "::1" ? "either" : undefined;
-  return (address === "0.0.0.0" ? "127.0.0.1" : address) === bindHost ? "exact" : undefined;
+  if (address === "0.0.0.0") return "127.0.0.1";
+  if (address === "::") return "::1";
+  return address;
 };
 
 const expandProxy = (proxy: string) =>
@@ -562,18 +557,19 @@ const expandProxy = (proxy: string) =>
         : `http://${proxy}`;
 
 const dialedHostPort = (url: string) => {
-  const match = /^(https?|tcp):\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^/?#:]*)(?::(\d*))?/iu.exec(url);
+  const match = /^(https?|tcp):\/\/([^@/?#]*@)?(\[[^\]]*\]|[^/?#:]*)(?::(\d*))?([/?#].*)?$/iu.exec(
+    url,
+  );
   if (match === null) return undefined;
-  const [, scheme = "", host = "", port] = match;
-  return { host, port: port || (scheme.toLowerCase() === "https" ? "443" : "80") };
-};
-
-const reachesTarget = (url: string, target: { readonly host: string; readonly port: number }) => {
-  const dialed = dialedHostPort(url);
-  // Go reads the port as a decimal number, so 03773 is 3773.
-  if (dialed === undefined || Number(dialed.port) !== target.port) return undefined;
-  const reach = reaches(dialed.host, target.host);
-  return reach === undefined ? undefined : { reach, hostname: dialed.host };
+  const [, scheme = "", userInfo, host = "", port, suffix] = match;
+  return {
+    host,
+    port: port || (scheme.toLowerCase() === "https" ? "443" : "80"),
+    httpRoot:
+      scheme.toLowerCase() === "http" &&
+      userInfo === undefined &&
+      (suffix === undefined || suffix === "/"),
+  };
 };
 
 /** A handler at the root of a Serve port: this server's, or another with the loopback port it dials. */
@@ -601,16 +597,19 @@ export const parseTailscaleServeRootHolders = (
       if (Number(hostPort.slice(hostPort.lastIndexOf(":") + 1)) !== servePort || root === undefined)
         return [];
       if (root.Proxy === undefined) return [{ ours: false }];
-      const url = expandProxy(root.Proxy);
-      if (reachesTarget(url, target) !== undefined) return [{ ours: true }];
-      const dialed = dialedHostPort(url);
+      const dialed = dialedHostPort(expandProxy(root.Proxy));
+      if (dialed === undefined) return [{ ours: false }];
+      const host = normalizeServeTargetHost(dialed.host);
+      const port = Number(dialed.port);
+      if (
+        dialed.httpRoot &&
+        host === normalizeServeTargetHost(target.host) &&
+        port === target.port
+      ) {
+        return [{ ours: true }];
+      }
       return [
-        dialed !== undefined && isLocalLoopbackHost(dialed.host)
-          ? {
-              ours: false,
-              loopback: { host: normalizeHostname(dialed.host), port: Number(dialed.port) },
-            }
-          : { ours: false },
+        isLocalLoopbackHost(host) ? { ours: false, loopback: { host, port } } : { ours: false },
       ];
     },
   );
@@ -639,13 +638,15 @@ export const readTailscaleServeRootHolder = Effect.fn("tailscale.readTailscaleSe
     const net = yield* NetService.NetService;
     const holders = yield* readTailscaleServeRootHolders(servePort, target);
     if (holders.length === 0) return "none" as const;
-    if (holders.some((holder) => holder.ours)) return "ours" as const;
-    const live = yield* Effect.forEach(holders, (holder) =>
-      holder.ours || holder.loopback === undefined
-        ? Effect.succeed(true)
-        : net.hasListenerOnHost(holder.loopback.port, holder.loopback.host),
+    const live = yield* Effect.forEach(
+      holders.filter((holder) => !holder.ours),
+      (holder) =>
+        holder.loopback === undefined
+          ? Effect.succeed(true)
+          : net.hasListenerOnHost(holder.loopback.port, holder.loopback.host),
     );
-    return live.includes(true) ? ("other" as const) : ("dead" as const);
+    if (live.includes(true)) return "other" as const;
+    return holders.some((holder) => holder.ours) ? ("ours" as const) : ("dead" as const);
   },
 );
 
