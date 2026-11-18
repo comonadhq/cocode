@@ -15,6 +15,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TrimmedNonEmptyString,
 } from "@cocode/contracts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
@@ -49,6 +50,10 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     modelSelection: ModelSelection,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("provider-session.apply-thread-title"),
+    title: TrimmedNonEmptyString,
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.start"),
@@ -151,6 +156,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
 
 export const PROCESS_BOUND_EFFECT_TYPES = [
   "provider-session.apply-model-selection",
+  "provider-session.apply-thread-title",
   "provider-turn.start",
   "provider-turn.interrupt",
   "provider-turn.steer",

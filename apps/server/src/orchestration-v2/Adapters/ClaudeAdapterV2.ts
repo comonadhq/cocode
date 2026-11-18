@@ -13873,6 +13873,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ),
             );
           }),
+          applyThreadTitle: Effect.fn("ClaudeAdapterV2.applyThreadTitle")(function* ({
+            providerThread,
+            title,
+          }) {
+            const live = yield* Ref.get(queryContext);
+            if (
+              live === null ||
+              providerThread.providerInstanceId !== adapterOptions.instanceId ||
+              providerThread.providerSessionId !== input.providerSessionId ||
+              providerThread.nativeThreadRef?.driver !== CLAUDE_PROVIDER ||
+              currentNativeSessionId(live.nativeThreadId) !==
+                providerThread.nativeThreadRef.nativeId
+            ) {
+              return;
+            }
+            yield* applySessionTitle(live, title);
+          }),
           stopTask: Effect.fn("ClaudeAdapterV2.stopTask")(function* ({ providerThread, taskId }) {
             const liveQuery = yield* Ref.get(queryContext);
             const task = (yield* Ref.get(sessionSubagentsByTaskId)).get(taskId);
