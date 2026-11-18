@@ -3446,6 +3446,11 @@
       "modelRefs": ["ForwardRetainsEnvironment"]
     },
     {
+      "path": "apps/web/src/components/chat/OpenInPicker.browser.test.tsx",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
       "path": "apps/server/src/peer/PeerLinks.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
       "modelRefs": ["ForwardRetainsEnvironment"]
@@ -9853,6 +9858,7 @@
     "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks.",
     "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership.",
     "The model abstracts Electron drag, CSS motion, Chromium identity details and the GitLab process. Concrete browser and process fixtures check the native IPC contract, pointer and keyboard events, and payload.",
-    "The platform model abstracts Windows registry calls, WSL processes, desktop installers, view renders and query timings. Process fixtures, measured browsers and native component tests cover the concrete paths."
+    "The platform model abstracts Windows registry calls, WSL processes, desktop installers, view renders and query timings. Process fixtures, measured browsers and native component tests cover the concrete paths.",
+    "Web test sharding preserves the CI locale gate and release archive gate. Vitest partitions the same specifications, and the workflow matrix requires both outcomes. The release build boots on the first shard. Runner duration is outside the model."
   ]
 }
