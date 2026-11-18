@@ -150,6 +150,8 @@ import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
+const isThreadLaunchError = Schema.is(OrchestrationV2ThreadLaunchError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 function readEnvironmentPresentation(environmentId: EnvironmentId) {
   return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
@@ -1419,8 +1421,8 @@ export function useComposerSend(input: ComposerSendInput) {
         isAtomCommandInterrupted(failure) ||
         (imageOnly &&
           attemptedInitialSend &&
-          !Schema.is(OrchestrationV2ThreadLaunchError)(error) &&
-          !Schema.is(EnvironmentAuthorizationError)(error));
+          !isThreadLaunchError(error) &&
+          !isEnvironmentAuthorizationError(error));
       let recoveryDraftId: DraftId | null = null;
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
