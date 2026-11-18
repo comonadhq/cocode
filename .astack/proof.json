@@ -1066,12 +1066,12 @@
     {
       "path": "packages/source-control-forgejo/src/server/ForgejoIssueTracker.ts",
       "obligation": "INT-SELECTED-ISSUE-LIST",
-      "modelRefs": ["AllUsesNoViewer"]
+      "modelRefs": ["AllUsesNoViewer", "IssuePageKeepsNewestMatches"]
     },
     {
       "path": "packages/source-control-forgejo/src/server/ForgejoIssueTracker.test.ts",
       "obligation": "INT-SELECTED-ISSUE-LIST",
-      "modelRefs": ["AllUsesNoViewer"]
+      "modelRefs": ["AllUsesNoViewer", "IssuePageKeepsNewestMatches"]
     },
     {
       "path": "packages/source-control-core/src/server/IssueTracker.ts",
@@ -2441,6 +2441,11 @@
     },
     {
       "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
       "modelRefs": ["IssueReadsUseBoundDestination"]
     },
@@ -6832,6 +6837,10 @@
         "modelRef": "IssueReadsUseBoundDestination"
       },
       {
+        "name": "An inclusive update cutoff keeps the newest eligible issues in the page",
+        "modelRef": "IssuePageKeepsNewestMatches"
+      },
+      {
         "name": "An explicit workspace wins. A new worktree requires a free local branch.",
         "modelRef": "LaunchKeepsRequestedPlacement"
       },
@@ -9756,6 +9765,7 @@
       "RecoveredRelayKeepsOwner",
       "SshKeepsNewerLiveOwner",
       "IssueReadsUseBoundDestination",
+      "IssuePageKeepsNewestMatches",
       "LaunchKeepsRequestedPlacement",
       "DetailedGitTotalsAreCurrent",
       "DelegateReturnsAcceptedHandle",
@@ -9909,6 +9919,7 @@
     "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership.",
     "The model abstracts Electron drag, CSS motion, Chromium identity details and the GitLab process. Concrete browser and process fixtures check the native IPC contract, pointer and keyboard events, and payload.",
     "The platform model abstracts Windows registry calls, WSL processes, desktop installers, view renders and query timings. Process fixtures, measured browsers and native component tests cover the concrete paths.",
-    "Web test sharding preserves the CI locale gate and release archive gate. Vitest partitions the same specifications, and the workflow matrix requires both outcomes. The release build boots on the first shard. Runner duration is outside the model."
+    "Web test sharding preserves the CI locale gate and release archive gate. Vitest partitions the same specifications, and the workflow matrix requires both outcomes. The release build boots on the first shard. Runner duration is outside the model.",
+    "The issue page model holds each update time stable during one request and uses three issue numbers. Adapter tests cover second-resolution bounds, equal timestamps, and continuation cursors."
   ]
 }

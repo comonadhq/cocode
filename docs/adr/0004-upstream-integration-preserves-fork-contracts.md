@@ -1050,6 +1050,7 @@ Thread reads use the selected environment's existing permission.
 [criterion:INT-RELAY-ORPHAN-BIRTH] Recovery can stop only the recorded relay child.
 [criterion:INT-SSH-RUNNING-OWNER] A lower version cannot replace a newer live archive.
 [criterion:INT-BOUND-NIGHTLY-ISSUE-READ] A read uses the bound environment and source authority.
+An update-ordered page selects the newest eligible issues. The candidate read includes each issue at the cutoff. The issue number breaks ties between equal update times.
 
 Thread launch applies the selected project's workspace default to omitted input.
 Explicit branch ownership is checked before admission and by Git while creating the branch.

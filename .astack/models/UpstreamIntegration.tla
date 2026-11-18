@@ -339,6 +339,7 @@ IdleSweepUsesBoundAndCurrentOwner == IF branch = "deferredRuntime" THEN Deferred
 RecoveredRelayKeepsOwner == IF branch = "nightlySupplement" THEN NightlySupplement!RecoveredRelayKeepsOwner ELSE TRUE
 SshKeepsNewerLiveOwner == IF branch = "nightlySupplement" THEN NightlySupplement!SshKeepsNewerLiveOwner ELSE TRUE
 IssueReadsUseBoundDestination == IF branch = "nightlySupplement" THEN NightlySupplement!IssueReadsUseBoundDestination ELSE TRUE
+IssuePageKeepsNewestMatches == IF branch = "nightlySupplement" THEN NightlySupplement!IssuePageKeepsNewestMatches ELSE TRUE
 LaunchKeepsRequestedPlacement == IF branch = "nightlySupplement" THEN NightlySupplement!LaunchKeepsRequestedPlacement ELSE TRUE
 DetailedGitTotalsAreCurrent == IF branch = "nightlySupplement" THEN NightlySupplement!DetailedGitTotalsAreCurrent ELSE TRUE
 DelegateReturnsAcceptedHandle == IF branch = "nightlySupplement" THEN NightlySupplement!DelegateReturnsAcceptedHandle ELSE TRUE

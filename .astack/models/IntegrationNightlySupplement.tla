@@ -1,5 +1,5 @@
 ----------------------- MODULE IntegrationNightlySupplement -----------------------
-EXTENDS Naturals
+EXTENDS Naturals, FiniteSets
 
 VARIABLE state
 
@@ -9,6 +9,10 @@ Ssh == [mode: {"ssh"}, ownerReady: BOOLEAN, sameOwner: BOOLEAN, olderRequest: BO
         attached: BOOLEAN, replaced: BOOLEAN]
 Issue == [mode: {"issue"}, exactHost: BOOLEAN, projectBound: BOOLEAN,
           allowed: BOOLEAN, localWrite: BOOLEAN, read: BOOLEAN, wrote: BOOLEAN]
+IssueNumbers == 1..3
+IssuePage == [mode: {"issuePage"}, updates: [IssueNumbers -> 0..2],
+              eligible: SUBSET IssueNumbers, sample: SUBSET IssueNumbers, size: 1..2,
+              loaded: BOOLEAN, page: SUBSET IssueNumbers]
 Launch == [mode: {"launch"}, explicit: {"root", "current", "new", "none"},
            default: {"root", "current", "new"}, exactBranchFree: BOOLEAN,
            chosen: {"pending", "refused", "root", "current", "new"}]
@@ -43,6 +47,8 @@ Init ==
   \/ state \in {s \in Process : ~s.stopped}
   \/ state \in {s \in Ssh : ~s.attached /\ ~s.replaced}
   \/ state \in {s \in Issue : ~s.read /\ ~s.wrote}
+  \/ state \in {s \in IssuePage : ~s.loaded /\ s.page = {} /\ s.sample \subseteq s.eligible
+                  /\ (Cardinality(s.sample) < s.size => s.sample = s.eligible)}
   \/ state \in {s \in Launch : s.chosen = "pending"}
   \/ state \in {s \in Status : ~s.answered /\ s.total = "none"}
   \/ state \in {s \in Delegate : ~s.sent /\ ~s.handle /\ s.wait = "pending"}
@@ -74,6 +80,18 @@ ReplaceBootOwner ==
 ReadIssue ==
   /\ state.mode = "issue" /\ state.exactHost /\ state.projectBound /\ state.allowed
   /\ state' = [state EXCEPT !.read = TRUE, !.wrote = state.localWrite]
+
+NewestIssues(rows) ==
+  {row \in rows : Cardinality({other \in rows :
+      state.updates[other] > state.updates[row]
+      \/ (state.updates[other] = state.updates[row] /\ other > row)}) < state.size}
+
+ReadIssuePage ==
+  /\ state.mode = "issuePage" /\ ~state.loaded
+  /\ LET candidates == IF Cardinality(state.sample) < state.size THEN state.sample
+                        ELSE {row \in state.eligible : \E sample \in NewestIssues(state.sample) :
+                                state.updates[row] >= state.updates[sample]}
+     IN state' = [state EXCEPT !.loaded = TRUE, !.page = NewestIssues(candidates)]
 
 AdmitLaunch ==
   /\ state.mode = "launch" /\ state.chosen = "pending"
@@ -148,13 +166,13 @@ DismissLink ==
   /\ state.mode = "link" /\ state.closedThread /\ state.owned /\ state.waiting
   /\ state' = [state EXCEPT !.dismissed = TRUE, !.waiting = FALSE]
 
-Next == StopOwnedRelay \/ AttachBootOwner \/ ReplaceBootOwner \/ ReadIssue \/ AdmitLaunch
+Next == StopOwnedRelay \/ AttachBootOwner \/ ReplaceBootOwner \/ ReadIssue \/ ReadIssuePage \/ AdmitLaunch
         \/ PublishStatus \/ ReturnDelegate \/ AcceptPair \/ EscalateShutdown \/ RemoveBackup
         \/ PrintHint \/ TogglePanel \/ ChooseSdk \/ CapturePick \/ VisitWsl \/ ShowMessage
         \/ AdvanceReader \/ DecodeRecord \/ EmitContent \/ DismissLink
         \/ UNCHANGED state
 
-TypeOK == state \in Process \cup Ssh \cup Issue \cup Launch \cup Status \cup Delegate \cup Pair
+TypeOK == state \in Process \cup Ssh \cup Issue \cup IssuePage \cup Launch \cup Status \cup Delegate \cup Pair
                     \cup Shutdown \cup Backup \cup Cli \cup Panel \cup Device \cup Preview
                     \cup Wsl \cup Message \cup Reader \cup Content \cup Link
 
@@ -166,6 +184,8 @@ SshKeepsNewerLiveOwner == state.mode = "ssh" =>
 IssueReadsUseBoundDestination == state.mode = "issue" =>
   /\ (state.read => state.exactHost /\ state.projectBound /\ state.allowed)
   /\ (state.wrote => state.localWrite)
+IssuePageKeepsNewestMatches == state.mode = "issuePage" /\ state.loaded =>
+  state.page = NewestIssues(state.eligible)
 LaunchKeepsRequestedPlacement == state.mode = "launch" =>
   /\ (state.chosen \in {"root", "current", "new"} =>
       state.chosen = (IF state.explicit = "none" THEN state.default ELSE state.explicit))
