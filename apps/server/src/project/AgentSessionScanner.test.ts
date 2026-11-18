@@ -2266,7 +2266,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("skips excessive records without blocking an older valid transcript", () =>
+    it.effect("caps retained Pi links without blocking an older valid transcript", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
@@ -2274,21 +2274,38 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const claudeHomePath = yield* makeTempDir("cocode-record-budget-claude-");
         const codexHomePath = yield* makeTempDir("cocode-record-budget-codex-");
         const workspace = yield* makeTempDir("cocode-record-budget-workspace-");
-        const exactLimit = makeRecordLimitTranscript(workspace, false);
-        for (const [sessionId, contents, mtimeMs] of [
-          ["excessive", exactLimit.replace("record-limit-session", "excessive") + "{}\n", nowMs],
-          ["older", exactLimit, nowMs - 1_000],
+        for (const [sessionId, recordCount, mtimeMs] of [
+          ["too-many-links", 100_001, nowMs],
+          ["bounded-links", 100_000, nowMs - 1_000],
         ] as const) {
+          const entry = (index: number, role: string, content: string) =>
+            encodeTranscriptRecord({
+              type: "message",
+              id: `entry-${index}`,
+              parentId: index === 0 ? null : `entry-${index - 1}`,
+              message: { role, content },
+            });
           yield* writeTranscript({
             filePath: path.join(
-              codexHomePath,
+              claudeHomePath,
+              "pi-agent",
               "sessions",
-              "2026",
-              "08",
-              "24",
-              `rollout-${sessionId}.jsonl`,
+              "--workspace--",
+              `${sessionId}.jsonl`,
             ),
-            contents,
+            contents: [
+              encodeTranscriptRecord({
+                type: "session",
+                version: 3,
+                id: sessionId,
+                cwd: workspace,
+              }),
+              entry(0, "user", "Keep the first prompt"),
+              ...Array.from({ length: recordCount - 3 }, (_, index) =>
+                entry(index + 1, "toolResult", "Tool output"),
+              ),
+              entry(recordCount - 2, "assistant", "Keep the final answer"),
+            ].join("\n"),
             mtimeMs,
           });
         }
@@ -2299,12 +2316,15 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         });
         expect(outcomes.map((outcome) => outcome._tag)).toEqual(["Skipped", "Importable"]);
         expect(outcomes[1]).toMatchObject({
-          thread: { providerSessionId: "record-limit-session" },
+          thread: {
+            providerSessionId: "bounded-links",
+            messages: [{ text: "Keep the first prompt" }, { text: "Keep the final answer" }],
+          },
         });
       }),
     );
 
-    it.effect("imports every transcript that fits the per-file record limit", () =>
+    it.effect("imports Codex transcripts after more than 100,000 bookkeeping lines", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
@@ -2312,7 +2332,11 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const claudeHomePath = yield* makeTempDir("cocode-shared-records-claude-");
         const codexHomePath = yield* makeTempDir("cocode-shared-records-codex-");
         const workspace = yield* makeTempDir("cocode-shared-records-workspace-");
-        const recordCounts = [20_000, 20_000, 20_000, 58_000];
+        const recordCounts = [20_000, 20_000, 20_000, 100_001];
+        const tokenCount = encodeTranscriptRecord({
+          type: "event_msg",
+          payload: { type: "token_count" },
+        });
         for (const [index, recordCount] of recordCounts.entries()) {
           yield* writeTranscript({
             filePath: path.join(
@@ -2323,19 +2347,17 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
               "24",
               `rollout-${index}.jsonl`,
             ),
-            contents:
-              [
-                encodeTranscriptRecord({
-                  type: "session_meta",
-                  payload: { id: `session-${index}`, cwd: workspace },
-                }),
-                encodeTranscriptRecord({
-                  type: "event_msg",
-                  payload: { type: "user_message", message: "Imported prompt" },
-                }),
-              ].join("\n") +
-              "\n" +
-              "{}\n".repeat(recordCount - 2),
+            contents: [
+              encodeTranscriptRecord({
+                type: "session_meta",
+                payload: { id: `session-${index}`, cwd: workspace },
+              }),
+              `${tokenCount}\n`.repeat(recordCount).trimEnd(),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                payload: { type: "user_message", message: "Imported prompt" },
+              }),
+            ].join("\n"),
             mtimeMs: nowMs - index * 1_000,
           });
         }
@@ -2349,6 +2371,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             outcome._tag === "Importable" ? outcome.thread.providerSessionId : outcome._tag,
           ),
         ).toEqual(["session-0", "session-1", "session-2", "session-3"]);
+        expect(outcomes[3]).toMatchObject({ thread: { messages: [{ text: "Imported prompt" }] } });
       }),
     );
 
