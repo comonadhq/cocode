@@ -134,6 +134,7 @@ export interface CursorAgentSdkSession {
   readonly runCheckpointed?: (
     runId?: string,
   ) => Effect.Effect<boolean | undefined, CursorAgentSdkRunnerError>;
+  readonly rewindAfterRun?: (runId: string) => Effect.Effect<void, CursorAgentSdkRunnerError>;
   readonly close: Effect.Effect<void, CursorAgentSdkRunnerError>;
 }
 
@@ -273,6 +274,15 @@ export type CursorAgentSdkProtocolLogEvent =
         readonly type: "agent.messages";
         readonly agentId: string;
         readonly messages: ReadonlyArray<AgentMessage>;
+      };
+    }
+  | {
+      readonly direction: "outgoing";
+      readonly stage: "decoded";
+      readonly payload: {
+        readonly type: "agent.rewind";
+        readonly agentId: string;
+        readonly afterRunId: string;
       };
     }
   | {
@@ -820,6 +830,63 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
             },
             catch: (cause) => runnerError(cause, "agent.run.get"),
           }),
+        rewindAfterRun: (runId) =>
+          log({
+            direction: "outgoing",
+            stage: "decoded",
+            payload: { type: "agent.rewind", agentId: agent.agentId, afterRunId: runId },
+          }).pipe(
+            Effect.andThen(
+              Effect.tryPromise({
+                try: async () => {
+                  const { store, checkpointStore } = await storeView();
+                  const kept = await store.getRun(agent.agentId, runId);
+                  if (kept == null) {
+                    throw new Error(`Cursor agent ${agent.agentId} has no run ${runId}.`);
+                  }
+                  let next: RunRecord | undefined;
+                  let cursor: string | undefined;
+                  do {
+                    const page = await store.listRuns(
+                      agent.agentId,
+                      cursor === undefined ? {} : { cursor },
+                    );
+                    for (const run of page.items) {
+                      if (
+                        run.turnNumber > kept.turnNumber &&
+                        (next === undefined || run.turnNumber < next.turnNumber)
+                      )
+                        next = run;
+                    }
+                    cursor = page.nextCursor;
+                  } while (cursor !== undefined);
+                  if (next === undefined) return;
+                  const anchor = next.startCheckpointRef?.blobId;
+                  if (anchor === undefined) {
+                    throw new Error(`Cursor run ${next.runId} has no starting checkpoint.`);
+                  }
+                  const blobStore = await checkpointStore.getBlobStore(agent.agentId);
+                  const getBlob: unknown =
+                    typeof blobStore === "object" && blobStore !== null
+                      ? Reflect.get(blobStore, "getBlob")
+                      : undefined;
+                  if (typeof getBlob !== "function") {
+                    throw new Error("Cursor's checkpoint store cannot read blobs.");
+                  }
+                  const bytes: unknown = await getBlob.call(
+                    blobStore,
+                    undefined,
+                    Buffer.from(anchor, "hex"),
+                  );
+                  if (!(bytes instanceof Uint8Array)) {
+                    throw new Error(`Cursor checkpoint ${anchor} is missing.`);
+                  }
+                  await checkpointStore.saveCheckpoint(agent.agentId, { toBinary: () => bytes });
+                },
+                catch: (cause) => runnerError(cause, "agent.rewind"),
+              }),
+            ),
+          ),
         close: log({
           direction: "outgoing",
           stage: "decoded",

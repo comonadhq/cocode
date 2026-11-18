@@ -7,9 +7,11 @@ import { assert, describe, it } from "@effect/vitest";
 import type { InteractionUpdate } from "@cursor/sdk";
 import { toolOutputImages } from "@cocode/shared/toolOutput";
 import {
+  CheckpointId,
   EnvironmentId,
   MessageId,
   NodeId,
+  type OrchestrationV2ProviderTurn,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -753,11 +755,14 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.effect("sends CoCode instructions to each Cursor conversation that lacks them", () =>
+  it.effect("restores CoCode instructions after a Cursor conversation is rewound", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-device-" });
       const sentMessages: Array<string> = [];
+      const rewoundAfter: Array<string> = [];
+      let failRewind = false;
+      let createdAgents = 0;
       const instanceId = ProviderInstanceId.make("cursor");
       const threadId = ThreadId.make("cursor-device-thread");
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -784,11 +789,21 @@ describe("CursorAdapterV2", () => {
       }).pipe(
         Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
           assertComplete: Effect.void,
-          open: () =>
-            Effect.succeed({
-              agentId: "native-cursor-device",
+          open: (openInput) => {
+            const agentId = openInput.agentId ?? `native-cursor-device-${++createdAgents}`;
+            return Effect.succeed({
+              agentId,
               listMessages: Effect.succeed([]),
               close: Effect.void,
+              rewindAfterRun: (runId: string) =>
+                failRewind
+                  ? Effect.fail(
+                      new CursorAgentSdk.CursorAgentSdkRunnerError({
+                        method: "agent.rewind",
+                        cause: "store unavailable",
+                      }),
+                    )
+                  : Effect.sync(() => void rewoundAfter.push(runId)),
               send: (input) =>
                 Effect.sync(() => {
                   sentMessages.push(
@@ -796,7 +811,7 @@ describe("CursorAdapterV2", () => {
                   );
                   const runId = `native-cursor-run-${sentMessages.length}`;
                   return {
-                    agentId: "native-cursor-device",
+                    agentId,
                     runId,
                     wait: Effect.succeed({
                       id: runId,
@@ -808,7 +823,8 @@ describe("CursorAdapterV2", () => {
                     cancel: Effect.void,
                   };
                 }),
-            }),
+            });
+          },
         }),
         Effect.provide(TestProviderHost.layer({ cwd: workspace })),
       );
@@ -818,7 +834,7 @@ describe("CursorAdapterV2", () => {
         modelSelection,
         runtimePolicy,
       });
-      const providerThread = yield* runtime.ensureThread({
+      let providerThread = yield* runtime.ensureThread({
         threadId,
         modelSelection,
         runtimePolicy,
@@ -849,13 +865,15 @@ describe("CursorAdapterV2", () => {
       };
       // Starts at run 5: a conversation from before device instructions existed, now resumed.
       let runOrdinal = 4;
-      const send = Effect.fnUntraced(function* (compact = false) {
+      let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
+      const send = Effect.fnUntraced(function* (compact = false, nativeThreadHasTurns?: boolean) {
         runOrdinal += 1;
         const turnInput = {
           threadId,
           providerThread,
           modelSelection,
           runtimePolicy,
+          ...(nativeThreadHasTurns === undefined ? {} : { nativeThreadHasTurns }),
           runId: RunId.make(`cursor-device-run-${runOrdinal}`),
           runOrdinal,
           providerTurnOrdinal: runOrdinal,
@@ -871,11 +889,13 @@ describe("CursorAdapterV2", () => {
           },
         };
         yield* compact ? runtime.compactThread!(turnInput) : runtime.startTurn(turnInput);
-        yield* runtime.events.pipe(
-          Stream.filter((event) => event.type === "turn.terminal"),
-          Stream.runHead,
+        const events = yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
         );
-        const sent = sentMessages.at(-1)!;
+        const turn = events.findLast((event) => event.type === "provider_turn.updated");
+        if (turn !== undefined) lastProviderTurn = turn.providerTurn;
+        const sent = requirePresent(sentMessages.at(-1));
         return {
           orchestration: sent.includes("## CoCode orchestration"),
           devices: sent.includes("## CoCode devices"),
@@ -897,6 +917,46 @@ describe("CursorAdapterV2", () => {
       yield* setDeviceAccess(true);
       assert.deepEqual(yield* send(), told(false, true), "device access turned on later");
       assert.deepEqual(yield* send(), told(false, false));
+
+      const keptTurn = requirePresent(lastProviderTurn);
+      yield* send();
+      const checkpointId = CheckpointId.make("cursor-kept-checkpoint");
+      const rewind = runtime.rollbackThread({
+        providerThread,
+        target: {
+          type: "provider_turn",
+          checkpointId,
+          appRunOrdinal: runOrdinal - 1,
+          providerTurn: keptTurn,
+        },
+        providerThreadTurns: [keptTurn],
+      });
+      failRewind = true;
+      const failed = yield* rewind.pipe(Effect.flip);
+      assert.propertyVal(failed, "checkpointId", checkpointId);
+      assert.deepEqual(yield* send(false, true), told(false, false));
+      failRewind = false;
+      const rewound = yield* rewind;
+      assert.deepEqual(rewoundAfter, [keptTurn.nativeTurnRef?.nativeId]);
+      assert.deepEqual(rewound.providerThread.nativeThreadRef, providerThread.nativeThreadRef);
+      assert.deepEqual(yield* send(false, true), told(true, true));
+
+      const restarted = yield* runtime.rollbackThread({
+        providerThread,
+        target: {
+          type: "thread_start",
+          checkpointId: CheckpointId.make("cursor-first-checkpoint"),
+          appRunOrdinal: 0,
+        },
+        providerThreadTurns: [],
+      });
+      assert.equal(restarted.providerThread.id, providerThread.id);
+      assert.notEqual(
+        restarted.providerThread.nativeThreadRef?.nativeId,
+        providerThread.nativeThreadRef?.nativeId,
+      );
+      providerThread = restarted.providerThread;
+      assert.deepEqual(yield* send(false, false), told(true, true));
     }).pipe(
       Effect.scoped,
       Effect.provide(

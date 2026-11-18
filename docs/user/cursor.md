@@ -54,15 +54,15 @@ The adapter supports:
 - Cursor `task` subagents, projected as read-only child app threads with their tool activity and
   final result.
 
-The public SDK does not currently expose native agent fork, conversation rollback, or interactive
-approval callbacks. A text-only steer reaches the current run without restarting it.
+A text-only steer reaches the current run.
 When Cursor cannot deliver the steer, the same message is queued for the next turn after
 this run finishes. If you press Stop, that follow-up stays held until you resume the queue. Steers
 with attachments and provider or runtime changes that must apply immediately interrupt and restart
 the run.
 Same-provider Cursor forks use the orchestrator's portable full-thread context handoff into a fresh
-Cursor agent. The SDK has in-process custom callback tools, but the V2 adapter intentionally uses the
-authenticated, thread-scoped MCP server instead.
+Cursor agent. **Edit from here** rewinds the agent to the checkpoint before the selected message.
+Editing the first message starts a fresh Cursor agent. CoCode supplies tools through its
+authenticated, thread-scoped MCP server.
 
 Portable handoffs summarize eligible timeline items and can omit the end of long messages. Read
 [Context in portable handoffs](./portable-handoffs.md) before using a fork for work whose exact
