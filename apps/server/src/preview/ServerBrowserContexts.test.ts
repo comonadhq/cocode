@@ -429,8 +429,11 @@ describe("ServerBrowserContexts", () => {
           const probe = await launchChromium();
           const version = probe.version();
           await probe.close();
-          launches.launch.mockImplementation(({ executablePath: _fixturePath, ...options } = {}) =>
-            launchChromium(options),
+          launches.launch.mockImplementation(
+            (fixture: Parameters<BrowserType["launch"]>[0] = {}) => {
+              const { executablePath: _fixturePath, ...options } = fixture;
+              return launchChromium(options);
+            },
           );
           const server = NodeHttp.createServer((request, response) => {
             if (request.url === "/worker.js") {
@@ -444,9 +447,10 @@ describe("ServerBrowserContexts", () => {
               response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
             }
           });
-          const listening = NodeEvents.once(server, "listening");
-          server.listen(0, "127.0.0.1");
-          await listening;
+          await new Promise<void>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", resolve);
+          });
           const pool = new ServerBrowserContexts({
             ...options(),
             env: { ...process.env, COCODE_SERVER_BROWSER_SANDBOX: "0" },
