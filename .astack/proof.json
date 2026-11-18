@@ -5236,6 +5236,11 @@
       "path": "native/**",
       "obligation": "INT-SELECTION",
       "modelRefs": ["ExclusionsStayOut"]
+    },
+    {
+      "path": "apps/web/test/browserSetup.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
     }
   ],
   "domain": {

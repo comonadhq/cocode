@@ -24,4 +24,4 @@ afterAll(async () => {
   await commands.collectGarbage();
 });
 
-initializeI18n(() => {});
+initializeI18n();
