@@ -32,6 +32,8 @@ const resources = vi.hoisted(() => {
   };
   return Object.assign(state, {
     refreshSelection: vi.fn<(ids: readonly EnvironmentId[]) => Promise<EnvironmentId | null>>(),
+    openScratchProject:
+      vi.fn<(target: EnvironmentId, failureTitle: string) => Promise<EnvironmentProject | null>>(),
   });
 });
 vi.mock("../../hooks/useLoadBalancedEnvironment", () => ({
@@ -43,11 +45,20 @@ vi.mock("../../hooks/useLoadBalancedEnvironment", () => ({
     refreshSelection: resources.refreshSelection,
   }),
 }));
-vi.mock("../../state/entities", () => ({ useProjects: () => resources.projects }));
-vi.mock("../../hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+vi.mock("../../state/entities", () => ({
+  useProjects: () => resources.projects,
+  readProject: (ref: { environmentId: EnvironmentId; projectId: ProjectId }) =>
+    resources.projects.find(
+      (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
+    ) ?? null,
+}));
+vi.mock("../../hooks/useScratchProject", () => ({
+  useScratchProject: () => ({ openScratchProject: resources.openScratchProject }),
+}));
 
 function setup() {
   resources.refreshSelection.mockReset();
+  resources.openScratchProject.mockReset();
   resources.projects = [];
   resources.pickedEnvironmentId = null;
   const a = EnvironmentId.make("machine-a");
@@ -318,3 +329,79 @@ it("keeps the selected models when automatic routing picks another machine", asy
   await expect.element(screen.getByText(b)).toBeInTheDocument();
   await expect.element(screen.getByText("gpt-6.1-sol, gpt-6.1-luna")).toBeInTheDocument();
 });
+
+it.each([
+  { name: "takes the destination default", explicit: false, remoteDefault: true, model: "luna" },
+  {
+    name: "takes the default after the destination checkout is created",
+    explicit: false,
+    remoteDefault: true,
+    createCheckout: true,
+    model: "luna",
+  },
+  { name: "keeps a model the user picked", explicit: true, remoteDefault: true, model: "sol" },
+  {
+    name: "keeps the explicit pick when its provider is unavailable there",
+    explicit: true,
+    remoteDefault: true,
+    sourceOnlyProvider: true,
+    model: "sol",
+  },
+  {
+    name: "keeps the last-used model without a default",
+    explicit: false,
+    remoteDefault: false,
+    model: "sol",
+  },
+])(
+  "$name when the draft switches machine by hand",
+  async ({ explicit, remoteDefault, createCheckout, sourceOnlyProvider, model }) => {
+    const { b, draftId, input, store } = fanoutSetup();
+    const codex = ProviderInstanceId.make("codex");
+    const previousInstance = sourceOnlyProvider
+      ? ProviderInstanceId.make("codex-source-only")
+      : codex;
+    resources.projects = resources.projects.map((project) =>
+      project.environmentId === b && remoteDefault
+        ? { ...project, defaultModelSelection: createModelSelection(codex, "luna") }
+        : project,
+    );
+    resources.openScratchProject.mockImplementation(
+      async (target) =>
+        resources.projects.find((project) => project.environmentId === target) ?? null,
+    );
+    store.setStickyModelSelection(createModelSelection(codex, "sol"));
+    store.setModelSelection(draftId, createModelSelection(previousInstance, "sol"), { explicit });
+    await using screen = await render(
+      <Harness
+        input={{
+          ...input,
+          automaticEnvironment: false,
+          draftThread: store.getDraftSession(draftId),
+          ...(createCheckout
+            ? {
+                activeProjectIsScratch: true,
+                logicalProjectEnvironments: input.logicalProjectEnvironments.map((item) =>
+                  item.environmentId === b ? { ...item, projectId: null } : item,
+                ),
+              }
+            : {}),
+        }}
+      />,
+    );
+    await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+    await expect.element(screen.getByText(b)).toBeInTheDocument();
+    const draft = store.getComposerDraft(draftId);
+    expect(draft?.activeProvider).toBe(previousInstance);
+    expect(draft?.modelSelectionByProvider[previousInstance]?.model).toBe(model);
+    expect(draft?.modelSelectionExplicit === true).toBe(explicit);
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      environmentId: b,
+      environmentSelection: "manual",
+      loadBalancedEnvironmentId: null,
+    });
+    expect(resources.openScratchProject.mock.calls).toEqual(
+      createCheckout ? [[b, "Could not switch machine"]] : [],
+    );
+  },
+);
