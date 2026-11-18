@@ -617,6 +617,32 @@ const EnvironmentThemeColors = Schema.Record(
   TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
 );
 
+export const THEME_CSS_MAX_BYTES = 100_000;
+
+const themeCssFields = Schema.Struct({
+  css: Schema.optionalKey(Schema.String),
+  cssVariants: Schema.optionalKey(
+    Schema.Struct({
+      light: Schema.optionalKey(Schema.String),
+      dark: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
+const themeCssWithinLimit = Schema.makeFilter((value: typeof themeCssFields.Type) => {
+  let bytes = 0;
+  for (const css of [value.css, value.cssVariants?.light, value.cssVariants?.dark]) {
+    if (css === undefined) continue;
+    if (css.length > THEME_CSS_MAX_BYTES) return false;
+    bytes += new TextEncoder().encode(css).byteLength;
+    if (bytes > THEME_CSS_MAX_BYTES) return false;
+  }
+  return true;
+});
+
+export const ThemeCssFields = themeCssFields.check(themeCssWithinLimit);
+export type ThemeCssFields = typeof ThemeCssFields.Type;
+
 const environmentThemeFields = {
   version: Schema.optional(Schema.Literal(1)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(48)),
@@ -631,16 +657,18 @@ const environmentThemeFields = {
       dark: Schema.optional(EnvironmentThemeColors),
     }),
   ),
+  ...ThemeCssFields.fields,
 };
 
-export const EnvironmentThemeFile = Schema.Struct(environmentThemeFields);
+export const EnvironmentThemeFile =
+  Schema.Struct(environmentThemeFields).check(themeCssWithinLimit);
 export type EnvironmentThemeFile = typeof EnvironmentThemeFile.Type;
 
 export const EnvironmentTheme = Schema.Struct({
   id: EnvironmentThemeId,
   wallpaperRevision: Schema.optionalKey(PublishedThemeWallpaperRevision),
   ...environmentThemeFields,
-});
+}).check(themeCssWithinLimit);
 export type EnvironmentTheme = typeof EnvironmentTheme.Type;
 
 export function environmentThemeFileHasColors(file: EnvironmentThemeFile): boolean {

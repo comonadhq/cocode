@@ -606,6 +606,10 @@
     "./databaseMigrationLog": {
       "types": "./src/databaseMigrationLog.ts",
       "import": "./src/databaseMigrationLog.ts"
+    },
+    "./themeCss": {
+      "types": "./src/themeCss.ts",
+      "import": "./src/themeCss.ts"
     }
   },
   "scripts": {
@@ -616,6 +620,7 @@
     "@cocode/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
+    "css-tree": "3.2.1",
     "effect": "catalog:",
     "get-east-asian-width": "1.6.0",
     "jose": "catalog:",
@@ -632,12 +637,14 @@
     "remark-math": "6.0.0",
     "remark-parse": "catalog:",
     "remark-rehype": "catalog:",
+    "saxes": "6.0.0",
     "unified": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@types/css-tree": "3.2.0",
     "@types/mdast": "^4.0.4",
     "@types/node": "catalog:",
     "micromark-util-types": "catalog:",

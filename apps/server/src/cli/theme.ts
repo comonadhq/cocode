@@ -14,6 +14,7 @@ import {
   MOBILE_DEFAULT_THEME_ID,
   UNPUBLISHABLE_THEME_IDS,
 } from "@cocode/shared/themePalettes";
+import { parseThemeCss } from "@cocode/shared/themeCss";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -112,6 +113,14 @@ export class ThemeFileColorlessError extends Schema.TaggedError<ThemeFileColorle
 ) {
   override get message(): string {
     return `${this.filePath} has no colors to publish.`;
+  }
+}
+
+class ThemeFileCssError extends Schema.TaggedError<ThemeFileCssError>()("ThemeFileCssError", {
+  filePath: Schema.String,
+}) {
+  override get message(): string {
+    return `${this.filePath} has invalid custom CSS. Use supported CSS rules and local resources.`;
   }
 }
 
@@ -299,6 +308,9 @@ const publishThemeFile = Effect.fn(function* (input: {
   if (!environmentThemeFileHasColors(decoded.value)) {
     return yield* new ThemeFileColorlessError({ filePath: input.filePath });
   }
+  if (parseThemeCss(decoded.value) === null) {
+    return yield* new ThemeFileCssError({ filePath: input.filePath });
+  }
 
   const fileBasename = path.basename(input.filePath, ".json");
   const themeId = Option.getOrElse(input.explicitId, () => fileBasename);
@@ -413,7 +425,9 @@ const themeSetCommand = Command.make("set", {
     ),
   ),
 }).pipe(
-  Command.withDescription("Set the environment's theme; connected clients switch to it."),
+  Command.withDescription(
+    "Set the theme for this server's web app and the desktop app using this CoCode home.",
+  ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

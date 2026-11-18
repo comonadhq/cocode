@@ -67,6 +67,27 @@ const currentThemes = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("environment theme", (it) => {
+  it.effect("publishes bounded theme CSS and rejects stylesheet resource requests", () => {
+    const rule = '[data-chat-header]::after { content: "@import"; }';
+    const before = `/* ${"é".repeat(49_950)} */${rule}`;
+    const css = before + " ".repeat(100_000 - Buffer.byteLength(before));
+    return withEnvironmentThemes(
+      {
+        "nightfall.json": JSON.stringify({ ...NIGHTFALL_THEME, css }),
+        "unsafe.json": JSON.stringify({ ...NIGHTFALL_THEME, css: '@import "fixture.css";' }),
+        "oversize.json": JSON.stringify({ ...NIGHTFALL_THEME, css: css + " " }),
+      },
+      Effect.gen(function* () {
+        const themes = yield* currentThemes;
+        assert.deepEqual(
+          themes.map((theme) => theme.id),
+          ["nightfall"],
+        );
+        assert.isTrue(themes[0]?.css === css);
+      }),
+    );
+  });
+
   it.effect("keeps each published wallpaper tied to its theme and file revision", () =>
     withEnvironmentThemes(
       { "nightfall.json": encodeThemeFile(NIGHTFALL_THEME) },

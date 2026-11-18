@@ -6,10 +6,12 @@ import {
   EnvironmentTheme,
   EnvironmentThemeFile,
   EnvironmentThemeId,
+  THEME_CSS_MAX_BYTES,
   environmentThemeFileHasColors,
   type PublishedThemeWallpaperRevision,
   type ThemeWallpaperMimeType,
 } from "@cocode/contracts";
+import { parseThemeCss } from "@cocode/shared/themeCss";
 import { UNPUBLISHABLE_THEME_IDS } from "@cocode/shared/themePalettes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -39,8 +41,8 @@ const THEME_FILE_SUFFIX = ".json";
 
 const MAX_THEME_FILES = 32;
 /** Shared with publishing so it cannot accept files the watcher skips. */
-export const MAX_THEME_FILE_BYTES = 32 * 1024;
-const MAX_THEME_TOTAL_BYTES = 192 * 1024;
+export const MAX_THEME_FILE_BYTES = 2 * THEME_CSS_MAX_BYTES + 32 * 1024;
+const MAX_THEME_TOTAL_BYTES = 512 * 1024;
 
 const WALLPAPER_SUFFIXES: ReadonlyArray<readonly [string, ThemeWallpaperMimeType]> = [
   [".webp", "image/webp"],
@@ -154,6 +156,10 @@ export const readPublishedThemes = Effect.fn(function* (
     const file = decoded.value;
     if (!environmentThemeFileHasColors(file)) {
       yield* Effect.logWarning("ignoring environment theme without colors", { path: filePath });
+      continue;
+    }
+    if (parseThemeCss(file) === null) {
+      yield* Effect.logWarning("ignoring environment theme with unsafe CSS", { path: filePath });
       continue;
     }
 
