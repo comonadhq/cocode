@@ -33,8 +33,9 @@ PromptAndRecovery == INSTANCE IntegrationPromptAndRecovery WITH state <- state
 DeferredServices == INSTANCE IntegrationDeferredServices WITH state <- state
 DeferredClientWork == INSTANCE IntegrationDeferredClientWork WITH state <- state
 DeferredRuntime == INSTANCE IntegrationDeferredRuntime WITH state <- state
+NightlySupplement == INSTANCE IntegrationNightlySupplement WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -67,6 +68,7 @@ Init == branch \in Branches
              [] branch = "deferredServices" -> DeferredServices!Init
              [] branch = "deferredClientWork" -> DeferredClientWork!Init
              [] branch = "deferredRuntime" -> DeferredRuntime!Init
+             [] branch = "nightlySupplement" -> NightlySupplement!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -99,6 +101,7 @@ Next == UNCHANGED branch
              [] branch = "deferredServices" -> DeferredServices!Next
              [] branch = "deferredClientWork" -> DeferredClientWork!Next
              [] branch = "deferredRuntime" -> DeferredRuntime!Next
+             [] branch = "nightlySupplement" -> NightlySupplement!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -132,6 +135,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredServices" -> DeferredServices!TypeOK
                [] branch = "deferredClientWork" -> DeferredClientWork!TypeOK
                [] branch = "deferredRuntime" -> DeferredRuntime!TypeOK
+               [] branch = "nightlySupplement" -> NightlySupplement!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -295,4 +299,22 @@ LiteralOutputPreservesSource == IF branch = "deferredRuntime" THEN DeferredRunti
 OverwriteCoversWholeWideCell == IF branch = "deferredRuntime" THEN DeferredRuntime!OverwriteCoversWholeWideCell ELSE TRUE
 NotificationReadyUsesAcceptedToken == IF branch = "deferredRuntime" THEN DeferredRuntime!NotificationReadyUsesAcceptedToken ELSE TRUE
 IdleSweepUsesBoundAndCurrentOwner == IF branch = "deferredRuntime" THEN DeferredRuntime!IdleSweepUsesBoundAndCurrentOwner ELSE TRUE
+RecoveredRelayKeepsOwner == IF branch = "nightlySupplement" THEN NightlySupplement!RecoveredRelayKeepsOwner ELSE TRUE
+SshKeepsNewerLiveOwner == IF branch = "nightlySupplement" THEN NightlySupplement!SshKeepsNewerLiveOwner ELSE TRUE
+IssueReadsUseBoundDestination == IF branch = "nightlySupplement" THEN NightlySupplement!IssueReadsUseBoundDestination ELSE TRUE
+LaunchKeepsRequestedPlacement == IF branch = "nightlySupplement" THEN NightlySupplement!LaunchKeepsRequestedPlacement ELSE TRUE
+DetailedGitTotalsAreCurrent == IF branch = "nightlySupplement" THEN NightlySupplement!DetailedGitTotalsAreCurrent ELSE TRUE
+DelegateReturnsAcceptedHandle == IF branch = "nightlySupplement" THEN NightlySupplement!DelegateReturnsAcceptedHandle ELSE TRUE
+PairingKeepsIdentityAndGrant == IF branch = "nightlySupplement" THEN NightlySupplement!PairingKeepsIdentityAndGrant ELSE TRUE
+ShutdownEscalatesOwnedChild == IF branch = "nightlySupplement" THEN NightlySupplement!ShutdownEscalatesOwnedChild ELSE TRUE
+BackupKeepsUnmigratedRecords == IF branch = "nightlySupplement" THEN NightlySupplement!BackupKeepsUnmigratedRecords ELSE TRUE
+CliHintsKeepSelectedHome == IF branch = "nightlySupplement" THEN NightlySupplement!CliHintsKeepSelectedHome ELSE TRUE
+IssuePanelUsesItsOwnShortcut == IF branch = "nightlySupplement" THEN NightlySupplement!IssuePanelUsesItsOwnShortcut ELSE TRUE
+SdkSelectionUsesValidRoot == IF branch = "nightlySupplement" THEN NightlySupplement!SdkSelectionUsesValidRoot ELSE TRUE
+PreviewRectTracksVisiblePage == IF branch = "nightlySupplement" THEN NightlySupplement!PreviewRectTracksVisiblePage ELSE TRUE
+WslAccessAlwaysRefreshes == IF branch = "nightlySupplement" THEN NightlySupplement!WslAccessAlwaysRefreshes ELSE TRUE
+VisibleMessageUsesSuccess == IF branch = "nightlySupplement" THEN NightlySupplement!VisibleMessageUsesSuccess ELSE TRUE
+ReaderScansNewDataOnly == IF branch = "nightlySupplement" THEN NightlySupplement!ReaderScansNewDataOnly ELSE TRUE
+EmittedContentUsesAdmittedInput == IF branch = "nightlySupplement" THEN NightlySupplement!EmittedContentUsesAdmittedInput ELSE TRUE
+ClosedThreadClearsOwnedLink == IF branch = "nightlySupplement" THEN NightlySupplement!ClosedThreadClearsOwnedLink ELSE TRUE
 =============================================================================

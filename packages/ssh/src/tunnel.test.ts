@@ -1541,7 +1541,7 @@ describe("SSH launch during desktop update", () => {
 });
 
 describe("SSH archive version recovery", () => {
-  it.effect("keeps the newer archive process and its runner for older clients", () =>
+  it.effect("[control:nightly-ssh-owner] keeps the newer archive and its matching runner", () =>
     Effect.gen(function* () {
       const runner = { archiveVersion: "1.2.3" };
       const result = runLauncher(yield* captureLauncherFor(runner), {

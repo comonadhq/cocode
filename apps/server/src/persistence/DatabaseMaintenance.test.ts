@@ -33,42 +33,40 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
       }),
     );
 
-    it.effect(
-      "keeps a legacy database with projects or threads missing from the current database",
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const maintenance = yield* DatabaseMaintenance.DatabaseMaintenance;
-          const userdata = yield* fs.makeTempDirectoryScoped({
-            prefix: "cocode-unmigrated-legacy-",
-          });
-          const dbPath = path.join(userdata, "statev2.sqlite");
-          const legacy = path.join(userdata, "state.sqlite");
-          yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY)`;
-            yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY)`;
-            yield* sql`INSERT INTO projection_projects VALUES ('present')`;
-          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
-          yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, deleted_at TEXT)`;
-            yield* sql`CREATE TABLE projection_threads (thread_id TEXT PRIMARY KEY, deleted_at TEXT)`;
-            yield* sql`INSERT INTO projection_projects VALUES ('present', NULL), ('missing-project', NULL), ('deleted', '2026-01-01')`;
-            yield* sql`INSERT INTO projection_threads VALUES ('missing-thread', NULL)`;
-          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: legacy })));
+    it.effect("[control:nightly-backup-records] keeps a backup with missing current records", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const maintenance = yield* DatabaseMaintenance.DatabaseMaintenance;
+        const userdata = yield* fs.makeTempDirectoryScoped({
+          prefix: "cocode-unmigrated-legacy-",
+        });
+        const dbPath = path.join(userdata, "statev2.sqlite");
+        const legacy = path.join(userdata, "state.sqlite");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY)`;
+          yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY)`;
+          yield* sql`INSERT INTO projection_projects VALUES ('present')`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, deleted_at TEXT)`;
+          yield* sql`CREATE TABLE projection_threads (thread_id TEXT PRIMARY KEY, deleted_at TEXT)`;
+          yield* sql`INSERT INTO projection_projects VALUES ('present', NULL), ('missing-project', NULL), ('deleted', '2026-01-01')`;
+          yield* sql`INSERT INTO projection_threads VALUES ('missing-thread', NULL)`;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: legacy })));
 
-          const result = yield* maintenance.inspect(dbPath);
-          assert.deepEqual(result.legacyOnlyRecords, { projects: 1, threads: 1 });
-          const refusal = yield* Effect.flip(maintenance.removeLegacyDatabase(dbPath));
-          assert.deepInclude(refusal, {
-            _tag: "LegacyDatabaseHasUnmigratedRecordsError",
-            projects: 1,
-            threads: 1,
-          });
-          assert.isTrue(yield* fs.exists(legacy));
-        }),
+        const result = yield* maintenance.inspect(dbPath);
+        assert.deepEqual(result.legacyOnlyRecords, { projects: 1, threads: 1 });
+        const refusal = yield* Effect.flip(maintenance.removeLegacyDatabase(dbPath));
+        assert.deepInclude(refusal, {
+          _tag: "LegacyDatabaseHasUnmigratedRecordsError",
+          projects: 1,
+          threads: 1,
+        });
+        assert.isTrue(yield* fs.exists(legacy));
+      }),
     );
 
     it.effect("reports and deletes only the database from before 0.1.0", () =>

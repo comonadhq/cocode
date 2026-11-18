@@ -70,18 +70,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
     ),
   );
 
-  it.effect.each(["-", " "])("consumes a one-time pairing code grouped with %j", (separator) =>
-    Effect.gen(function* () {
-      const store = yield* PairingGrantStore.PairingGrantStore;
-      const issued = yield* store.issueOneTimeToken();
-      const groups = issued.credential.match(/.{1,4}/g);
-      if (!groups) throw new Error("Empty one-time pairing code");
-      const grouped = groups.join(separator).toLowerCase();
-      expect((yield* store.consume(grouped)).method).toBe("one-time-token");
-      expect((yield* Effect.flip(store.consume(issued.credential)))._tag).toBe(
-        "UnknownBootstrapCredentialError",
-      );
-    }).pipe(Effect.provide(layerPairingGrantStore())),
+  it.effect.each(["-", " "])(
+    "[control:nightly-pairing-groups] accepts a one-time code grouped with %j",
+    (separator) =>
+      Effect.gen(function* () {
+        const store = yield* PairingGrantStore.PairingGrantStore;
+        const issued = yield* store.issueOneTimeToken();
+        const groups = issued.credential.match(/.{1,4}/g);
+        if (!groups) throw new Error("Empty one-time pairing code");
+        const grouped = groups.join(separator).toLowerCase();
+        expect((yield* store.consume(grouped)).method).toBe("one-time-token");
+        expect((yield* Effect.flip(store.consume(issued.credential)))._tag).toBe(
+          "UnknownBootstrapCredentialError",
+        );
+      }).pipe(Effect.provide(layerPairingGrantStore())),
   );
 
   it.effect("atomically consumes a one-time token when multiple requests race", () =>

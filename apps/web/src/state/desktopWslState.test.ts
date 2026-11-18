@@ -17,7 +17,7 @@ const withDebian: DesktopWslState = {
   distros: [...ubuntuOnly.distros, { name: "Debian", isDefault: false, version: 2 }],
 };
 
-it("refetches on every Access visit and reuses a fresh result for Search", async () => {
+it("[control:nightly-wsl-access] refetches on Access while Search uses fresh data", async () => {
   const pending = Promise.withResolvers<DesktopWslState>();
   const getWslState = vi
     .fn<() => Promise<DesktopWslState>>()

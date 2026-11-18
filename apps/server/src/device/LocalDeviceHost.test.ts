@@ -548,7 +548,7 @@ describe("Android SDK availability", () => {
     }),
   );
 
-  it.effect("falls back past an ANDROID_HOME that is not an SDK", () =>
+  it.effect("[control:nightly-sdk-root] falls back past an invalid ANDROID_HOME", () =>
     Effect.gen(function* () {
       const complete = [
         "/parent/sdk/platform-tools/adb",

@@ -106,7 +106,7 @@ it.effect("reads SSE line endings across byte-chunk boundaries without splitting
   }),
 );
 
-it.effect("delivers a large MCP event received in small chunks", () =>
+it.effect("[control:nightly-mcp-chunk-reader] delivers a large MCP event in small chunks", () =>
   Effect.gen(function* () {
     const text = "x".repeat(8 * 1024 * 1024);
     const bytes = new TextEncoder().encode(

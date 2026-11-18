@@ -217,7 +217,7 @@ function layerBackgroundPolicy(shouldRunScopeWork: (scope: BackgroundScope) => b
 }
 
 describe("VcsStatusBroadcaster", () => {
-  it.effect("adds Changes totals for a subscriber arriving during a lightweight refresh", () => {
+  it.effect("[control:nightly-git-detail] serves totals to a new detailed subscriber", () => {
     const branchChanges = { baseRef: "main", insertions: 12, deletions: 3 };
     const state: Parameters<typeof layerTestFor>[0] = {
       currentLocalStatus: { ...baseLocalStatus, branchChanges },

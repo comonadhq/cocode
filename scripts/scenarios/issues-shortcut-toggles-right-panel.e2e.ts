@@ -3,7 +3,7 @@ import { expect } from "e2e";
 import { test, WEB } from "./cocode.ts";
 
 test(
-  "The right panel shortcut closes and reopens the Issues panel",
+  "[control:nightly-issue-shortcut] The Issues shortcut toggles the panel",
   WEB,
   async ({ cocode, app, browser, screen }) => {
     await cocode.project("demo");

@@ -176,7 +176,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       }),
     );
 
-    it.effect("status suggests commands for the same CoCode home", () =>
+    it.effect("[control:nightly-cli-home] status suggestions keep the selected home", () =>
       Effect.gen(function* () {
         const { baseDir, printed } = yield* runConnect(deadPid, { command: "status" });
         assert.include(printed, `connect link --base-dir ${baseDir}`);

@@ -885,7 +885,7 @@ it.live("archiving the thread closes its open card", () =>
   ),
 );
 
-it.live("settling the thread closes its open card, so it no longer reads as asking", () =>
+it.live("[control:nightly-link-card] settlement closes the thread's open link card", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
       yield* seedThread(a);

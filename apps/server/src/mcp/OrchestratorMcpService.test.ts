@@ -3000,7 +3000,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       budgetMs: 500,
     },
   ])(
-    "$placement delegation keeps one durable task and wakes its parent when $outcome",
+    "[control:nightly-bounded-delegation] $placement preserves the child after $outcome",
     ({ placement, timeoutMs, budgetMs }) =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");

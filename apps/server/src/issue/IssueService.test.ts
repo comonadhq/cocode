@@ -197,7 +197,7 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
-  it.effect("resolves a custom enterprise host without lending its credentials across ports", () =>
+  it.effect("[control:nightly-issue-authority] selects the bound enterprise host and port", () =>
     Effect.gen(function* () {
       const enterprise = yield* makeService({
         projects: [project({ id: "ghes", repository: "acme/web", host: "code.acme.test:8443" })],

@@ -432,7 +432,7 @@ syncBuiltinESMExports();
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "forces a stalled runtime and its provider to exit after the forwarded signal",
+    "[control:nightly-cli-shutdown] stops its stalled runtime after the deadline",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

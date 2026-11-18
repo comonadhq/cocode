@@ -1039,6 +1039,58 @@ Idle branch discovery bounds each sweep. Direct refresh remains immediate.
 The [runtime model](../../.astack/models/IntegrationDeferredRuntime.tla) describes these transitions.
 The [controls](../../.astack/integration-controls.json) link them to implementation fixtures.
 
+### D24. Bind supplemental nightly effects to their source
+
+An environment identifies its owned relay process by birth record.
+SSH uses the current boot owner and preserves a validated newer archive.
+Issue reads keep the bound host, port, repository and environment.
+Thread reads use the selected environment's existing permission.
+
+[criterion:INT-RELAY-ORPHAN-BIRTH] Recovery can stop only the recorded relay child.
+[criterion:INT-SSH-RUNNING-OWNER] A lower version cannot replace a newer live archive.
+[criterion:INT-BOUND-NIGHTLY-ISSUE-READ] A read uses the bound environment and source authority.
+
+Thread launch applies the selected project's workspace default to omitted input.
+Explicit branch ownership is checked before admission and by Git while creating the branch.
+Git status keeps the detailed subscriber's current totals.
+The delegation service returns the admitted child handle when its wait ends.
+
+[criterion:INT-WORKTREE-PLACEMENT-OWNER] The requested strategy and branch determine placement.
+[criterion:INT-GIT-DETAILED-STATUS] A detailed reply contains current totals.
+[criterion:INT-DELEGATE-BOUNDED-HANDLE] A completed or expired wait keeps one accepted child.
+
+One-time codes accept display separators before matching the issued value.
+The launcher's child owns its shutdown deadline.
+CLI hints preserve the selected home.
+Doctor compares the current records before removing an older database.
+
+[criterion:INT-ONE-TIME-PAIRING-FORMAT] Grouped codes retain the same grant and scope.
+[criterion:INT-CLI-OWNED-SHUTDOWN] Forced shutdown only follows a signal to the owned child.
+[criterion:INT-CLI-HINT-ENVIRONMENT] A suggested command uses the requested home.
+[criterion:INT-VERIFIED-LEGACY-BACKUP] Every active record survives an offered deletion.
+
+The Issues route listens for its own keyboard command.
+A retained element rectangle requires the same viewport.
+Access settings refresh WSL when mounted, while Search uses its freshness window.
+Android detection selects a directory that contains the SDK tools.
+
+[criterion:INT-ISSUES-PANEL-SHORTCUT] The active Issues route owns its shortcut.
+[criterion:INT-ANDROID-SDK-ROOT] The selected root contains the SDK tools.
+[criterion:INT-NATIVE-PREVIEW-RECT] A fallback rectangle belongs to the retained viewport.
+[criterion:INT-WSL-ACCESS-FRESHNESS] Access visits revalidate the available distributions.
+
+A successful mid-turn delivery appears in the thread and uses a durable citation identity.
+The MCP reader keeps its cancellation lifecycle and parses each chunk with a bounded overlap.
+Document, provider and suspended link effects retain their exact content and owner.
+
+[criterion:INT-DELIVERED-MIDTURN-MESSAGE] Only completed valid results appear as delivered Markdown.
+[criterion:INT-CHUNKED-MCP-READER] Only new input and the separator overlap are scanned.
+[criterion:INT-NATIVE-ADMITTED-CONTENT] Extracted and delivered content uses the admitted source.
+[criterion:INT-DECLINED-LINK-OWNER] Closing a thread dismisses its waiting card without a wake.
+
+The [supplemental model](../../.astack/models/IntegrationNightlySupplement.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind selected concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

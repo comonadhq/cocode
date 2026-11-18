@@ -14,7 +14,7 @@ import * as RelayClientLedger from "./RelayClientLedger.ts";
 const host = HostProcess.Platform.defaultValue();
 
 it.live.skipIf(host !== "linux" && host !== "darwin")(
-  "reaps the matching child after a crash and ignores a live owner and a reused PID",
+  "[control:nightly-relay-owner] reaps only the owned relay child",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

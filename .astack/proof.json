@@ -4,6 +4,466 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": ".github/workflows/mobile-fingerprint-check.yml",
+      "obligation": "INT-SELECTION",
+      "modelRefs": ["OnlyReviewedRevision"]
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/copilotAcp.ts",
+      "obligation": "INT-NATIVE-ADMITTED-CONTENT",
+      "modelRefs": ["EmittedContentUsesAdmittedInput"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentRuntime.ts",
+      "obligation": "INT-NATIVE-ADMITTED-CONTENT",
+      "modelRefs": ["EmittedContentUsesAdmittedInput"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/subagentRuntime.test.ts",
+      "obligation": "INT-NATIVE-ADMITTED-CONTENT",
+      "modelRefs": ["EmittedContentUsesAdmittedInput"]
+    },
+    {
+      "path": "apps/server/src/provider/documentTextWorker.ts",
+      "obligation": "INT-NATIVE-ADMITTED-CONTENT",
+      "modelRefs": ["EmittedContentUsesAdmittedInput"]
+    },
+    {
+      "path": "packages/shared/src/toolOutput.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "packages/shared/src/cocodeMcpToolPresentation.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "packages/client-runtime/src/cocodeToolSummary.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/mid-turn-messages.ndjson",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/session-logic.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/session-logic.test.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineMinimapItems.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/timelineMinimapItems.test.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/citationProcedure.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.tsx",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/WireProjection.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/WireProjection.test.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/handlers.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/mobile/src/lib/threadActivity.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/mobile/src/lib/threadActivity.test.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pending-thread-feed.ts",
+      "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "modelRefs": ["VisibleMessageUsesSuccess"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/runtime.ts",
+      "obligation": "INT-WSL-ACCESS-FRESHNESS",
+      "modelRefs": ["WslAccessAlwaysRefreshes"]
+    },
+    {
+      "path": "apps/web/src/state/desktopWslState.ts",
+      "obligation": "INT-WSL-ACCESS-FRESHNESS",
+      "modelRefs": ["WslAccessAlwaysRefreshes"]
+    },
+    {
+      "path": "apps/web/src/state/desktopWslState.test.ts",
+      "obligation": "INT-WSL-ACCESS-FRESHNESS",
+      "modelRefs": ["WslAccessAlwaysRefreshes"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "INT-WSL-ACCESS-FRESHNESS",
+      "modelRefs": ["WslAccessAlwaysRefreshes"]
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageProviderChart.tsx",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.ts",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.tsx",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.browser.test.tsx",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/web/src/components/chat/McpAppFrame.tsx",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/desktop/src/preview/PickPreload.ts",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/desktop/src/preview/PickPreload.test.ts",
+      "obligation": "INT-NATIVE-PREVIEW-RECT",
+      "modelRefs": ["PreviewRectTracksVisiblePage"]
+    },
+    {
+      "path": "apps/server/src/device/LocalDeviceHost.ts",
+      "obligation": "INT-ANDROID-SDK-ROOT",
+      "modelRefs": ["SdkSelectionUsesValidRoot"]
+    },
+    {
+      "path": "apps/server/src/device/LocalDeviceHost.test.ts",
+      "obligation": "INT-ANDROID-SDK-ROOT",
+      "modelRefs": ["SdkSelectionUsesValidRoot"]
+    },
+    {
+      "path": "scripts/scenarios/issues-shortcut-toggles-right-panel.e2e.ts",
+      "obligation": "INT-ISSUES-PANEL-SHORTCUT",
+      "modelRefs": ["IssuePanelUsesItsOwnShortcut"]
+    },
+    {
+      "path": "apps/web/src/components/issue/IssuesPage.tsx",
+      "obligation": "INT-ISSUES-PANEL-SHORTCUT",
+      "modelRefs": ["IssuePanelUsesItsOwnShortcut"]
+    },
+    {
+      "path": "apps/server/src/cloud/bootService.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "apps/server/src/cli/service.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "apps/server/src/cli/service.test.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "apps/server/src/cli/invocation.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "apps/server/src/cli/connect.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "apps/server/src/cli/connect.test.ts",
+      "obligation": "INT-CLI-HINT-ENVIRONMENT",
+      "modelRefs": ["CliHintsKeepSelectedHome"]
+    },
+    {
+      "path": "docs/user/background-service.md",
+      "obligation": "INT-VERIFIED-LEGACY-BACKUP",
+      "modelRefs": ["BackupKeepsUnmigratedRecords"]
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.ts",
+      "obligation": "INT-VERIFIED-LEGACY-BACKUP",
+      "modelRefs": ["BackupKeepsUnmigratedRecords"]
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.test.ts",
+      "obligation": "INT-VERIFIED-LEGACY-BACKUP",
+      "modelRefs": ["BackupKeepsUnmigratedRecords"]
+    },
+    {
+      "path": "apps/server/src/cli/doctor.ts",
+      "obligation": "INT-VERIFIED-LEGACY-BACKUP",
+      "modelRefs": ["BackupKeepsUnmigratedRecords"]
+    },
+    {
+      "path": "apps/server/src/cli/doctor.test.ts",
+      "obligation": "INT-VERIFIED-LEGACY-BACKUP",
+      "modelRefs": ["BackupKeepsUnmigratedRecords"]
+    },
+    {
+      "path": "scripts/npm-launcher/cocode.mjs",
+      "obligation": "INT-CLI-OWNED-SHUTDOWN",
+      "modelRefs": ["ShutdownEscalatesOwnedChild"]
+    },
+    {
+      "path": "scripts/build-npm-launcher.test.ts",
+      "obligation": "INT-CLI-OWNED-SHUTDOWN",
+      "modelRefs": ["ShutdownEscalatesOwnedChild"]
+    },
+    {
+      "path": "apps/server/src/auth/PairingGrantStore.test.ts",
+      "obligation": "INT-ONE-TIME-PAIRING-FORMAT",
+      "modelRefs": ["PairingKeepsIdentityAndGrant"]
+    },
+    {
+      "path": "apps/server/src/peer/PeerForwarding.ts",
+      "obligation": "INT-DELEGATE-BOUNDED-HANDLE",
+      "modelRefs": ["DelegateReturnsAcceptedHandle"]
+    },
+    {
+      "path": "packages/contracts/src/git.ts",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "apps/web/src/components/ThreadStatusIndicators.tsx",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "apps/server/src/git/GitWorkflowService.ts",
+      "obligation": "INT-GIT-DETAILED-STATUS",
+      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+    },
+    {
+      "path": "docs/orchestration-v2/orchestrator-mcp-server.md",
+      "obligation": "INT-WORKTREE-PLACEMENT-OWNER",
+      "modelRefs": ["DelegateReturnsAcceptedHandle", "LaunchKeepsRequestedPlacement"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/gitLabIssueJson.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabIssueTracker.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabIssueTracker.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-github/src/shared/definition.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-core/src/shared/definition.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/azureDevOpsIssueJson.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/shared/src/threadLinks.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/client-runtime/src/issueList.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/client-runtime/src/issueLinks.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/client-runtime/src/issueLinks.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/server/src/peer/PeerForwarding.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["DelegateReturnsAcceptedHandle", "IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/ssh/src/tunnel.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "packages/ssh/src/tunnel.test.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "packages/ssh/src/launcherTestHarness.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/serviceLauncher.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/serviceLauncher.test.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/desktopUpdate/DesktopUpdateMarker.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/serviceProtocol.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/selfUpdate.test.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/cli/sshHelper.ts",
+      "obligation": "INT-SSH-RUNNING-OWNER",
+      "modelRefs": ["SshKeepsNewerLiveOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/RelayClientLedger.ts",
+      "obligation": "INT-RELAY-ORPHAN-BIRTH",
+      "modelRefs": ["RecoveredRelayKeepsOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/RelayClientLedger.test.ts",
+      "obligation": "INT-RELAY-ORPHAN-BIRTH",
+      "modelRefs": ["RecoveredRelayKeepsOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
+      "obligation": "INT-RELAY-ORPHAN-BIRTH",
+      "modelRefs": ["RecoveredRelayKeepsOwner"]
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+      "obligation": "INT-RELAY-ORPHAN-BIRTH",
+      "modelRefs": ["RecoveredRelayKeepsOwner"]
+    },
+    {
+      "path": ".astack/models/IntegrationNightlySupplement.tla",
+      "obligation": "INT-RELAY-ORPHAN-BIRTH",
+      "modelRefs": ["RecoveredRelayKeepsOwner"]
+    },
+    {
       "path": "apps/server/src/orchestration-v2/noPullRequestRechecks.ts",
       "obligation": "INT-IDLE-PULL-REQUEST-SWEEP",
       "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner"]
@@ -271,12 +731,12 @@
     {
       "path": "packages/provider-pi/src/server/adapter.ts",
       "obligation": "INT-PI-CONFIRMED-SESSION",
-      "modelRefs": ["PiKeepsVerifiedSession"]
+      "modelRefs": ["EmittedContentUsesAdmittedInput", "PiKeepsVerifiedSession"]
     },
     {
       "path": "packages/provider-pi/src/server/adapter.test.ts",
       "obligation": "INT-PI-CONFIRMED-SESSION",
-      "modelRefs": ["PiKeepsVerifiedSession"]
+      "modelRefs": ["EmittedContentUsesAdmittedInput", "PiKeepsVerifiedSession"]
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/pi_transcript.ndjson",
@@ -376,7 +836,7 @@
     {
       "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
       "obligation": "INT-CLIENT-FILE-IDENTITY",
-      "modelRefs": ["FilesChooseMatchingWorktree"]
+      "modelRefs": ["FilesChooseMatchingWorktree", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "apps/web/src/components/ChatMarkdown.tsx",
@@ -711,7 +1171,11 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["FilesChooseMatchingWorktree", "ViewerReopensAfterNativeClose"]
+      "modelRefs": [
+        "FilesChooseMatchingWorktree",
+        "ViewerReopensAfterNativeClose",
+        "VisibleMessageUsesSuccess"
+      ]
     },
     {
       "path": "apps/mobile/src/features/layout/workspace/WorkspaceSidebarTabs.ios.tsx",
@@ -881,7 +1345,7 @@
     {
       "path": "apps/server/src/peer/PeerLinkRequests.test.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
-      "modelRefs": ["ForwardRetainsEnvironment"]
+      "modelRefs": ["ClosedThreadClearsOwnedLink", "ForwardRetainsEnvironment"]
     },
     {
       "path": "apps/server/src/cli/pair.ts",
@@ -1011,12 +1475,12 @@
     {
       "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["DetailedGitTotalsAreCurrent", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["DetailedGitTotalsAreCurrent", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/vcs/GitVcsDriver.ts",
@@ -1061,7 +1525,7 @@
     {
       "path": "apps/server/src/git/GitManager.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["DetailedGitTotalsAreCurrent", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/output.ts",
@@ -1106,7 +1570,7 @@
     {
       "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
       "obligation": "INT-RUN-PROCESS-OWNERSHIP",
-      "modelRefs": ["RunChangesUseCurrentOwner"]
+      "modelRefs": ["EmittedContentUsesAdmittedInput", "RunChangesUseCurrentOwner"]
     },
     {
       "path": "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
@@ -1191,12 +1655,12 @@
     {
       "path": "apps/server/src/mcp/toolkits/thread/tools.ts",
       "obligation": "INT-MCP-LIST-LIMITS",
-      "modelRefs": ["ListPagesKeepPositiveBounds"]
+      "modelRefs": ["ListPagesKeepPositiveBounds", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/tools.ts",
       "obligation": "INT-MCP-LIST-LIMITS",
-      "modelRefs": ["ListPagesKeepPositiveBounds"]
+      "modelRefs": ["LaunchKeepsRequestedPlacement", "ListPagesKeepPositiveBounds"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/previewControls/handlers.test.ts",
@@ -1276,7 +1740,12 @@
     {
       "path": "packages/contracts/src/orchestratorMcp.ts",
       "obligation": "INT-MCP-TASK-VIEWS",
-      "modelRefs": ["ListPagesKeepPositiveBounds", "TaskViewsProtectWebhook"]
+      "modelRefs": [
+        "DelegateReturnsAcceptedHandle",
+        "ListPagesKeepPositiveBounds",
+        "TaskViewsProtectWebhook",
+        "VisibleMessageUsesSuccess"
+      ]
     },
     {
       "path": "apps/server/src/workspace/restoreMissingWorktree.ts",
@@ -1339,6 +1808,7 @@
       "modelRefs": [
         "DiscoveryRetainsCallerScope",
         "ExplicitWaitTracksOwnedShell",
+        "IssueReadsUseBoundDestination",
         "TaskViewsProtectWebhook"
       ]
     },
@@ -1685,7 +2155,7 @@
     {
       "path": "apps/server/src/auth/PairingGrantStore.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["PairingKeepsIdentityAndGrant", "PeerCodeMatchesPurpose"]
     },
     {
       "path": "apps/server/src/auth/McpOAuth.ts",
@@ -1751,7 +2221,9 @@
       "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
       "modelRefs": [
+        "DetailedGitTotalsAreCurrent",
         "FailedPrEditKeepsHostAnswer",
+        "LaunchKeepsRequestedPlacement",
         "RecoveryPreservesOwnedCheckout",
         "RestoreRequiresChildCheckpoint",
         "SkippedUntrackedScanHasEvidence",
@@ -1762,7 +2234,9 @@
       "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
       "modelRefs": [
+        "DetailedGitTotalsAreCurrent",
         "FailedPrEditKeepsHostAnswer",
+        "LaunchKeepsRequestedPlacement",
         "RecoveryPreservesOwnedCheckout",
         "RestoreRequiresChildCheckpoint",
         "SkippedUntrackedScanHasEvidence",
@@ -1812,7 +2286,11 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["BoundedReadKeepsMatchingItems", "WaitUsesOwnActionableWork"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "IssueReadsUseBoundDestination",
+        "WaitUsesOwnActionableWork"
+      ]
     },
     {
       "path": "scripts/scenarios/browser-tab-follows-page-title.e2e.ts",
@@ -2016,7 +2494,7 @@
     {
       "path": "apps/server/src/provider/userInputAttachments.test.ts",
       "obligation": "INT-ATTACHMENT-LIFETIME",
-      "modelRefs": ["LiveOrReservedAttachmentExists"]
+      "modelRefs": ["EmittedContentUsesAdmittedInput", "LiveOrReservedAttachmentExists"]
     },
     {
       "path": "apps/server/src/project/ProjectService.ts",
@@ -2227,6 +2705,8 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "DelegateReturnsAcceptedHandle",
+        "EmittedContentUsesAdmittedInput",
         "LaunchChecksStayOffCaller",
         "MonitorLineDoesNotWakeOwner",
         "ProviderRouteMatchesSettings",
@@ -2237,6 +2717,7 @@
         "TextRoutingKeepsToolPolicy",
         "TitleUsesCurrentLiveThread",
         "UnknownResumeStaysNative",
+        "VisibleMessageUsesSuccess",
         "WindowsLaunchOwnsNativePipes"
       ]
     },
@@ -2245,6 +2726,7 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "EmittedContentUsesAdmittedInput",
         "MonitorLineDoesNotWakeOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
@@ -2252,7 +2734,8 @@
         "SkillRepliesMatchWorkspaceAndRevision",
         "StoppedPromptReplayNeedsRefusal",
         "TitleUsesCurrentLiveThread",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "VisibleMessageUsesSuccess"
       ]
     },
     {
@@ -2286,7 +2769,11 @@
     {
       "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
+      "modelRefs": [
+        "IssueReadsUseBoundDestination",
+        "PatchMatchesBoundedRevision",
+        "RestoreRequiresChildCheckpoint"
+      ]
     },
     {
       "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
@@ -2559,6 +3046,7 @@
       "obligation": "INT-RETAINED-HISTORY",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "EmittedContentUsesAdmittedInput",
         "ReplayFillsMissingKeptHistory",
         "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
@@ -2634,6 +3122,7 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
+        "ClosedThreadClearsOwnedLink",
         "ForwardRetainsEnvironment",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
@@ -2686,12 +3175,12 @@
     {
       "path": "packages/shared/src/mcpResponsePayloads.ts",
       "obligation": "INT-MCP-STOP",
-      "modelRefs": ["StoppedResponseBelongsToCaller"]
+      "modelRefs": ["ReaderScansNewDataOnly", "StoppedResponseBelongsToCaller"]
     },
     {
       "path": "packages/shared/src/mcpResponsePayloads.test.ts",
       "obligation": "INT-MCP-STOP",
-      "modelRefs": ["StoppedResponseBelongsToCaller"]
+      "modelRefs": ["ReaderScansNewDataOnly", "StoppedResponseBelongsToCaller"]
     },
     {
       "path": "packages/provider-acp/src/server/mcpOverAcpBridge.ts",
@@ -2815,33 +3304,43 @@
     {
       "path": "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
       "obligation": "INT-PROVIDER-APPROVAL",
-      "modelRefs": ["ApprovalStaysAnswerable", "WorkspaceSettingsMatchPolicy"]
+      "modelRefs": [
+        "ApprovalStaysAnswerable",
+        "EmittedContentUsesAdmittedInput",
+        "WorkspaceSettingsMatchPolicy"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["LaunchKeepsRequestedPlacement", "RetryMatchesAuthority"]
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["LaunchKeepsRequestedPlacement", "RetryMatchesAuthority"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["McpProtectsReservedProject", "RetryMatchesAuthority"]
+      "modelRefs": [
+        "LaunchKeepsRequestedPlacement",
+        "McpProtectsReservedProject",
+        "RetryMatchesAuthority"
+      ]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["LaunchKeepsRequestedPlacement", "RetryMatchesAuthority"]
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
+        "DelegateReturnsAcceptedHandle",
+        "IssueReadsUseBoundDestination",
         "RetryMatchesAuthority",
         "TaskViewsProtectWebhook",
         "WaitUsesOwnActionableWork"
@@ -2850,7 +3349,12 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority", "TaskViewsProtectWebhook", "WaitUsesOwnActionableWork"]
+      "modelRefs": [
+        "DelegateReturnsAcceptedHandle",
+        "RetryMatchesAuthority",
+        "TaskViewsProtectWebhook",
+        "WaitUsesOwnActionableWork"
+      ]
     },
     {
       "path": ".astack/models/IntegrationDeferredBoundaries.tla",
@@ -2862,6 +3366,7 @@
       "obligation": "INT-MCP-ORIGIN",
       "modelRefs": [
         "DiscoveryRetainsCallerScope",
+        "LaunchKeepsRequestedPlacement",
         "ListPagesKeepPositiveBounds",
         "OriginAdmittedBeforeEffects",
         "ToolSchemaKeepsValidation"
@@ -2895,7 +3400,7 @@
     {
       "path": "apps/server/src/cloud/selfUpdate.ts",
       "obligation": "INT-CLI-UPDATE-PREFLIGHT",
-      "modelRefs": ["LauncherRequiresPreflight"]
+      "modelRefs": ["LauncherRequiresPreflight", "SshKeepsNewerLiveOwner"]
     },
     {
       "path": "apps/server/src/cloud/servicePreflight.ts",
@@ -3164,7 +3669,12 @@
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["OriginAdmittedBeforeEffects", "ToolSchemaKeepsValidation", "TypeOK"]
+      "modelRefs": [
+        "LaunchKeepsRequestedPlacement",
+        "OriginAdmittedBeforeEffects",
+        "ToolSchemaKeepsValidation",
+        "TypeOK"
+      ]
     },
     {
       "path": "apps/server/src/observability/RpcInstrumentation.ts",
@@ -3188,6 +3698,7 @@
       "modelRefs": [
         "AuthorshipAuthority",
         "CarriedFileHasRefusedOwner",
+        "DelegateReturnsAcceptedHandle",
         "ElicitationRequiresCurrentOwner",
         "IndependentEvidence",
         "PastSelection",
@@ -3203,6 +3714,7 @@
       "modelRefs": [
         "AuthorshipAuthority",
         "CarriedFileHasRefusedOwner",
+        "DelegateReturnsAcceptedHandle",
         "ElicitationRequiresCurrentOwner",
         "IndependentEvidence",
         "PastSelection",
@@ -3219,13 +3731,19 @@
         "AtomicFreshView",
         "BindingAuthority",
         "LaunchChecksStayOffCaller",
+        "RecoveredRelayKeepsOwner",
         "ShownWallpaperMatchesIdentity"
       ]
     },
     {
       "path": "apps/server/src/ws.ts",
       "obligation": "SC-USERONLY",
-      "modelRefs": ["RunChangesUseCurrentOwner", "ThreadAudience", "UserPlanAuthority"]
+      "modelRefs": [
+        "LaunchKeepsRequestedPlacement",
+        "RunChangesUseCurrentOwner",
+        "ThreadAudience",
+        "UserPlanAuthority"
+      ]
     },
     {
       "path": "apps/web/src/components/settings/settingsSearch.ts",
@@ -3295,7 +3813,8 @@
         "BoundedReadKeepsMatchingItems",
         "DiscoveryRetainsCallerScope",
         "ListPagesKeepPositiveBounds",
-        "RetentionUntilDelete"
+        "RetentionUntilDelete",
+        "VisibleMessageUsesSuccess"
       ]
     },
     {
@@ -3959,6 +4478,78 @@
       {
         "name": "An idle pull request sweep checks up to four due branches and uses the current ownership.",
         "modelRef": "IdleSweepUsesBoundAndCurrentOwner"
+      },
+      {
+        "name": "A saved relay child can stop only when its owner and birth identity match.",
+        "modelRef": "RecoveredRelayKeepsOwner"
+      },
+      {
+        "name": "SSH attachment preserves the newer managed owner and uses its validated runtime.",
+        "modelRef": "SshKeepsNewerLiveOwner"
+      },
+      {
+        "name": "Issue and thread reads address the bound environment and exact source authority.",
+        "modelRef": "IssueReadsUseBoundDestination"
+      },
+      {
+        "name": "An explicit workspace wins. A new worktree requires a free local branch.",
+        "modelRef": "LaunchKeepsRequestedPlacement"
+      },
+      {
+        "name": "A detailed reader uses current Changes totals and a passive reader can skip them.",
+        "modelRef": "DetailedGitTotalsAreCurrent"
+      },
+      {
+        "name": "A bounded wait returns the existing accepted child handle and retains wake ownership.",
+        "modelRef": "DelegateReturnsAcceptedHandle"
+      },
+      {
+        "name": "Grouped pairing codes retain the issued one-time grant and its existing scope.",
+        "modelRef": "PairingKeepsIdentityAndGrant"
+      },
+      {
+        "name": "The CLI launcher escalates shutdown only for its own child after the grace period.",
+        "modelRef": "ShutdownEscalatesOwnedChild"
+      },
+      {
+        "name": "Backup deletion requires a readable distinct current database with all active records.",
+        "modelRef": "BackupKeepsUnmigratedRecords"
+      },
+      {
+        "name": "An interactive CLI follow-up keeps the selected CoCode home.",
+        "modelRef": "CliHintsKeepSelectedHome"
+      },
+      {
+        "name": "A keyboard shortcut toggles the active issue detail panel within its own route.",
+        "modelRef": "IssuePanelUsesItsOwnShortcut"
+      },
+      {
+        "name": "Android tooling falls back to an installed SDK when the configured directory is invalid.",
+        "modelRef": "SdkSelectionUsesValidRoot"
+      },
+      {
+        "name": "A detached preview selection uses its last rectangle only on the same viewport.",
+        "modelRef": "PreviewRectTracksVisiblePage"
+      },
+      {
+        "name": "The Access settings revalidate WSL on each visit. Search uses a fresh cached result.",
+        "modelRef": "WslAccessAlwaysRefreshes"
+      },
+      {
+        "name": "A valid completed mid-turn delivery remains available for users to read and cite.",
+        "modelRef": "VisibleMessageUsesSuccess"
+      },
+      {
+        "name": "The MCP response reader scans a bounded overlap before each new chunk.",
+        "modelRef": "ReaderScansNewDataOnly"
+      },
+      {
+        "name": "Provider deliveries and document extraction preserve the content of the admitted input.",
+        "modelRef": "EmittedContentUsesAdmittedInput"
+      },
+      {
+        "name": "Closing a thread clears its own waiting link card without an agent wake.",
+        "modelRef": "ClosedThreadClearsOwnedLink"
       }
     ],
     "adrs": [
@@ -4053,6 +4644,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D23"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D24"
       }
     ],
     "controls": {
@@ -4200,7 +4795,25 @@
         "INT-OUTPUT-LEGACY-SOURCE",
         "INT-OUTPUT-UNICODE-CELL",
         "INT-DEVICE-PUSH-READINESS",
-        "INT-IDLE-PULL-REQUEST-SWEEP"
+        "INT-IDLE-PULL-REQUEST-SWEEP",
+        "INT-RELAY-ORPHAN-BIRTH",
+        "INT-SSH-RUNNING-OWNER",
+        "INT-BOUND-NIGHTLY-ISSUE-READ",
+        "INT-WORKTREE-PLACEMENT-OWNER",
+        "INT-GIT-DETAILED-STATUS",
+        "INT-DELEGATE-BOUNDED-HANDLE",
+        "INT-ONE-TIME-PAIRING-FORMAT",
+        "INT-CLI-OWNED-SHUTDOWN",
+        "INT-VERIFIED-LEGACY-BACKUP",
+        "INT-CLI-HINT-ENVIRONMENT",
+        "INT-ISSUES-PANEL-SHORTCUT",
+        "INT-ANDROID-SDK-ROOT",
+        "INT-NATIVE-PREVIEW-RECT",
+        "INT-WSL-ACCESS-FRESHNESS",
+        "INT-DELIVERED-MIDTURN-MESSAGE",
+        "INT-CHUNKED-MCP-READER",
+        "INT-NATIVE-ADMITTED-CONTENT",
+        "INT-DECLINED-LINK-OWNER"
       ]
     }
   },
@@ -4303,7 +4916,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records.",
     "laws": [
       {
         "law": "id-left",
@@ -4380,7 +4993,10 @@
       "An unknown provider acceptance permits native Resume only for the matching session.",
       "Native process launch returns a child handle without moving the caller's working directory.",
       "An unknown steering reply cannot authorize automatic redelivery.",
-      "Device registration and notification readiness have independent inputs."
+      "Device registration and notification readiness have independent inputs.",
+      "A bounded delegation returns the handle that its admitted run already owns.",
+      "An explicit workspace and exact branch reach the selected project before preflight.",
+      "Doctor requires evidence that the current database contains the older records before it offers removal."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -5280,6 +5896,132 @@
           "symbol": "makeNoPullRequestRechecks"
         },
         "modelAction": "CheckIdleBranch"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/cloud/RelayClientLedger.ts",
+          "symbol": "stopOrphan"
+        },
+        "modelAction": "StopOwnedRelay"
+      },
+      {
+        "concrete": {
+          "path": "packages/ssh/src/tunnel.ts",
+          "symbol": "launchOrReuseRemoteServer"
+        },
+        "modelAction": "AttachBootOwner"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/issue/IssueService.ts",
+          "symbol": "IssueService"
+        },
+        "modelAction": "ReadIssue"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+          "symbol": "ThreadLaunchService"
+        },
+        "modelAction": "AdmitLaunch"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
+          "symbol": "readLocalStatus"
+        },
+        "modelAction": "PublishStatus"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+          "symbol": "OrchestratorMcpService"
+        },
+        "modelAction": "ReturnDelegate"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/auth/PairingGrantStore.ts",
+          "symbol": "consume"
+        },
+        "modelAction": "AcceptPair"
+      },
+      {
+        "concrete": {
+          "path": "scripts/npm-launcher/cocode.mjs",
+          "symbol": "stopRuntimeTree"
+        },
+        "modelAction": "EscalateShutdown"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/DatabaseMaintenance.ts",
+          "symbol": "readLegacyOnlyRecords"
+        },
+        "modelAction": "RemoveBackup"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/cli/invocation.ts",
+          "symbol": "resolveHostCliHint"
+        },
+        "modelAction": "PrintHint"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/issue/IssuesPage.tsx",
+          "symbol": "onRightPanelKeyDown"
+        },
+        "modelAction": "TogglePanel"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/device/LocalDeviceHost.ts",
+          "symbol": "LocalDeviceHost"
+        },
+        "modelAction": "ChooseSdk"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/preview/PickPreload.ts",
+          "symbol": "visibleElementRect"
+        },
+        "modelAction": "CapturePick"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/state/desktopWslState.ts",
+          "symbol": "desktopWslAccessStateAtom"
+        },
+        "modelAction": "VisitWsl"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/WireProjection.ts",
+          "symbol": "projectTurnItemForWire"
+        },
+        "modelAction": "ShowMessage"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/mcpResponsePayloads.ts",
+          "symbol": "sseDataLines"
+        },
+        "modelAction": "AdvanceReader"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+          "symbol": "ClaudeAdapterV2"
+        },
+        "modelAction": "EmitContent"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "closePendingLinkRequests"
+        },
+        "modelAction": "DismissLink"
       }
     ],
     "omitted": [
@@ -5333,10 +6075,11 @@
       ".astack/models/IntegrationPromptAndRecovery.tla",
       ".astack/models/IntegrationDeferredServices.tla",
       ".astack/models/IntegrationDeferredClientWork.tla",
-      ".astack/models/IntegrationDeferredRuntime.tla"
+      ".astack/models/IntegrationDeferredRuntime.tla",
+      ".astack/models/IntegrationNightlySupplement.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-one independent branches.",
+      "The root selects one of thirty-two independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -5367,7 +6110,8 @@
       "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary.",
       "The deferred services branch selects one command, one provider response, or one Git recovery target.",
       "The client and worktree branch models one foreground operation in a typed mode.",
-      "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks."
+      "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks.",
+      "The supplemental model handles one target and at most five new reader chunks."
     ],
     "fairness": [],
     "invariants": [
@@ -5528,19 +6272,37 @@
       "LiteralOutputPreservesSource",
       "OverwriteCoversWholeWideCell",
       "NotificationReadyUsesAcceptedToken",
-      "IdleSweepUsesBoundAndCurrentOwner"
+      "IdleSweepUsesBoundAndCurrentOwner",
+      "RecoveredRelayKeepsOwner",
+      "SshKeepsNewerLiveOwner",
+      "IssueReadsUseBoundDestination",
+      "LaunchKeepsRequestedPlacement",
+      "DetailedGitTotalsAreCurrent",
+      "DelegateReturnsAcceptedHandle",
+      "PairingKeepsIdentityAndGrant",
+      "ShutdownEscalatesOwnedChild",
+      "BackupKeepsUnmigratedRecords",
+      "CliHintsKeepSelectedHome",
+      "IssuePanelUsesItsOwnShortcut",
+      "SdkSelectionUsesValidRoot",
+      "PreviewRectTracksVisiblePage",
+      "WslAccessAlwaysRefreshes",
+      "VisibleMessageUsesSuccess",
+      "ReaderScansNewDataOnly",
+      "EmittedContentUsesAdmittedInput",
+      "ClosedThreadClearsOwnedLink"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredRuntime.tla",
-    "action": "RetrySteer",
-    "original": "state.result = \"declined\"",
-    "replacement": "state.result \\in {\"declined\", \"unknown\"}",
-    "defect": "A reply with unknown delivery starts the same message again.",
+    "file": ".astack/models/IntegrationNightlySupplement.tla",
+    "action": "RemoveBackup",
+    "original": "state.currentHasAll /\\ state.backupReadable",
+    "replacement": "state.backupReadable",
+    "defect": "An older database is removed while the current database is missing its active records.",
     "expect": {
       "kind": "invariant",
-      "name": "UnknownSteerNeverRetries"
+      "name": "BackupKeepsUnmigratedRecords"
     }
   },
   "limits": [
@@ -5580,6 +6342,7 @@
     "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls.",
     "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details.",
     "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states.",
-    "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations."
+    "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations.",
+    "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact."
   ]
 }

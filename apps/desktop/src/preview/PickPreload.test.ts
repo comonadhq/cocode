@@ -111,7 +111,7 @@ it.each([
   { scrolled: false, rect: { x: 40, y: 60, width: 200, height: 120 } },
   { scrolled: true, rect: { x: 0, y: 0, width: 0, height: 0 } },
 ])(
-  "submits a replaced element's last rect unless the page scrolled ($scrolled)",
+  "[control:nightly-preview-rect] uses the last rect without scroll ($scrolled)",
   async ({ scrolled, rect }) => {
     ipcSend.mockClear();
     const card = document.body.appendChild(document.createElement("div"));

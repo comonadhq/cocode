@@ -3806,7 +3806,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
   const makeWakeHarness = makeWakeHarnessWithOptions();
 
-  it.effect("offers changed MCP app notes until a Claude turn retains them", () =>
+  it.effect("[control:nightly-native-content] keeps changed MCP app notes until accepted", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
         close: Queue.shutdown,

@@ -139,7 +139,20 @@
     "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
     "packages/shared/src/terminalOutput.test.ts",
     "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
-    "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts"
+    "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
+    "apps/server/src/cloud/RelayClientLedger.test.ts",
+    "packages/ssh/src/tunnel.test.ts",
+    "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+    "apps/server/src/auth/PairingGrantStore.test.ts",
+    "scripts/build-npm-launcher.test.ts",
+    "apps/server/src/persistence/DatabaseMaintenance.test.ts",
+    "apps/server/src/cli/connect.test.ts",
+    "scripts/scenarios/issues-shortcut-toggles-right-panel.e2e.ts",
+    "apps/server/src/device/LocalDeviceHost.test.ts",
+    "apps/desktop/src/preview/PickPreload.test.ts",
+    "apps/web/src/state/desktopWslState.test.ts",
+    "apps/server/src/orchestration-v2/WireProjection.test.ts",
+    "apps/server/src/peer/PeerLinkRequests.test.ts"
   ],
   "links": [
     {
@@ -1499,6 +1512,78 @@
     {
       "criterion": "INT-IDLE-PULL-REQUEST-SWEEP",
       "controls": ["int-idle-sweep"]
+    },
+    {
+      "criterion": "INT-RELAY-ORPHAN-BIRTH",
+      "controls": ["nightly-relay-owner"]
+    },
+    {
+      "criterion": "INT-SSH-RUNNING-OWNER",
+      "controls": ["nightly-ssh-owner"]
+    },
+    {
+      "criterion": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "controls": ["nightly-issue-authority"]
+    },
+    {
+      "criterion": "INT-WORKTREE-PLACEMENT-OWNER",
+      "controls": ["nightly-worktree-placement"]
+    },
+    {
+      "criterion": "INT-GIT-DETAILED-STATUS",
+      "controls": ["nightly-git-detail"]
+    },
+    {
+      "criterion": "INT-DELEGATE-BOUNDED-HANDLE",
+      "controls": ["nightly-bounded-delegation"]
+    },
+    {
+      "criterion": "INT-ONE-TIME-PAIRING-FORMAT",
+      "controls": ["nightly-pairing-groups"]
+    },
+    {
+      "criterion": "INT-CLI-OWNED-SHUTDOWN",
+      "controls": ["nightly-cli-shutdown"]
+    },
+    {
+      "criterion": "INT-VERIFIED-LEGACY-BACKUP",
+      "controls": ["nightly-backup-records"]
+    },
+    {
+      "criterion": "INT-CLI-HINT-ENVIRONMENT",
+      "controls": ["nightly-cli-home"]
+    },
+    {
+      "criterion": "INT-ISSUES-PANEL-SHORTCUT",
+      "controls": ["nightly-issue-shortcut"]
+    },
+    {
+      "criterion": "INT-ANDROID-SDK-ROOT",
+      "controls": ["nightly-sdk-root"]
+    },
+    {
+      "criterion": "INT-NATIVE-PREVIEW-RECT",
+      "controls": ["nightly-preview-rect"]
+    },
+    {
+      "criterion": "INT-WSL-ACCESS-FRESHNESS",
+      "controls": ["nightly-wsl-access"]
+    },
+    {
+      "criterion": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "controls": ["nightly-delivered-message"]
+    },
+    {
+      "criterion": "INT-CHUNKED-MCP-READER",
+      "controls": ["nightly-mcp-chunk-reader"]
+    },
+    {
+      "criterion": "INT-NATIVE-ADMITTED-CONTENT",
+      "controls": ["nightly-native-content"]
+    },
+    {
+      "criterion": "INT-DECLINED-LINK-OWNER",
+      "controls": ["nightly-link-card"]
     }
   ],
   "exemptions": [

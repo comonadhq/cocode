@@ -165,7 +165,7 @@ describe("orchestration V2 wire projection", () => {
     expect(item.output).toEqual({ ok: true });
   });
 
-  it("publishes the full Markdown of completed CoCode sends and OpenCode script results", () => {
+  it("[control:nightly-delivered-message] publishes completed mid-turn Markdown", () => {
     const sentMessage = "Draft:\n\n> Thanks, Thursday works.\n".padEnd(4_000, "界");
     const output = [{ type: "text", text: JSON.stringify({ sentMessage }) }];
     const sent = { ...base, toolName: "mcp__cocode__send_to_user", output };
