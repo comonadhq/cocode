@@ -350,6 +350,8 @@ export function makeProviderFailureTurnItem(input: {
   };
 }
 
+export const PROVIDER_RETRY_BUDGET_MS = 10 * 60 * 1000;
+
 export function makeProviderRetryTurnItem(input: {
   readonly driver: ProviderDriverKind;
   readonly threadId: ThreadId;
