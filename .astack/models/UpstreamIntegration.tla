@@ -253,6 +253,7 @@ NotebookMeasuredNaturalHeight == IF branch = "notebook" THEN Notebook!NotebookMe
 CredentialExchangeNoWrite == IF branch = "dpop" THEN Dpop!CredentialExchangeNoWrite ELSE TRUE
 ProtectedAccessConsumesProof == IF branch = "dpop" THEN Dpop!ProtectedAccessConsumesProof ELSE TRUE
 IssueWriteMatchesScope == IF branch = "issueBinding" THEN IssueBinding!IssueWriteMatchesScope ELSE TRUE
+ThreadUnlinkUsesStoredIdentity == IF branch = "issueBinding" THEN IssueBinding!ThreadUnlinkUsesStoredIdentity ELSE TRUE
 SavedCredentialStaysAtDestination ==
   IF branch = "credentials" THEN Credentials!SavedCredentialStaysAtDestination ELSE TRUE
 NamedCredentialRequiresProvider ==

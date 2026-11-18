@@ -1538,12 +1538,27 @@
     {
       "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
       "obligation": "INT-COMPAT-LINEAR-READ",
-      "modelRefs": ["IssueReturnsOneVerifiedRead"]
+      "modelRefs": ["IssueReturnsOneVerifiedRead", "ThreadUnlinkUsesStoredIdentity"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
       "obligation": "INT-COMPAT-LINEAR-READ",
-      "modelRefs": ["IssueReturnsOneVerifiedRead"]
+      "modelRefs": ["IssueReturnsOneVerifiedRead", "ThreadUnlinkUsesStoredIdentity"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/tools.ts",
+      "obligation": "INT-ISSUE-BINDING",
+      "modelRefs": ["ThreadUnlinkUsesStoredIdentity"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadIssueService.ts",
+      "obligation": "INT-ISSUE-BINDING",
+      "modelRefs": ["ThreadUnlinkUsesStoredIdentity"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadIssueService.test.ts",
+      "obligation": "INT-ISSUE-BINDING",
+      "modelRefs": ["ThreadUnlinkUsesStoredIdentity"]
     },
     {
       "path": "apps/web/src/composer-list-split.browser.test.ts",
@@ -2401,6 +2416,36 @@
     },
     {
       "path": "packages/source-control-core/src/shared/definition.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-forgejo/src/shared/definition.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-forgejo/src/shared/definition.test.ts",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/shared/definition.ts",
+      "obligation": "INT-ISSUE-BINDING",
+      "modelRefs": ["IssueWriteMatchesScope", "IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/shared/definition.test.ts",
+      "obligation": "INT-ISSUE-BINDING",
+      "modelRefs": ["IssueWriteMatchesScope", "IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
+      "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "modelRefs": ["IssueReadsUseBoundDestination"]
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
       "modelRefs": ["IssueReadsUseBoundDestination"]
     },
@@ -5825,7 +5870,7 @@
     {
       "path": ".astack/models/IntegrationIssueBinding.tla",
       "obligation": "INT-ISSUE-BINDING",
-      "modelRefs": ["IssueWriteMatchesScope"]
+      "modelRefs": ["IssueWriteMatchesScope", "ThreadUnlinkUsesStoredIdentity"]
     },
     {
       "path": ".astack/models/IntegrationDpop.tla",
@@ -6461,6 +6506,10 @@
       {
         "name": "An authorized issue write must match its project’s tracker scope",
         "modelRef": "IssueWriteMatchesScope"
+      },
+      {
+        "name": "Thread authority and one stored identity permit removal despite a changed tracker binding",
+        "modelRef": "ThreadUnlinkUsesStoredIdentity"
       },
       {
         "name": "An implicitly kept credential stays at its saved endpoint.",
@@ -9626,6 +9675,7 @@
       "CredentialExchangeNoWrite",
       "ProtectedAccessConsumesProof",
       "IssueWriteMatchesScope",
+      "ThreadUnlinkUsesStoredIdentity",
       "SavedCredentialStaysAtDestination",
       "NamedCredentialRequiresProvider",
       "ProjectionRowsRetained",

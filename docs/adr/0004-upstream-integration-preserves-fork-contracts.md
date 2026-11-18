@@ -26,6 +26,7 @@ Installed names, numbers, and files stay as they are.
 [criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 93 keep their installed names and files, and every upstream operation takes a later unique ID.
 
 [criterion:INT-ISSUE-BINDING] The schema allows at most one tracker binding per project. An issue write requires a granted scope and a matching project binding.
+Removing a thread's issue link requires thread authority and a unique match to its stored identity. The current tracker binding can differ or be absent.
 
 ### D2. One event transaction owns events, headers, and receipts
 
