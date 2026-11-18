@@ -5,6 +5,7 @@ import type { ViewProps } from "react-native";
 export interface PresentationSourceProps extends ViewProps {
   readonly children: ReactElement;
   readonly identifier: string;
+  readonly galleryIdentifier?: string | undefined;
 }
 
 const NativeSource: ComponentType<PresentationSourceProps> = requireNativeView(

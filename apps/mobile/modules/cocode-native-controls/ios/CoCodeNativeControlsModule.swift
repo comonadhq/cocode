@@ -10,6 +10,8 @@ public final class CoCodeNativeControlsModule: Module {
   private let presentationSources = CoCodePresentationSources()
   private var videoPresentation: CoCodeNativeVideoPresentation?
   private var filePresentation: CoCodeNativeFilePresentation?
+  private var imageViewer: CoCodeNativeImageViewer?
+  private var dismissingImageViewer = false
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
 
@@ -86,13 +88,10 @@ public final class CoCodeNativeControlsModule: Module {
       else {
         throw URLError(.badURL)
       }
-      let file = try self.makeFilePresentation(sourceIdentifiers: sourceIdentifiers, identifier: identifier,
-                                               promise: promise)
-      guard let presenter = self.appContext?.utilities?.currentViewController() else {
-        file.dismiss()
-        return
+      try MainActor.assumeIsolated {
+        try self.presentImages(urls: urls, titles: titles, selectedIndex: selectedIndex,
+                               sourceIdentifiers: sourceIdentifiers, identifier: identifier, promise: promise)
       }
-      file.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
 
     // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
@@ -102,15 +101,19 @@ public final class CoCodeNativeControlsModule: Module {
     }
 
     AsyncFunction("updateFile") { (identifier: String, index: Int, url: URL?) in
-      if self.filePresentation?.identifier == identifier { self.filePresentation?.update(index: index, url: url) }
+      MainActor.assumeIsolated {
+        if self.imageViewer?.identifier == identifier { self.imageViewer?.update(index: index, url: url) }
+      }
     }.runOnQueue(.main)
 
     OnDestroy {
       let presentation = self.videoPresentation
       let file = self.filePresentation
+      let images = self.imageViewer
       DispatchQueue.main.async {
         presentation?.dismiss()
         file?.dismiss()
+        images?.dismiss()
       }
     }
 
@@ -119,6 +122,10 @@ public final class CoCodeNativeControlsModule: Module {
       Prop("identifier") { (view: CoCodePresentationSourceView, identifier: String) in
         view.sources = self.presentationSources
         view.identifier = identifier
+      }
+      Prop("galleryIdentifier") { (view: CoCodePresentationSourceView, identifier: String?) in
+        view.sources = self.presentationSources
+        view.galleryIdentifier = identifier
       }
     }
 
@@ -267,7 +274,7 @@ public final class CoCodeNativeControlsModule: Module {
     let isPlayableURL = url.isFileURL
       ? FileManager.default.isReadableFile(atPath: url.path)
       : (["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil)
-    guard videoPresentation == nil, filePresentation == nil,
+    guard videoPresentation == nil, filePresentation == nil, imageViewer == nil, !dismissingImageViewer,
       let presenter = appContext?.utilities?.currentViewController(),
       isPlayableURL
     else {
@@ -295,13 +302,13 @@ public final class CoCodeNativeControlsModule: Module {
     if videoPresentation?.identifier == identifier { videoPresentation?.dismiss() }
   }
 
-  private func makeFilePresentation(sourceIdentifiers: [String], identifier: String,
+  private func makeFilePresentation(sourceIdentifier: String, identifier: String,
                                     promise: Promise) throws -> CoCodeNativeFilePresentation {
-    guard filePresentation == nil, videoPresentation == nil,
+    guard filePresentation == nil, videoPresentation == nil, imageViewer == nil, !dismissingImageViewer,
       appContext?.utilities?.currentViewController() != nil
     else { throw URLError(.cannotLoadFromNetwork) }
     let file = CoCodeNativeFilePresentation(
-      identifier: identifier, sources: presentationSources, sourceIdentifiers: sourceIdentifiers,
+      identifier: identifier, sources: presentationSources, sourceIdentifier: sourceIdentifier,
       onFinish: { [weak self] in self?.setFinishedFilePreview(identifier) },
       completion: { [weak self] error in
         self?.filePresentation = nil
@@ -318,13 +325,61 @@ public final class CoCodeNativeControlsModule: Module {
 
   private func presentFile(url: URL, title: String, sourceIdentifier: String,
                            identifier: String, promise: Promise) throws {
-    let file = try makeFilePresentation(sourceIdentifiers: [sourceIdentifier], identifier: identifier, promise: promise)
+    let file = try makeFilePresentation(sourceIdentifier: sourceIdentifier, identifier: identifier, promise: promise)
     guard let presenter = appContext?.utilities?.currentViewController() else { file.dismiss(); return }
     file.present(url: url, title: title, from: presenter)
   }
 
+  @MainActor
+  private func presentImages(urls: [URL?], titles: [String], selectedIndex: Int,
+                             sourceIdentifiers: [String], identifier: String, promise: Promise) throws {
+    let previous = imageViewer
+    guard filePresentation == nil, videoPresentation == nil,
+      let presenter = previous?.presenter ?? appContext?.utilities?.currentViewController()
+    else { throw URLError(.cannotLoadFromNetwork) }
+    let viewer = CoCodeNativeImageViewer(
+      identifier: identifier,
+      sources: presentationSources,
+      sourceIdentifiers: sourceIdentifiers,
+      urls: urls,
+      titles: titles,
+      selectedIndex: selectedIndex,
+      presenter: presenter,
+      onFinish: { [weak self] in
+        if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
+        self?.setFinishedFilePreview(identifier)
+        promise.resolve(nil)
+      }
+    )
+    imageViewer = viewer
+    if dismissingImageViewer {
+      previous?.finishImmediately()
+    } else if let previous {
+      dismissingImageViewer = true
+      previous.finishImmediately { [weak self] in
+        self?.dismissingImageViewer = false
+        self?.showImageViewer()
+      }
+    } else {
+      showImageViewer()
+    }
+  }
+
+  @MainActor
+  private func showImageViewer() {
+    guard let viewer = imageViewer else { return }
+    guard let presenter = viewer.presenter, presenter.viewIfLoaded?.window != nil,
+      presenter.presentedViewController == nil else {
+      viewer.finishImmediately()
+      return
+    }
+    viewer.present(from: presenter)
+  }
+
+  @MainActor
   private func dismissFilePresentation(identifier: String) {
     if filePresentation?.identifier == identifier { filePresentation?.dismiss() }
+    if imageViewer?.identifier == identifier { imageViewer?.dismiss() }
   }
 
   private static func saveImageToLibrary(url: URL, mimeType: String, name: String, promise: Promise) {

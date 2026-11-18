@@ -16,6 +16,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { MediaActionsMenu } from "../../components/MediaActionsMenu";
 import { PresentationSource } from "../../components/ui/NativePresentation";
+import { filePreviewGalleryIdentifier } from "../../lib/filePreviewGallery";
 import { useMediaActions } from "../../state/mediaActions";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import { useAssetUrlState } from "../../state/assets";
@@ -90,6 +91,7 @@ const noSvgDocumentAtom = Atom.make(AsyncResult.initial<SvgDocument, SvgLoadErro
 
 export function ThreadMarkdownImageView(props: {
   readonly uri: string | null;
+  readonly galleryIdentifier?: string | undefined;
   readonly sourceKey: string;
   readonly cacheKey?: string | undefined;
   readonly unavailable: boolean;
@@ -102,6 +104,9 @@ export function ThreadMarkdownImageView(props: {
 }) {
   const withGallery = useFilePreviewGallery();
   const sourceIdentifier = useId();
+  const galleryIdentifier =
+    props.galleryIdentifier ??
+    (props.uri ? filePreviewGalleryIdentifier({ kind: "image", uri: props.uri }) : undefined);
   const mediaActions = useMediaActions(props.actionsSource);
   const contextWidth = useContext(MarkdownImageAvailableWidthContext);
   const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -166,7 +171,11 @@ export function ThreadMarkdownImageView(props: {
           </Pressable>
         </MediaActionsMenu>
       ) : (
-        <PresentationSource identifier={sourceIdentifier} style={{ alignSelf: "flex-start" }}>
+        <PresentationSource
+          identifier={sourceIdentifier}
+          galleryIdentifier={galleryIdentifier}
+          style={{ alignSelf: "flex-start" }}
+        >
           <MediaActionsMenu media={mediaActions}>
             <ZoomableImagePressable
               key={props.sourceKey}
@@ -305,6 +314,11 @@ export function ThreadMarkdownImage(props: {
           : undefined
       }
       sourceKey={sourceKey}
+      galleryIdentifier={filePreviewGalleryIdentifier({
+        kind: "image",
+        environmentId: props.environmentId,
+        resource: props.resource,
+      })}
       unavailable={assetUrl._tag === "Failure"}
       unavailableDetail={
         assetUrl._tag === "Failure" && assetUrl.reason === "missing-file-access"

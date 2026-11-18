@@ -37,6 +37,16 @@ describe("resolveMediaSource", () => {
         name: "render",
       });
     });
+
+    it("uses a short label for a data image", () => {
+      const uri = "data:image/png;base64,AAAA";
+      expect(resolveMediaSource(uri, { threadId })).toMatchObject({
+        kind: "image",
+        name: "image",
+        access: "direct",
+        uri,
+      });
+    });
   });
 
   describe("host paths", () => {

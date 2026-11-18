@@ -7,21 +7,25 @@ final class CoCodePresentationSources {
     init(_ view: UIView) { self.view = view }
   }
 
-  private var entries: [String: Entry] = [:]
+  private var entries: [String: [Entry]] = [:]
 
   func register(_ view: UIView, identifier: String) {
-    entries[identifier] = Entry(view)
+    var copies = entries[identifier, default: []].filter { $0.view != nil && $0.view !== view }
+    copies.append(Entry(view))
+    entries[identifier] = copies
   }
 
   func remove(_ view: UIView, identifier: String) {
-    if entries[identifier]?.view == nil || entries[identifier]?.view === view {
-      entries.removeValue(forKey: identifier)
-    }
+    let copies = entries[identifier, default: []].filter { $0.view != nil && $0.view !== view }
+    entries[identifier] = copies.isEmpty ? nil : copies
   }
 
   func view(for identifier: String) -> UIView? {
-    // Use the child bounds, not the wrapper's potentially stretched layout bounds.
-    entries[identifier]?.view?.subviews.first
+    let views = entries[identifier, default: []].compactMap { $0.view?.subviews.first }
+    return views.last(where: { view in
+      guard let window = view.window else { return false }
+      return window.bounds.intersects(view.convert(view.bounds, to: window))
+    }) ?? views.last
   }
 }
 
@@ -33,9 +37,16 @@ final class CoCodePresentationSourceView: ExpoView {
       if !identifier.isEmpty { sources?.register(self, identifier: identifier) }
     }
   }
+  var galleryIdentifier: String? {
+    didSet {
+      if let oldValue { sources?.remove(self, identifier: oldValue) }
+      if let galleryIdentifier { sources?.register(self, identifier: galleryIdentifier) }
+    }
+  }
 
   deinit {
     sources?.remove(self, identifier: identifier)
+    if let galleryIdentifier { sources?.remove(self, identifier: galleryIdentifier) }
   }
 }
 

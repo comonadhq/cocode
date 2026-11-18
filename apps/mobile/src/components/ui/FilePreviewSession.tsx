@@ -11,7 +11,12 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { refreshAssetUrl } from "../../state/assets";
-import { filePreviewGallery, filePreviewKey, filePreviewName } from "../../lib/filePreviewGallery";
+import {
+  filePreviewGallery,
+  filePreviewGalleryIdentifier,
+  filePreviewKey,
+  filePreviewName,
+} from "../../lib/filePreviewGallery";
 import { FilePreviewGallery } from "./FilePreviewGallery";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import type {
@@ -130,7 +135,7 @@ function ResolvedFilePreview(
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          if (progressiveGallery && index !== selectedIndex) return settle(index, null);
+          if (progressiveGallery && items[index]?.kind === "image") return settle(index, null);
           controller.abort();
           onResolutionError(
             isPreviewResolutionError(error)
@@ -144,16 +149,18 @@ function ResolvedFilePreview(
       controller.abort();
       for (const dispose of leases) dispose();
     };
-  }, [items, selectedIndex, progressiveGallery]);
+  }, [items, progressiveGallery]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     // A viewer that resets image gestures when its sources change waits for every image.
     if (!progressiveGallery && uris.some((uri) => uri === undefined)) return null;
     const images = items.map((item, index) => {
       const uri = uris[index];
+      const sourceIdentifier = item.sourceIdentifier ?? filePreviewGalleryIdentifier(item);
       return {
         ...item,
         name: filePreviewName(item),
+        ...(sourceIdentifier ? { sourceIdentifier } : {}),
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
       };
     });

@@ -29,6 +29,7 @@ vi.mock("./Dialog", () => ({ alert: harness.alert }));
 
 import type { FilePreviewItem, FilePreviewViewerProps } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
+import { filePreviewGalleryIdentifier } from "../../lib/filePreviewGallery";
 
 function Viewer(props: FilePreviewViewerProps) {
   useState(() => harness.mounts++);
@@ -138,20 +139,24 @@ it.each([true, false])(
   },
 );
 
-it("closes the preview when the selected image cannot be resolved", async () => {
+it("keeps a failed selected page open while its sibling remains available", async () => {
   harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
     if (resource.url.endsWith("missing.png")) throw new Error("not found");
     return `https://signed.test/${resource.url.split("/").pop()}`;
   });
-  const selected = image("https://github.com/missing.png");
-  await using preview = await openGallery(
-    selected,
-    [image("https://github.com/a.png"), selected],
-    true,
-  );
+  const selected = { ...image("https://github.com/missing.png"), sourceIdentifier: "tapped" };
+  const sibling = image("https://github.com/a.png");
+  await using preview = await openGallery(selected, [sibling, selected], true);
 
-  expect(preview.onRequestClose).toHaveBeenCalledOnce();
-  expect(harness.alert).toHaveBeenCalledOnce();
+  expect(preview.onRequestClose).not.toHaveBeenCalled();
+  expect(harness.alert).not.toHaveBeenCalled();
+  expect(harness.previews.at(-1)).toMatchObject({
+    selectedIndex: 1,
+    images: [
+      { uri: "https://signed.test/a.png", sourceIdentifier: filePreviewGalleryIdentifier(sibling) },
+      { failed: true, sourceIdentifier: "tapped" },
+    ],
+  });
 });
 
 it("names the checked path when the server cannot find the file", async () => {

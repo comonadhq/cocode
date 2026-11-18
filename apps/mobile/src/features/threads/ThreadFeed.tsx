@@ -174,6 +174,7 @@ import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
+import { filePreviewGalleryIdentifier } from "../../lib/filePreviewGallery";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -629,9 +630,17 @@ function MessageAttachmentImage(props: {
   const usingLocal = localSource !== undefined && (props.local !== undefined || uri === null);
   const source = usingLocal ? localSource : remoteSource;
   const sizeHint = sentImageSize(props.environmentId, props.mediaKey, retainedLocal?.id);
+  const localPreviewItem = local === undefined ? undefined : composerImageGallery([local])[0];
+  const galleryItem: FilePreviewSource | undefined =
+    resource === null
+      ? localPreviewItem
+      : { kind: "image", environmentId: props.environmentId, resource };
 
   return (
-    <PresentationSource identifier={sourceIdentifier}>
+    <PresentationSource
+      identifier={sourceIdentifier}
+      galleryIdentifier={galleryItem ? filePreviewGalleryIdentifier(galleryItem) : undefined}
+    >
       <MessageImage
         key={props.local?.id ?? retainedLocal?.id}
         source={source}
@@ -642,9 +651,8 @@ function MessageAttachmentImage(props: {
         height={props.height}
         accessibilityLabel={`Open ${props.name}`}
         onPress={() => {
-          if (usingLocal && local !== undefined) {
-            const source = composerImageGallery([local])[0];
-            if (source !== undefined) props.onPressPreview(withGallery(source));
+          if (usingLocal && localPreviewItem !== undefined) {
+            props.onPressPreview(withGallery({ ...localPreviewItem, sourceIdentifier }));
             return;
           }
           if (resource === null) return;
