@@ -1,12 +1,20 @@
 import {
+  EnvironmentId,
   type IssueComment,
   type IssueListEntry,
   IssueTrackerKind,
   ProjectId,
 } from "@cocode/contracts";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { issueEntryKey, mergeIssueListPage, prependIssueComments } from "./issues.ts";
+import {
+  createMergedIssueCandidatesAtoms,
+  issueEntryKey,
+  mergeIssueListPage,
+  prependIssueComments,
+} from "./issues.ts";
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {
@@ -73,4 +81,53 @@ describe("prependIssueComments", () => {
     const older = [comment("c1"), comment("c2"), comment("c3")];
     expect(prependIssueComments(current, older).map((c) => c.id)).toEqual(["c1", "c2", "c3", "c4"]);
   });
+});
+
+it("retries only failed repositories without duplicating an active read", () => {
+  const registry = AtomRegistry.make();
+  const target = (scope: string) => ({
+    environmentId: EnvironmentId.make("issues"),
+    input: {
+      projectId: ProjectId.make(scope),
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope,
+    },
+  });
+  const healthy = "acme/healthy";
+  const failed = "acme/flaky";
+  const targets = [target(healthy), target(failed)];
+  const requests: string[] = [];
+  const candidates = Atom.family((scope: string) =>
+    Atom.make(
+      Effect.suspend(() => {
+        requests.push(scope);
+        if (scope === healthy) {
+          return Effect.succeed({ labels: [], assignees: [], truncated: false });
+        }
+        return requests.filter((entry) => entry === failed).length === 1
+          ? Effect.fail("Repository unavailable")
+          : Effect.never;
+      }),
+    ),
+  );
+  const merged = createMergedIssueCandidatesAtoms(
+    (scope) => candidates(scope.input.scope),
+    () => "Repository unavailable",
+  );
+  const view = merged.atom(targets);
+  const unmount = registry.mount(view);
+  using _mount = {
+    [Symbol.dispose]: () => {
+      unmount();
+      registry.dispose();
+    },
+  };
+  expect(registry.get(view)).toMatchObject({ error: "Repository unavailable", isPending: false });
+
+  merged.retry(registry, targets);
+  expect(registry.get(view).isPending).toBe(true);
+  merged.retry(registry, targets);
+
+  expect(requests).toEqual([healthy, failed, failed]);
 });

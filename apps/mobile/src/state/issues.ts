@@ -37,9 +37,9 @@ const mergedIssueCandidates = createMergedIssueCandidatesAtoms(
 
 /** The labels and people of every scope a list filter covers; no targets reads nothing. */
 export function useIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
-  return useAtomValue(mergedIssueCandidates(targets));
+  return useAtomValue(mergedIssueCandidates.atom(targets));
 }
 
 export function refreshIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
-  for (const target of targets) appAtomRegistry.refresh(issueEnvironment.candidates(target));
+  mergedIssueCandidates.retry(appAtomRegistry, targets);
 }
