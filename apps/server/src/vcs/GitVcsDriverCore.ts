@@ -5213,6 +5213,72 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         yield* progress.onSubmodulesStarted();
       }
       const onSubmoduleLine = progress?.onSubmoduleLine;
+      const recursive = submoduleMode.value === "recursive";
+      const updateSubmodules = (cwd: string, incompletePath?: string) =>
+        runGit(
+          "GitVcsDriver.createWorktree.updateSubmodules",
+          cwd,
+          [
+            ...(incompletePath === undefined ? [] : ["--literal-pathspecs"]),
+            "submodule",
+            "update",
+            "--init",
+            ...(recursive ? ["--recursive"] : []),
+            // Git reports transfer progress to a pipe only when forced.
+            ...(onSubmoduleLine ? ["--progress"] : []),
+            ...(incompletePath === undefined ? [] : ["--force", "--", incompletePath]),
+          ],
+          onSubmoduleLine
+            ? {
+                env: { LANGUAGE: "C" },
+                progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
+                // Progress for many submodules can pass the output cap; truncate instead of failing.
+                appendTruncationMarker: true,
+                keepLineCallbacksAfterTruncation: true,
+              }
+            : {},
+        );
+      const recoverClonedSubmodules: (cwd: string) => Effect.Effect<void> = Effect.fn(
+        "GitVcsDriver.createWorktree.recoverClonedSubmodules",
+      )(
+        function* (cwd) {
+          if (!(yield* fileSystem.exists(path.join(cwd, ".gitmodules")))) return;
+          const initialized = yield* executeGit(
+            "GitVcsDriver.createWorktree.listClonedSubmodules",
+            cwd,
+            ["submodule", "foreach", "--quiet", 'printf "%s\\0" "$sm_path"'],
+          );
+          for (const submodulePath of splitNullSeparatedGitStdoutPaths(initialized)) {
+            const submoduleCwd = path.join(cwd, submodulePath);
+            yield* Effect.gen(function* () {
+              // Git can record HEAD during cloning and then skip checkout after a sibling clone fails.
+              const entries = yield* fileSystem.readDirectory(submoduleCwd);
+              if (entries.length !== 1 || entries[0] !== ".git") return;
+              const index = yield* runGitStdout(
+                "GitVcsDriver.createWorktree.submoduleIndex",
+                submoduleCwd,
+                ["rev-parse", "--git-path", "index"],
+              );
+              if (
+                !(yield* fileSystem.exists(path.resolve(submoduleCwd, index.replace(/\r?\n$/, ""))))
+              ) {
+                yield* updateSubmodules(cwd, submodulePath);
+              }
+            }).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("could not check out a cloned submodule", {
+                  submoduleCwd,
+                  cause,
+                }),
+              ),
+            );
+            if (recursive) yield* recoverClonedSubmodules(submoduleCwd);
+          }
+        },
+        Effect.catch((cause) =>
+          Effect.logWarning("could not list cloned submodules", { worktreePath, cause }),
+        ),
+      );
       // Registering submodule URLs writes the shared config; the clones that follow do not.
       yield* runGit(
         "GitVcsDriver.createWorktree.initSubmodules",
@@ -5221,31 +5287,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { writesSharedConfig: true },
       ).pipe(
         Effect.andThen(
-          runGit(
-            "GitVcsDriver.createWorktree.updateSubmodules",
-            worktreePath,
-            [
-              "submodule",
-              "update",
-              "--init",
-              ...(submoduleMode.value === "recursive" ? ["--recursive"] : []),
-              // Git reports transfer progress to a pipe only when forced.
-              ...(onSubmoduleLine ? ["--progress"] : []),
-            ],
-            onSubmoduleLine
-              ? {
-                  env: { LANGUAGE: "C" },
-                  progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
-                  // Progress for many submodules can pass the output cap; truncate instead of failing.
-                  appendTruncationMarker: true,
-                  keepLineCallbacksAfterTruncation: true,
-                }
-              : {},
+          updateSubmodules(worktreePath).pipe(
+            Effect.tapError(() => recoverClonedSubmodules(worktreePath)),
           ),
         ),
         Effect.matchEffect({
           onFailure: (cause) =>
-            Effect.logWarning("worktree submodule checkout failed; submodule paths are empty", {
+            Effect.logWarning("worktree submodule checkout failed; submodules may be incomplete", {
               worktreePath,
               cause,
             }).pipe(
