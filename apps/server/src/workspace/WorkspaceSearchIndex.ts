@@ -31,7 +31,7 @@ import type {
   ProjectSearchEntriesResult,
 } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { isProjectFaviconPath } from "@cocode/shared/projectFavicon";
+import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@cocode/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@cocode/shared/searchRanking";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -40,6 +40,10 @@ import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnoreP
 // fff-node's native library stays external; single-executables require disk packages instead of importing them.
 const requireForFff = NodeModule.createRequire(import.meta.url);
 const { FileFinder } = requireForFff("@ff-labs/fff-node") as typeof import("@ff-labs/fff-node");
+
+const IMAGE_SEARCH_CONSTRAINT = `**/*.{${PROJECT_FAVICON_EXTENSIONS.map((extension) =>
+  extension.slice(1).replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+).join(",")}}`;
 
 const WORKSPACE_INDEX_MAX_ENTRIES = 25_000;
 const WORKSPACE_INDEX_PAGE_SIZE = WORKSPACE_INDEX_MAX_ENTRIES + 2;
@@ -1180,7 +1184,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         : kind === undefined || entry.kind === kind,
     );
     const indexLimit = limit + linkPaths.size - symlinks.length;
-    const pageSize = imageOnly ? WORKSPACE_INDEX_PAGE_SIZE : Math.max(1, indexLimit + 1);
+    const browseImages = imageOnly === true && query.trim() === "";
+    const pageSize =
+      imageOnly === true && !browseImages ? WORKSPACE_INDEX_PAGE_SIZE : Math.max(1, indexLimit + 1);
     const merge = (indexed: ProjectSearchEntriesResult) =>
       mergeSymlinkMatches(indexed, linkPaths, symlinks, query, limit);
     if (kind === "file" || imageOnly) {
@@ -1188,7 +1194,10 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         query,
         pageSize,
         "fileSearch",
-        (size) => finder.fileSearchAsync(query, { pageSize: size }),
+        (size) =>
+          finder.fileSearchAsync(browseImages ? IMAGE_SEARCH_CONSTRAINT : query, {
+            pageSize: size,
+          }),
         (item) => item.relativePath,
       );
       return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, imageOnly));

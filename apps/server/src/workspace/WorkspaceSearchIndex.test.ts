@@ -61,44 +61,27 @@ function fileItem(relativePath: string): FileItem {
   };
 }
 
-it.effect("filters image searches before applying the result limit", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const items = [
-        ...Array.from({ length: 200 }, (_, index) => fileItem(`src/file-${index}.ts`)),
-        fileItem("public/icon.svg"),
-      ];
-      const fileSearch = vi.fn(async () => ({
-        ok: true as const,
-        value: {
-          items,
-          scores: [],
-          totalMatched: items.length,
-          totalFiles: items.length,
-        },
-      }));
-      const finder = {
-        destroy: vi.fn(),
-        waitForIndexReady: vi.fn(async () => ({ ok: true as const, value: true })),
-        getScanProgressAsync: async () => ({
-          ok: true as const,
-          value: { isScanning: false },
-        }),
-        watchAsync: async () => ({ ok: true as const, value: () => undefined }),
-        fileSearchAsync: fileSearch,
-      } as unknown as FileFinder;
-      vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
+it.live("finds an older icon beyond the ordinary workspace result cap", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-icon-browse-" });
+    const sources = path.join(cwd, "sources");
+    yield* fs.makeDirectory(sources);
+    yield* Effect.forEach(
+      Array.from({ length: 25_100 }, (_, index) => index),
+      (index) => fs.writeFileString(path.join(sources, `source-${index}.ts`), ""),
+      { concurrency: 64, discard: true },
+    );
+    const icon = path.join(cwd, "Project.PNG");
+    yield* fs.writeFileString(icon, "");
+    yield* fs.utimes(icon, 0, 0);
 
-      const searchIndex = yield* WorkspaceSearchIndex.make("/workspace/project");
-      const resultWithoutKind = yield* searchIndex.search("", 200, undefined, true);
-      const resultWithDirectoryKind = yield* searchIndex.search("", 200, "directory", true);
-
-      expect(resultWithoutKind.entries).toEqual([{ kind: "file", path: "public/icon.svg" }]);
-      expect(resultWithDirectoryKind.entries).toEqual([{ kind: "file", path: "public/icon.svg" }]);
-      expect(fileSearch).toHaveBeenCalledTimes(2);
-      expect(fileSearch).toHaveBeenCalledWith("", { pageSize: 25_002 });
-    }),
-  ).pipe(Effect.provide(testLayer)),
+    const searchIndex = yield* WorkspaceSearchIndex.make(cwd);
+    const expected = { entries: [{ kind: "file", path: "Project.PNG" }], truncated: false };
+    expect(yield* searchIndex.search("Project", 5, "file", true)).toEqual(expected);
+    expect(yield* searchIndex.search("", 5, "directory", true)).toEqual(expected);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect("fetches past a first page of Git-ignored results", () =>
