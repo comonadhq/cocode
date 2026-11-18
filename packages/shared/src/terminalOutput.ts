@@ -1,10 +1,12 @@
+import { eastAsianWidth } from "get-east-asian-width";
+
 /** Server/client folds must agree: only the last LIVE_LINES are cursor-addressable, with no wrapping.
  * SGR resets at line boundaries for safe tail cuts; unfinished escapes carry through pending. */
 export interface TerminalOutputState {
   /** Fixed lines followed by the live window; contains only SGR escapes. */
   readonly text: string;
   readonly truncated: boolean;
-  /** An unfinished escape sequence awaiting the next chunk. */
+  /** An unfinished escape or UTF-16 surrogate pair awaiting the next chunk. */
   readonly pending: string;
   readonly screen: TerminalScreen;
 }
@@ -60,22 +62,75 @@ function lineLength(line: Line): number {
   return length;
 }
 
+const lineWidths = new WeakMap<Line, number>();
+const ASCII = /^[\x00-\x7f]*$/u;
+const ZERO_WIDTH = /[\p{Mark}\p{Default_Ignorable_Code_Point}]/u;
+
+function characterWidth(character: string): number {
+  const codePoint = character.codePointAt(0);
+  return codePoint === undefined || ZERO_WIDTH.test(character) ? 0 : eastAsianWidth(codePoint);
+}
+
+function textWidth(text: string): number {
+  if (ASCII.test(text)) return text.length;
+  let width = 0;
+  for (const character of text) width += characterWidth(character);
+  return width;
+}
+
+function lineWidth(line: Line): number {
+  const cached = lineWidths.get(line);
+  if (cached !== undefined) return cached;
+  let width = 0;
+  for (const run of line) width += textWidth(run.text);
+  lineWidths.set(line, width);
+  return width;
+}
+
 // Strip oldest styles to bound work on color-per-character output.
 const MAX_LINE_RUNS = 2_048;
 
 function sliceLine(line: Line, start: number, end: number): Array<Run> {
   const out: Array<Run> = [];
-  let offset = 0;
+  let column = 0;
+  let baseStart = 0;
+  let baseEnd = 0;
   for (const run of line) {
-    const runEnd = offset + run.text.length;
-    if (runEnd > start && offset < end) {
-      out.push({
-        pen: run.pen,
-        text: run.text.slice(Math.max(0, start - offset), Math.min(run.text.length, end - offset)),
-      });
+    if (ASCII.test(run.text)) {
+      const runEnd = column + run.text.length;
+      if (runEnd > start && column < end) {
+        pushRun(out, {
+          pen: run.pen,
+          text: run.text.slice(
+            Math.max(0, start - column),
+            Math.min(run.text.length, end - column),
+          ),
+        });
+      }
+      baseStart = runEnd - 1;
+      baseEnd = runEnd;
+      column = runEnd;
+      continue;
     }
-    offset = runEnd;
-    if (offset >= end) break;
+    let text = "";
+    for (const character of run.text) {
+      const width = characterWidth(character);
+      if (width === 0) {
+        if (baseStart >= start && baseStart < end && baseEnd <= end) text += character;
+        continue;
+      }
+      baseStart = column;
+      baseEnd = column + width;
+      if (baseStart < end && baseEnd > start) {
+        // A wide glyph needs both cells. Preserve uncovered columns as blanks.
+        text +=
+          baseStart >= start && baseEnd <= end
+            ? character
+            : " ".repeat(Math.min(end, baseEnd) - Math.max(start, baseStart));
+      }
+      column = baseEnd;
+    }
+    pushRun(out, { pen: run.pen, text });
   }
   return out;
 }
@@ -90,41 +145,56 @@ function pushRun(runs: Array<Run>, run: Run): void {
   }
 }
 
-/** Mutates only lines owned by this feed. */
-function trimLineStart(runs: Array<Run>, count: number): void {
+function trimLineStart(runs: Array<Run>, count: number): number {
+  const width = lineWidth(runs);
+  const length = lineLength(runs);
+  let removedWidth = 0;
+  let removedUnits = 0;
   let dropped = 0;
   let remaining = count;
-  while (remaining > 0 && dropped < runs.length) {
-    const run = runs[dropped]!;
-    if (run.text.length <= remaining) {
-      remaining -= run.text.length;
-      dropped += 1;
-    } else {
-      runs[dropped] = { pen: run.pen, text: run.text.slice(remaining) };
-      remaining = 0;
+  for (const run of runs) {
+    let cut = Math.min(remaining, run.text.length);
+    while (cut < run.text.length) {
+      const codePoint = run.text.codePointAt(cut);
+      if (codePoint === undefined) break;
+      const character = String.fromCodePoint(codePoint);
+      if ((codePoint < 0xdc00 || codePoint > 0xdfff) && characterWidth(character) > 0) break;
+      cut += character.length;
     }
+    removedWidth += textWidth(run.text.slice(0, cut));
+    removedUnits += cut;
+    remaining = Math.max(0, remaining - cut);
+    if (cut < run.text.length) {
+      runs[dropped] = { pen: run.pen, text: run.text.slice(cut) };
+      break;
+    }
+    dropped += 1;
   }
   if (dropped > 0) runs.splice(0, dropped);
+  lineLengths.set(runs, length - removedUnits);
+  lineWidths.set(runs, width - removedWidth);
+  return removedWidth;
 }
 
-function writeLine(line: Line, col: number, text: string, pen: string): Line {
-  const length = lineLength(line);
+function writeLine(line: Line, col: number, text: string, width: number, pen: string): Array<Run> {
+  const length = lineWidth(line);
   if (col === length) {
     const runs = line.slice();
     pushRun(runs, { pen, text });
+    lineWidths.set(runs, length + width);
+    lineLengths.set(runs, lineLength(line) + text.length);
     return runs;
   }
-  const runs: Array<Run> = [];
-  for (const run of sliceLine(line, 0, Math.min(col, length))) pushRun(runs, run);
+  const runs = sliceLine(line, 0, Math.min(col, length));
   if (col > length) pushRun(runs, { pen: "", text: " ".repeat(col - length) });
   pushRun(runs, { pen, text });
-  for (const run of sliceLine(line, col + text.length, length)) pushRun(runs, run);
+  for (const run of sliceLine(line, col + width, length)) pushRun(runs, run);
   return runs;
 }
 
 /** Erase in line: 0 cursor to end, 1 start to cursor, 2 whole line. */
 function eraseLine(line: Line, col: number, mode: number): Line {
-  const length = lineLength(line);
+  const length = lineWidth(line);
   if (mode === 0) return sliceLine(line, 0, col);
   if (mode === 1) {
     const runs: Array<Run> = [];
@@ -343,7 +413,7 @@ class Terminal {
   dropped = false;
   readonly maxChars: number;
   /** Lines created during this feed, which it may extend in place. */
-  private readonly owned = new WeakSet<Line>();
+  private readonly owned = new WeakMap<Line, Array<Run>>();
 
   constructor(screen: TerminalScreen, maxChars: number) {
     this.maxChars = maxChars;
@@ -356,16 +426,22 @@ class Terminal {
   }
 
   write(text: string): void {
-    let line = this.lines[this.row]!;
-    const length = lineLength(line);
-    if (this.col === length && this.owned.has(line)) {
-      pushRun(line as Array<Run>, { pen: this.pen, text });
-      lineLengths.set(line, length + text.length);
+    const currentLine = this.lines[this.row] ?? [];
+    const length = lineWidth(currentLine);
+    const width = textWidth(text);
+    const ownedLine = this.owned.get(currentLine);
+    let line: Array<Run>;
+    if (this.col === length && ownedLine !== undefined) {
+      line = ownedLine;
+      const units = lineLength(line);
+      pushRun(line, { pen: this.pen, text });
+      lineWidths.set(line, length + width);
+      lineLengths.set(line, units + text.length);
     } else {
-      line = writeLine(line, this.col, text, this.pen);
-      this.owned.add(line);
+      line = writeLine(currentLine, this.col, text, width, this.pen);
+      this.owned.set(line, line);
     }
-    this.col += text.length;
+    this.col += width;
     if (line.length > MAX_LINE_RUNS) {
       // Flatten old runs so later trimming stays cheap.
       const keep = line.length - MAX_LINE_RUNS / 8;
@@ -373,32 +449,22 @@ class Terminal {
         .slice(0, keep)
         .map((run) => run.text)
         .join("");
+      const columns = lineWidth(line);
+      const units = lineLength(line);
       line = [{ pen: "", text: plain }, ...line.slice(keep)];
-      this.owned.add(line);
+      lineWidths.set(line, columns);
+      lineLengths.set(line, units);
+      this.owned.set(line, line);
     }
-    // Trim each write to maxChars columns so results do not depend on chunk boundaries.
-    let current = lineLength(line);
-    if (current > this.maxChars) {
-      let removed = current - this.maxChars;
-      if (!this.owned.has(line)) {
-        line = line.slice();
-        this.owned.add(line);
-      }
-      trimLineStart(line as Array<Run>, removed);
-      // Never start on a lone low surrogate.
-      const first = line[0]?.text.charCodeAt(0) ?? 0;
-      if (first >= 0xdc00 && first <= 0xdfff) {
-        trimLineStart(line as Array<Run>, 1);
-        removed += 1;
-      }
-      current -= removed;
+    const units = lineLength(line);
+    if (units > this.maxChars) {
+      const removed = trimLineStart(line, units - this.maxChars);
       this.dropped = true;
       this.col = Math.max(0, this.col - removed);
       if (this.saved !== null && this.saved.row === this.row) {
         this.saved = { ...this.saved, col: Math.max(0, this.saved.col - removed) };
       }
     }
-    lineLengths.set(line, current);
     this.lines[this.row] = line;
   }
 
@@ -431,7 +497,7 @@ class Terminal {
   moveTo(row: number, col: number): void {
     this.row = Math.max(0, Math.min(this.lines.length - 1, row));
     // A huge column (ESC[999999999C) would otherwise pad a line past any string limit.
-    this.col = Math.max(0, Math.min(TERMINAL_OUTPUT_TAIL_CHARS, col));
+    this.col = Math.max(0, Math.min(2 * TERMINAL_OUTPUT_TAIL_CHARS, col));
   }
 
   csi(params: string, final: string): void {
@@ -514,7 +580,6 @@ class Terminal {
     }
   }
 
-  /** Applies `input`; returns the unfinished escape left at its end. */
   feed(input: string): string {
     let printable = 0;
     const flush = (end: number) => {
@@ -545,6 +610,11 @@ class Terminal {
         index += length - 1;
         printable = index + 1;
       }
+    }
+    const last = input.charCodeAt(input.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) {
+      flush(input.length - 1);
+      return input.slice(-1);
     }
     flush(input.length);
     return "";
@@ -633,20 +703,22 @@ export function appendTerminalOutput(
     let budget = maxChars;
     for (let row = 0; row <= terminal.row; row += 1) budget -= lineLength(terminal.lines[row]!);
     for (let row = terminal.row + 1; row < terminal.lines.length; row += 1) {
-      const line = terminal.lines[row]!;
+      const line = terminal.lines[row] ?? [];
       const length = lineLength(line);
       const keep = Math.max(0, Math.min(length, budget));
       if (keep < length) {
         truncated = true;
-        terminal.lines[row] = sliceLine(line, length - keep, length);
+        const runs = line.slice();
+        const removed = trimLineStart(runs, length - keep);
+        terminal.lines[row] = runs;
         if (terminal.saved !== null && terminal.saved.row === row) {
           terminal.saved = {
             ...terminal.saved,
-            col: Math.max(0, terminal.saved.col - (length - keep)),
+            col: Math.max(0, terminal.saved.col - removed),
           };
         }
       }
-      budget -= keep;
+      budget -= lineLength(terminal.lines[row] ?? []);
     }
   }
   if (terminal.dropped) truncated = true;
@@ -692,7 +764,7 @@ export function terminalOutputResumeText(state: TerminalOutputState): string {
   if (
     screen.saved !== null ||
     screen.row < lastRow ||
-    screen.col !== lineLength(screen.lines[screen.row]!)
+    screen.col !== lineWidth(screen.lines[screen.row] ?? [])
   ) {
     suffix += goTo(screen.row, screen.col);
   }

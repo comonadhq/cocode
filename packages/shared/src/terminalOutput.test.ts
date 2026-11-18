@@ -24,6 +24,36 @@ describe("appendTerminalOutput", () => {
     expect(feed(["[1/3]", "\r[2/3]", "\r[3/3] done\nnext"]).text).toBe("[3/3] done\nnext");
   });
 
+  it.each([
+    ["wide character overwritten at its first cell", "😀\u001b[1Gx", "x "],
+    ["wide character overwritten at its last cell", "界a\u001b[2GZ", " Za"],
+    ["wide character followed by a cursor step", "界a\u001b[3GZ", "界Z"],
+    ["narrow character encoded as a surrogate pair", "𐐀a\u001b[2GZ", "𐐀Z"],
+    ["base and combining mark kept together", "e\u0301a\u001b[2GZ", "e\u0301Z"],
+    ["styled combining mark erased with its base", "e\u001b[31m\u0301a\rZ", "Za"],
+    ["carriage return over a wide cell", "a界b\rXY", "XY b"],
+    ["erase through the right half", "界a\u001b[2G\u001b[K", " "],
+    ["erase through the left half", "界a\u001b[1G\u001b[1K", "  a"],
+  ])("uses terminal columns for a %s", (_description, input, expected) => {
+    expect(terminalOutputPlainText(feed([input]).text)).toBe(expected);
+    for (let cut = 1; cut < input.length; cut += 1) {
+      const prefix = feed([input.slice(0, cut)]);
+      const suffix = input.slice(cut);
+      expect(terminalOutputPlainText(appendTerminalOutput(prefix, suffix).text)).toBe(expected);
+      expect(terminalOutputPlainText(feed([terminalOutputResumeText(prefix), suffix]).text)).toBe(
+        expected,
+      );
+    }
+  });
+
+  it("preserves both ANSI spans when overwriting after a wide character", () => {
+    const state = feed(["\u001b[31m界", "\u001b[32ma", "\u001b[3GZ"]);
+    expect(terminalOutputSpans(state.text, TERMINAL_PALETTES.dark)).toEqual([
+      { text: "界", style: { color: TERMINAL_PALETTES.dark[1] } },
+      { text: "Z", style: { color: TERMINAL_PALETTES.dark[2] } },
+    ]);
+  });
+
   it("redraws several lines in place when the cursor moves up", () => {
     const frames = [
       "layer a: 10%\nlayer b: 10%\n",
@@ -71,6 +101,21 @@ describe("appendTerminalOutput", () => {
     }
     expect(state.text.length).toBeLessThanOrEqual(4_096);
     expect(state.text.endsWith(".")).toBe(true);
+  });
+
+  it("keeps Unicode tails complete and restores saved columns after trimming", () => {
+    const source = feed(["界界e\u0301\u001b7ab"], 4);
+    expect(source.text).toBe("e\u0301ab");
+    expect(source.screen.col).toBe(3);
+    expect(source.screen.saved?.col).toBe(1);
+    expect(appendTerminalOutput(source, "\u001b8Z", 4).text).toBe("e\u0301Zb");
+    expect(feed([terminalOutputResumeText(source), "\u001b8Z"], 4).text).toBe("e\u0301Zb");
+    expect(feed(["𐐀a"], 2).text).toBe("a");
+    expect(feed(["e\u0301ab"], 3).text).toBe("ab");
+
+    const wide = feed(["界".repeat(40_000), "\u001b7"]);
+    expect(wide.screen.col).toBe(80_000);
+    expect(feed([terminalOutputResumeText(wide)]).screen.saved?.col).toBe(80_000);
   });
 
   it("hides a long string sequence's payload however it is split into chunks", () => {
