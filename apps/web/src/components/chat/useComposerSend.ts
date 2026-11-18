@@ -98,6 +98,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
+  composerDraftContentChanged,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -105,8 +106,6 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { type ComposerDispatchMode } from "@cocode/client-runtime/state/composer-dispatch";
 import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
   readAttachmentUpload,
   releaseDraftAttachments,
   retryAttachmentUpload,
@@ -879,6 +878,27 @@ export function useComposerSend(input: ComposerSendInput) {
       multipleTargets.push(resolved);
     }
 
+    const draftBeforePreparation = useComposerDraftStore
+      .getState()
+      .getComposerDraft(composerDraftTarget);
+    const sessionBeforePreparation =
+      draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
+    const draftChangedDuringPreparation = () =>
+      (currentRouteThreadKeyRef.current === routeThreadKey &&
+        composerRef.current?.hasPendingAttachments() === true) ||
+      composerDraftContentChanged(
+        draftBeforePreparation,
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      ) ||
+      (draftId !== null &&
+        sessionBeforePreparation !== useComposerDraftStore.getState().getDraftSession(draftId));
+    const rejectPreparation = (reason: string) => {
+      sendInFlightRef.current = false;
+      setThreadError(threadIdForSend, reason);
+      setDockedDraftHeroThreadKey((currentThreadKey) =>
+        currentThreadKey === activeThreadKey ? null : currentThreadKey,
+      );
+    };
     sendInFlightRef.current = true;
     const sendGeneration = ++composerSendGenerationRef.current;
     const attachmentCapabilitiesBeforeUpload = readLiveAttachmentCapabilities();
@@ -924,41 +944,35 @@ export function useComposerSend(input: ComposerSendInput) {
       if (docking) await docking;
     }
 
+    const attachmentPreparation = {
+      environmentId,
+      attachments: composerAttachmentsSnapshot,
+      usesAttachmentUploads: turnUsesAttachmentUploads,
+      draftTarget: composerDraftTarget,
+    };
+    const preparedUploads =
+      turnUsesAttachmentUploads && composerAttachmentsSnapshot.length > 0
+        ? await settlePromise(() => prepareTurnAttachments(attachmentPreparation))
+        : null;
+    if (draftChangedDuringPreparation()) {
+      rejectPreparation("Draft changed while preparing this message. Review it and send again.");
+      return;
+    }
+    if (preparedUploads?._tag === "Failure") {
+      const error = squashAtomCommandFailure(preparedUploads);
+      rejectPreparation(error instanceof Error ? error.message : "Failed to prepare attachments.");
+      return;
+    }
     const attachmentCapabilitiesBeforeDispatch = readLiveAttachmentCapabilities();
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
-      sendInFlightRef.current = false;
-      setThreadError(
-        threadIdForSend,
+      rejectPreparation(
         attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
           "This connection cannot change threads.",
       );
-      setDockedDraftHeroThreadKey((currentThreadKey) =>
-        currentThreadKey === activeThreadKey ? null : currentThreadKey,
-      );
       return;
-    }
-    if (
-      turnUsesAttachmentUploads &&
-      composerAttachmentsSnapshot.length > 0 &&
-      (sendCtx?.shownPendingApprovalIds.length ?? 0) > 0
-    ) {
-      await awaitAttachmentUploads(composerAttachmentsSnapshot.map((attachment) => attachment.id));
-      const uploadBlockReason =
-        readLiveAttachmentCapabilities().fileBlockReason ??
-        (getUploadedAttachments({ environmentId, images: composerAttachmentsSnapshot }) === null
-          ? "Retry or remove failed uploads before sending."
-          : null);
-      if (uploadBlockReason !== null) {
-        sendInFlightRef.current = false;
-        setThreadError(threadIdForSend, uploadBlockReason);
-        setDockedDraftHeroThreadKey((currentThreadKey) =>
-          currentThreadKey === activeThreadKey ? null : currentThreadKey,
-        );
-        return;
-      }
     }
     // A message sent while approvals are pending redirects the agent. They are declined only
     // here, after everything above has accepted the send, so local commands and rejected
@@ -1035,8 +1049,10 @@ export function useComposerSend(input: ComposerSendInput) {
           sent &&
           !draftChangedSinceSend() &&
           currentRouteThreadKeyRef.current === routeThreadKey &&
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) ===
-            draftBeforeDecline
+          !composerDraftContentChanged(
+            draftBeforeDecline,
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          )
         ) {
           promptRef.current = "";
           clearComposerDraftContent(composerDraftTarget);
@@ -1053,8 +1069,10 @@ export function useComposerSend(input: ComposerSendInput) {
       const draftChanged =
         changedBeforeDecline ||
         draftChangedSinceSend() ||
-        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) !==
-          draftBeforeDecline;
+        composerDraftContentChanged(
+          draftBeforeDecline,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        );
       // An approval that arrived during the decline would block the redirect; keep the draft so
       // the next send declines it too.
       const approvalArrived = pendingApprovalsRef.current.some(
@@ -1103,11 +1121,10 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    const turnAttachmentsPromise = prepareTurnAttachments({
-      environmentId,
-      attachments: composerAttachmentsSnapshot,
-      usesAttachmentUploads: turnUsesAttachmentUploads,
-    });
+    const turnAttachmentsPromise =
+      preparedUploads === null
+        ? prepareTurnAttachments(attachmentPreparation)
+        : Promise.resolve(preparedUploads.value);
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
@@ -1122,6 +1139,7 @@ export function useComposerSend(input: ComposerSendInput) {
         readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
+        draftChangedDuringPreparation,
       });
       return;
     }

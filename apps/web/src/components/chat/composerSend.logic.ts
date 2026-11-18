@@ -1,5 +1,36 @@
 import type { EnvironmentId, ThreadContextRecord } from "@cocode/contracts";
 import { collectInlineContextIds } from "../../lib/composerContextReferences";
+import type { ComposerThreadDraftState } from "../../composerDraftStore";
+
+export function composerDraftContentChanged(
+  before: ComposerThreadDraftState | null,
+  after: ComposerThreadDraftState | null,
+): boolean {
+  if (before === after) return false;
+  if (before === null || after === null) return true;
+  const sameAttachments = (
+    left: ReadonlyArray<{ id: string; file: File | null }>,
+    right: ReadonlyArray<{ id: string; file: File | null }>,
+  ) =>
+    left.length === right.length &&
+    left.every((item, index) => item.id === right[index]?.id && item.file === right[index]?.file);
+  return (
+    before.prompt !== after.prompt ||
+    !sameAttachments(before.images, after.images) ||
+    !sameAttachments(before.files, after.files) ||
+    before.terminalContexts !== after.terminalContexts ||
+    before.previewAnnotations !== after.previewAnnotations ||
+    before.reviewComments !== after.reviewComments ||
+    before.threadContexts !== after.threadContexts ||
+    before.environmentContexts !== after.environmentContexts ||
+    before.replyTo !== after.replyTo ||
+    before.modelSelectionByProvider !== after.modelSelectionByProvider ||
+    before.activeProvider !== after.activeProvider ||
+    before.modelSelectionExplicit !== after.modelSelectionExplicit ||
+    before.runtimeMode !== after.runtimeMode ||
+    before.interactionMode !== after.interactionMode
+  );
+}
 
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */
 export function referencedThreadContexts(draft: {

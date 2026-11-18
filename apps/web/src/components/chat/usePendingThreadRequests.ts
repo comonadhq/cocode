@@ -22,7 +22,12 @@ import { useRef, useState, type RefObject, type SetStateAction } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { getUploadedAttachments, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import {
+  getUploadedAttachments,
+  refreshExpiredAttachmentUploads,
+  useAttachmentUploadStore,
+} from "../../lib/attachmentUploadQueue";
+import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   buildPendingUserInputAnswers,
   projectPendingUserInputAnswer,
@@ -328,64 +333,99 @@ export function usePendingThreadRequests(input: {
     if (!pendingInput || pendingInput.responseCapability === "not_resumable") return;
     const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
     if (userInputResponsesInFlight.current.has(responseKey)) return;
-    const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
-    const providerAnswers = { ...answers };
     const store = useComposerDraftStore.getState();
     const threadDraft = store.getComposerDraft(composerDraftTarget);
-    for (const question of pendingInput.questions) {
+    const answerDraftKey = userInputDraftKey(environmentId, activeThreadId, requestId);
+    const answersBeforePreparation = usePendingUserInputAnswers.getState()[answerDraftKey];
+    const questionDrafts = pendingInput.questions.map((question) => {
       const target = questionAttachmentDraftId(
         environmentId,
         activeThreadId,
         requestId,
         question.id,
       );
-      if ((useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0) return;
       const draft = store.getComposerDraft(target);
       const attachments = draft ? [...draft.images, ...draft.files] : [];
-      const uploaded = getUploadedAttachments({ environmentId, images: attachments });
-      if (!uploaded) {
-        setThreadError(
-          activeThreadId,
-          "Wait for attachments to finish uploading, or remove failed uploads.",
-        );
-        return;
-      }
-      const bound = attachments.flatMap((attachment, index) => {
-        const attachmentId = uploaded[index]?.id;
-        return attachmentId === undefined ? [] : [{ attachment, attachmentId }];
-      });
-      providerAnswers[question.id] = projectPendingUserInputAnswer(
-        answers[question.id],
-        answerContextRecords(draft, threadDraft, bound),
-      );
-      if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
-    }
+      return { question, target, draft, attachments };
+    });
+    const isPreparing = (target: DraftId) =>
+      (useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0;
+    if (questionDrafts.some(({ target }) => isPreparing(target))) return;
     userInputResponsesInFlight.current.add(responseKey);
-
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
-    const result = await respondToThreadUserInput({
-      environmentId,
-      input: {
-        threadId: activeThreadId,
-        requestId,
-        answers: providerAnswers,
-        ...(attachmentsByQuestionId.size > 0
-          ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
-          : {}),
-      },
-    });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
+    try {
+      const waiting = questionDrafts.filter(({ attachments }) => attachments.length > 0);
+      if (waiting.length > 0) {
+        await Promise.all(
+          waiting.map(({ target, attachments }) =>
+            refreshExpiredAttachmentUploads({
+              environmentId,
+              images: attachments,
+              draftTarget: target,
+            }),
+          ),
+        );
+      }
+      const current = useComposerDraftStore.getState();
+      if (
+        usePendingUserInputAnswers.getState()[answerDraftKey] !== answersBeforePreparation ||
+        composerDraftContentChanged(threadDraft, current.getComposerDraft(composerDraftTarget)) ||
+        questionDrafts.some(
+          ({ target, draft }) =>
+            isPreparing(target) ||
+            composerDraftContentChanged(draft, current.getComposerDraft(target)),
+        )
+      ) {
+        throw new Error("Answer changed while preparing attachments. Review it and send again.");
+      }
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+      const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
+      const providerAnswers = { ...answers };
+      for (const { question, draft, attachments } of questionDrafts) {
+        const uploaded = getUploadedAttachments({ environmentId, images: attachments });
+        if (uploaded === null) {
+          throw new Error("Wait for attachments to finish uploading, or remove failed uploads.");
+        }
+        const bound = attachments.flatMap((attachment, index) => {
+          const attachmentId = uploaded[index]?.id;
+          return attachmentId === undefined ? [] : [{ attachment, attachmentId }];
+        });
+        providerAnswers[question.id] = projectPendingUserInputAnswer(
+          answers[question.id],
+          answerContextRecords(draft, threadDraft, bound),
+        );
+        if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
+      }
+      const result = await respondToThreadUserInput({
+        environmentId,
+        input: {
+          threadId: activeThreadId,
+          requestId,
+          answers: providerAnswers,
+          ...(attachmentsByQuestionId.size > 0
+            ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
+            : {}),
+        },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        setThreadError(
+          activeThreadId,
+          error instanceof Error ? error.message : "Failed to submit user input.",
+        );
+      }
+      return result;
+    } catch (error) {
       setThreadError(
         activeThreadId,
         error instanceof Error ? error.message : "Failed to submit user input.",
       );
+    } finally {
+      userInputResponsesInFlight.current.delete(responseKey);
+      setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
     }
-    userInputResponsesInFlight.current.delete(responseKey);
-    setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
-    return result;
   };
 
   const onDismissUserInput = async (requestId: RuntimeRequestId) => {

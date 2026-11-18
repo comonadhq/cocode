@@ -57,6 +57,7 @@ import {
   awaitAttachmentUploads,
   getUploadedAttachments,
   readAttachmentUpload,
+  refreshExpiredAttachmentUploads,
   releaseAttachmentUpload,
   releaseDraftAttachment,
   releaseDraftAttachments,
@@ -208,6 +209,84 @@ describe("attachmentUploadQueue", () => {
       releaseAttachmentUpload(imageId);
     }
     vi.unstubAllGlobals();
+  });
+
+  it("refreshes one expired upload once while sharing the valid attachments", async () => {
+    const images = [makeImage("expired-ready"), makeImage("valid-ready")];
+    useAttachmentUploadStore.setState({
+      uploadsByImageId: Object.fromEntries(
+        images.map(({ id }) => [
+          id,
+          { status: "ready", environmentId: firstEnvironment, attachmentId: id },
+        ]),
+      ),
+    });
+    mocks.executeAtomQuery.mockImplementation(
+      async (_registry, target: { input: { resource: { attachmentId: string } } }) =>
+        target.input.resource.attachmentId === "expired-ready"
+          ? { _tag: "Failure", error: { _tag: "AssetAttachmentNotFoundError" } }
+          : { _tag: "Success", value: {} },
+    );
+    using transfer = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementation(function (
+      this: TestXmlHttpRequest,
+    ) {
+      this.complete();
+    });
+    await Promise.all(
+      [1, 2].map(() =>
+        refreshExpiredAttachmentUploads({ environmentId: firstEnvironment, images }),
+      ),
+    );
+    expect(
+      getUploadedAttachments({ environmentId: firstEnvironment, images })?.map(({ id }) => id),
+    ).toEqual(["pending-environment-1-expired-ready.png", "valid-ready"]);
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
+  it("retains a ready upload when the environment cannot confirm its existence", async () => {
+    const image = makeImage("read-failure");
+    const uploadsByImageId = {
+      [image.id]: {
+        status: "ready" as const,
+        environmentId: firstEnvironment,
+        attachmentId: "pending-kept",
+      },
+    };
+    useAttachmentUploadStore.setState({ uploadsByImageId });
+    mocks.executeAtomQuery.mockRejectedValueOnce(new Error("Connection interrupted"));
+    await expect(
+      refreshExpiredAttachmentUploads({ environmentId: firstEnvironment, images: [image] }),
+    ).rejects.toThrow("Uploaded attachment could not be verified.");
+    expect(readAttachmentUpload(image.id)).toBe(uploadsByImageId[image.id]);
+    expect(mocks.runAtomCommand).not.toHaveBeenCalled();
+    expect(TestXmlHttpRequest.requests).toHaveLength(0);
+  });
+
+  it("does not restart a removed attachment when verification finishes", async () => {
+    const image = makeImage("removed-while-checking");
+    useAttachmentUploadStore.setState({
+      uploadsByImageId: {
+        [image.id]: {
+          status: "ready",
+          environmentId: firstEnvironment,
+          attachmentId: "pending-old",
+        },
+      },
+    });
+    const verification = Promise.withResolvers<{
+      readonly _tag: "Failure";
+      readonly error: { readonly _tag: "AssetAttachmentNotFoundError" };
+    }>();
+    mocks.executeAtomQuery.mockReturnValueOnce(verification.promise);
+    const refresh = refreshExpiredAttachmentUploads({
+      environmentId: firstEnvironment,
+      images: [image],
+    });
+    releaseAttachmentUpload(image.id);
+    verification.resolve({ _tag: "Failure", error: { _tag: "AssetAttachmentNotFoundError" } });
+    await refresh;
+    expect(readAttachmentUpload(image.id)).toBeUndefined();
+    expect(TestXmlHttpRequest.requests).toHaveLength(0);
   });
 
   it("keeps an attachment local until its own environment grants write access", async () => {

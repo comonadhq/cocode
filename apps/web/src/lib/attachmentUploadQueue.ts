@@ -1,11 +1,13 @@
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatFileAttachment,
   type ChatImageAttachment,
   type EnvironmentId,
 } from "@cocode/contracts";
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
+import { createAttachmentUploadRegistry } from "@cocode/client-runtime/state/attachment-uploads";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import {
   deletePendingAttachmentUpload,
@@ -356,6 +358,7 @@ export function startAttachmentUpload(input: {
   readonly environmentId: EnvironmentId;
   readonly image: ComposerImageAttachment | ComposerFileAttachment;
   readonly draftTarget?: ComposerThreadTarget;
+  readonly force?: true;
 }): void {
   if (!readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)) return;
   const existingJob = jobsByImageId.get(input.image.id);
@@ -364,7 +367,11 @@ export function startAttachmentUpload(input: {
   }
 
   const existing = readAttachmentUpload(input.image.id);
-  if (existing?.status === "ready" && existing.environmentId === input.environmentId) {
+  if (
+    !input.force &&
+    existing?.status === "ready" &&
+    existing.environmentId === input.environmentId
+  ) {
     // A file restored into a draft after its upload finished (stash, failed send) missed the
     // completion stamp; stamping here keeps it from re-uploading after a reload.
     stampDraftFileUpload(input, existing.attachmentId);
@@ -374,6 +381,7 @@ export function startAttachmentUpload(input: {
     return;
   }
   if (
+    !input.force &&
     existing &&
     "previous" in existing &&
     existing.previous?.environmentId === input.environmentId
@@ -401,7 +409,8 @@ export function startAttachmentUpload(input: {
     environmentId: input.environmentId,
     ...(input.draftTarget !== undefined ? { draftTarget: input.draftTarget } : {}),
     ...(previous ? { previous } : {}),
-    ...(input.image.type === "file" &&
+    ...(!input.force &&
+    input.image.type === "file" &&
     input.image.uploadEnvironmentId === input.environmentId &&
     input.image.uploadedAttachmentId
       ? { persistedAttachmentId: input.image.uploadedAttachmentId }
@@ -566,6 +575,57 @@ export async function awaitAttachmentUploads(imageIds: ReadonlyArray<string>): P
   await Promise.all(imageIds.map((imageId) => jobsByImageId.get(imageId)?.settled));
 }
 
+export async function refreshExpiredAttachmentUploads(input: {
+  readonly environmentId: EnvironmentId;
+  readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+  readonly draftTarget?: ComposerThreadTarget;
+}): Promise<void> {
+  const { environmentId } = input;
+  const canVerify = readEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  await Promise.all(
+    input.images.map(async (image) => {
+      const upload = readAttachmentUpload(image.id);
+      if (upload?.status !== "ready" || upload.environmentId !== environmentId) return;
+      const verification = canVerify
+        ? await verifyStashedAttachmentUpload({
+            environmentId,
+            attachmentId: upload.attachmentId,
+          }).catch((error: unknown): PersistedAttachmentVerification => ({
+            status: "failed",
+            error,
+          }))
+        : null;
+      await jobsByImageId.get(image.id)?.settled;
+      if (readAttachmentUpload(image.id) !== upload || verification?.status === "verified") return;
+      if (verification?.status === "failed") {
+        throw new Error(
+          "Uploaded attachment could not be verified. Retry when the server reconnects.",
+          {
+            cause: verification.error,
+          },
+        );
+      }
+      if (image.file === null) {
+        if (verification === null) return;
+        const owner = resolveCurrentFileDraftTarget({ ...input, image });
+        if (
+          owner !== undefined &&
+          useComposerDraftStore
+            .getState()
+            .markFileUploadMissing(owner, image.id, environmentId, upload.attachmentId)
+        ) {
+          clearUploadState(image.id);
+        }
+        throw new Error("Uploaded file expired. Remove it and attach it again.");
+      }
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+      if (verification?.status === "missing") clearUploadState(image.id);
+      startAttachmentUpload({ ...input, image, force: true });
+    }),
+  );
+  await awaitAttachmentUploads(input.images.map(({ id }) => id));
+}
+
 export function getUploadedAttachments(input: {
   readonly environmentId: EnvironmentId;
   readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
@@ -628,4 +688,3 @@ export function releaseDraftAttachments(
     releaseDraftAttachment(attachment);
   }
 }
-import { createAttachmentUploadRegistry } from "@cocode/client-runtime/state/attachment-uploads";

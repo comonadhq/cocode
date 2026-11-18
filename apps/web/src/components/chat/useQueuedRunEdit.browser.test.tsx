@@ -476,6 +476,45 @@ describe("useQueuedRunEdit", () => {
     },
   );
 
+  it("keeps a concurrent edit and avoids sending its earlier attachment snapshot", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const file = new File(["image"], "photo.png", { type: "image/png" });
+    const image = {
+      type: "image" as const,
+      id: "reading-image",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      file,
+      previewUrl: "blob:reading-image",
+    };
+    const target = requireHook(hook).draftTarget;
+    await act(() => useComposerDraftStore.getState().addImage(target, image));
+    const pendingRead = Promise.withResolvers<() => void>();
+    const originalRead = FileReader.prototype.readAsDataURL;
+    using _read = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+      this: FileReader,
+      blob,
+    ) {
+      pendingRead.resolve(() => originalRead.call(this, blob));
+    });
+    const save = requireHook(hook).saveEdit(
+      { ...savedContent("changed"), images: [image] },
+      () => {},
+    );
+    const resumeRead = await pendingRead.promise;
+    await act(() => useComposerDraftStore.getState().setPrompt(target, "newer"));
+    resumeRead();
+    await act(() => save);
+
+    expect(mocks.editQueuedRun).not.toHaveBeenCalled();
+    expect(useComposerDraftStore.getState().getComposerDraft(target)?.prompt).toBe("newer");
+    expect(requireHook(hook).isEditing).toBe(true);
+  });
+
   it("leaves a newer edit alone when a save from before navigation finishes", async () => {
     const { hook } = setup();
     let finishSave: (result: { readonly _tag: "Success" }) => void = () => {};
