@@ -1003,7 +1003,6 @@ export {
   sortWorkingThreadsBySend,
 } from "@cocode/client-runtime/state/thread-inbox";
 
-export { pinOrderKeyBetween } from "@cocode/client-runtime/state/thread-sort";
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@cocode/client-runtime/state/thread-sort";
 
 const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();

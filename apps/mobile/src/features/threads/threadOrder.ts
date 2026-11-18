@@ -1,9 +1,6 @@
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import {
-  generateSpreadPinOrderKeys,
-  pinOrderKeyBetween,
-  planPinnedReorder,
-} from "@cocode/client-runtime/state/thread-sort";
+import { planPinnedReorder } from "@cocode/client-runtime/state/thread-sort";
+import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import { effectiveSnoozed } from "@cocode/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@cocode/contracts";
 

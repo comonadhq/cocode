@@ -141,7 +141,6 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../components/Sidebar.logic", () => ({
   getFallbackThreadIdAfterDelete: () => null,
-  pinOrderKeyBetween: () => "a",
 }));
 vi.mock("../composerDraftStore", () => ({
   useComposerDraftStore: (select: (store: unknown) => unknown) =>

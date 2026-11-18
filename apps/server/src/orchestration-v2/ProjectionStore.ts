@@ -579,6 +579,7 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ActiveShellIndexEntry>,
     ProjectionStoreV2Error
   >;
+  readonly firstPinnedOrderKey: () => Effect.Effect<string | null, ProjectionStoreV2Error>;
   /** Every active thread, or one project's. */
   readonly listActiveThreads: (
     projectId?: ProjectId,
@@ -8911,6 +8912,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       sql.literal(
         `CASE WHEN json_valid(t.payload_json) THEN ${read}(t.payload_json, '${path}') END`,
       );
+    const firstPinnedOrderKey = Effect.fn("ProjectionStore.firstPinnedOrderKey")(function* () {
+      const [row] = yield* sql<{ readonly order_key: unknown }>`
+        SELECT MIN(${indexedShellField("$.pinOrderKey")}) AS order_key
+        FROM orchestration_v2_projection_threads t
+        WHERE t.deleted_at IS NULL
+          AND t.archived_at IS NULL
+          AND ${indexedShellField("$.pinnedAt", "json_type")} = 'text'
+          AND ${indexedShellField("$.pinOrderKey", "json_type")} = 'text'
+      `;
+      return typeof row?.order_key === "string" ? row.order_key : null;
+    }, Effect.mapError(shellSnapshotReadError));
+
     const listActiveShellIndex = Effect.fn("ProjectionStore.listActiveShellIndex")(function* () {
       const rows = yield* sql<{
         readonly thread_id: string;
@@ -9253,6 +9266,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getPullRequestSnapshot: readOnReader(getPullRequestSnapshot),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
+      firstPinnedOrderKey: readOnReader(firstPinnedOrderKey),
       listActiveThreads: readOnReader(listActiveThreads),
       readShellSnapshot: readOnReader(readShellSnapshot),
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),

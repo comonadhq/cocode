@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  generateSpreadPinOrderKeys,
-  pinOrderKeyBetween,
-} from "@cocode/client-runtime/state/thread-sort";
+import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import type { EnvironmentId } from "@cocode/contracts";
 
 import {

@@ -1,9 +1,8 @@
 import { RunId } from "@cocode/contracts";
+import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  generateSpreadPinOrderKeys,
-  pinOrderKeyBetween,
   planPinnedReorder,
   resolveSettledThreadTimestamp,
   sortActiveThreadsByOrderKey,

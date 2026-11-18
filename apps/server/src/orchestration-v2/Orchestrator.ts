@@ -13,6 +13,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@cocode/shared/orchestrationV2ThreadError";
+import { pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import { threadIssueKeysEqual } from "@cocode/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@cocode/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -103,6 +104,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -1478,6 +1480,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const pinOrderWrites = yield* Semaphore.make(1);
   const attachmentAdmission = yield* AttachmentClaims.AttachmentAdmission;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
 
@@ -4532,6 +4535,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    const pinOrderKey =
+      command.type === "thread.pin" && thread.pinnedAt == null
+        ? (command.orderKey ??
+          pinOrderKeyBetween(
+            null,
+            yield* projectionStore.firstPinnedOrderKey().pipe(mapDispatchError(command)),
+          ))
+        : null;
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -4618,9 +4629,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             pinnedAt: alreadyPinned ? thread.pinnedAt : now,
-            ...(alreadyPinned || command.orderKey === undefined
-              ? {}
-              : { pinOrderKey: command.orderKey }),
+            ...(alreadyPinned ? {} : { pinOrderKey }),
             settledOverride:
               thread.settledOverride === "settled" ? "active" : thread.settledOverride,
             settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
@@ -15885,6 +15894,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (
+      command.type === "thread.pin" ||
+      command.type === "thread.pin.reorder" ||
+      command.type === "thread.unarchive"
+    ) {
+      return yield* pinOrderWrites.withPermit(dispatch);
+    }
     if (command.type === "thread.fork" && command.sourceThreadId !== command.targetThreadId) {
       const source = yield* findThread(command.sourceThreadId);
       const target = yield* findThread(command.targetThreadId);

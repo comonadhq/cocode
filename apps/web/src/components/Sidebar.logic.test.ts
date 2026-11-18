@@ -1,6 +1,7 @@
 import { presentThreadShell } from "@cocode/client-runtime/state/models";
 import { threadKey } from "@cocode/client-runtime/state/entities";
 import { isThreadWorking as isSidebarThreadWorking } from "@cocode/client-runtime/state/thread-inbox";
+import { pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import { deriveActiveWorkStartedAt } from "../session-logic.ts";
 import { describe, expect, it } from "vite-plus/test";
@@ -12,7 +13,6 @@ import {
   getFallbackThreadIdAfterDelete,
   hasUnseenCompletion,
   orderItemsByPreferredIds,
-  pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveSidebarThreadStatus,
   resolveSidebarRowStatus,
