@@ -2254,14 +2254,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    const alternateModifier = event.metaKey || event.ctrlKey;
     submitComposer(
       event,
       resolveComposerDispatchMode({
         running: runningProviderTurn,
-        alternateModifier: event.metaKey || event.ctrlKey,
+        alternateModifier,
         activeTurnDefault: followUpBehavior,
         canSteer,
       }),
+      runningProviderTurn && alternateModifier ? "alternate" : undefined,
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);

@@ -11547,16 +11547,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
         ? null
         : parsedGoalCommand;
-    const target = projection.runs.find((run) => run.id === command.targetRunId);
+    const target = projection.runs.findLast(isLiveRun);
+    if (target?.id !== command.targetRunId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The active turn changed before the queued message could be sent.",
+      });
+    }
     const targetMessage = projection.messages.find(
-      (message) => message.id === target?.userMessageId,
+      (message) => message.id === target.userMessageId,
     );
     // A compacting turn cannot take steering input, so steering skips the compaction instead.
-    if (
-      target !== undefined &&
-      targetMessage !== undefined &&
-      isCompactionCommandMessage(targetMessage)
-    ) {
+    if (targetMessage !== undefined && isCompactionCommandMessage(targetMessage)) {
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
       }
@@ -11569,8 +11572,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: { ...queuedRun, queuePosition: 1 },
       });
-      const stops =
-        isLiveRun(target) && !(yield* stopReachedRun(command, command.threadId, target.id));
+      const stops = !(yield* stopReachedRun(command, command.threadId, target.id));
       return yield* stopRunForQueuedCommand({
         command,
         events,
@@ -11592,7 +11594,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (goalCommand !== null) {
       yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
       const goal = projection.providerThreads.find(
-        (candidate) => candidate.id === target?.providerThreadId,
+        (candidate) => candidate.id === target.providerThreadId,
       )?.goal;
       yield* emitEvent({
         type: "run.updated",
@@ -11604,8 +11606,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: { ...queuedRun, queuePosition: 1 },
       });
       const stops =
-        target !== undefined &&
-        isLiveRun(target) &&
         goalCommandStopsActiveRun(goalCommand, goal?.status ?? null) &&
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id));
@@ -11621,9 +11621,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (
-      (target?.status === "preparing" ||
-        target?.status === "starting" ||
-        (target?.status === "running" &&
+      (target.status === "preparing" ||
+        target.status === "starting" ||
+        (target.status === "running" &&
           !projection.providerTurns.some(
             (turn) => turn.runAttemptId === target.activeAttemptId && turn.status === "running",
           ))) &&

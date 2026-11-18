@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@cocode/client-runtime/queued-run-edit";
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
+import { deriveThreadQueueWorkflowState } from "@cocode/client-runtime/state/thread-workflows";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
@@ -195,6 +196,7 @@ function useEditQueuedRunCommand() {
 export function useQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
   readonly routeThreadRef: ScopedThreadRef;
+  readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly threadDraftTarget: ComposerThreadTarget;
   readonly activeThreadId: ThreadId | null;
   readonly serverProjection: ThreadStructure | null;
@@ -204,6 +206,7 @@ export function useQueuedRunEdit(input: {
   const {
     environmentId,
     routeThreadRef,
+    currentRouteThreadKeyRef,
     threadDraftTarget,
     activeThreadId,
     serverProjection,
@@ -211,6 +214,7 @@ export function useQueuedRunEdit(input: {
     composerRef,
   } = input;
   const editQueuedRunCommand = useEditQueuedRunCommand();
+  const promoteQueuedRun = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const editKey = scopedThreadKey(routeThreadRef);
   const storedEdit = useAtomValue(queuedRunEdits.atom)[editKey] ?? null;
   const editing = activeThreadId === null ? null : storedEdit;
@@ -335,9 +339,27 @@ export function useQueuedRunEdit(input: {
     }));
   });
 
+  const steerTargetFor = (runId: RunId) => {
+    const projection = appAtomRegistry.get(
+      environmentThreadDetails.quietThreadAtom(routeThreadRef),
+    )?.projection;
+    if (projection === undefined) return null;
+    const workflow = deriveThreadQueueWorkflowState(projection);
+    const queued = workflow.queuedRuns.find(({ run }) => run.id === runId);
+    if (
+      !workflow.canPromoteToSteer ||
+      queued === undefined ||
+      (queued.run.freshContext === true && !workflow.promoteSkipsCompaction)
+    ) {
+      return null;
+    }
+    return workflow.activeRun?.id ?? null;
+  };
+
   const saveEdit = async (
     content: QueuedRunEditContent,
     setThreadError: (threadId: ThreadId, error: string | null) => void,
+    options?: { readonly steerIntoActiveRun: boolean },
   ) => {
     if (editing === null || isSaving) return;
     const newAttachments = [...content.images, ...content.files];
@@ -361,6 +383,7 @@ export function useQueuedRunEdit(input: {
     // The save's result decides the edit's fate, even if the run starts meanwhile.
     const finishSave = queuedRunEdits.startSave(editKey);
     if (finishSave === null) return;
+    const steerTarget = options?.steerIntoActiveRun ? steerTargetFor(editing.runId) : null;
     const draftBeforeSave = useComposerDraftStore.getState().getComposerDraft(draftTarget);
     const draftChanged = () =>
       appAtomRegistry.get(queuedRunEdits.atom)[editKey] !== editing ||
@@ -411,6 +434,20 @@ export function useQueuedRunEdit(input: {
     clearEditDraft(editing.runId);
     composerRef.current?.resetCursorState();
     focusComposerSoon();
+    if (
+      steerTarget !== null &&
+      currentRouteThreadKeyRef.current === editKey &&
+      steerTargetFor(editing.runId) === steerTarget
+    ) {
+      await promoteQueuedRun({
+        environmentId,
+        input: {
+          threadId: editing.threadId,
+          queuedRunId: editing.runId,
+          targetRunId: steerTarget,
+        },
+      });
+    }
   };
 
   return {

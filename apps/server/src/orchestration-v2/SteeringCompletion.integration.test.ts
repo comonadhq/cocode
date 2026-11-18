@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RunId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
@@ -3109,6 +3110,21 @@ it.effect("promotes a queued goal by stopping the running turn", () =>
       const goalRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
         (run) => run.userMessageId === MessageId.make("message:goal"),
       )!;
+      const stalePromotion = yield* orchestrator
+        .dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make("promote-stale-target"),
+          threadId,
+          queuedRunId: goalRun.id,
+          targetRunId: RunId.make("former-target"),
+        })
+        .pipe(Effect.flip);
+      assert.equal(stalePromotion._tag, "OrchestratorDispatchError");
+      assert.deepEqual(yield* read(threadId), {
+        queue: ["queued", "/goal ship it"],
+        started: ["first"],
+        stopRequested: false,
+      });
       yield* orchestrator.dispatch({
         type: "queued-message.promote-to-steer",
         commandId: CommandId.make("promote"),

@@ -651,6 +651,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
+        { steerIntoActiveRun: submissionIntent === "alternate" && dispatchMode === "steer" },
       );
       return;
     }
