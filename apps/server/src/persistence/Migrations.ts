@@ -107,6 +107,9 @@ import Migration0096 from "./Migrations/096_QueuedTurnInputIndexJsonValid.ts";
 import Migration0097 from "./Migrations/097_TurnItemMessageOrdinalIndex.ts";
 import Migration0098 from "./Migrations/098_TurnItemInlineWorkOutput.ts";
 import Migration0099 from "./Migrations/099_ActiveShellIndexIndexes.ts";
+import Migration0100, {
+  repairUnversionedModelSelectionOptions,
+} from "./Migrations/100_RepairLegacyModelSelectionOptions.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -134,7 +137,11 @@ const migrationEntries = [
   [23, "ProjectionThreadShellSummary", Migration0023],
   [24, "BackfillProjectionThreadShellSummary", Migration0024],
   [25, "CleanupInvalidProjectionPendingApprovals", Migration0025],
-  [26, "CanonicalizeModelSelectionOptions", Migration0026],
+  [
+    26,
+    "CanonicalizeModelSelectionOptions",
+    Effect.andThen(Migration0026, repairUnversionedModelSelectionOptions),
+  ],
   [27, "ProviderSessionRuntimeInstanceId", Migration0027],
   [28, "ProjectionThreadSessionInstanceId", Migration0028],
   [29, "ProjectionThreadDetailOrderingIndexes", Migration0029],
@@ -209,6 +216,7 @@ const migrationEntries = [
   [97, "TurnItemMessageOrdinalIndex", Migration0097],
   [98, "TurnItemInlineWorkOutput", Migration0098],
   [99, "ActiveShellIndexIndexes", Migration0099],
+  [100, "RepairLegacyModelSelectionOptions", Migration0100],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
