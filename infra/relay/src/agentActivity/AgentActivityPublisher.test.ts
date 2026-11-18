@@ -150,11 +150,23 @@ function makeApnsDeliveries(
 }
 
 describe("AgentActivityPublisher", () => {
-  it.effect("routes Android publication and registration replay to FCM alongside iOS", () => {
+  it.effect.each([
+    { name: "Android only", ios: null, activityReads: 0 },
+    { name: "Android and idle iOS", ios: target("ios"), activityReads: 0 },
+    {
+      name: "Android and running iOS",
+      ios: { ...target("ios"), activity_push_token: "activity-token" },
+      activityReads: 1,
+    },
+  ])("routes deliveries and reads activity for $name", ({ ios, activityReads }) => {
     const android = { ...target("android"), platform: "android" as const, ios_major_version: null };
-    const ios = target("ios");
     const fcmCalls: Array<Parameters<FcmDeliveries.FcmDeliveries["Service"]["enqueue"]>[0]> = [];
-    const appleDevices: string[] = [];
+    const appleDeliveries: Array<{
+      readonly deviceId: string;
+      readonly activeCount: number | null;
+      readonly state: RelayAgentActivityState | null | undefined;
+    }> = [];
+    let listed = 0;
     return Effect.gen(function* () {
       const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
       yield* publisher.publish({
@@ -163,6 +175,7 @@ describe("AgentActivityPublisher", () => {
         threadId: state.threadId,
         state,
       });
+      expect(listed).toBe(activityReads);
       yield* publisher.replayForLiveActivityRegistration({
         userId: android.user_id,
         deviceId: android.device_id,
@@ -171,24 +184,43 @@ describe("AgentActivityPublisher", () => {
         { target: android, state },
         { target: android, state: null, replay: true },
       ]);
-      expect(appleDevices).toEqual(["ios"]);
+      expect(appleDeliveries).toEqual(
+        ios === null
+          ? []
+          : [{ deviceId: ios.device_id, activeCount: activityReads || null, state }],
+      );
     }).pipe(
       Effect.provide(
         AgentActivityPublisher.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
-              Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
+              Layer.succeed(
+                AgentActivityRows.AgentActivityRows,
+                makeAgentActivityRows({
+                  listForUser: () =>
+                    Effect.sync(() => {
+                      listed += 1;
+                      return [state];
+                    }),
+                }),
+              ),
               Layer.succeed(EnvironmentLinks.EnvironmentLinks, makeEnvironmentLinks()),
               Layer.succeed(
                 LiveActivities.LiveActivities,
-                makeLiveActivities({ listTargets: () => Effect.succeed([android, ios]) }),
+                makeLiveActivities({
+                  listTargets: () => Effect.succeed(ios === null ? [android] : [android, ios]),
+                }),
               ),
               Layer.succeed(
                 ApnsDeliveries.ApnsDeliveries,
                 makeApnsDeliveries({
                   sendForTarget: (input) =>
                     Effect.sync(() => {
-                      appleDevices.push(input.target.device_id);
+                      appleDeliveries.push({
+                        deviceId: input.target.device_id,
+                        activeCount: input.aggregate?.activeCount ?? null,
+                        state: input.state,
+                      });
                       return null;
                     }),
                 }),
