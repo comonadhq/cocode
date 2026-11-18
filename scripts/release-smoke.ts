@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -6,6 +7,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+
+import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
@@ -201,6 +204,27 @@ try {
     "CoCode-9.9.9-smoke.0-x64.zip",
     "Merged manifest is missing the x64 asset.",
   );
+
+  NodeChildProcess.execFileSync(
+    process.execPath,
+    [NodePath.resolve(repoRoot, "apps/server/scripts/cli.ts"), "build-exe"],
+    { cwd: repoRoot, stdio: "inherit" },
+  );
+  const executable = NodePath.resolve(
+    repoRoot,
+    "apps/server/dist-exe",
+    Effect.runSync(HostProcess.Platform) === "win32" ? "cocode.exe" : "cocode",
+  );
+  const version = NodeChildProcess.execFileSync(executable, ["--version"], {
+    cwd: tempRoot,
+    encoding: "utf8",
+  }).trim();
+  if (version !== `cocode v${serverPackageJson.version}`) {
+    throw new Error(
+      `Expected the CLI executable to report v${serverPackageJson.version}, got ${version}.`,
+    );
+  }
+  Effect.runSync(Console.log(`[control:release-cli-executable] ${version}`));
 
   Effect.runSync(Console.log("[control:int-release-peers] Release smoke checks passed."));
 } finally {
