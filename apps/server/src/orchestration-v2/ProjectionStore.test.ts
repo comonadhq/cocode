@@ -339,6 +339,85 @@ it.effect(
     ),
 );
 
+it.effect("keeps compaction eligible when the only conversation is before the latest page", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("paged-compaction");
+    const now = yield* DateTime.now;
+    const record = Effect.fn("recordPagedCompactionMessage")(function* (
+      ordinal: number,
+      text: string,
+      revision: string,
+    ) {
+      const messageId = MessageId.make(`message:paged-compaction:${ordinal}`);
+      const id = TurnItemId.make(`item:paged-compaction:${ordinal}`);
+      yield* store.apply({
+        id: EventId.make(`event:paged-compaction:${revision}:message`),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: messageId,
+          threadId,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text,
+          attachments: [],
+          streaming: false,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* store.apply({
+        id: EventId.make(`event:paged-compaction:${revision}:item`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id,
+          threadId,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "user_message",
+          messageId,
+          inputIntent: "turn_start",
+          createdBy: "user",
+          creationSource: "web",
+          text,
+          attachments: [],
+        },
+      });
+    });
+    yield* record(2, "Earlier prompt", "earlier");
+    yield* record(3, "/compact", "latest");
+    const options = { rowLimit: 1 };
+    const page = yield* store.getThreadSnapshotWindow(threadId, options);
+    assert.deepEqual(
+      page.projection.visibleTurnItems.map((row) => row.sourceItemId),
+      ["item:paged-compaction:3"],
+    );
+    const bounded = buildBoundedThreadStreamSnapshot(page);
+    assert.strictEqual(bounded.projection.hasCompactableConversation, true);
+
+    yield* record(2, " /CoMpAcT ", "edited");
+    const onlyCompaction = yield* store.getThreadSnapshotWindow(threadId, options);
+    assert.strictEqual(onlyCompaction.projection.hasCompactableConversation, false);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("routes full projection reads to readers and retains uncommitted writer state", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

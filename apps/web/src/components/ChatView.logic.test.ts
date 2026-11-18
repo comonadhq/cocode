@@ -69,6 +69,7 @@ import {
   timelineHasEphemeralPreviewUrls,
   createLocalDispatchSnapshot,
   deriveCommittedServerUserMessageIds,
+  hasCompactableConversation,
   deriveComposerSendState,
   deriveLockedProvider,
   hasServerAcknowledgedLocalDispatch,
@@ -440,6 +441,67 @@ describe("deriveCommittedServerUserMessageIds", () => {
     expect(deriveCommittedServerUserMessageIds(visibleTurnItems)).toEqual(
       new Set([turnStartId, steerId]),
     );
+  });
+});
+
+describe("hasCompactableConversation", () => {
+  const at = DateTime.makeUnsafe("2026-08-24T12:00:00.000Z");
+  const itemId = TurnItemId.make("turn-item:compaction");
+  const page = (text: string): ReadonlyArray<OrchestrationV2ProjectedTurnItem> => [
+    {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: threadId,
+      sourceItemId: itemId,
+      item: {
+        id: itemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "user_message",
+        messageId: MessageId.make("message:compaction"),
+        inputIntent: "turn_start",
+        createdBy: "user",
+        creationSource: "web",
+        text,
+        attachments: [],
+      },
+    },
+  ];
+
+  it("uses earlier persisted conversation when the page shows only a compaction", () => {
+    const visibleTurnItems = page(" /CoMpAcT ");
+    expect(
+      hasCompactableConversation({
+        visibleTurnItems,
+        storedConversation: true,
+      }),
+    ).toBe(true);
+    expect(
+      hasCompactableConversation({
+        visibleTurnItems,
+        storedConversation: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("finds conversation on the loaded page when the server has no fact", () => {
+    expect(
+      hasCompactableConversation({
+        visibleTurnItems: page("Earlier prompt"),
+        storedConversation: undefined,
+      }),
+    ).toBe(true);
   });
 });
 
