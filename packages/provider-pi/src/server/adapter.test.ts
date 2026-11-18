@@ -2850,6 +2850,81 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { stop: "abort", restart: false, hasState: true },
+    { stop: "runtime restart", restart: true, hasState: true },
+    { stop: "abort with no state reply", restart: false, hasState: false },
+  ])(
+    "keeps the last confirmed Pi file when a handoff is stopped by $stop",
+    ({ restart, hasState }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const before = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const providerThread = {
+          ...before,
+          nativeConversationHeadRef: {
+            driver: before.driver,
+            nativeId: "confirmed-leaf",
+            strength: "strong",
+          },
+        } satisfies OrchestrationV2ProviderThread;
+        yield* startTurn(runtime, providerThread, "default", [], "/handoff");
+        yield* fake.takeRequest("prompt");
+        const running = yield* takeEvent((event) => event.type === "provider_turn.updated");
+        if (running.type !== "provider_turn.updated") {
+          return yield* Effect.die("Expected a running Pi turn.");
+        }
+        const childFile = "/fake/stopped-extension-child.jsonl";
+        fake.reloadExtensions(childFile);
+        fake.setStreaming(true);
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+        yield* runtime.interruptTurn({
+          providerThread,
+          providerTurnId: running.providerTurn.id,
+          requestRuntimeRestart: restart,
+        });
+        if (!restart) {
+          fake.setStreaming(false);
+          if (!hasState) {
+            fake.failNextState();
+            fake.queueEntries({
+              entries: [{ type: "session_info", id: "unverified-leaf", parentId: null }],
+              leafId: "unverified-leaf",
+            });
+          }
+          yield* fake.emit({ type: "agent_settled", aborted: true });
+        }
+        const idle = yield* takeEvent(
+          (event) =>
+            event.type === "provider_thread.updated" && event.providerThread.status === "idle",
+        );
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.equal(
+          terminal.type === "turn.terminal" ? terminal.status : undefined,
+          "interrupted",
+        );
+        if (idle.type !== "provider_thread.updated") {
+          return yield* Effect.die("Expected a provider thread update from Pi.");
+        }
+        assert.equal(
+          idle.providerThread.nativeThreadRef?.nativeId,
+          hasState ? childFile : FAKE_SESSION_FILE,
+        );
+        if (!hasState) {
+          assert.deepEqual(
+            idle.providerThread.nativeConversationHeadRef,
+            providerThread.nativeConversationHeadRef,
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true, "previous"] as const)(
     "resets applied thinking when returning to Pi default (failed first restore: %s)",
     (failFirstRestore) =>

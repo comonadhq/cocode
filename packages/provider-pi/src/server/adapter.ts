@@ -92,6 +92,7 @@ const PI_INHERIT_MODEL_SLUG = "default";
 
 const STREAM_FLUSH_MS = 50;
 const PI_REQUEST_TIMEOUT_MS = 15_000;
+const PI_STOP_METADATA_TIMEOUT_MS = 2_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
@@ -2051,11 +2052,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           state.providerThread.providerSessionId !== input.providerSessionId ||
           state.providerThread.providerInstanceId !== options.instanceId
         ) {
-          return;
+          return false;
         }
         const previousKey = sessionFileKey(state.providerThread.nativeThreadRef?.nativeId);
         const currentKey = path.resolve(cwd, sessionFile);
-        if (previousKey === currentKey) return;
+        if (previousKey === currentKey) return true;
         if (previousKey !== undefined) state.supersededSessionFiles.add(previousKey);
         state.supersededSessionFiles.delete(currentKey);
         state.providerThread = {
@@ -2066,12 +2067,29 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         lastNativeThreadId = sessionFile;
         lastKnownLeaf = null;
         leafCursorStale = true;
+        return true;
       };
+
+      const captureStoppingSessionFile = Effect.fnUntraced(function* (
+        state: PiThreadState,
+        turn: ActivePiTurn,
+      ) {
+        const liveState = yield* request({ type: "get_state" }, PI_STOP_METADATA_TIMEOUT_MS).pipe(
+          Effect.option,
+        );
+        if (Option.isNone(liveState) || !adoptLiveSessionFile(state, liveState.value)) {
+          turn.stopTreeRefs = null;
+        }
+      });
 
       const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, readUsage = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
+        if (turn.interrupted && turn.stopTreeRefs === undefined) {
+          if (readUsage) yield* captureStoppingSessionFile(state, turn);
+          else turn.stopTreeRefs = null;
+        }
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -2777,7 +2795,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ) {
               turn.settleWhenIdle = false;
               if (state !== null) {
-                adoptLiveSessionFile(state, data);
+                if (!turn.interrupted) adoptLiveSessionFile(state, data);
                 yield* finalizeTurn(state);
               }
             }
@@ -3597,6 +3615,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               nativeCompacting
             ) {
               // Generic abort misses manual compaction; terminate so Stop covers /compact and recovery.
+              turn.settleProbeGeneration += 1;
               stopRequested = true;
               if (interruptInput.requestRuntimeRestart === true && !turn.settleWhenIdle) {
                 yield* clearNativeQueue(turn);
@@ -3605,8 +3624,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               // Read rollback tree refs before termination breaks requests; the permit lets in-flight capture finish.
               yield* sessionEventPermit.withPermits(1)(
                 Effect.gen(function* () {
-                  if (threadState?.activeTurn === turn && turn.stopTreeRefs === undefined) {
-                    turn.stopTreeRefs = yield* captureTurnTreeRefs(2_000);
+                  const state = threadState;
+                  if (state?.activeTurn === turn && turn.stopTreeRefs === undefined) {
+                    yield* captureStoppingSessionFile(state, turn);
+                    if (turn.stopTreeRefs === undefined) {
+                      turn.stopTreeRefs = yield* captureTurnTreeRefs(PI_STOP_METADATA_TIMEOUT_MS);
+                    }
                   }
                   yield* connection.terminate;
                 }),
