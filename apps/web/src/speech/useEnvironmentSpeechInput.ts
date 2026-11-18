@@ -3,12 +3,8 @@ import {
   downloadEnvironmentSpeechModel,
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
-  postProcessEnvironmentTranscript,
   selectEnvironmentSpeechModel,
-  VoiceInputController,
   voiceInputBlocksSubmission,
-  type VoiceDraftSnapshot,
-  type VoiceInputControllerDependencies,
   type VoiceInputState,
 } from "@cocode/client-runtime/voice-input";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
@@ -19,15 +15,12 @@ import type {
   EnvironmentSpeechStatus,
   ProjectId,
   SpeechBenchmarkTier,
-  SpeechPostProcessingOptions,
-  SpeechStreamText,
-  SpeechTranscriptionOptions,
 } from "@cocode/contracts";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
-import { chooseSetupSpeechModel, resolveSpeechVocabulary } from "@cocode/shared/speech";
+import { chooseSetupSpeechModel } from "@cocode/shared/speech";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { toastManager } from "../components/ui/toast";
@@ -38,13 +31,18 @@ import {
 } from "../hooks/useSettings";
 import { useEnvironment } from "../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
-import { chooseRecordingMicrophone } from "./browserMicrophones";
-import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
-import { bindAudioGrant, readCleanupGrant, useAudioChoice } from "./voiceConsent";
+import { useAudioChoice } from "./voiceConsent";
+import {
+  IDLE_VOICE_STATE,
+  presentVoiceOwner,
+  useRetainedVoiceInputSession,
+  useVoiceInputSessionActivity,
+  useVoiceInputSessionSnapshot,
+  type VoiceInputTarget,
+} from "./voiceInputSession";
 
-const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 const WAITING_STATE: VoiceInputState = { phase: "preparing", error: null, errorAction: null };
 const INITIAL_SETUP = {
   open: false,
@@ -74,35 +72,34 @@ type DraftInput = {
   readonly selection: { readonly start: number; readonly end: number };
 };
 
-function cleanupContext({ text, selection }: DraftInput): DraftInput {
-  const limit = 1_024;
-  const start = Math.max(0, Math.min(selection.start, text.length));
-  const end = Math.max(start, Math.min(selection.end, text.length));
-  const before = text.slice(Math.max(0, start - limit), start);
-  const selected = text.slice(start, Math.min(end, start + limit));
-  return {
-    text: before + selected + text.slice(end, end + limit),
-    selection: { start: before.length, end: before.length + selected.length },
-  };
-}
-
 type HookInput = {
   readonly environmentId: EnvironmentId;
+
   readonly projectId?: ProjectId | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly ownerKey: string;
   readonly disabled?: boolean | undefined;
-  /**
-   * Until a destination is chosen, voice input is offered and its first gesture opens Voice
-   * settings. False hides it instead, for editors whose draft would not survive the navigation.
-   */
+
   readonly offerSetup?: boolean | undefined;
+
   readonly cleanup?: boolean | undefined;
   readonly readDraft: () => DraftInput;
   readonly commitDraft: (
     text: string,
     selection: { readonly start: number; readonly end: number },
   ) => void;
+
+  readonly label?: string | null | undefined;
+
+  readonly presented?: boolean | undefined;
+
+  readonly persistentDraft?:
+    | {
+        readonly readStoredText: () => string | null;
+        readonly commitStoredText: (text: string) => void;
+        readonly open: () => void;
+      }
+    | undefined;
 };
 
 export function useVoiceTranscriptionDestination() {
@@ -160,188 +157,62 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     readonly prepared: PreparedConnection;
     readonly value: EnvironmentSpeechStatus | null;
   } | null>(null);
-  const [controllerState, setControllerState] = useState({
-    prepared,
-    grantId,
-    value: INITIAL_STATE,
-  });
   const [queuedStart, setQueuedStart] = useState<PreparedConnection | null>(null);
-  const [level, setLevel] = useState(0);
-  const [preview, setPreview] = useState<SpeechStreamText | null>(null);
   const [setup, setSetup] = useState(INITIAL_SETUP);
+  const [previousDestination, setPreviousDestination] = useState({ prepared, grantId });
   const [previousOwner, setPreviousOwner] = useState({
     key: input.ownerKey,
     disabled: input.disabled,
   });
-  if (controllerState.prepared !== prepared || controllerState.grantId !== grantId) {
-    setControllerState({ prepared, grantId, value: INITIAL_STATE });
+  if (previousDestination.prepared !== prepared || previousDestination.grantId !== grantId) {
+    setPreviousDestination({ prepared, grantId });
     setSetup(INITIAL_SETUP);
     setQueuedStart(null);
-    setPreview(null);
-    setLevel(0);
   }
   if (previousOwner.key !== input.ownerKey || previousOwner.disabled !== input.disabled) {
     setPreviousOwner({ key: input.ownerKey, disabled: input.disabled });
     setQueuedStart(null);
     setSetup(INITIAL_SETUP);
   }
-  const state: VoiceInputState =
-    queuedStart === prepared && prepared
-      ? WAITING_STATE
-      : controllerState.prepared === prepared
-        ? controllerState.value
-        : INITIAL_STATE;
 
-  const controllerRef = useRef<VoiceInputController | null>(null);
+  const session = useRetainedVoiceInputSession({ prepared, grantId, cloudProvider, cloudModel });
+  const snapshot = useVoiceInputSessionSnapshot(session);
+  const owns = snapshot.target?.ownerKey === input.ownerKey;
+  const activity = useVoiceInputSessionActivity(
+    input.presented === false ? null : session,
+    input.ownerKey,
+  );
+  const state: VoiceInputState =
+    queuedStart === prepared && prepared ? WAITING_STATE : owns ? snapshot.state : IDLE_VOICE_STATE;
+  const busyElsewhere = !owns && voiceInputBlocksSubmission(snapshot.state);
+
   const startRequestRef = useRef(0);
   const pendingSubmissionRef = useRef<{
     ownerKey: string;
     submit: (text: string) => void;
     text?: string;
   } | null>(null);
-  const latestRef = useRef({ input, clientSettings, cleanupPrepared, projectWords });
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes committed props and settings to the asynchronous recording controller
-  useEffect(() => {
-    latestRef.current = { input, clientSettings, cleanupPrepared, projectWords };
+  const latestRef = useRef({ input, clientSettings, cleanupPrepared, projectWords, session });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- publishes committed props before an async completion can read them through the session
+  useLayoutEffect(() => {
+    latestRef.current = { input, clientSettings, cleanupPrepared, projectWords, session };
   });
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- owns the recording controller bound to the consented destination; it is disposed with the consent
+  const mountedRef = useRef(false);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- abandons this editor's pending work, and a recording that cannot outlive it, on unmount or a destination change
   useEffect(() => {
-    if (!prepared || !grantId || typeof navigator === "undefined") return;
-    const hasAudioConsent = bindAudioGrant(grantId);
-    let disposed = false;
-    let controller: VoiceInputController;
-    let recordingPreferences:
-      | {
-          readonly cleanup: SpeechPostProcessingOptions | null;
-          readonly cleanupGrant: string | null;
-          readonly environmentId: EnvironmentId;
-        }
-      | undefined;
-
-    const readDraft = (): VoiceDraftSnapshot => {
-      const current = latestRef.current.input;
-      const draft = current.readDraft();
-      return { ownerKey: current.ownerKey, text: draft.text, selection: draft.selection };
-    };
-    const platform = createBrowserVoiceInputPlatform({
-      prepared,
-      cloudProvider,
-      cloudModel,
-      hasAudioConsent,
-      getStreamingEnabled: () => latestRef.current.clientSettings.speechStreaming,
-      getTranscriptionOptions: (): SpeechTranscriptionOptions => {
-        const {
-          clientSettings: settings,
-          projectWords: project,
-          input: current,
-        } = latestRef.current;
-        const cleanupGrant = current.cleanup === false ? null : readCleanupGrant();
-        const cleanupEnabled = cleanupGrant !== null;
-        const cue =
-          cleanupEnabled && latestRef.current.cleanupPrepared ? settings.speechCorrectionWord : "";
-        const speechCustomWords = resolveSpeechVocabulary({
-          personal: settings.speechCustomWords,
-          project,
-          hints: [cue, current.projectName ?? ""],
-        });
-        recordingPreferences = {
-          cleanupGrant,
-          environmentId: current.environmentId,
-          cleanup: cleanupEnabled
-            ? {
-                speechCustomWords,
-                speechPostProcessingPrompt: settings.speechPostProcessingPrompt,
-                ...(cue.trim() ? { speechCorrectionWord: cue } : {}),
-              }
-            : null,
-        };
-        return {
-          speechLanguage: settings.speechLanguage,
-          speechTranslateToEnglish: settings.speechTranslateToEnglish,
-          speechCustomWords,
-          speechRemoveFillerWords: settings.speechRemoveFillerWords,
-          ...(cue.trim() ? { speechCorrectionWord: cue } : {}),
-          speechSilenceFiltering: settings.speechSilenceFiltering,
-        };
-      },
-      getMicrophoneId: chooseRecordingMicrophone,
-      onLevel: setLevel,
-      onDurationLimit: () => void controller.stop(),
-      onText: (text) => {
-        if (!disposed) setPreview(text);
-      },
-      onError: (message) => {
-        if (!disposed) void controller.interruptRecording(message);
-      },
-    });
-    const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
-      transcript,
-      options,
-    ) => {
-      const preferences = recordingPreferences;
-      const { input: current, cleanupPrepared: target } = latestRef.current;
-      if (
-        !preferences?.cleanup ||
-        !hasAudioConsent() ||
-        preferences.cleanupGrant !== readCleanupGrant() ||
-        current.cleanup === false ||
-        current.environmentId !== preferences.environmentId ||
-        current.ownerKey !== options.draft.ownerKey
-      )
-        return null;
-      if (!target)
-        return Promise.reject(
-          new Error("The draft's environment is unavailable for transcript cleanup."),
-        );
-      return runEnvironmentSpeech(
-        postProcessEnvironmentTranscript(
-          target,
-          transcript,
-          cleanupContext(options.draft),
-          preferences.cleanup,
-          () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
-        ),
-        options,
-      ).then((result) => result.text);
-    };
-    controller = new VoiceInputController({
-      retryFailedRecording: true,
-      recorder: platform.recorder,
-      getTranscriber: () => platform.transcriber,
-      requestPermission: async () => ({ granted: true, canAskAgain: true }),
-      configureRecording: async () => undefined,
-      releaseRecording: async () => platform.cancelRecording(),
-      deleteRecording: platform.deleteRecording,
-      postProcess,
-      onPostProcessingError: () =>
-        toastManager.add({
-          type: "warning",
-          title: "Transcript cleanup failed",
-          description: "The original transcript was added.",
-        }),
-      readDraft,
-      commitDraft: (text, selection) => {
-        if (latestRef.current.input.disabled) return;
-        latestRef.current.input.commitDraft(text, selection);
-        if (pendingSubmissionRef.current) pendingSubmissionRef.current.text = text;
-      },
-      onStateChange: (value) => {
-        if (disposed) return;
-        if (value.phase === "error") pendingSubmissionRef.current = null;
-        setControllerState({ prepared, grantId, value });
-        if (value.phase !== "recording" && value.phase !== "transcribing") setPreview(null);
-      },
-    });
-    controllerRef.current = controller;
+    mountedRef.current = true;
     return () => {
-      disposed = true;
+      mountedRef.current = false;
       pendingSubmissionRef.current = null;
       startRequestRef.current += 1;
-      setQueuedStart(null);
-      controller.dispose();
-      if (controllerRef.current === controller) controllerRef.current = null;
+      session?.ownerChanged(latestRef.current.input.ownerKey);
     };
-  }, [prepared, grantId, cloudProvider, cloudModel]);
+  }, [session]);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
+  useEffect(
+    () => (input.presented === false ? undefined : presentVoiceOwner(input.ownerKey)),
+    [input.ownerKey, input.presented],
+  );
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
   useEffect(() => {
@@ -387,18 +258,21 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [prepared, setup.downloading, setup.open, setupModelId]);
 
   const previousOwnerRef = useRef(input.ownerKey);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- abandons the recording and any queued submission when the draft's owner changes
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- abandons any queued submission, and a recording that cannot outlive its editor, when the draft's owner changes
   useEffect(() => {
-    if (previousOwnerRef.current === input.ownerKey && !input.disabled) return;
+    const previous = previousOwnerRef.current;
+    if (previous === input.ownerKey && !input.disabled) return;
     previousOwnerRef.current = input.ownerKey;
     pendingSubmissionRef.current = null;
     startRequestRef.current += 1;
-    controllerRef.current?.ownerChanged();
-  }, [input.ownerKey, input.disabled]);
+    if (previous !== input.ownerKey) session?.ownerChanged(previous);
+    else if (session?.ownerKey === input.ownerKey) session.cancel();
+  }, [input.ownerKey, input.disabled, session]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- delivers a queued submission only after the transcript has committed to the draft
   useEffect(() => {
     const pending = pendingSubmissionRef.current;
+    if (state.phase === "error") pendingSubmissionRef.current = null;
     if (state.phase !== "idle" || !pending) return;
     pendingSubmissionRef.current = null;
     if (!input.disabled && pending.ownerKey === input.ownerKey && pending.text !== undefined)
@@ -407,16 +281,71 @@ export function useEnvironmentSpeechInput(input: HookInput) {
 
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
     if (latestRef.current.input.disabled || state.phase === "preparing") return;
-    const controller = controllerRef.current;
-    if (!controller || !voiceInputBlocksSubmission(state)) {
+    if (!session || !voiceInputBlocksSubmission(state)) {
       submit(latestRef.current.input.readDraft().text);
       return;
     }
     if (pendingSubmissionRef.current) return;
     pendingSubmissionRef.current = { ownerKey: latestRef.current.input.ownerKey, submit };
-    if (controller.currentState.phase === "recording") void controller.stop();
+    if (session.state.phase === "recording") void session.stop();
   });
 
+  const createTarget = useStableCallback((): VoiceInputTarget => {
+    const owner = latestRef.current.input.ownerKey;
+    const readContext = () => {
+      const current = latestRef.current;
+      return {
+        environmentId: current.input.environmentId,
+        projectName: current.input.projectName ?? null,
+        projectWords: current.projectWords,
+        clientSettings: current.clientSettings,
+        cleanup: current.input.cleanup !== false,
+        cleanupPrepared: current.cleanupPrepared,
+      };
+    };
+    const startContext = readContext();
+    const persistent = latestRef.current.input.persistentDraft ?? null;
+    const live = () =>
+      mountedRef.current &&
+      latestRef.current.input.ownerKey === owner &&
+      latestRef.current.input.presented !== false;
+    return {
+      isAvailable: () =>
+        live() ? latestRef.current.input.disabled !== true : persistent?.readStoredText() != null,
+      ownerKey: owner,
+      label: latestRef.current.input.label ?? null,
+      persistent: persistent !== null,
+      open: persistent?.open ?? null,
+      readDraft: () => {
+        if (live())
+          return latestRef.current.input.disabled ? null : latestRef.current.input.readDraft();
+        const text = persistent?.readStoredText();
+        return text == null ? null : { text, selection: { start: text.length, end: text.length } };
+      },
+      commitDraft: (text, selection) => {
+        if (!live()) {
+          persistent?.commitStoredText(text);
+          return;
+        }
+        if (latestRef.current.input.disabled) return;
+        latestRef.current.input.commitDraft(text, selection);
+        if (pendingSubmissionRef.current?.ownerKey === owner)
+          pendingSubmissionRef.current.text = text;
+      },
+      readContext: () => (live() ? readContext() : startContext),
+    };
+  });
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a remounted editor takes over its draft's running recording so a queued Send still sees the transcript
+  useEffect(() => {
+    if (
+      input.presented !== false &&
+      !input.disabled &&
+      session?.ownerKey === input.ownerKey &&
+      voiceInputBlocksSubmission(session.state)
+    )
+      session.adopt(createTarget());
+  }, [session, input.ownerKey, input.presented, input.disabled, createTarget]);
   const loadSetupCatalog = useStableCallback(
     async (
       connection: PreparedConnection,
@@ -458,17 +387,15 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       return;
     }
     const request = ++startRequestRef.current;
-    const controller = controllerRef.current;
     const owner = latestRef.current.input.ownerKey;
-    if (!controller || !prepared) return;
+    if (!session || !prepared || busyElsewhere) return;
     if (cloudProvider) {
-      setLevel(0);
-      await controller.start();
+      await session.start(createTarget());
       return;
     }
     const stillCurrent = () =>
       request === startRequestRef.current &&
-      controllerRef.current === controller &&
+      latestRef.current.session === session &&
       latestRef.current.input.ownerKey === owner &&
       !latestRef.current.input.disabled;
     setSetup(INITIAL_SETUP);
@@ -500,8 +427,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       });
       return;
     }
-    setLevel(0);
-    await controller.start();
+    await session.start(createTarget());
   });
 
   const downloadSetupModel = useStableCallback(async () => {
@@ -574,6 +500,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   return {
     available:
       destinationReady &&
+      !busyElsewhere &&
       typeof navigator !== "undefined" &&
       Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof AudioWorkletNode !== "undefined",
@@ -601,21 +528,25 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       },
     },
     state,
-    preview: state.phase === "recording" || state.phase === "transcribing" ? preview : null,
-    level,
+    preview:
+      state.phase === "recording" || state.phase === "transcribing" ? activity.preview : null,
+    level: activity.level,
+    recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
     preparing: state.phase === "preparing",
     blocksSubmission: voiceInputBlocksSubmission(state),
     freezesEditor: voiceInputBlocksSubmission(state),
     start,
     submitAfterDictation,
-    stop: useStableCallback(() => controllerRef.current?.stop() ?? Promise.resolve()),
+    stop: useStableCallback(() => (owns && session ? session.stop() : Promise.resolve())),
     cancel: useStableCallback(() => {
       pendingSubmissionRef.current = null;
       startRequestRef.current += 1;
       setQueuedStart(null);
       setSetup(INITIAL_SETUP);
-      controllerRef.current?.cancel();
+      if (owns) session?.cancel();
     }),
-    skipPostProcessing: useStableCallback(() => controllerRef.current?.skipPostProcessing()),
+    skipPostProcessing: useStableCallback(() => {
+      if (owns) session?.skipPostProcessing();
+    }),
   };
 }

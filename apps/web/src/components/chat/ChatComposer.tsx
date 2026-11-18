@@ -4,7 +4,7 @@ import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { resolveCompatibleRuntimeMode, resolveRuntimeModeOptions } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -101,6 +101,7 @@ import {
   composerFileNeedsReattach,
   composerDraftHasUserContent,
   composerTargetKey,
+  resolveLiveComposerDraftTarget,
   useComposerDraftStore,
   useComposerThreadDraft,
 } from "../../composerDraftStore";
@@ -187,6 +188,7 @@ import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachmen
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import type {
@@ -1041,6 +1043,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const backgroundThread = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
   useEffect(() => {
     // A background composer listens on its own form, so it never hears the main composer's keys.
@@ -1829,12 +1832,49 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isComposerApprovalState ||
     activePendingIsResponding ||
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const liveRecordingDraft = () => {
+    const target = resolveLiveComposerDraftTarget(composerDraftTarget);
+    if (target === null) return null;
+    const targetEnvironment = typeof target === "string" ? environmentId : target.environmentId;
+    if (!readEnvironmentScope(targetEnvironment, AuthOrchestrationOperateScope)) return null;
+    return typeof target === "string" || readThreadShell(target) ? target : null;
+  };
   const speechInput = useEnvironmentSpeechInput({
     environmentId,
     projectId: activeProjectId,
     projectName,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,
+    label: activeThread?.title ?? null,
+    presented: !hiddenThread,
+    persistentDraft:
+      activePendingProgress || isEditingQueuedMessage
+        ? undefined
+        : {
+            readStoredText: () => {
+              const target = liveRecordingDraft();
+              return target === null ? null : (getComposerDraft(target)?.prompt ?? "");
+            },
+            commitStoredText: (text) => {
+              const target = liveRecordingDraft();
+              if (target !== null) setComposerDraftPrompt(target, text);
+            },
+            open: () => {
+              const target = liveRecordingDraft();
+              if (target === null) return;
+              if (typeof target === "string") {
+                void navigate({
+                  to: "/draft/$draftId",
+                  params: buildDraftThreadRouteParams(target),
+                });
+              } else {
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(target),
+                });
+              }
+            },
+          },
     readDraft: () => {
       const snapshot = readComposerSnapshot();
       return {
@@ -3796,6 +3836,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           finishShortcutLabel={dictationShortcutLabel}
                           cancelShortcutLabel="Esc"
                           level={speechInput.level}
+                          recordingStartedAt={speechInput.recordingStartedAt}
                           disabled={dictationDisabled}
                           onStart={() => void speechInput.start()}
                           onStop={() => void speechInput.stop()}

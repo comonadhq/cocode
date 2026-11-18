@@ -47,6 +47,9 @@ Vocabulary hints are not sent to OpenRouter; dictionary spellings are applied
 after transcription. If OpenRouter stops listing your model, dictation stops
 until you choose another.
 
+On web and desktop, you can switch threads or open Settings while dictating into a thread draft.
+The recording controls show the original thread. Finish to add the transcript to that draft.
+
 ## Set up a model
 
 In **Settings → Voice → Transcription**, download a model and choose **Use model** if it

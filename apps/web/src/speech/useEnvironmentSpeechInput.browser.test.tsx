@@ -19,6 +19,7 @@ import {
 
 import { act, render, stubGlobal } from "../../test/render";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
+import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import {
@@ -62,6 +63,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../state/session", () => ({
   useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
+  readEnvironmentScope: (id: string) => mocks.canDictate.has(id),
+  readPreparedConnection: (id: string) =>
+    mocks.connected.has(id) ? (mocks.prepared.get(id) ?? null) : null,
   usePreparedConnection: (environmentId: string | null) => {
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
     let prepared = mocks.prepared.get(environmentId);
@@ -249,13 +253,22 @@ function Probe(props: {
   readonly projectName?: string;
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
+  readonly ownerKey?: string;
+  readonly label?: string;
+  readonly persistentDraft?: {
+    readonly readStoredText: () => string | null;
+    readonly commitStoredText: (text: string) => void;
+    readonly open: () => void;
+  };
 }) {
   const value = useEnvironmentSpeechInput({
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
     cleanup: props.cleanup,
-    ownerKey: "draft",
+    ownerKey: props.ownerKey ?? "draft",
+    label: props.label,
+    persistentDraft: props.persistentDraft,
     readDraft: () => ({
       text: mocks.draft,
       selection: { start: mocks.draft.length, end: mocks.draft.length },
@@ -359,6 +372,86 @@ it.each([
   await act(() => mocks.voice.stop());
   expect(mocks.transcribeCalls).toEqual([]);
   expect(mocks.committed).not.toHaveBeenCalled();
+});
+
+it("keeps a recording with its original draft when another thread's editor is shown", async () => {
+  setup({ destination: "env-a" });
+  const persistentDraft = { readStoredText: () => "", commitStoredText: vi.fn(), open: vi.fn() };
+  await using screen = await render(<Probe ownerKey="first" persistentDraft={persistentDraft} />);
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+
+  await screen.rerender(<Probe ownerKey="second" />);
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.voice.available).toBe(false);
+  await act(() => mocks.voice.start());
+  expect(mocks.microphoneRequests).toEqual(["env-a"]);
+
+  await screen.rerender(<Probe ownerKey="first" persistentDraft={persistentDraft} />);
+  expect(mocks.voice.state.phase).toBe("recording");
+  await act(() => mocks.voice.stop());
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
+});
+
+it("finishes a retained recording from another view with its original cleanup environment", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  mocks.draft = "Original draft";
+  const persistentDraft = {
+    readStoredText: () => "Original draft",
+    commitStoredText: vi.fn(),
+    open: vi.fn(),
+  };
+  const renderViews = (settingsOpen: boolean) => (
+    <>
+      <GlobalVoiceInputIndicator hidden={settingsOpen} />
+      {settingsOpen ? (
+        <GlobalVoiceInputIndicator />
+      ) : (
+        <Probe ownerKey="first" label="First thread" persistentDraft={persistentDraft} />
+      )}
+    </>
+  );
+  await using screen = await render(renderViews(false));
+  await act(() => mocks.voice.start());
+  await expect.element(page.getByRole("button", { name: "First thread" })).not.toBeInTheDocument();
+
+  await screen.rerender(renderViews(true));
+  await expect.element(page.getByRole("button", { name: "First thread" })).toBeVisible();
+  await page.getByRole("button", { name: "Finish voice input" }).click();
+
+  await vi.waitFor(() =>
+    expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
+      "Original draft Cleaned dictated",
+    ),
+  );
+  expect(mocks.transcribeCalls).toEqual(["env-a"]);
+  expect(mocks.cleanupCalls).toEqual([THREAD_ENV]);
+  expect(mocks.committed).not.toHaveBeenCalled();
+});
+
+it("drops off-screen audio when its saved draft is discarded", async () => {
+  setup({ destination: "env-a" });
+  let draft: string | null = "";
+  const persistentDraft = { readStoredText: () => draft, commitStoredText: vi.fn(), open: vi.fn() };
+  const renderViews = (showDraft: boolean) => (
+    <>
+      <GlobalVoiceInputIndicator />
+      {showDraft ? <Probe persistentDraft={persistentDraft} /> : null}
+    </>
+  );
+  await using screen = await render(renderViews(true));
+  await act(() => mocks.voice.start());
+  await screen.rerender(renderViews(false));
+
+  draft = null;
+  const finish = page.getByRole("button", { name: "Finish voice input" });
+  await finish.click();
+  await expect.element(finish).not.toBeInTheDocument();
+  expect(mocks.microphoneRequests).toEqual(["env-a"]);
+  expect(mocks.transcribeCalls).toEqual([]);
+  expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
 });
 
 it("retries a failed transcription on the same chosen environment", async () => {

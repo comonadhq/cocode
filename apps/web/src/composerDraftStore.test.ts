@@ -87,6 +87,7 @@ import {
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
+  resolveLiveComposerDraftTarget,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   type ComposerFileAttachment,
@@ -1152,6 +1153,16 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(draftByKey(draftId)?.prompt).toBe("retry work");
   });
 
+  it("releases the stored destination when a draft is discarded", () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    expect(resolveLiveComposerDraftTarget(draftId)).toBe(draftId);
+
+    store.clearDraftThread(draftId);
+
+    expect(resolveLiveComposerDraftTarget(draftId)).toBeNull();
+  });
+
   it("moves composer edits made during promotion to the canonical thread", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
@@ -1164,6 +1175,9 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(useComposerDraftStore.getState().getDraftThread(draftId)).toBeNull();
     expect(draftByKey(draftId)).toBeUndefined();
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("typed during setup");
+    expect(resolveLiveComposerDraftTarget(draftId)).toEqual(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, threadId),
+    );
   });
 
   it("finalizes a matching materialized draft even when promotion was not pre-marked", () => {
