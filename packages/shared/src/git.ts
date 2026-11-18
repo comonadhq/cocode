@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 
 import { LEGACY_WORKTREE_BRANCH_PREFIX, LEGACY_WORKTREE_PRODUCT_BRANCH } from "./legacyNames.ts";
+import { foldLatinDiacritics } from "./path.ts";
 
 export const WORKTREE_BRANCH_PREFIX = "cocode";
 const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
@@ -20,9 +21,7 @@ const TEMP_WORKTREE_BRANCH_PATTERN = new RegExp(
 );
 
 export function sanitizeBranchFragment(raw: string): string {
-  const normalized = raw
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+  const normalized = foldLatinDiacritics(raw)
     .trim()
     .toLowerCase()
     .replace(/['"`]/g, "")

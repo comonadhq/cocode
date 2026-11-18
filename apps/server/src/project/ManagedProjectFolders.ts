@@ -7,7 +7,7 @@ import {
   VcsProcessSpawnError,
 } from "@cocode/contracts";
 import { BRAND_HOSTED_APP_URL } from "@cocode/shared/brand";
-import { newProjectFolderName } from "@cocode/shared/path";
+import { foldLatinDiacritics, newProjectFolderName } from "@cocode/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -131,7 +131,7 @@ export class ManagedProjectFolders extends Context.Service<
 >()("cocode/project/ManagedProjectFolders") {}
 
 const folderWords = (text: string) =>
-  text
+  foldLatinDiacritics(text)
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
