@@ -149,19 +149,46 @@ const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
       (a, b) => a + b,
     ),
   );
-export const resolveAdb = Effect.gen(function* () {
-  if (yield* isCommandAvailable("adb")) return "adb";
+const findAndroidSdk = Effect.fn("nativeClient.findAndroidSdk")(function* () {
   const environment = yield* HostProcess.Environment;
   const path = yield* Path.Path;
-  const executable = (yield* HostProcess.Platform) === "win32" ? "adb.exe" : "adb";
-  for (const sdk of [environment.ANDROID_SDK_ROOT, environment.ANDROID_HOME]) {
-    if (!sdk) continue;
-    const candidate = path.join(sdk, "platform-tools", executable);
-    if (yield* isCommandAvailable(candidate)) return candidate;
+  const platform = yield* HostProcess.Platform;
+  const home =
+    environment.HOME?.trim() ||
+    environment.USERPROFILE?.trim() ||
+    (yield* HostProcess.HomeDirectory);
+  const defaultSdk =
+    platform === "darwin"
+      ? path.join(home, "Library", "Android", "sdk")
+      : platform === "win32"
+        ? path.join(
+            environment.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"),
+            "Android",
+            "Sdk",
+          )
+        : path.join(home, "Android", "Sdk");
+  const executable = platform === "win32" ? "adb.exe" : "adb";
+  const candidates = [
+    environment.ANDROID_SDK_ROOT?.trim(),
+    environment.ANDROID_HOME?.trim(),
+    defaultSdk,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const root = path.resolve(candidate);
+    const adb = path.join(root, "platform-tools", executable);
+    if (yield* isCommandAvailable(adb)) return { root, adb };
   }
+  return undefined;
+});
+
+export const resolveAdb = Effect.gen(function* () {
+  if (yield* isCommandAvailable("adb")) return "adb";
+  const sdk = yield* findAndroidSdk();
+  if (sdk !== undefined) return sdk.adb;
   return yield* new NativeClientError({
     message:
-      "adb was not found on PATH or in ANDROID_SDK_ROOT/ANDROID_HOME. Install Android SDK platform-tools.",
+      "adb was not found on PATH, in ANDROID_HOME or ANDROID_SDK_ROOT, or in the default Android Studio SDK. Install Android SDK platform-tools.",
   });
 });
 
@@ -365,11 +392,16 @@ const main = Command.make(
             message:
               "Native directory contains tracked files; clean prebuild would overwrite them.",
           });
+        const sdk = platform === "android" ? yield* findAndroidSdk() : undefined;
+        const buildEnvironment =
+          sdk === undefined
+            ? environment
+            : { ...environment, ANDROID_HOME: sdk.root, ANDROID_SDK_ROOT: sdk.root };
         const prebuild = command(
           "vp",
           ["exec", "expo", "prebuild", "--clean", "--platform", platform, "--no-install"],
           true,
-        ).pipe(Effect.asVoid);
+        ).pipe(Effect.provideService(HostProcess.Environment, buildEnvironment), Effect.asVoid);
         yield* platform === "android" ? prebuildAndroid((yield* roots).mobile, prebuild) : prebuild;
         if (platform === "ios") {
           const output = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-native-client-" });
@@ -417,7 +449,7 @@ const main = Command.make(
               "debug",
             ],
             true,
-          );
+          ).pipe(Effect.provideService(HostProcess.Environment, buildEnvironment));
         }
       }).pipe(Effect.scoped),
       saveRecord: Effect.fn(function* (record: NativeClientRecord) {
