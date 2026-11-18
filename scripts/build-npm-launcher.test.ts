@@ -495,7 +495,7 @@ process.on("message", (message) => {
             execArgv: ["--import", clock],
           },
         );
-        const messages = NodeEvents.on(launcher, "message");
+        const messages = NodeEvents.EventEmitter.on(launcher, "message");
         const receive = async () => {
           const next = await messages.next();
           if (next.done) throw new Error("Launcher IPC closed");
@@ -504,8 +504,8 @@ process.on("message", (message) => {
         };
         const stdout = launcher.stdout;
         if (!stdout) throw new Error("Missing launcher output pipe");
-        const exit = NodeEvents.once(launcher, "exit");
-        const close = NodeEvents.once(stdout, "close");
+        const exit = NodeEvents.EventEmitter.once(launcher, "exit");
+        const close = NodeEvents.EventEmitter.once(stdout, "close");
         let owned: number[] = [];
         let finished = false;
         yield* Effect.addFinalizer(() =>
