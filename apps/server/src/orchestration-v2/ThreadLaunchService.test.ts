@@ -3066,6 +3066,116 @@ it.effect.each([
   }),
 );
 
+it.effect("refuses occupied explicit worktree branches and preserves a late branch owner", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "launch-branch-owner-" });
+    const cwd = `${directory}/repo`;
+    const ownWorktree = `${directory}/created`;
+    const existingWorktree = `${directory}/existing`;
+    const lateWorktree = `${directory}/late`;
+    const command = (args: string[]) => git.execute({ operation: "launch-test", cwd, args });
+    yield* fs.makeDirectory(cwd);
+    yield* command(["init", "-b", "main", "--template="]);
+    yield* command(["config", "user.name", "Test"]);
+    yield* command(["config", "user.email", "test@example.test"]);
+    yield* command(["commit", "--allow-empty", "-m", "initial"]);
+    const existingHead = (yield* command(["rev-parse", "HEAD"])).stdout.trim();
+    yield* command(["commit", "--allow-empty", "-m", "advance"]);
+    yield* command(["branch", "feature/idle"]);
+    const temporaryName = "cocode/0b5e7a1c-3f2d-4e8a-9b6c-1d2e3f4a5b6c";
+    yield* command(["branch", temporaryName]);
+    yield* command(["tag", "refs/heads/feature/tagged"]);
+    yield* command(["worktree", "add", "-b", "feature/taken", existingWorktree]);
+
+    const reachedCheckout = yield* Deferred.make<void>();
+    const startCheckout = yield* Deferred.make<void>();
+    const harness = makeHarness({
+      git: { listLocalBranchNames: () => git.listLocalBranchNames(cwd) },
+      createWorktree: (input, options) =>
+        Deferred.succeed(reachedCheckout, undefined).pipe(
+          Effect.andThen(Deferred.await(startCheckout)),
+          Effect.andThen(git.createWorktree({ ...input, cwd, path: ownWorktree }, options)),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const branch = "feature/late";
+      const workspace = {
+        type: "worktree",
+        baseRef: "main",
+        branch,
+      } satisfies ThreadLaunch.ThreadLaunchWorkspaceStrategy;
+      const preflight = yield* Effect.forEach(
+        ["feature/idle", "feature/taken", temporaryName, "feature/tagged", branch],
+        (branch) =>
+          launches
+            .checkWorktreeBase({ projectId, workspaceStrategy: { ...workspace, branch } })
+            .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "accepted" })),
+      );
+      const request = launchInput({
+        command: "command:launch:late-branch-owner",
+        thread: "thread:launch:late-branch-owner",
+        message: "Start",
+        workspace,
+      });
+      const launch = yield* launches.launch(request);
+      yield* Deferred.await(reachedCheckout);
+      yield* command(["worktree", "add", "-b", branch, lateWorktree, existingHead]);
+      yield* Deferred.succeed(startCheckout, undefined);
+      yield* threads.streamStoredEventsFrom({ threadId: launch.threadId }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "run.updated" &&
+            (stored.event.payload.status === "failed" || stored.event.payload.status === "queued"),
+        ),
+        Stream.runHead,
+      );
+      const projection = yield* threads.getThreadProjection(launch.threadId);
+      const failure = projection.turnItems.find((item) => item.type === "error")?.failure.message;
+      assert.deepEqual(
+        { preflight, failure },
+        {
+          preflight: [
+            "ThreadLaunchBranchExistsError",
+            "ThreadLaunchBranchExistsError",
+            "ThreadLaunchBranchExistsError",
+            "accepted",
+            "accepted",
+          ],
+          failure:
+            'Workspace preparation failed during provision worktree: Branch "feature/late" already exists in project "Project".',
+        },
+      );
+      assert.equal(projection.runs[0]?.status, "failed");
+      assert.isNull(projection.thread.worktreePath);
+      assert.isFalse(yield* fs.exists(ownWorktree));
+      assert.isTrue(yield* fs.exists(lateWorktree));
+      assert.equal(
+        (yield* command(["rev-parse", `refs/heads/${branch}`])).stdout.trim(),
+        existingHead,
+      );
+      assert.isEmpty(harness.removeWorktree.mock.calls);
+      assert.isEmpty(harness.deleteLocalBranch.mock.calls);
+
+      yield* launches.checkWorktreeBase(request);
+      const replay = yield* launches.launch(request);
+      assert.isTrue(replay.resumed);
+      assert.equal(replay.threadId, launch.threadId);
+      assert.equal(harness.createWorktree.mock.calls.length, 1);
+    }).pipe(Effect.provide(harness.layer));
+  }).pipe(
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "launch-branch-owner-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 it.effect.each([
   { requested: "werkstatt/baseline", blocking: "werkstatt" },
   { requested: "foo", blocking: "foo/bar" },

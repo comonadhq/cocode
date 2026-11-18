@@ -176,6 +176,20 @@ export class ThreadLaunchBaseRefError extends Schema.TaggedError<ThreadLaunchBas
   }
 }
 
+export class ThreadLaunchBranchExistsError extends Schema.TaggedError<ThreadLaunchBranchExistsError>()(
+  "ThreadLaunchBranchExistsError",
+  {
+    projectId: ProjectId,
+    projectTitle: Schema.String,
+    branch: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `Branch "${this.branch}" already exists in project "${this.projectTitle}".`;
+  }
+}
+
 export class ThreadLaunchBranchConflictError extends Schema.TaggedError<ThreadLaunchBranchConflictError>()(
   "ThreadLaunchBranchConflictError",
   {
@@ -218,7 +232,10 @@ export class ThreadLaunchService extends Context.Service<
       },
     ) => Effect.Effect<
       void,
-      ThreadLaunchBaseRefError | ThreadLaunchBranchConflictError | ThreadLaunchNotRepositoryError
+      | ThreadLaunchBaseRefError
+      | ThreadLaunchBranchExistsError
+      | ThreadLaunchBranchConflictError
+      | ThreadLaunchNotRepositoryError
     >;
     /** True only when the project's folder is known not to be a Git repository. */
     readonly isNonGitProject: (projectId: ProjectId) => Effect.Effect<boolean>;
@@ -401,10 +418,18 @@ const make = Effect.gen(function* () {
         workspaceRoot: project.workspaceRoot,
         baseRef,
       });
-    if (branch === undefined || isTemporaryWorktreeBranch(branch)) return;
-    const conflictingBranch = (yield* git
+    if (branch === undefined) return;
+    const localBranches = yield* git
       .listLocalBranchNames(cwd)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).find(
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    if (localBranches.includes(branch))
+      return yield* new ThreadLaunchBranchExistsError({
+        projectId: project.id,
+        projectTitle: project.title,
+        branch,
+      });
+    if (isTemporaryWorktreeBranch(branch)) return;
+    const conflictingBranch = localBranches.find(
       (existing) => existing.startsWith(`${branch}/`) || branch.startsWith(`${existing}/`),
     );
     if (conflictingBranch !== undefined)
@@ -678,6 +703,9 @@ const make = Effect.gen(function* () {
             }
           }
         }
+        const newRefName = branch;
+        const provisionError = mapError(input, "provision-worktree", threadId);
+        if (newRefName === null) return yield* provisionError("Worktree branch name is missing.");
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         let submoduleProgressReportedAt = Number.NEGATIVE_INFINITY;
         const worktree = yield* git
@@ -685,7 +713,7 @@ const make = Effect.gen(function* () {
             {
               cwd: project.workspaceRoot,
               refName: startRef,
-              newRefName: branch!,
+              newRefName,
               baseRefName,
               path: null,
             },
@@ -694,7 +722,7 @@ const make = Effect.gen(function* () {
                 onWorktreeClaimed: (path) =>
                   Effect.sync(() => {
                     createdWorktreePath = path;
-                    createdBranch = branch;
+                    createdBranch = newRefName;
                   }),
                 onCheckoutProgress: (progress) =>
                   setupTracker.stage(threadId, "checkout", { percent: progress.percent }),
@@ -737,10 +765,19 @@ const make = Effect.gen(function* () {
             },
           )
           .pipe(
-            Effect.catchIf(
-              (error) => error.reason === "ref_not_found",
-              (cause) =>
-                Effect.fail(
+            Effect.mapError((cause) => {
+              if (cause.reason === "branch_already_exists") {
+                return provisionError(
+                  new ThreadLaunchBranchExistsError({
+                    projectId: project.id,
+                    projectTitle: project.title,
+                    branch: newRefName,
+                    cause,
+                  }),
+                );
+              }
+              if (cause.reason === "ref_not_found") {
+                return provisionError(
                   new ThreadLaunchBaseRefError({
                     projectId: project.id,
                     projectTitle: project.title,
@@ -748,9 +785,10 @@ const make = Effect.gen(function* () {
                     baseRef: requestedBaseRef,
                     cause,
                   }),
-                ),
-            ),
-            Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                );
+              }
+              return provisionError(cause);
+            }),
           );
         worktreePath = worktree.worktree.path;
         branch = worktree.worktree.refName;
