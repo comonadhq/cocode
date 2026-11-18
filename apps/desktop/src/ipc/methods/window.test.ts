@@ -419,3 +419,46 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       assert.include(editors, "webstorm");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("keeps Windows remote editor order while sharing PATH directory reads", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-windows-editors-" });
+    const first = path.join(home, "first");
+    const second = path.join(home, "second");
+    const missing = path.join(home, "missing");
+    yield* fs.makeDirectory(first);
+    yield* fs.makeDirectory(second);
+    yield* fs.makeDirectory(path.join(first, "code.CMD"));
+    yield* fs.writeFileString(path.join(first, "webstorm.BAT"), "");
+    yield* fs.writeFileString(path.join(second, "cursor.CMD"), "");
+    yield* fs.writeFileString(path.join(second, "code.CMD"), "");
+    const reads = new Map<string, number>();
+    const fileSystem = FileSystem.FileSystem.of({
+      ...fs,
+      readDirectory: (target, options) => {
+        reads.set(target, (reads.get(target) ?? 0) + 1);
+        return fs.readDirectory(target, options);
+      },
+    });
+
+    const editors = yield* probeRemoteEditors.handler(undefined).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        USERPROFILE: home,
+        Path: [first, missing, second].join(";"),
+        PATHEXT: ".exe;.bat;.cmd",
+      }),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    assert.deepEqual(editors, ["cursor", "vscode", "webstorm"]);
+    assert.deepEqual(
+      reads,
+      new Map([
+        [first, 1],
+        [second, 1],
+      ]),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
