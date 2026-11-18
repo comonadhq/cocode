@@ -1058,6 +1058,7 @@ export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;
+  startFileDrag?: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;

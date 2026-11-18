@@ -1,4 +1,5 @@
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   EnvironmentId,
   ProjectId,
@@ -12,11 +13,14 @@ import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { act, render } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { useRightPanelStore } from "../rightPanelStore";
 
 const state = vi.hoisted(() => ({
   allowed: true,
+  fileReadAllowed: true,
   listeners: new Set<() => void>(),
   openEditor: vi.fn(),
   link: vi.fn(),
@@ -49,7 +53,9 @@ vi.mock(import("../state/session"), async (original) => {
   const { useSyncExternalStore } = await import("react");
   const readEnvironmentScope = (id: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     id !== null &&
-    (scope !== AuthOrchestrationOperateScope || id !== threadRef.environmentId || state.allowed);
+    (id !== threadRef.environmentId ||
+      ((scope !== AuthOrchestrationOperateScope || state.allowed) &&
+        (scope !== AuthFilesystemReadScope || state.fileReadAllowed)));
   return {
     ...(await original()),
     readEnvironmentScope,
@@ -131,6 +137,7 @@ const serverConfig = {
 function setup() {
   using stack = new DisposableStack();
   state.allowed = true;
+  state.fileReadAllowed = true;
   state.listeners.clear();
   state.pullRequests = [];
   state.openEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -323,4 +330,42 @@ it("preserves keyboard activation of a file-options button", async () => {
   }
   await userEvent.click(button);
   await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
+});
+
+it("offers native file drag only on the permitted desktop host", async () => {
+  using _setup = setup();
+  const startFileDrag = vi.fn().mockResolvedValue(true);
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    startFileDrag,
+  });
+  const previousHost = appAtomRegistry.get(hostEnvironmentIdAtom);
+  using _host = {
+    [Symbol.dispose]: () => appAtomRegistry.set(hostEnvironmentIdAtom, previousHost),
+  };
+  appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <ChatMarkdown cwd="/work" threadRef={threadRef} text="[Readme](docs/readme.md)" />
+    </AppAtomRegistryProvider>,
+  );
+  const source = () => requirePresent(screen.container.querySelector(".chat-markdown-file-link"));
+  expect(source().getAttribute("draggable")).toBe("true");
+  await act(() => {
+    source().dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+  });
+  expect(startFileDrag).not.toHaveBeenCalled();
+
+  await act(() => {
+    state.fileReadAllowed = false;
+    for (const listener of state.listeners) listener();
+  });
+  expect(source().hasAttribute("draggable")).toBe(false);
+
+  await act(() => {
+    state.fileReadAllowed = true;
+    appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
+    for (const listener of state.listeners) listener();
+  });
+  expect(source().hasAttribute("draggable")).toBe(false);
 });

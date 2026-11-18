@@ -936,6 +936,7 @@ function useChatMarkdownState({
                   )
               : undefined
         }
+        resolveDragPath={async () => (await resolveHostPath()).absolutePath}
         resolveCopyPaths={async () =>
           markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd)
         }
