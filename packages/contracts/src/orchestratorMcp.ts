@@ -47,6 +47,14 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+const DEFAULT_MCP_WAIT_TIMEOUT_MS = 30_000;
+const MAX_MCP_WAIT_TIMEOUT_MS = 45_000;
+const MCP_WAIT_TIMEOUT_DESCRIPTION = `Defaults to ${DEFAULT_MCP_WAIT_TIMEOUT_MS / 1_000} seconds. Maximum ${MAX_MCP_WAIT_TIMEOUT_MS / 1_000} seconds.`;
+
+export function clampOrchestratorMcpWaitTimeoutMs(timeoutMs?: number): number {
+  return Math.min(MAX_MCP_WAIT_TIMEOUT_MS, Math.max(1, timeoutMs ?? DEFAULT_MCP_WAIT_TIMEOUT_MS));
+}
+
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
     Schema.makeFilter((value) =>
@@ -186,7 +194,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   timeoutMs: Schema.optional(Schema.Finite).annotate({
-    description: "Mode 'wait' only. Default 4 min. A timeout does not cancel the child.",
+    description: `For mode 'wait'. ${MCP_WAIT_TIMEOUT_DESCRIPTION} The child keeps running after the wait expires.`,
   }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
   runtimeMode: Schema.optional(
@@ -573,7 +581,9 @@ export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
   runId: Schema.optional(RunId),
-  timeoutMs: Schema.optional(Schema.Finite),
+  timeoutMs: Schema.optional(Schema.Finite).annotate({
+    description: MCP_WAIT_TIMEOUT_DESCRIPTION,
+  }),
   untilDelegatedWorkSettled: Schema.optional(
     Schema.Boolean.annotate({
       description:

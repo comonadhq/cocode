@@ -1498,7 +1498,6 @@ export const CODEX_THREAD_CONFIG = {
   "features.concurrent_reasoning_summaries": true,
 } as const;
 
-// CoCode waits can block for an hour; keep Codex's MCP timeout above that.
 const CODEX_COCODE_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 // Holds CoCode tools Codex must call directly, never from Code Mode. Calls arrive as
 // `cocode-direct.<tool>`; cocodeMcpToolPresentation.ts must keep resolving that form.

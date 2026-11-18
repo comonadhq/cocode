@@ -487,17 +487,42 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       expect(waited.structuredContent).toEqual({
         threadId: boxThread,
         runId: boxRun,
+        status: "running",
+        timedOut: true,
+      });
+      expect(
+        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId }) => [timeoutMs, runId]),
+      ).toEqual([[45_000, undefined]]);
+
+      const retry = yield* a.call("thread:laptop-full", "cocode_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        runId: boxRun,
+        timeoutMs: 500,
+        untilDelegatedWorkSettled: true,
+      });
+      expect(retry.structuredContent).toEqual(waited.structuredContent);
+      const completed = yield* a.call("thread:laptop-full", "cocode_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        runId: boxRun,
+      });
+      expect(completed.structuredContent).toEqual({
+        threadId: boxThread,
+        runId: boxRun,
         status: "completed",
         timedOut: false,
       });
-      // Three pieces of at most 50 s each, the later ones pinned to the run
-      // the first one found.
       expect(
-        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId }) => [timeoutMs, runId]),
+        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId, untilDelegatedWorkSettled }) => [
+          timeoutMs,
+          runId,
+          untilDelegatedWorkSettled,
+        ]),
       ).toEqual([
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, undefined],
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, boxRun],
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, boxRun],
+        [45_000, undefined, undefined],
+        [500, boxRun, true],
+        [30_000, boxRun, undefined],
       ]);
 
       const send = (caller: string, clientRequestId: string) =>

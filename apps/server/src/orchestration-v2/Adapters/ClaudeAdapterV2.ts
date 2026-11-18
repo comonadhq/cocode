@@ -2407,7 +2407,6 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__cocode__html_render",
 ];
 
-// CoCode waits can block for an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_COCODE_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
 export function claudeMcpQueryOverrides(input: {

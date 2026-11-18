@@ -2983,9 +2983,25 @@ describe("OrchestratorMcpService provider resolution", () => {
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect.each(["local", "remote"] as const)(
-    "a blocking %s delegation cancelled mid-wait wakes its parent like an async task",
-    (placement) =>
+  it.effect.each([
+    { placement: "local", outcome: "the caller interrupts its wait" },
+    { placement: "remote", outcome: "the caller interrupts its wait" },
+    { placement: "local", outcome: "its default wait expires", budgetMs: 30_000 },
+    {
+      placement: "remote",
+      outcome: "its capped wait expires",
+      timeoutMs: 3_600_000,
+      budgetMs: 45_000,
+    },
+    {
+      placement: "local",
+      outcome: "its shorter requested wait expires",
+      timeoutMs: 500,
+      budgetMs: 500,
+    },
+  ])(
+    "$placement delegation keeps one durable task and wakes its parent when $outcome",
+    ({ placement, timeoutMs, budgetMs }) =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
@@ -2999,7 +3015,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         ]);
         const layerDatabase = SqlitePersistence.layerMemory;
         const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-          { name: "mcp-wait-cancelled" },
+          { name: "mcp-bounded-delegation" },
           layerRegistry,
           { databaseLayer: layerDatabase, runEffectWorker: false },
         );
@@ -3018,6 +3034,8 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.provideMerge(layerSettings),
         );
         const waiting = yield* Deferred.make<void>();
+        const returned = yield* Deferred.make<void>();
+        const remoteReads = yield* Ref.make(0);
         const layerWatchedThreads = Layer.effect(
           ThreadManagementService.ThreadManagementService,
           Effect.gen(function* () {
@@ -3037,6 +3055,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           environmentId: EnvironmentId.make("environment:mcp-providers-box"),
           threadId: ThreadId.make("thread:mcp-providers-on-the-box"),
           label: "Box",
+          runId: RunId.make("run:mcp-providers-on-the-box"),
         };
         const layerRemoteDelegation = Layer.unwrap(
           Effect.gen(function* () {
@@ -3044,13 +3063,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             return Layer.mock(RemoteDelegation.RemoteDelegation)({
               delegate: (_scope, input) =>
                 Effect.gen(function* () {
-                  const run = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+                  const run = requirePresent(
+                    (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0],
+                  );
                   yield* orchestrator.dispatch({
                     type: "delegated_task.remote.request",
-                    commandId: CommandId.make("command:remote-delegate:wait-cancelled"),
+                    commandId: CommandId.make("command:remote-delegate:bounded-wait"),
                     parentThreadId,
                     parentRunId: run.id,
-                    parentNodeId: run.rootNodeId!,
+                    parentNodeId: requirePresent(run.rootNodeId),
                     task: input.task,
                     driver: ProviderDriverKind.make("remote"),
                     modelSelection: run.modelSelection,
@@ -3058,9 +3079,14 @@ describe("OrchestratorMcpService provider resolution", () => {
                     completionWake: "settled_only",
                   });
                   const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-                  return { taskId: parent.subagents[0]!.id };
+                  return { taskId: requirePresent(parent.subagents[0]).id };
                 }).pipe(Effect.orDie),
-              runStatus: () => Effect.succeed(null),
+              runStatus: () =>
+                Ref.updateAndGet(remoteReads, (count) => count + 1).pipe(
+                  Effect.flatMap((count) =>
+                    count === 1 ? Effect.succeed("running") : Effect.never,
+                  ),
+                ),
             });
           }),
         ).pipe(Layer.provide(layerWatchedThreads));
@@ -3109,26 +3135,62 @@ describe("OrchestratorMcpService provider resolution", () => {
             attachments: [],
             dispatchMode: { type: "start_immediately" },
           });
-          const call = yield* service
-            .delegateTask(scope, {
-              task: "Review the change.",
-              ...(placement === "remote"
-                ? { target: { environmentId: remoteChild.environmentId } }
-                : {}),
-              mode: "wait",
-              clientRequestId: "delegate-wait-cancelled",
-            })
-            .pipe(Effect.forkChild);
-          yield* Deferred.await(waiting);
-          yield* Fiber.interrupt(call);
-          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-          const task = parent.subagents.find((subagent) => subagent.origin === "app_owned");
-          assert.equal(task?.status, "running");
-          assert.equal(
-            task?.completionWake,
-            "always",
-            "a cancelled blocking delegation left the task settled_only, so its result never reaches the still-live parent run",
+          const input = {
+            task: "Review the change.",
+            ...(placement === "remote"
+              ? { target: { environmentId: remoteChild.environmentId } }
+              : {}),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            clientRequestId: "delegate-bounded-wait",
+          };
+          const call = yield* service.delegateTask(scope, { ...input, mode: "wait" }).pipe(
+            Effect.tap(() => Deferred.succeed(returned, undefined)),
+            Effect.forkChild,
           );
+          yield* Deferred.await(waiting);
+          if (budgetMs === undefined) {
+            yield* Fiber.interrupt(call);
+          } else {
+            yield* TestClock.adjust(Duration.millis(budgetMs - 1));
+            assert.isFalse(yield* Deferred.isDone(returned));
+            const bounded = yield* Fiber.join(call).pipe(
+              Effect.timeoutOption(Duration.seconds(1)),
+              Effect.forkChild,
+            );
+            yield* TestClock.adjust(Duration.millis(1_001));
+            const result = Option.getOrThrowWith(
+              yield* Fiber.join(bounded),
+              () => new Error(`The wait did not return a handle at ${budgetMs} ms`),
+            );
+            const task = requirePresent(
+              (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0],
+            );
+            assert.include(result, {
+              taskId: task.id,
+              childThreadId: task.childThreadId,
+              workState: "working",
+              waitTimedOut: true,
+            });
+            if (placement === "remote") {
+              assert.deepEqual(result.remoteChild, remoteChild);
+              assert.equal(yield* Ref.get(remoteReads), 1);
+            } else {
+              const childId = requirePresent(result.childThreadId);
+              const child = yield* orchestrator.getThreadProjection(childId);
+              assert.equal(result.childRunId, requirePresent(child.runs[0]).id);
+              const retry = yield* service.delegateTask(scope, { ...input, mode: "async" });
+              assert.equal(retry.taskId, result.taskId);
+              assert.equal(retry.childRunId, result.childRunId);
+            }
+          }
+          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.lengthOf(parent.subagents, 1);
+          const task = requirePresent(parent.subagents[0]);
+          assert.include(task, {
+            origin: "app_owned",
+            status: "running",
+            completionWake: "always",
+          });
         }).pipe(Effect.provide(layerTest));
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
