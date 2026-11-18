@@ -3817,6 +3817,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       status={speechInput.status}
                       model={speechInput.setup.model}
                       language={speechInput.setup.language}
+                      recommended={speechInput.setup.recommended}
                       downloading={speechInput.setup.downloading}
                       error={speechInput.setup.error}
                       onOpenChange={speechInput.setup.setOpen}

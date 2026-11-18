@@ -52,7 +52,7 @@ until you choose another.
 In **Settings → Voice → Transcription**, download a model and choose **Use model** if it
 isn’t already selected. **Test model** lets you try it without sending a message.
 If you use the composer microphone before a model is installed, it offers to download one.
-The recommendation uses your Voice language, or your system’s preferred languages with **Auto-detect**.
+CoCode recommends a model based on your Voice language and the environment's CPU or GPU benchmark. With **Auto-detect**, CoCode checks your system's preferred languages.
 
 If another app already downloaded one of these models, you don’t need a second copy.
 **Download** first looks in Handy’s model folder and the Hugging Face cache on that

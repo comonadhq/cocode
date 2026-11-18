@@ -110,6 +110,7 @@ export function TextFieldSpeechControls({
         status={speech.status}
         model={speech.setup.model}
         language={speech.setup.language}
+        recommended={speech.setup.recommended}
         downloading={speech.setup.downloading}
         error={speech.setup.error}
         onOpenChange={speech.setup.setOpen}

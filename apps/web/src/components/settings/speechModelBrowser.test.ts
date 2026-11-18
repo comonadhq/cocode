@@ -100,3 +100,22 @@ it("combines text, all selected languages, and completed downloads without retai
   ).toEqual(["fast"]);
   expect(filterSpeechModels(models, { ...options, search: "small" })).toEqual([]);
 });
+
+it("ranks downloadable models by measured language fit while retaining the active model", () => {
+  const candidates = models
+    .filter((candidate) => candidate.id !== "pending")
+    .map((candidate): EnvironmentSpeechModel =>
+      candidate.active ? candidate : { ...candidate, state: "downloadable" },
+    );
+
+  expect(
+    filterSpeechModels(candidates, {
+      search: "",
+      languages: ["en"],
+      downloadedOnly: false,
+      sort: "recommended",
+      accuracyLanguage: "en",
+      benchmarkTier: "cpu",
+    }).map((candidate) => candidate.id),
+  ).toEqual(["active", "fast", "small"]);
+});

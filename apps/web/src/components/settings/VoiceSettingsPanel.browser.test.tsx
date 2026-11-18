@@ -316,6 +316,7 @@ it("tests the selected model after download and preserves its transcript across 
             step: 0,
             model: null,
             language: null,
+            recommended: false,
             downloading: false,
             catalogFailed: false,
             retryCatalog: null,

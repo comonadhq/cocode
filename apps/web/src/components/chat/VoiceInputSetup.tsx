@@ -37,6 +37,7 @@ export function VoiceInputSetup(props: {
   model: EnvironmentSpeechModel | null;
   /** The language the offered model was chosen for. */
   language: string | null;
+  recommended: boolean;
   downloading: boolean;
   error: string | null;
   onOpenChange(open: boolean): void;
@@ -113,7 +114,7 @@ export function VoiceInputSetup(props: {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {model.recommended && props.language
+                    {props.recommended && props.language
                       ? `Recommended for ${languageLabel(props.language)}. `
                       : ""}
                     Includes a 1.2 MB silence detector.

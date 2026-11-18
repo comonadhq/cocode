@@ -1,14 +1,82 @@
 import {
   CLOUD_SPEECH_PROVIDER_NAMES,
   type CloudSpeechProvider,
+  type EnvironmentSpeechModel,
+  type SpeechBenchmarkTier,
   SPEECH_MAX_OPTIONS_BYTES,
   type SpeechCustomWords,
   SpeechTranscriptionOptions,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
+import recommendationPolicy from "./speechRecommendationPolicy.json" with { type: "json" };
 
 const decodeOptions = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechTranscriptionOptions));
 const encodeOptions = Schema.encodeSync(Schema.fromJsonString(SpeechTranscriptionOptions));
+
+export type SpeechRecommendationRole = "recommended" | "faster" | "accurate";
+type RecommendationModel = Pick<EnvironmentSpeechModel, "id" | "languages" | "benchmark">;
+
+export function recommendSpeechModels(
+  models: readonly RecommendationModel[],
+  languages: readonly string[],
+  tier: SpeechBenchmarkTier | undefined,
+) {
+  const wanted = [...new Set(languages)];
+  const roles = new Map<string, SpeechRecommendationRole>();
+  if (wanted.length === 0 || tier === undefined) return roles;
+  const policy = recommendationPolicy;
+  const scored = models.flatMap((model) => {
+    if (!wanted.every((language) => model.languages.includes(language))) return [];
+    const errors = wanted.flatMap((language) => {
+      const error = model.benchmark?.accuracy[language]?.errorPercent;
+      return error !== undefined && Number.isFinite(error) && error >= 0 ? [error] : [];
+    });
+    const wait = model.benchmark?.secondsPer30s[tier];
+    if (wait == null || !Number.isFinite(wait) || wait < 0 || errors.length !== wanted.length)
+      return [];
+    const error = Math.exp(errors.reduce((sum, value) => sum + Math.log(value), 0) / errors.length);
+    return [
+      {
+        id: model.id,
+        error,
+        worst: Math.max(...errors),
+        wait,
+        cost: error + policy.waitWeight * Math.max(0, wait - policy.freeWaitSeconds),
+      },
+    ];
+  });
+
+  const useful = scored.filter((model) => model.worst < policy.maxLanguageErrorPercent);
+  const pool = useful.length > 0 ? useful : scored;
+  type Score = (typeof scored)[number];
+  const lowest = (candidates: readonly Score[], score: (model: Score) => number) =>
+    candidates.reduce<Score | undefined>(
+      (best, model) => (best === undefined || score(model) < score(best) ? model : best),
+      undefined,
+    );
+  const withinBudget = pool.filter((model) => model.wait <= policy.overallMaxWaitSeconds);
+  const best =
+    useful.length > 0
+      ? lowest(withinBudget.length > 0 ? withinBudget : pool, (model) => model.cost)
+      : lowest(pool, (model) => model.worst + model.error / 1_000);
+  if (!best) return roles;
+  roles.set(best.id, "recommended");
+  if (useful.length === 0) return roles;
+
+  const quicker = pool.filter((model) => model.wait < best.wait);
+  const faster =
+    lowest(
+      quicker.filter((model) => model.wait <= policy.fastMaxWaitSeconds),
+      (model) => model.error,
+    ) ?? lowest(quicker, (model) => model.wait + model.error / 1_000);
+  if (faster) roles.set(faster.id, "faster");
+  const accurate = lowest(
+    pool.filter((model) => model.error < best.error && model.wait <= policy.accurateMaxWaitSeconds),
+    (model) => model.error,
+  );
+  if (accurate && !roles.has(accurate.id)) roles.set(accurate.id, "accurate");
+  return roles;
+}
 
 export function cloudSpeechDisclosure(provider: CloudSpeechProvider, environment: string) {
   return provider === "openrouter"
@@ -37,14 +105,11 @@ export function effectiveSpeechLanguage(
 }
 
 /**
- * The model first-run setup offers: the selected one, else a recommended one, else any that the
- * server would really transcribe the person's language with. Without a language hint,
- * offer only the selected model, without a recommendation.
+ * Offer the selected or benchmarked model that can transcribe the preferred language.
+ * Without a language hint, offer the selected model if it is still available.
  */
 export function chooseSetupSpeechModel<
-  Model extends {
-    readonly id: string;
-    readonly languages: readonly string[];
+  Model extends RecommendationModel & {
     readonly supportsLanguageDetection: boolean;
     readonly recommended: boolean;
   },
@@ -54,22 +119,27 @@ export function chooseSetupSpeechModel<
     readonly selectedModelId: string;
     readonly intent: string;
     readonly preferred: readonly string[];
+    readonly benchmarkTier?: SpeechBenchmarkTier | undefined;
   },
 ) {
   if (input.intent === "auto" && input.preferred.length === 0) {
     const model = models.find(({ id }) => id === input.selectedModelId);
-    return model && { model, language: null };
+    return model && { model, language: null, recommended: false };
   }
   for (const language of input.intent === "auto" ? input.preferred : [input.intent]) {
     const capable = models.filter((model) => {
       const effective = effectiveSpeechLanguage(model, input.intent);
       return effective === language || (effective === "auto" && model.languages.includes(language));
     });
+    const preferred = recommendSpeechModels(capable, [language], input.benchmarkTier)
+      .keys()
+      .next().value;
     const model =
       capable.find(({ id }) => id === input.selectedModelId) ??
+      capable.find(({ id }) => id === preferred) ??
       capable.find(({ recommended }) => recommended) ??
       capable[0];
-    if (model) return { model, language };
+    if (model) return { model, language, recommended: model.id === preferred };
   }
   return undefined;
 }
