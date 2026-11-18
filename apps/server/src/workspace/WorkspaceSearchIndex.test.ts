@@ -542,7 +542,7 @@ function directoryItem(relativePath: string) {
 const listedPaths = (searchIndex: WorkspaceSearchIndex.WorkspaceSearchIndex["Service"]) =>
   searchIndex.list().pipe(Effect.map((result) => result.entries.map((entry) => entry.path)));
 
-it.effect("searches another checkout while a watcher is starting", () =>
+it.effect("[control:quality-search-watch] searches another checkout while a watcher starts", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

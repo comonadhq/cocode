@@ -313,7 +313,7 @@ describe("mobile task permissions", () => {
     expect(state.setFreshPending).toHaveBeenCalledWith("secondary:thread", false);
   });
 
-  it("compacts a stale thread before sending unless kept or a fresh session is armed", async () => {
+  it("[control:quality-mobile-compact] keeps or compacts stale thread history", async () => {
     state.grantedEnvironments.add("secondary");
     state.projection = {
       thread: {

@@ -320,7 +320,7 @@ it("says a turn diff cut off at the server's size limit is incomplete", async ()
     .toBeVisible();
 });
 
-it("renders repeated blocks and folds only the chosen block", async () => {
+it("[control:quality-diff-block] folds only the chosen repeated block", async () => {
   using context = setup("origin/orphan");
   const runId = RunId.make("repeated-blocks");
   state.checkpoints = [

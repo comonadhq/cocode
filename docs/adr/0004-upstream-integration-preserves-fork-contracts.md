@@ -1091,6 +1091,39 @@ Document, provider and suspended link effects retain their exact content and own
 The [supplemental model](../../.astack/models/IntegrationNightlySupplement.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind selected concrete cases.
 
+### D25. Preserve ownership at native and viewport boundaries
+
+Thread find paints the current and nearby matches. The counter retains all matches.
+Pi uses the stored session with the matching historical boundary.
+Cursor uses its current stored agent and the matching checkpoint.
+
+[criterion:INT-THREAD-FIND-WINDOW] Render work follows the viewport and current match.
+[criterion:INT-PI-NATIVE-HISTORY] A fork uses the proven historical store.
+[criterion:INT-CURSOR-NATIVE-HISTORY] Rewind uses the exact native checkpoint.
+
+The workspace watcher starts away from the JavaScript thread.
+A full disk pauses the claimed service before a new start.
+Sharing settings select an enabled WSL backend.
+Dev Serve clears a root only when the current target still belongs to the acquired route.
+
+[criterion:INT-SEARCH-WATCH-INDEPENDENCE] Other workspaces can search during watcher startup.
+[criterion:INT-SERVICE-DISK-ADMISSION] The owner resumes after storage recovery.
+[criterion:INT-WSL-BACKEND-CHOICE] The backend follows current availability.
+[criterion:INT-DEV-SERVE-OWNER] Cleanup uses the acquired route's exact target.
+
+Guest uploads keep their own copy and may derive text before the message is admitted.
+The mobile composer exposes the next-send compaction choice for eligible ordinary sends.
+A file preview keeps absolute selection offsets through virtualization.
+A diff occurrence has one fold identity and retains its original file path.
+
+[criterion:INT-GUEST-DOCUMENT-OWNERSHIP] Pre-admission cancellation cleans both files.
+[criterion:INT-MOBILE-OSC-COMPACT] Queued and ordinary composer states keep their existing actions.
+[criterion:INT-PREVIEW-SELECTION-OFFSETS] Copy preserves source offsets and line endings.
+[criterion:INT-DIFF-BLOCK-IDENTITY] Folding one occurrence leaves the others open.
+
+The [quality model](../../.astack/models/IntegrationDeferredQuality.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

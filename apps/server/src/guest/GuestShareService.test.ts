@@ -865,7 +865,7 @@ it.effect("exposes extracted guest document text and serves original files", () 
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.effect("releases copied guest files and extracted text when submission is interrupted", () =>
+it.effect("[control:quality-guest-document] releases guest copies on cancel", () =>
   Effect.gen(function* () {
     const extracted = yield* Deferred.make<void>();
     const layerDocuments = Layer.effect(

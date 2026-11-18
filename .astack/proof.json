@@ -4,6 +4,126 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/web/src/lib/diffRendering.ts",
+      "obligation": "INT-DIFF-BLOCK-IDENTITY",
+      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+    },
+    {
+      "path": "apps/web/src/lib/diffRendering.test.ts",
+      "obligation": "INT-DIFF-BLOCK-IDENTITY",
+      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.tsx",
+      "obligation": "INT-DIFF-BLOCK-IDENTITY",
+      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/DiffPanel.browser.test.tsx",
+      "obligation": "INT-DIFF-BLOCK-IDENTITY",
+      "modelRefs": ["DiffFoldUsesBlockIdentity"]
+    },
+    {
+      "path": "apps/web/src/components/files/sourceSelection.ts",
+      "obligation": "INT-PREVIEW-SELECTION-OFFSETS",
+      "modelRefs": ["PreviewCopyUsesRetainedOffsets"]
+    },
+    {
+      "path": "apps/web/src/components/files/ReadOnlySourcePreview.tsx",
+      "obligation": "INT-PREVIEW-SELECTION-OFFSETS",
+      "modelRefs": ["PreviewCopyUsesRetainedOffsets"]
+    },
+    {
+      "path": "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+      "obligation": "INT-PREVIEW-SELECTION-OFFSETS",
+      "modelRefs": ["PreviewCopyUsesRetainedOffsets"]
+    },
+    {
+      "path": "apps/server/src/guest/GuestShareService.ts",
+      "obligation": "INT-GUEST-DOCUMENT-OWNERSHIP",
+      "modelRefs": ["GuestCopyRespectsAdmission"]
+    },
+    {
+      "path": "apps/server/src/guest/GuestShareService.test.ts",
+      "obligation": "INT-GUEST-DOCUMENT-OWNERSHIP",
+      "modelRefs": ["GuestCopyRespectsAdmission"]
+    },
+    {
+      "path": "scripts/lib/dev-share.ts",
+      "obligation": "INT-DEV-SERVE-OWNER",
+      "modelRefs": ["RouteCleanupUsesAcquiredOwner"]
+    },
+    {
+      "path": "scripts/lib/dev-share.test.ts",
+      "obligation": "INT-DEV-SERVE-OWNER",
+      "modelRefs": ["RouteCleanupUsesAcquiredOwner"]
+    },
+    {
+      "path": "scripts/dev-runner.ts",
+      "obligation": "INT-DEV-SERVE-OWNER",
+      "modelRefs": ["RouteCleanupUsesAcquiredOwner"]
+    },
+    {
+      "path": "scripts/dev-runner.test.ts",
+      "obligation": "INT-DEV-SERVE-OWNER",
+      "modelRefs": ["RouteCleanupUsesAcquiredOwner"]
+    },
+    {
+      "path": "packages/tailscale/src/tailscale.ts",
+      "obligation": "INT-DEV-SERVE-OWNER",
+      "modelRefs": ["RouteCleanupUsesAcquiredOwner"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
+      "obligation": "INT-WSL-BACKEND-CHOICE",
+      "modelRefs": ["BackendUsesEnabledChoice"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.logic.test.ts",
+      "obligation": "INT-WSL-BACKEND-CHOICE",
+      "modelRefs": ["BackendUsesEnabledChoice"]
+    },
+    {
+      "path": "patches/@ff-labs__fff-node@0.11.0.patch",
+      "obligation": "INT-SEARCH-WATCH-INDEPENDENCE",
+      "modelRefs": ["OtherWorkspaceSearchCanFinish"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/status.ts",
+      "obligation": "INT-CURSOR-NATIVE-HISTORY",
+      "modelRefs": ["HistoryUsesVerifiedSource"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/status.test.ts",
+      "obligation": "INT-CURSOR-NATIVE-HISTORY",
+      "modelRefs": ["HistoryUsesVerifiedSource"]
+    },
+    {
+      "path": "docs/user/cursor.md",
+      "obligation": "INT-CURSOR-NATIVE-HISTORY",
+      "modelRefs": ["HistoryUsesVerifiedSource"]
+    },
+    {
+      "path": "scripts/scenarios/thread-find-paint-bound.e2e.ts",
+      "obligation": "INT-THREAD-FIND-WINDOW",
+      "modelRefs": ["PaintStaysInWindow"]
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.ts",
+      "obligation": "INT-THREAD-FIND-WINDOW",
+      "modelRefs": ["PaintStaysInWindow"]
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+      "obligation": "INT-THREAD-FIND-WINDOW",
+      "modelRefs": ["PaintStaysInWindow"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredQuality.tla",
+      "obligation": "INT-THREAD-FIND-WINDOW",
+      "modelRefs": ["PaintStaysInWindow"]
+    },
+    {
       "path": ".github/workflows/mobile-fingerprint-check.yml",
       "obligation": "INT-SELECTION",
       "modelRefs": ["OnlyReviewedRevision"]
@@ -136,7 +256,7 @@
     {
       "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
       "obligation": "INT-WSL-ACCESS-FRESHNESS",
-      "modelRefs": ["WslAccessAlwaysRefreshes"]
+      "modelRefs": ["BackendUsesEnabledChoice", "WslAccessAlwaysRefreshes"]
     },
     {
       "path": "apps/web/src/components/usage/UsageProviderChart.tsx",
@@ -286,12 +406,12 @@
     {
       "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
       "obligation": "INT-GIT-DETAILED-STATUS",
-      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+      "modelRefs": ["DetailedGitTotalsAreCurrent", "OtherWorkspaceSearchCanFinish"]
     },
     {
       "path": "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
       "obligation": "INT-GIT-DETAILED-STATUS",
-      "modelRefs": ["DetailedGitTotalsAreCurrent"]
+      "modelRefs": ["DetailedGitTotalsAreCurrent", "OtherWorkspaceSearchCanFinish"]
     },
     {
       "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
@@ -411,12 +531,12 @@
     {
       "path": "apps/server/src/serviceLauncher.ts",
       "obligation": "INT-SSH-RUNNING-OWNER",
-      "modelRefs": ["SshKeepsNewerLiveOwner"]
+      "modelRefs": ["ServiceNeedsFreeDiskAndOwner", "SshKeepsNewerLiveOwner"]
     },
     {
       "path": "apps/server/src/serviceLauncher.test.ts",
       "obligation": "INT-SSH-RUNNING-OWNER",
-      "modelRefs": ["SshKeepsNewerLiveOwner"]
+      "modelRefs": ["ServiceNeedsFreeDiskAndOwner", "SshKeepsNewerLiveOwner"]
     },
     {
       "path": "apps/server/src/desktopUpdate/DesktopUpdateMarker.ts",
@@ -731,12 +851,20 @@
     {
       "path": "packages/provider-pi/src/server/adapter.ts",
       "obligation": "INT-PI-CONFIRMED-SESSION",
-      "modelRefs": ["EmittedContentUsesAdmittedInput", "PiKeepsVerifiedSession"]
+      "modelRefs": [
+        "EmittedContentUsesAdmittedInput",
+        "HistoryUsesVerifiedSource",
+        "PiKeepsVerifiedSession"
+      ]
     },
     {
       "path": "packages/provider-pi/src/server/adapter.test.ts",
       "obligation": "INT-PI-CONFIRMED-SESSION",
-      "modelRefs": ["EmittedContentUsesAdmittedInput", "PiKeepsVerifiedSession"]
+      "modelRefs": [
+        "EmittedContentUsesAdmittedInput",
+        "HistoryUsesVerifiedSource",
+        "PiKeepsVerifiedSession"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/pi_transcript.ndjson",
@@ -2050,12 +2178,16 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["CompactChoiceUsesOrdinaryComposer", "OneSendClaimPerThread"]
     },
     {
       "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["ForwardRetainsEnvironment", "OneSendClaimPerThread"]
+      "modelRefs": [
+        "CompactChoiceUsesOrdinaryComposer",
+        "ForwardRetainsEnvironment",
+        "OneSendClaimPerThread"
+      ]
     },
     {
       "path": "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx",
@@ -2474,12 +2606,12 @@
     {
       "path": "packages/provider-cursor/src/server/CursorAgentSdk.ts",
       "obligation": "INT-CURSOR-CHECKPOINT",
-      "modelRefs": ["CursorResumeHasEvidence"]
+      "modelRefs": ["CursorResumeHasEvidence", "HistoryUsesVerifiedSource"]
     },
     {
       "path": "packages/provider-cursor/src/server/CursorAgentSdk.test.ts",
       "obligation": "INT-CURSOR-CHECKPOINT",
-      "modelRefs": ["CursorResumeHasEvidence"]
+      "modelRefs": ["CursorResumeHasEvidence", "HistoryUsesVerifiedSource"]
     },
     {
       "path": "packages/provider-cursor/package.json",
@@ -2997,6 +3129,7 @@
       "obligation": "INT-QUESTION-ATTACHMENTS",
       "modelRefs": [
         "AnswerRetainsScopeAndAnnotation",
+        "CompactChoiceUsesOrdinaryComposer",
         "OneSendClaimPerThread",
         "UnansweredAttachmentRetained"
       ]
@@ -3225,6 +3358,7 @@
       "modelRefs": [
         "ApprovalStaysAnswerable",
         "CursorResumeHasEvidence",
+        "HistoryUsesVerifiedSource",
         "WorkspaceSettingsMatchPolicy"
       ]
     },
@@ -3235,6 +3369,7 @@
         "ApprovalStaysAnswerable",
         "CursorResumeHasEvidence",
         "ExclusionsStayOut",
+        "HistoryUsesVerifiedSource",
         "WorkspaceSettingsMatchPolicy"
       ]
     },
@@ -3760,6 +3895,7 @@
         "CompactionRequiresConversation",
         "DraftKeepsSupportedChoice",
         "ForwardRetainsEnvironment",
+        "HistoryUsesVerifiedSource",
         "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative",
@@ -3942,6 +4078,7 @@
         "CursorResumeHasEvidence",
         "ExclusionsStayOut",
         "LaunchChecksStayOffCaller",
+        "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
         "ReleasePeersCompatible",
         "WindowsLaunchOwnsNativePipes"
@@ -4550,6 +4687,50 @@
       {
         "name": "Closing a thread clears its own waiting link card without an agent wake.",
         "modelRef": "ClosedThreadClearsOwnedLink"
+      },
+      {
+        "name": "Visible search counts remain complete while paint stays near the viewport or active.",
+        "modelRef": "PaintStaysInWindow"
+      },
+      {
+        "name": "A native Pi fork uses the proven historical session and boundary.",
+        "modelRef": "HistoryUsesVerifiedSource"
+      },
+      {
+        "name": "Cursor rewind admits only the saved checkpoint of its current native agent.",
+        "modelRef": "HistoryUsesVerifiedSource"
+      },
+      {
+        "name": "One starting watcher cannot block another workspace from searching.",
+        "modelRef": "OtherWorkspaceSearchCanFinish"
+      },
+      {
+        "name": "A paused service resumes under its claimed owner after disk space is available.",
+        "modelRef": "ServiceNeedsFreeDiskAndOwner"
+      },
+      {
+        "name": "The desktop uses the selected WSL distribution only while WSL is enabled.",
+        "modelRef": "BackendUsesEnabledChoice"
+      },
+      {
+        "name": "Dev Serve cleanup checks the current mapping against the exact acquired route.",
+        "modelRef": "RouteCleanupUsesAcquiredOwner"
+      },
+      {
+        "name": "A canceled pre-admission upload keeps no original copy or derived text.",
+        "modelRef": "GuestCopyRespectsAdmission"
+      },
+      {
+        "name": "The compact-before-send choice remains with the eligible thread composer.",
+        "modelRef": "CompactChoiceUsesOrdinaryComposer"
+      },
+      {
+        "name": "A virtualized selection copies the original source offsets and line endings.",
+        "modelRef": "PreviewCopyUsesRetainedOffsets"
+      },
+      {
+        "name": "Folding one repeated diff block changes only that occurrence.",
+        "modelRef": "DiffFoldUsesBlockIdentity"
       }
     ],
     "adrs": [
@@ -4648,6 +4829,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D24"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D25"
       }
     ],
     "controls": {
@@ -4813,7 +4998,18 @@
         "INT-DELIVERED-MIDTURN-MESSAGE",
         "INT-CHUNKED-MCP-READER",
         "INT-NATIVE-ADMITTED-CONTENT",
-        "INT-DECLINED-LINK-OWNER"
+        "INT-DECLINED-LINK-OWNER",
+        "INT-THREAD-FIND-WINDOW",
+        "INT-PI-NATIVE-HISTORY",
+        "INT-CURSOR-NATIVE-HISTORY",
+        "INT-SEARCH-WATCH-INDEPENDENCE",
+        "INT-SERVICE-DISK-ADMISSION",
+        "INT-WSL-BACKEND-CHOICE",
+        "INT-DEV-SERVE-OWNER",
+        "INT-GUEST-DOCUMENT-OWNERSHIP",
+        "INT-MOBILE-OSC-COMPACT",
+        "INT-PREVIEW-SELECTION-OFFSETS",
+        "INT-DIFF-BLOCK-IDENTITY"
       ]
     }
   },
@@ -4916,7 +5112,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences.",
     "laws": [
       {
         "law": "id-left",
@@ -4996,7 +5192,10 @@
       "Device registration and notification readiness have independent inputs.",
       "A bounded delegation returns the handle that its admitted run already owns.",
       "An explicit workspace and exact branch reach the selected project before preflight.",
-      "Doctor requires evidence that the current database contains the older records before it offers removal."
+      "Doctor requires evidence that the current database contains the older records before it offers removal.",
+      "The search count includes all matches while painting only the active and visible ranges.",
+      "A blocked native subscription does not own another workspace's search.",
+      "A native history operation proves the stored boundary before it mutates a session."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -6022,6 +6221,83 @@
           "symbol": "closePendingLinkRequests"
         },
         "modelAction": "DismissLink"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/threadFindHighlights.ts",
+          "symbol": "THREAD_FIND_TEXT_SELECTOR"
+        },
+        "modelAction": "PaintMatches"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-pi/src/server/adapter.ts",
+          "symbol": "piTurnSessionFile"
+        },
+        "modelAction": "AdmitNativeHistory"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-cursor/src/server/adapter.ts",
+          "symbol": "rollbackThread"
+        },
+        "modelAction": "AdmitNativeHistory"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+          "symbol": "WorkspaceSearchIndex"
+        },
+        "modelAction": "SearchAnother"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/serviceLauncher.ts",
+          "symbol": "MIN_SERVICE_START_FREE_BYTES"
+        },
+        "modelAction": "AdmitService"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
+          "symbol": "selectQrEndpointOption"
+        },
+        "modelAction": "ChooseBackend"
+      },
+      {
+        "concrete": {
+          "path": "scripts/lib/dev-share.ts",
+          "symbol": "unshareDevServer"
+        },
+        "modelAction": "ClearRoute"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/guest/GuestShareService.ts",
+          "symbol": "GuestShareService"
+        },
+        "modelAction": "CancelGuestFile"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
+          "symbol": "compactBeforeSend"
+        },
+        "modelAction": "DisplayCompactChoice"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/sourceSelection.ts",
+          "symbol": "SourceSelection"
+        },
+        "modelAction": "CopySelection"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/lib/diffRendering.ts",
+          "symbol": "buildFileDiffEntries"
+        },
+        "modelAction": "FoldBlock"
       }
     ],
     "omitted": [
@@ -6076,10 +6352,11 @@
       ".astack/models/IntegrationDeferredServices.tla",
       ".astack/models/IntegrationDeferredClientWork.tla",
       ".astack/models/IntegrationDeferredRuntime.tla",
-      ".astack/models/IntegrationNightlySupplement.tla"
+      ".astack/models/IntegrationNightlySupplement.tla",
+      ".astack/models/IntegrationDeferredQuality.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-two independent branches.",
+      "The root selects one of thirty-three independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -6111,7 +6388,8 @@
       "The deferred services branch selects one command, one provider response, or one Git recovery target.",
       "The client and worktree branch models one foreground operation in a typed mode.",
       "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks.",
-      "The supplemental model handles one target and at most five new reader chunks."
+      "The supplemental model handles one target and at most five new reader chunks.",
+      "The deferred quality model uses two scopes and up to three source offsets."
     ],
     "fairness": [],
     "invariants": [
@@ -6290,19 +6568,29 @@
       "VisibleMessageUsesSuccess",
       "ReaderScansNewDataOnly",
       "EmittedContentUsesAdmittedInput",
-      "ClosedThreadClearsOwnedLink"
+      "ClosedThreadClearsOwnedLink",
+      "PaintStaysInWindow",
+      "HistoryUsesVerifiedSource",
+      "OtherWorkspaceSearchCanFinish",
+      "ServiceNeedsFreeDiskAndOwner",
+      "BackendUsesEnabledChoice",
+      "RouteCleanupUsesAcquiredOwner",
+      "GuestCopyRespectsAdmission",
+      "CompactChoiceUsesOrdinaryComposer",
+      "PreviewCopyUsesRetainedOffsets",
+      "DiffFoldUsesBlockIdentity"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationNightlySupplement.tla",
-    "action": "RemoveBackup",
-    "original": "state.currentHasAll /\\ state.backupReadable",
-    "replacement": "state.backupReadable",
-    "defect": "An older database is removed while the current database is missing its active records.",
+    "file": ".astack/models/IntegrationDeferredQuality.tla",
+    "action": "AdmitService",
+    "original": "state.free /\\ state.owner",
+    "replacement": "state.owner",
+    "defect": "A service launches again while its disk remains full.",
     "expect": {
       "kind": "invariant",
-      "name": "BackupKeepsUnmigratedRecords"
+      "name": "ServiceNeedsFreeDiskAndOwner"
     }
   },
   "limits": [
@@ -6343,6 +6631,7 @@
     "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details.",
     "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states.",
     "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations.",
-    "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact."
+    "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact.",
+    "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label."
   ]
 }

@@ -966,7 +966,7 @@ describe("CursorAdapterV2", () => {
   );
 
   it.effect(
-    "[control:int-cursor-checkpoint] replays a dropped request and resumes a saved Cursor checkpoint",
+    "[control:quality-cursor-history] [control:int-cursor-checkpoint] resumes the saved Cursor checkpoint",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;

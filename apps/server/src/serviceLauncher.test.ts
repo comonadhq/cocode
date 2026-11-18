@@ -201,7 +201,7 @@ it.layer(NodeServices.layer)("service state persistence", (it) => {
     "trial rollback",
     "interrupted rollback",
     "active exit",
-  ] as const)("pauses %s when the filesystem fills and resumes the selected service", (scenario) =>
+  ] as const)("[control:quality-service-disk] pauses %s during disk pressure", (scenario) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

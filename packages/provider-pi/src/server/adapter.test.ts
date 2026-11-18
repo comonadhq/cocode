@@ -3052,7 +3052,7 @@ describe("PiAdapterV2", () => {
       split: true,
       label: "the last turn before a switch to a fresh session",
     },
-  ])("natively forks $label into an independent session", ({ historical, switched, split }) =>
+  ])("[control:quality-pi-history] forks $label", ({ historical, switched, split }) =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       const forkFake = yield* makeFakePi;

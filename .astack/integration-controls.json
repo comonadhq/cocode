@@ -152,7 +152,16 @@
     "apps/desktop/src/preview/PickPreload.test.ts",
     "apps/web/src/state/desktopWslState.test.ts",
     "apps/server/src/orchestration-v2/WireProjection.test.ts",
-    "apps/server/src/peer/PeerLinkRequests.test.ts"
+    "apps/server/src/peer/PeerLinkRequests.test.ts",
+    "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+    "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+    "apps/server/src/serviceLauncher.test.ts",
+    "apps/web/src/components/settings/ConnectionsSettings.logic.test.ts",
+    "scripts/lib/dev-share.test.ts",
+    "apps/server/src/guest/GuestShareService.test.ts",
+    "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
+    "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+    "apps/web/src/components/DiffPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -1584,6 +1593,50 @@
     {
       "criterion": "INT-DECLINED-LINK-OWNER",
       "controls": ["nightly-link-card"]
+    },
+    {
+      "criterion": "INT-THREAD-FIND-WINDOW",
+      "controls": ["quality-window"]
+    },
+    {
+      "criterion": "INT-PI-NATIVE-HISTORY",
+      "controls": ["quality-pi-history"]
+    },
+    {
+      "criterion": "INT-CURSOR-NATIVE-HISTORY",
+      "controls": ["quality-cursor-history"]
+    },
+    {
+      "criterion": "INT-SEARCH-WATCH-INDEPENDENCE",
+      "controls": ["quality-search-watch"]
+    },
+    {
+      "criterion": "INT-SERVICE-DISK-ADMISSION",
+      "controls": ["quality-service-disk"]
+    },
+    {
+      "criterion": "INT-WSL-BACKEND-CHOICE",
+      "controls": ["quality-wsl-choice"]
+    },
+    {
+      "criterion": "INT-DEV-SERVE-OWNER",
+      "controls": ["quality-serve-owner"]
+    },
+    {
+      "criterion": "INT-GUEST-DOCUMENT-OWNERSHIP",
+      "controls": ["quality-guest-document"]
+    },
+    {
+      "criterion": "INT-MOBILE-OSC-COMPACT",
+      "controls": ["quality-mobile-compact"]
+    },
+    {
+      "criterion": "INT-PREVIEW-SELECTION-OFFSETS",
+      "controls": ["quality-preview-selection"]
+    },
+    {
+      "criterion": "INT-DIFF-BLOCK-IDENTITY",
+      "controls": ["quality-diff-block"]
     }
   ],
   "exemptions": [

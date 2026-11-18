@@ -106,7 +106,7 @@ describe("ReadOnlySourcePreview", () => {
   });
 
   it.each(["\r", "\r\n"])(
-    "copies partial selections after unmount with line ending %j",
+    "[control:quality-preview-selection] copies virtualized partial selections with line ending %j",
     async (ending) => {
       const contents = text.replaceAll("\n", ending);
       await using preview = await renderPreview(contents);

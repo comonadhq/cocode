@@ -216,7 +216,7 @@ describe("resolveAccessEnvironment", () => {
     ).toBe(expected);
   });
 
-  it("selects an enabled desktop WSL backend and falls back when it is disabled", () => {
+  it("[control:quality-wsl-choice] selects WSL while enabled and falls back when disabled", () => {
     const windows = candidate(primary, true);
     const wsl = candidate(EnvironmentId.make("wsl"), true, desktopLocalConnectionId("wsl:Debian"));
     const pick = (entry: typeof wsl, selected: EnvironmentId | null) =>

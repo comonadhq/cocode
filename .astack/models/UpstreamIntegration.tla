@@ -34,8 +34,9 @@ DeferredServices == INSTANCE IntegrationDeferredServices WITH state <- state
 DeferredClientWork == INSTANCE IntegrationDeferredClientWork WITH state <- state
 DeferredRuntime == INSTANCE IntegrationDeferredRuntime WITH state <- state
 NightlySupplement == INSTANCE IntegrationNightlySupplement WITH state <- state
+DeferredQuality == INSTANCE IntegrationDeferredQuality WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -69,6 +70,7 @@ Init == branch \in Branches
              [] branch = "deferredClientWork" -> DeferredClientWork!Init
              [] branch = "deferredRuntime" -> DeferredRuntime!Init
              [] branch = "nightlySupplement" -> NightlySupplement!Init
+             [] branch = "deferredQuality" -> DeferredQuality!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -102,6 +104,7 @@ Next == UNCHANGED branch
              [] branch = "deferredClientWork" -> DeferredClientWork!Next
              [] branch = "deferredRuntime" -> DeferredRuntime!Next
              [] branch = "nightlySupplement" -> NightlySupplement!Next
+             [] branch = "deferredQuality" -> DeferredQuality!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -136,6 +139,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredClientWork" -> DeferredClientWork!TypeOK
                [] branch = "deferredRuntime" -> DeferredRuntime!TypeOK
                [] branch = "nightlySupplement" -> NightlySupplement!TypeOK
+               [] branch = "deferredQuality" -> DeferredQuality!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -317,4 +321,14 @@ VisibleMessageUsesSuccess == IF branch = "nightlySupplement" THEN NightlySupplem
 ReaderScansNewDataOnly == IF branch = "nightlySupplement" THEN NightlySupplement!ReaderScansNewDataOnly ELSE TRUE
 EmittedContentUsesAdmittedInput == IF branch = "nightlySupplement" THEN NightlySupplement!EmittedContentUsesAdmittedInput ELSE TRUE
 ClosedThreadClearsOwnedLink == IF branch = "nightlySupplement" THEN NightlySupplement!ClosedThreadClearsOwnedLink ELSE TRUE
+PaintStaysInWindow == IF branch = "deferredQuality" THEN DeferredQuality!PaintStaysInWindow ELSE TRUE
+HistoryUsesVerifiedSource == IF branch = "deferredQuality" THEN DeferredQuality!HistoryUsesVerifiedSource ELSE TRUE
+OtherWorkspaceSearchCanFinish == IF branch = "deferredQuality" THEN DeferredQuality!OtherWorkspaceSearchCanFinish ELSE TRUE
+ServiceNeedsFreeDiskAndOwner == IF branch = "deferredQuality" THEN DeferredQuality!ServiceNeedsFreeDiskAndOwner ELSE TRUE
+BackendUsesEnabledChoice == IF branch = "deferredQuality" THEN DeferredQuality!BackendUsesEnabledChoice ELSE TRUE
+RouteCleanupUsesAcquiredOwner == IF branch = "deferredQuality" THEN DeferredQuality!RouteCleanupUsesAcquiredOwner ELSE TRUE
+GuestCopyRespectsAdmission == IF branch = "deferredQuality" THEN DeferredQuality!GuestCopyRespectsAdmission ELSE TRUE
+CompactChoiceUsesOrdinaryComposer == IF branch = "deferredQuality" THEN DeferredQuality!CompactChoiceUsesOrdinaryComposer ELSE TRUE
+PreviewCopyUsesRetainedOffsets == IF branch = "deferredQuality" THEN DeferredQuality!PreviewCopyUsesRetainedOffsets ELSE TRUE
+DiffFoldUsesBlockIdentity == IF branch = "deferredQuality" THEN DeferredQuality!DiffFoldUsesBlockIdentity ELSE TRUE
 =============================================================================

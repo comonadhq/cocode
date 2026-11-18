@@ -44,7 +44,7 @@ const painted = () =>
 const paintedIn = (element: Element) =>
   painted().filter((range) => element.contains(range.startContainer)).length;
 
-it("paints only matches near the viewport plus the active one, in a row with more matches than a call can take as arguments", async () => {
+it("[control:quality-window] paints nearby and active matches in a large row", async () => {
   const count = 200_000;
   const onActiveRange = vi.fn<(range: Range | null) => void>();
   using timeline = mountTimeline(

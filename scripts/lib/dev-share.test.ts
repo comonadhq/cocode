@@ -108,7 +108,7 @@ describe("unshareDevServer", () => {
     }),
   );
 
-  it.effect("does not clear a root that changed targets since it was acquired", () =>
+  it.effect("[control:quality-serve-owner] keeps a reassigned root", () =>
     Effect.gen(function* () {
       for (const proxy of ["http://127.0.0.1:9555", "http://localhost:5788/another-app"]) {
         const calls: Array<ReadonlyArray<string>> = [];
