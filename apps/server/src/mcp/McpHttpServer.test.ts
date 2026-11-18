@@ -687,6 +687,32 @@ it.effect("decodes null optional arguments the way it decodes omitted ones", () 
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
+it.effect("decodes a quoted JSON delegate target and advertises the object", () => {
+  const calls: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const task = "Inspect";
+    const target = {
+      providerInstanceId: "codex",
+      model: "fixture-model",
+      options: { reasoningEffort: "medium" },
+    };
+    const expected = {
+      task,
+      target: { ...target, options: [{ id: "reasoningEffort", value: "medium" }] },
+    };
+    yield* callTool("delegate_task", { task, target });
+    yield* callTool("delegate_task", { task, target: JSON.stringify(target) });
+    for (const invalidTarget of ["{model:", '{"model":42}']) {
+      const error = yield* Effect.flip(callTool("delegate_task", { task, target: invalidTarget }));
+      expect(error).toBeInstanceOf(McpSchema.InvalidParams);
+    }
+    expect(calls).toEqual([expected, expected]);
+    expect(advertisedJsonSchema(OrchestratorToolkit.tools.delegate_task)).toMatchObject({
+      properties: { target: { type: "object" } },
+    });
+  }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
 it.effect("rejects arguments a tool does not declare instead of dropping them", () => {
   const calls: Array<unknown> = [];
   return Effect.gen(function* () {
