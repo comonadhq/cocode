@@ -1608,6 +1608,7 @@ export function PullRequestsPage() {
             <PullRequestDetailPanel
               getShortcutContext={getShortcutContext}
               shortcutsEnabled={activePullRequestSurface?.id === renderedPullRequestSurface.id}
+              visible={activePullRequestSurface?.id === renderedPullRequestSurface.id}
               key={renderedPullRequestSurface.id}
               revealUrl={renderedPullRequestSurface.revealUrl}
               onRevealSettled={(revealUrl) => {

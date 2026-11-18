@@ -138,6 +138,7 @@ export function RightPanelSurfaceContent(props: {
         <PullRequestDetailPanel
           getShortcutContext={props.getShortcutContext}
           shortcutsEnabled={visible && props.activeSurfaceId === surface.id}
+          visible={visible && props.activeSurfaceId === surface.id}
           key={`${scopedThreadKey(threadRef)}:${surface.id}`}
           environmentId={props.environmentId}
           onSelectPullRequest={(reference) => {
@@ -208,7 +209,7 @@ export function RightPanelSurfaceContent(props: {
         />
       );
     case "pull-requests":
-      return <ThreadPullRequestsPanel threadRef={threadRef} />;
+      return <ThreadPullRequestsPanel threadRef={threadRef} visible={visible} />;
     case "side-chat":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

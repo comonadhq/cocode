@@ -745,6 +745,7 @@ export function IssuesPage() {
                 key={renderedSurface.id}
                 getShortcutContext={getShortcutContext}
                 shortcutsEnabled={panelSurface?.id === renderedSurface.id}
+                visible={panelSurface?.id === renderedSurface.id}
                 environmentId={panelEnvironmentId}
                 reference={{
                   projectId: ProjectId.make(renderedSurface.projectId),

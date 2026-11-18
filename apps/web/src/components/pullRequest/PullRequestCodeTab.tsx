@@ -140,6 +140,7 @@ import {
   type FileDiffFoldChoices,
 } from "@cocode/client-runtime/pull-request-diff-fold";
 import { getFileViewedRange, isLineInFileDiff } from "./pullRequestDiff.logic";
+import { pullRequestDiffQueryInput } from "./pullRequestDiffQuery";
 import { PullRequestDiffStat, PullRequestMetaLine } from "./pullRequestPresentation";
 import { PullRequestDiffUnavailableState } from "./PullRequestDiffUnavailableState";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
@@ -465,6 +466,8 @@ function PullRequestCodeTab({
       ? selectedCommitOid
       : null;
   const scopeKey = JSON.stringify([environmentId, referenceKey, commit]);
+  const diffInput = pullRequestDiffQueryInput(reference, detail.headSha, commit);
+  const diffScopeKey = JSON.stringify([environmentId, diffInput]);
   // The panel keeps this mounted across pull requests, so an open composer would otherwise
   // survive the switch and attach its comment to whichever one is on screen when it is sent.
   const [stateScopeKey, setStateScopeKey] = useState(scopeKey);
@@ -477,18 +480,19 @@ function PullRequestCodeTab({
     setFoldOverride(null);
     setVisibleCommitCount(COMMIT_PAGE_SIZE);
     setOrphansOpen(false);
-    setSliceState({ key: scopeKey, cursor: null, slices: NO_SLICES });
   }
 
-  const loadedSlices = sliceState.key === scopeKey ? sliceState.slices : NO_SLICES;
-  const cursor = sliceState.key === scopeKey ? sliceState.cursor : null;
+  if (sliceState.key !== diffScopeKey) {
+    setSliceState({ key: diffScopeKey, cursor: null, slices: NO_SLICES });
+  }
+  const loadedSlices = sliceState.key === diffScopeKey ? sliceState.slices : NO_SLICES;
+  const cursor = sliceState.key === diffScopeKey ? sliceState.cursor : null;
   const diffQuery = useEnvironmentQuery(
     pullRequestEnvironment.diff({
       environmentId,
       input: {
-        ...reference,
+        ...diffInput,
         ...(cursor === null ? {} : { cursor }),
-        ...(commit === null ? {} : { commit }),
       },
     }),
   );
@@ -502,11 +506,11 @@ function PullRequestCodeTab({
     data !== null &&
     (appliedPage?.data !== data ||
       appliedPage.cursor !== cursor ||
-      appliedPage.scopeKey !== scopeKey)
+      appliedPage.scopeKey !== diffScopeKey)
   ) {
-    setAppliedPage({ data, cursor, scopeKey });
+    setAppliedPage({ data, cursor, scopeKey: diffScopeKey });
     setSliceState((previous) => {
-      const slices = previous.key === scopeKey ? previous.slices : NO_SLICES;
+      const slices = previous.key === diffScopeKey ? previous.slices : NO_SLICES;
       const next = {
         source: data,
         cursor,
@@ -517,7 +521,7 @@ function PullRequestCodeTab({
       };
       const index = slices.findIndex((slice) => slice.cursor === cursor);
       if (index === -1) {
-        return { key: scopeKey, cursor, slices: [...slices, next] };
+        return { key: diffScopeKey, cursor, slices: [...slices, next] };
       }
       const existing = slices[index];
       if (
@@ -542,14 +546,11 @@ function PullRequestCodeTab({
         return previous;
       }
       // Drop later slices when replacing a changed page; their cursors target the old diff.
-      return { key: scopeKey, cursor, slices: [...slices.slice(0, index), next] };
+      return { key: diffScopeKey, cursor, slices: [...slices.slice(0, index), next] };
     });
   }
   const refreshFirstDiffPage = useAtomRefresh(
-    pullRequestEnvironment.diff({
-      environmentId,
-      input: { ...reference, ...(commit === null ? {} : { commit }) },
-    }),
+    pullRequestEnvironment.diff({ environmentId, input: diffInput }),
   );
   const reviewKey = referenceKey;
   const pendingComments = usePendingReviewComments(reference);
@@ -602,30 +603,31 @@ function PullRequestCodeTab({
   const refreshWithheldFiles = useEffectEvent(() => {
     for (const path of withheldPaths) atomRegistry.refresh(withheldFileDiff(path));
   });
-  const appliedRefreshToken = useRef(refreshToken);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a new refresh token clears loaded slices and refetches the first diff page and viewed files
+  const appliedRefresh = useRef({ diffScopeKey, refreshToken, backgroundRefreshToken });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- dispatches external query refreshes when the panel requests them
   useEffect(() => {
-    if (appliedRefreshToken.current === refreshToken) return;
-    appliedRefreshToken.current = refreshToken;
-    setSliceState({ key: scopeKey, cursor: null, slices: NO_SLICES });
-    // An equal refetch keeps the answer's identity, so the emptied slices refill only if the
-    // applied page is forgotten too.
-    setAppliedPage(null);
-    refreshFirstDiffPage();
-    refreshWithheldFiles();
+    const previous = appliedRefresh.current;
+    appliedRefresh.current = { diffScopeKey, refreshToken, backgroundRefreshToken };
+    const refreshAll = previous.refreshToken !== refreshToken;
+    if (!refreshAll && previous.backgroundRefreshToken === backgroundRefreshToken) return;
+    if (previous.diffScopeKey === diffScopeKey) {
+      if (refreshAll) {
+        setSliceState({ key: diffScopeKey, cursor: null, slices: NO_SLICES });
+        setAppliedPage(null);
+      } else {
+        setSliceState((current) => ({ ...current, cursor: null }));
+      }
+      refreshFirstDiffPage();
+      refreshWithheldFiles();
+    }
     refreshFilesViewed();
-  }, [refreshToken, scopeKey, refreshFirstDiffPage, refreshFilesViewed]);
-  const appliedBackgroundRefreshToken = useRef(backgroundRefreshToken);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a background refresh token refetches the first diff page and viewed files while keeping slices
-  useEffect(() => {
-    if (appliedBackgroundRefreshToken.current === backgroundRefreshToken) return;
-    appliedBackgroundRefreshToken.current = backgroundRefreshToken;
-    // Keeping slices mounted preserves scroll; the page merge invalidates changed pages.
-    setSliceState((previous) => ({ ...previous, cursor: null }));
-    refreshFirstDiffPage();
-    refreshWithheldFiles();
-    refreshFilesViewed();
-  }, [backgroundRefreshToken, refreshFirstDiffPage, refreshFilesViewed]);
+  }, [
+    backgroundRefreshToken,
+    diffScopeKey,
+    refreshToken,
+    refreshFirstDiffPage,
+    refreshFilesViewed,
+  ]);
 
   const codeViewReveal = useCodeViewFileReveal();
   const answeredRevealNonce = useRef<number | null>(null);

@@ -5,6 +5,7 @@ import { cn } from "~/lib/utils";
 
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { PullRequestMetaLine } from "./pullRequestPresentation";
+import { useDelayedPullRequestIntent } from "./usePullRequestIntentPrefetch";
 
 export function PullRequestDetailHeaderBody({
   title,
@@ -67,16 +68,19 @@ export function PullRequestDetailTabBar<Tab extends string>({
   value,
   onValueChange,
   onTabIntent,
+  intentScope,
   inert,
   children,
 }: {
   tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }>;
   value: Tab;
   onValueChange?: (tab: Tab) => void;
-  onTabIntent?: (tab: Tab) => void;
+  onTabIntent?: (tab: Tab | null) => void;
+  intentScope?: string;
   inert?: boolean;
   children?: ReactNode;
 }) {
+  const delayIntent = useDelayedPullRequestIntent<Tab>((next) => onTabIntent?.(next), intentScope);
   return (
     <nav
       className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2"
@@ -90,15 +94,28 @@ export function PullRequestDetailTabBar<Tab extends string>({
         value={[value]}
         onValueChange={(next) => {
           const nextTab = tabs.find((item) => item.value === next[0])?.value;
-          if (nextTab) onValueChange?.(nextTab);
+          if (nextTab) {
+            delayIntent(null);
+            onValueChange?.(nextTab);
+          }
         }}
       >
         {tabs.map((tab) => (
           <Toggle
             key={tab.value}
             value={tab.value}
-            onPointerEnter={onTabIntent ? () => onTabIntent(tab.value) : undefined}
-            onFocus={onTabIntent ? () => onTabIntent(tab.value) : undefined}
+            onPointerEnter={(event) => {
+              if (onTabIntent && event.pointerType !== "touch") delayIntent(tab.value);
+            }}
+            onPointerLeave={(event) => {
+              if (event.currentTarget !== document.activeElement) delayIntent(null);
+            }}
+            onFocus={() => {
+              if (onTabIntent) delayIntent(tab.value);
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.matches(":hover")) delayIntent(null);
+            }}
           >
             {tab.label}
           </Toggle>

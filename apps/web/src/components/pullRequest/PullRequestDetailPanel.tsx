@@ -95,6 +95,7 @@ import {
 import { PullRequestDetailGhost, PullRequestTimelineGhost } from "./PullRequestGhosts";
 import { PullRequestCopyableCode } from "./PullRequestCopyableCode";
 import { pullRequestRefKey, usePullRequestDetail } from "./usePullRequestDetail";
+import { pullRequestDiffQueryInput } from "./pullRequestDiffQuery";
 import { PullRequestActionsMenu } from "./PullRequestActionsMenu";
 import {
   PullRequestApproveWorkflowsButton,
@@ -281,6 +282,7 @@ function linkedTab(anchor: PullRequestAnchor | null): PullRequestDetailTab | nul
 export function PullRequestDetailPanel({
   environmentId,
   shortcutsEnabled,
+  visible = true,
   getShortcutContext,
   threadRef = null,
   reference: requestedReference,
@@ -301,6 +303,7 @@ export function PullRequestDetailPanel({
 }: {
   environmentId: EnvironmentId;
   shortcutsEnabled: boolean;
+  visible?: boolean;
   getShortcutContext: () => ShortcutMatchContext;
   onSelectPullRequest?: ((reference: PullRequestRef) => void) | undefined;
   threadRef?: ScopedThreadRef | null;
@@ -386,6 +389,7 @@ export function PullRequestDetailPanel({
   const [selectedTab, setTab] = useState<PullRequestDetailTab>(
     () => linkedTab(revealAnchor) ?? initialTab,
   );
+  const [codeIntent, setCodeIntent] = useState<string | null>(null);
   const reviewGuidesEnabled = useEnvironmentSettings(
     environmentId,
     (settings) => settings.reviewGuidesEnabled,
@@ -401,6 +405,7 @@ export function PullRequestDetailPanel({
   // An unavailable tab falls back without overwriting the saved selection.
   const tab = isTabAvailable(requestedTab) ? requestedTab : "summary";
   const selectTab = (next: PullRequestDetailTab) => {
+    setCodeIntent(null);
     if (tabOnPage) useGuideRunStore.getState().showPageDetailTab(guideKey, next);
     else setTab(next);
     onTabChange?.(next);
@@ -466,6 +471,23 @@ export function PullRequestDetailPanel({
   } else if (!tabMountState.tabs.has(tab)) {
     setTabMountState({ key: tabScopeKey, tabs: new Set(tabMountState.tabs).add(tab) });
   }
+  const tabIntentScope = JSON.stringify([environmentId, reference, tab, visible, detail?.headSha]);
+  const canPrefetchCode =
+    visible &&
+    detail?.capabilities.diff === true &&
+    selectedCodeCommitOid === null &&
+    !mountedTabs.has("code");
+  if (codeIntent !== null && (codeIntent !== tabIntentScope || !canPrefetchCode)) {
+    setCodeIntent(null);
+  }
+  useEnvironmentQuery(
+    codeIntent === tabIntentScope && canPrefetchCode
+      ? pullRequestEnvironment.diff({
+          environmentId,
+          input: pullRequestDiffQueryInput(reference, detail?.headSha),
+        })
+      : null,
+  );
   // Each tab restores the condensed state its own scrolling left behind.
   const [condensedByTab, setCondensedByTab] = useState<
     Partial<Record<PullRequestDetailTab, boolean>>
@@ -1691,9 +1713,15 @@ export function PullRequestDetailPanel({
           <PullRequestDetailTabBar
             tabs={visibleTabs}
             value={tab}
+            intentScope={tabIntentScope}
             onValueChange={selectTab}
             onTabIntent={(item) => {
-              if (item === "code") void loadCodeTab();
+              if (item === "code" && canPrefetchCode) {
+                void loadCodeTab();
+                setCodeIntent(tabIntentScope);
+              } else {
+                setCodeIntent(null);
+              }
             }}
           >
             {tab === "summary" ? (
