@@ -266,6 +266,40 @@ export function buildFileDiffContentVersion(fileDiff: FileDiffMetadata): number 
   return hash;
 }
 
+interface FileDiffEntry {
+  readonly fileDiff: FileDiffMetadata;
+  readonly fileKey: string;
+  readonly fileVersion: number;
+}
+
+const fileEntryCache = new WeakMap<FileDiffMetadata, FileDiffEntry>();
+
+export function buildFileDiffEntries(
+  files: ReadonlyArray<FileDiffMetadata>,
+  identity: "change" | "path" = "change",
+): ReadonlyArray<FileDiffEntry> {
+  const occurrences = new Map<string, number>();
+  return files.map((fileDiff) => {
+    let entry = fileEntryCache.get(fileDiff);
+    if (entry === undefined) {
+      entry = {
+        fileDiff,
+        fileKey: buildFileDiffIdentityKey(fileDiff),
+        fileVersion: buildFileDiffContentVersion(fileDiff),
+      };
+      fileEntryCache.set(fileDiff, entry);
+    }
+    const key =
+      identity === "path"
+        ? JSON.stringify([fileDiff.prevName ?? fileDiff.name, fileDiff.name])
+        : entry.fileKey;
+    const occurrence = occurrences.get(key) ?? 0;
+    occurrences.set(key, occurrence + 1);
+    if (identity === "path") return { ...entry, fileKey: `${key}:${occurrence}` };
+    return occurrence === 0 ? entry : { ...entry, fileKey: `${key}\u0000${occurrence}` };
+  });
+}
+
 export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
 [data-diffs-header],
 [data-diff],

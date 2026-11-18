@@ -320,6 +320,68 @@ it("says a turn diff cut off at the server's size limit is incomplete", async ()
     .toBeVisible();
 });
 
+it("renders repeated blocks and folds only the chosen block", async () => {
+  using context = setup("origin/orphan");
+  const runId = RunId.make("repeated-blocks");
+  state.checkpoints = [
+    {
+      runId,
+      checkpointTurnCount: 1,
+      checkpointRef: "ref",
+      status: "ready",
+      files: [],
+      assistantMessageId: null,
+      completedAt: "2026-01-01T00:00:00Z",
+    },
+  ];
+  state.checkpointDiff = {
+    diff: ["first", "second", "second"]
+      .map(
+        (line) =>
+          `diff --git a/same.txt b/same.txt\n--- a/same.txt\n+++ b/same.txt\n@@ -1 +1 @@\n-before\n+${line}\n`,
+      )
+      .join(""),
+  };
+  useDiffPanelStore.getState().selectTurn(context.threadRef, runId);
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div className="flex h-[600px] flex-col">
+        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  const blocks = () => [...screen.container.querySelectorAll("diffs-container")];
+  const expanded = async (expected: boolean[]) => {
+    await vi.waitFor(() =>
+      expect(
+        blocks().map((block) => Boolean(block.shadowRoot?.querySelector("[data-diff]"))),
+      ).toEqual(expected),
+    );
+  };
+  await expanded([true, true, true]);
+  await vi.waitFor(() => {
+    expect(blocks()[0]?.shadowRoot?.querySelector("[data-diff]")?.textContent).toContain("first");
+    expect(blocks()[1]?.shadowRoot?.querySelector("[data-diff]")?.textContent).toContain("second");
+    expect(blocks()[2]?.shadowRoot?.querySelector("[data-diff]")?.textContent).toContain("second");
+  });
+
+  const middle = requirePresent(blocks()[1]);
+  const root = requirePresent(middle.shadowRoot);
+  await userEvent.click(requirePresent(root.querySelector("[data-diffs-header]")));
+  await expanded([true, false, true]);
+  await userEvent.click(requirePresent(root.querySelector("[data-title] bdi")));
+  await vi.waitFor(() =>
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
+    ).toMatchObject({ activeSurfaceId: "file:same.txt" }),
+  );
+  await expanded([true, false, true]);
+
+  requirePresent(middle.querySelector<HTMLButtonElement>("button[aria-expanded]")).focus();
+  await userEvent.keyboard("{Enter}");
+  await expanded([true, true, true]);
+});
+
 // Paths as git's numstat reports them; the parsed patch keeps their edge whitespace.
 it.each([
   { path: " leading.ts", name: " leading.ts" },
