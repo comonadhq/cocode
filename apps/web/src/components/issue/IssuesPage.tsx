@@ -354,7 +354,6 @@ export function IssuesPage() {
     });
   };
 
-  // A link into the page names an issue before any row was pressed.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens the URL-linked issue in the right panel store
   useEffect(() => {
     if (
@@ -420,8 +419,6 @@ export function IssuesPage() {
     document.addEventListener("keydown", onRightPanelKeyDown);
     return () => document.removeEventListener("keydown", onRightPanelKeyDown);
   }, []);
-
-  // Every writable scope the workspace has, for the composer.
 
   const showTracker = groups.length > 1;
   const noneAnswered = list.answers.length === 0;
