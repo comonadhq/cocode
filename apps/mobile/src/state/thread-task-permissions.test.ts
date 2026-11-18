@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
@@ -12,6 +13,7 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
+  type PreviewAnnotationContextRecord,
   type RuntimeMode,
   type ServerConfig,
 } from "@cocode/contracts";
@@ -28,6 +30,7 @@ import {
   makeThreadRequestsResolvedAnnouncer,
   sendApprovalFeedback,
 } from "@cocode/client-runtime/state/thread-requests";
+import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -205,7 +208,9 @@ vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError:
 import { Alert } from "react-native";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
+import { appAtomRegistry } from "./atom-registry";
 import { questionAttachmentDraftKey } from "./question-attachments";
+import { composerDraftsAtom } from "./use-composer-drafts";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -224,6 +229,7 @@ beforeEach(() => {
   state.compactDueAt = "";
   state.thread.latestRun = null;
   state.projection = null;
+  appAtomRegistry.set(composerDraftsAtom, {});
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
     environment: { capabilities: {} },
@@ -513,6 +519,104 @@ describe("mobile task permissions", () => {
       environmentId: "secondary",
       input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
     });
+  });
+
+  it("sends scoped annotation text and the paired file ID in the same answer", async () => {
+    const environmentId = EnvironmentId.make("secondary");
+    const threadId = ThreadId.make("thread");
+    const requestId = RuntimeRequestId.make("annotation-question");
+    const annotation: PreviewAnnotationContextRecord = {
+      version: 1,
+      kind: "preview-annotation",
+      contextId: ComposerContextId.make("annotation-home"),
+      annotationId: "annotation-home",
+      label: "Home annotation",
+      pageUrl: "http://localhost:4120/",
+      pageTitle: "Home",
+      targetSummary: "Heading",
+      comment: "Move the heading above the chart.",
+      styleChanges: [],
+    };
+    const file = {
+      id: "local-question-file",
+      type: "file",
+      name: "reference.txt",
+      mimeType: "text/plain",
+      sizeBytes: 7,
+      fileUri: "file:///documents/reference.txt",
+      uploadedAttachmentId: "pending-paired-file",
+      uploadEnvironmentId: environmentId,
+    } as const;
+    const questionKey = questionAttachmentDraftKey(
+      environmentId,
+      threadId,
+      requestId,
+      state.question.id,
+    );
+    state.pendingRequests = {
+      approvals: [],
+      questionnaires: [],
+      userInputs: [
+        {
+          requestId,
+          responseCapability: "live",
+          dismissible: false,
+          createdAt: "2026-11-18T00:00:00.000Z",
+          questions: [state.question],
+        },
+      ],
+    };
+    const setFileEnvironment = (uploadEnvironmentId: EnvironmentId) =>
+      appAtomRegistry.set(composerDraftsAtom, {
+        [questionKey]: { text: "", attachments: [{ ...file, uploadEnvironmentId }] },
+        "secondary:thread": {
+          text: "",
+          attachments: [],
+          context: { version: 1, records: [annotation] },
+        },
+        "primary:thread": {
+          text: "",
+          attachments: [],
+          context: {
+            version: 1,
+            records: [{ ...annotation, comment: "Annotation from the other environment" }],
+          },
+        },
+      });
+    useSelectedThreadRequests().onChangeUserInputCustomAnswer(
+      requestId,
+      state.question.id,
+      `See ${formatComposerContextReference(annotation)}`,
+    );
+    state.grantedEnvironments.add(environmentId);
+    setFileEnvironment(EnvironmentId.make("primary"));
+    await useSelectedThreadRequests().onSubmitUserInput();
+    expect(state.answer).not.toHaveBeenCalled();
+
+    setFileEnvironment(environmentId);
+    await useSelectedThreadRequests().onSubmitUserInput();
+    expect(state.answer).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: {
+        threadId,
+        requestId,
+        answers: { language: expect.stringContaining(annotation.comment) },
+        attachmentsByQuestionId: {
+          language: [
+            {
+              type: file.type,
+              id: file.uploadedAttachmentId,
+              name: file.name,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+            },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(state.answer.mock.calls[0])).not.toContain(
+      "Annotation from the other environment",
+    );
   });
 
   it("submits a questionnaire once to its permitted environment and preserves the composer", async () => {

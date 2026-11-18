@@ -23,9 +23,9 @@ import { useShallow } from "zustand/react/shallow";
 import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { getUploadedAttachments, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
-import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
 import {
   buildPendingUserInputAnswers,
+  projectPendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
@@ -34,7 +34,7 @@ import {
   carryDisplacedCustomAnswerIntoPrompt,
   withdrawDisplacedCustomAnswerFromPrompt,
   derivePendingUserInputProgress,
-  projectPendingUserInputAnswer,
+  answerContextRecords,
   threadContextsReferencedByAnswer,
 } from "../../pendingUserInput";
 import {
@@ -330,9 +330,8 @@ export function usePendingThreadRequests(input: {
     if (userInputResponsesInFlight.current.has(responseKey)) return;
     const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
     const providerAnswers = { ...answers };
-    const reviewCommentRecords = (
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.reviewComments ?? []
-    ).map(reviewCommentContextRecord);
+    const store = useComposerDraftStore.getState();
+    const threadDraft = store.getComposerDraft(composerDraftTarget);
     for (const question of pendingInput.questions) {
       const target = questionAttachmentDraftId(
         environmentId,
@@ -341,13 +340,8 @@ export function usePendingThreadRequests(input: {
         question.id,
       );
       if ((useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0) return;
-      const draft = useComposerDraftStore.getState().getComposerDraft(target);
-      providerAnswers[question.id] = projectPendingUserInputAnswer(answers[question.id], [
-        ...(draft?.threadContexts ?? []),
-        ...reviewCommentRecords,
-      ]);
+      const draft = store.getComposerDraft(target);
       const attachments = draft ? [...draft.images, ...draft.files] : [];
-      if (attachments.length === 0) continue;
       const uploaded = getUploadedAttachments({ environmentId, images: attachments });
       if (!uploaded) {
         setThreadError(
@@ -356,7 +350,15 @@ export function usePendingThreadRequests(input: {
         );
         return;
       }
-      attachmentsByQuestionId.set(question.id, uploaded as UserInputAttachments[string]);
+      const bound = attachments.flatMap((attachment, index) => {
+        const attachmentId = uploaded[index]?.id;
+        return attachmentId === undefined ? [] : [{ attachment, attachmentId }];
+      });
+      providerAnswers[question.id] = projectPendingUserInputAnswer(
+        answers[question.id],
+        answerContextRecords(draft, threadDraft, bound),
+      );
+      if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
     }
     userInputResponsesInFlight.current.add(responseKey);
 

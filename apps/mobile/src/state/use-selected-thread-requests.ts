@@ -26,6 +26,7 @@ import {
   type ProviderApprovalDecision,
   type RuntimeRequestId,
   type ThreadId,
+  type UserInputAttachments,
 } from "@cocode/contracts";
 import {
   type PendingThreadRequests,
@@ -38,12 +39,12 @@ import {
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
-import { scopedThreadKey } from "../lib/scopedEntities";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, threadEnvironment } from "./threads";
 import {
   buildPendingUserInputAnswers,
+  projectPendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
@@ -53,6 +54,8 @@ import { useSelectedThreadPendingRequests } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
+import { scopedThreadKey } from "../lib/scopedEntities";
+import { uploadedComposerContext } from "../lib/composerContext";
 
 const EMPTY_PENDING_REQUESTS: PendingThreadRequests = {
   approvals: [],
@@ -374,10 +377,12 @@ export function useSelectedThreadRequests() {
       "",
     );
     if (userInputResponsesInFlight.current.has(responseKey)) return;
-    const attachmentsByQuestionId = new Map<
-      string,
-      import("@cocode/contracts").UserInputAttachments[string]
-    >();
+    const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
+    const answers: Record<string, unknown> = { ...activePendingUserInputAnswers };
+    const drafts = appAtomRegistry.get(composerDraftsAtom);
+    const threadRecords =
+      drafts[scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id)]?.context
+        ?.records ?? [];
     for (const question of activePendingUserInput.questions) {
       const key = questionAttachmentDraftKey(
         selectedThreadShell.environmentId,
@@ -386,31 +391,46 @@ export function useSelectedThreadRequests() {
         question.id,
       );
       if ((appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) > 0) return;
-      const attachments = appAtomRegistry.get(composerDraftsAtom)[key]?.attachments ?? [];
-      if (attachments.length === 0) continue;
-      if (
-        attachments.some(
-          (attachment) =>
-            !attachment.uploadedAttachmentId ||
-            attachment.uploadEnvironmentId !== selectedThreadShell.environmentId,
-        )
-      ) {
-        Dialog.alert(
-          "Attachments are not ready",
-          "Wait for uploads to finish, or retry failed uploads.",
-        );
-        return;
-      }
-      attachmentsByQuestionId.set(
-        question.id,
-        attachments.map((attachment) => ({
+      const draft = drafts[key];
+      const attachments = draft?.attachments ?? [];
+      const uploaded: Array<UserInputAttachments[string][number]> = [];
+      for (const attachment of attachments) {
+        if (
+          !attachment.uploadedAttachmentId ||
+          attachment.uploadEnvironmentId !== selectedThreadShell.environmentId
+        ) {
+          Dialog.alert(
+            "Attachments are not ready",
+            "Wait for uploads to finish, or retry failed uploads.",
+          );
+          return;
+        }
+        uploaded.push({
           type: attachment.type,
-          id: attachment.uploadedAttachmentId!,
+          id: attachment.uploadedAttachmentId,
           name: attachment.name,
           mimeType: attachment.mimeType,
           sizeBytes: attachment.sizeBytes,
-        })),
+        });
+      }
+      const linked = uploadedComposerContext(
+        {
+          version: 1,
+          records: [...threadRecords, ...(draft?.context?.records ?? [])],
+        },
+        attachments,
+        uploaded,
       );
+      const uploadedIds = new Set(uploaded.map((attachment) => attachment.id));
+      const records =
+        linked?.records.filter(
+          (record) => !("attachmentId" in record) || uploadedIds.has(record.attachmentId),
+        ) ?? [];
+      answers[question.id] = projectPendingUserInputAnswer(
+        activePendingUserInputAnswers[question.id],
+        records,
+      );
+      if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
     }
     userInputResponsesInFlight.current.add(responseKey);
     setRespondingUserInputId(activePendingUserInput.requestId);
@@ -419,7 +439,7 @@ export function useSelectedThreadRequests() {
       input: {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
-        answers: activePendingUserInputAnswers,
+        answers,
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
           : {}),

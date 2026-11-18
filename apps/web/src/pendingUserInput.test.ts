@@ -1,13 +1,19 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { projectPendingUserInputAnswer } from "@cocode/client-runtime/state/pending-user-input";
+import { EnvironmentId, ThreadId, type PreviewAnnotationPayload } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { formatInlineContextReference } from "./lib/composerContextReferences";
-import { reviewCommentContextRecord, threadContextReference } from "./lib/composerContextRecords";
+import {
+  fileContextReference,
+  previewAnnotationContextReference,
+  reviewCommentContextRecord,
+  threadContextReference,
+} from "./lib/composerContextRecords";
 import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 
 import {
+  answerContextRecords,
   carryDisplacedCustomAnswerIntoPrompt,
   derivePendingUserInputProgress,
-  projectPendingUserInputAnswer,
   threadContextsReferencedByAnswer,
   withdrawDisplacedCustomAnswerFromPrompt,
 } from "./pendingUserInput";
@@ -49,6 +55,39 @@ describe("projectPendingUserInputAnswer", () => {
     const projected = projectPendingUserInputAnswer(answer, [comment]);
     expect(projected).toContain("Rename this to line two updated");
     expect(projected).toContain("+line two changed");
+  });
+
+  it("projects the real annotation chip and its question file's uploaded identity", () => {
+    const annotation: PreviewAnnotationPayload = {
+      id: "annotation-home",
+      pageUrl: "http://localhost:4120/",
+      pageTitle: "Home",
+      comment: "Move the heading above the chart.",
+      elements: [],
+      regions: [],
+      strokes: [],
+      styleChanges: [],
+      screenshot: null,
+      createdAt: "2026-11-18T00:00:00.000Z",
+    };
+    const attachment = {
+      type: "file",
+      id: "local-question-file",
+      name: "reference.txt",
+      mimeType: "text/plain",
+      sizeBytes: 7,
+      file: null,
+    } as const;
+    const records = answerContextRecords(null, { previewAnnotations: [annotation] }, [
+      { attachment, attachmentId: "pending-paired-file" },
+    ]);
+    const answer = `Please use ${formatInlineContextReference(previewAnnotationContextReference(annotation))} with ${formatInlineContextReference(fileContextReference(attachment))}`;
+    const projected = projectPendingUserInputAnswer(answer, records);
+
+    expect(projected).toContain(annotation.comment);
+    expect(projected).toContain(annotation.pageUrl);
+    expect(projected).toContain("attachmentId: pending-paired-file");
+    expect(projected).not.toContain("attachmentId: local-question-file");
   });
 
   // regression: #18789 answers to pending questions lost exact text and option values

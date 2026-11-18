@@ -1,7 +1,8 @@
 import {
   AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-  type ChatAttachment,
+  type ChatFileAttachment,
+  type ChatImageAttachment,
   type EnvironmentId,
 } from "@cocode/contracts";
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
@@ -568,21 +569,32 @@ export async function awaitAttachmentUploads(imageIds: ReadonlyArray<string>): P
 export function getUploadedAttachments(input: {
   readonly environmentId: EnvironmentId;
   readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
-}): ChatAttachment[] | null {
-  const attachments: ChatAttachment[] = [];
-  for (const image of input.images) {
-    const upload = readAttachmentUpload(image.id);
+}): Array<ChatFileAttachment | ChatImageAttachment> | null {
+  const attachments: Array<ChatFileAttachment | ChatImageAttachment> = [];
+  for (const attachment of input.images) {
+    const upload = readAttachmentUpload(attachment.id);
     if (upload?.status !== "ready" || upload.environmentId !== input.environmentId) {
       return null;
     }
-    attachments.push({
-      type: image.type,
+    const metadata = {
       id: upload.attachmentId,
-      name: image.name,
-      mimeType: image.mimeType,
-      sizeBytes: image.sizeBytes,
-      ...(image.source ? { source: image.source } : {}),
-    });
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+    };
+    attachments.push(
+      attachment.type === "image"
+        ? {
+            type: "image",
+            ...metadata,
+            ...(attachment.source ? { source: attachment.source } : {}),
+          }
+        : {
+            type: "file",
+            ...metadata,
+            ...(attachment.source ? { source: attachment.source } : {}),
+          },
+    );
   }
   return attachments;
 }
