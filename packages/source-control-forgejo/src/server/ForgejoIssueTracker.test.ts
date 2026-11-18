@@ -264,11 +264,22 @@ describe("ForgejoIssueTracker", () => {
               }
             : { stdout: encode([{ id: 9, name: "urgent" }]), stderr: "link: \n" };
         }
-        return { stdout: "[]" };
+        if (input.method === "PUT" || route?.startsWith("repos/acme/web/issues/comments/")) {
+          return { stdout: "[]" };
+        }
+        return answer(input.path);
       });
       const target = { cwd: "/w", host: "forgejo.test:3000", scope: "acme/web", key: "42" };
-      const page = yield* api.getComments({ ...target, cursor: "2" });
-      expect(page.comments.map((comment) => comment.id)).toEqual(["51"]);
+      const detail = yield* api.getIssue(target);
+      expect(detail.comments.map((comment) => comment.id)).toEqual(
+        Array.from({ length: 50 }, (_, index) => String(index + 2)),
+      );
+      calls.length = 0;
+      const page = yield* api.getComments({
+        ...target,
+        cursor: requirePresent(detail.commentsCursor),
+      });
+      expect(page.comments.map((comment) => comment.id)).toEqual(["1"]);
       expect(page.nextCursor).toBeNull();
       expect(calls[1]?.[1]).toBe("repos/acme/web/issues/42/comments");
 

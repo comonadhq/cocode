@@ -293,9 +293,10 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
     ) =>
       readArray(target, operation, `${path}/comments`, ForgejoComment).pipe(
         Effect.flatMap((rows) => {
-          const end = page * PAGE_SIZE;
+          const end = Math.max(0, rows.length - (page - 1) * PAGE_SIZE);
+          const start = Math.max(0, end - PAGE_SIZE);
           return Effect.forEach(
-            rows.slice(end - PAGE_SIZE, end),
+            rows.slice(start, end),
             (comment) =>
               readArray(
                 target,
@@ -312,7 +313,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
           ).pipe(
             Effect.map((comments) => ({
               comments,
-              nextCursor: rows.length > end ? String(page + 1) : null,
+              nextCursor: start > 0 ? String(page + 1) : null,
             })),
           );
         }),
