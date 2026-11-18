@@ -8,6 +8,9 @@ import type { SpawnedChildProcess } from "@effect/platform-node-shared/NodeChild
 const MAX_WORKERS = 4;
 const MAX_IDLE_WORKERS = 1;
 
+// Windows can inherit another thread's stdio handles during CreateProcess.
+const windowsSpawnLock = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+
 type ToWorker =
   | {
       readonly type: "spawn";
@@ -56,8 +59,21 @@ type FromWorker =
 
 // Inline source also runs from a single-executable build.
 const workerSource = `
-const { parentPort } = require("node:worker_threads");
+const { parentPort, threadId, workerData } = require("node:worker_threads");
 const { spawn } = require("node:child_process");
+const lock = workerData?.lock;
+const withLaunchLock = (launch) => {
+  if (lock === undefined) return launch();
+  for (let owner; (owner = Atomics.compareExchange(lock, 0, 0, threadId)) !== 0;) {
+    Atomics.wait(lock, 0, owner);
+  }
+  try {
+    return launch();
+  } finally {
+    Atomics.store(lock, 0, 0);
+    Atomics.notify(lock, 0, 1);
+  }
+};
 const children = new Map();
 const post = (message, transfer) => parentPort.postMessage(message, transfer);
 const serialize = (error) => {
@@ -70,15 +86,19 @@ const serialize = (error) => {
 parentPort.on("message", (request) => {
   const { id } = request;
   if (request.type === "spawn") {
-    if (Atomics.load(request.canceled, 0) !== 0) {
-      post({ type: "error", id, error: { message: "Process launch canceled", code: "ABORT_ERR" } });
-      return;
-    }
     let child;
     try {
-      child = spawn(request.command, request.args, request.options);
+      if (Atomics.load(request.canceled, 0) === 0) {
+        child = withLaunchLock(() => {
+          if (Atomics.load(request.canceled, 0) === 0) return spawn(request.command, request.args, request.options);
+        });
+      }
     } catch (error) {
       post({ type: "error", id, error: serialize(error) });
+      return;
+    }
+    if (child === undefined) {
+      post({ type: "error", id, error: { message: "Process launch canceled", code: "ABORT_ERR" } });
       return;
     }
     children.set(id, child);
@@ -319,12 +339,18 @@ class SpawnWorker {
   readonly worker: NodeWorkerThreads.Worker;
   readonly children = new Map<number, WorkerChild>();
   readonly pool: SpawnWorkerPool;
+  readonly #threadId: number;
   launching = 0;
   closed = false;
 
   constructor(pool: SpawnWorkerPool) {
     this.pool = pool;
-    this.worker = new NodeWorkerThreads.Worker(workerSource, { eval: true, execArgv: [] });
+    this.worker = new NodeWorkerThreads.Worker(workerSource, {
+      eval: true,
+      execArgv: [],
+      workerData: pool.platform === "win32" ? { lock: windowsSpawnLock } : undefined,
+    });
+    this.#threadId = this.worker.threadId;
     this.worker.on("message", (message: FromWorker) => this.onMessage(message));
     this.worker.on("error", (error) => this.fail(error));
     this.worker.on("exit", () => this.fail(new Error("The process launcher thread exited.")));
@@ -462,7 +488,11 @@ class SpawnWorker {
     if (this.closed) return;
     this.closed = true;
     this.pool.workers.delete(this);
-    void this.worker.terminate();
+    void this.worker.terminate().then(() => {
+      if (this.pool.platform !== "win32") return;
+      Atomics.compareExchange(windowsSpawnLock, 0, this.#threadId, 0);
+      Atomics.notify(windowsSpawnLock, 0);
+    });
   }
 }
 
