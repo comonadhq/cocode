@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
@@ -24,16 +25,19 @@ it.live("reports that the mobile fixture server exited before listening", () =>
       surface: "mobile",
       home: path.join(root, "test-home"),
       ports: ["12345", "12346", "127.0.0.1"],
-    }).pipe(
-      Effect.provideService(HostProcess.WorkingDirectory, root),
-      Effect.provide(
-        Layer.mock(NetService.NetService)({ hasListenerOnHost: () => Effect.succeed(false) }),
-      ),
-      Effect.flip,
-    );
+    }).pipe(Effect.provideService(HostProcess.WorkingDirectory, root), Effect.flip);
     expect(failure).toMatchObject({
       _tag: "ScenarioError",
       message: "The mobile scenario server exited with code 19 before listening.",
     });
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(NetService.NetService)({ hasListenerOnHost: () => Effect.succeed(false) }),
+      ),
+    ),
+  ),
 );
