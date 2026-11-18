@@ -142,10 +142,7 @@ function useThreadActionExecutor(
         return false;
       }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
-      if (action === "unarchive" || action === "delete") ThreadUndo.invalidate("archive", key);
-      if (action === "archive" || action === "delete") {
-        for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
-      }
+      if (action === "unarchive") ThreadUndo.invalidate("archive", key);
       onStarted?.();
       const result = await withThreadDismissal(
         key,
@@ -178,6 +175,10 @@ function useThreadActionExecutor(
       if (result._tag === "Failure") {
         Dialog.alert(actionFailureTitle(action), actionFailureMessage(action, result.cause));
         return false;
+      }
+      if (action === "delete") ThreadUndo.invalidate("archive", key);
+      if (action === "archive" || action === "delete") {
+        for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
       }
       if (action === "archive" || action === "unarchive" || action === "delete") {
         refreshArchivedThreadsForEnvironment(thread.environmentId);

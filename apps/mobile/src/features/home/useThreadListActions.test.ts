@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   failedAction: null as string | null,
   titleOutcome: null as ThreadTitleRegenerationOutcome | null,
   archivedRefreshes: [] as string[],
+  archiveActionCompleted: new Set<(outcome: "failed" | "refreshed") => void>(),
   scopes: new Map<string, Set<string>>(),
   shells: [] as EnvironmentThreadShell[],
   requests: [] as {
@@ -52,13 +53,16 @@ vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
 }));
 vi.mock("../../components/ui/Dialog", () => ({
-  alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
-    state.alerts.push({ title, buttons }),
+  alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) => {
+    state.alerts.push({ title, buttons });
+    for (const complete of state.archiveActionCompleted) complete("failed");
+  },
   confirm: (dialog: { message: string; onConfirm: () => void }) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
     state.archivedRefreshes.push(environmentId);
+    for (const complete of state.archiveActionCompleted) complete("refreshed");
   },
 }));
 vi.mock("../../state/session", () => ({
@@ -197,6 +201,7 @@ beforeEach(() => {
   state.failedAction = null;
   state.titleOutcome = null;
   state.archivedRefreshes = [];
+  state.archiveActionCompleted.clear();
   state.pendingOrder = null;
   state.dropBusy = false;
   state.holdingRows = false;
@@ -432,6 +437,74 @@ describe("thread action undo", () => {
     expect(await first).toBe(true);
     expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
     expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+  });
+
+  it("keeps Settle Undo through a denied archive and replaces it on success", async () => {
+    const actions = useThreadListActions();
+    const thread = makeThread();
+    expect(await actions.settleThread(thread)).toBe(true);
+    const previous = readThreadUndoNotice();
+    if (previous === null) throw new Error("Settle Undo is missing");
+
+    const archiveReply = Promise.withResolvers<void>();
+    state.heldActions.set("archive", archiveReply.promise);
+    const attempt = actions.archiveThread(thread);
+    state.scopes.get(primaryEnvironmentId)?.clear();
+    archiveReply.resolve();
+
+    expect(await attempt).toBe(false);
+    expect(readThreadUndoNotice()).toBe(previous);
+    expect(state.archivedRefreshes).toEqual([]);
+    expect(state.alerts.at(-1)?.title).toBe("Could not archive thread");
+
+    state.scopes.set(primaryEnvironmentId, new Set([AuthOrchestrationOperateScope]));
+    expect(await actions.archiveThread(thread)).toBe(true);
+    expect(readThreadUndoNotice()?.action).toBe("Archived");
+    await previous.undo();
+    expect(state.requests.map(({ action }) => action)).toEqual(["settle", "archive", "archive"]);
+  });
+
+  it("clears Archive Undo only after a successful delete in its own environment", async () => {
+    const actions = useThreadListActions();
+    const thread = makeThread();
+    expect(await actions.archiveThread(thread)).toBe(true);
+    const previous = readThreadUndoNotice();
+    if (previous === null) throw new Error("Archive Undo is missing");
+
+    const confirmDelete = async (target: EnvironmentThreadShell) => {
+      actions.confirmDeleteThread(target);
+      const confirm = state.dialogs.at(-1)?.onConfirm;
+      if (confirm === undefined) throw new Error("Delete confirmation is missing");
+      const completed = Promise.withResolvers<"failed" | "refreshed">();
+      state.archiveActionCompleted.add(completed.resolve);
+      try {
+        confirm();
+        return await completed.promise;
+      } finally {
+        state.archiveActionCompleted.delete(completed.resolve);
+      }
+    };
+
+    state.scopes.set(otherEnvironmentId, new Set([AuthOrchestrationOperateScope]));
+    expect(await confirmDelete(makeThread({ environmentId: otherEnvironmentId }))).toBe(
+      "refreshed",
+    );
+    expect(readThreadUndoNotice()).toBe(previous);
+
+    state.failedAction = "delete";
+    expect(await confirmDelete(thread)).toBe("failed");
+    expect(readThreadUndoNotice()).toBe(previous);
+
+    state.failedAction = null;
+    expect(await confirmDelete(thread)).toBe("refreshed");
+    expect(readThreadUndoNotice()).toBeNull();
+    await previous.undo();
+    expect(state.requests).toEqual([
+      { action: "archive", environmentId: primaryEnvironmentId, input: { threadId: thread.id } },
+      { action: "delete", environmentId: otherEnvironmentId, input: { threadId: thread.id } },
+      { action: "delete", environmentId: primaryEnvironmentId, input: { threadId: thread.id } },
+      { action: "delete", environmentId: primaryEnvironmentId, input: { threadId: thread.id } },
+    ]);
   });
 
   it("sends a different action while one is pending for the same thread", async () => {
