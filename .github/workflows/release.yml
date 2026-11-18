@@ -652,19 +652,41 @@ jobs:
           sha256sum "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
 
-      # electron-updater reads one manifest per platform and channel and picks
-      # the file entry whose name carries the running arch, so the per-arch
-      # manifests the build jobs wrote are merged back into that one file.
-      - name: Merge macOS updater manifests
+      - name: Validate macOS updater manifest
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          shopt -s nullglob
-          for x64_manifest in release-assets/*-mac-x64.yml; do
-            arm64_manifest="${x64_manifest%-x64.yml}.yml"
-            if [[ -f "$arm64_manifest" ]]; then
-              node scripts/merge-update-manifests.ts --platform mac "$arm64_manifest" "$x64_manifest"
-              rm -f "$x64_manifest"
-            fi
-          done
+          node --input-type=module - release-assets "$VERSION" <<'NODE'
+          import { createHash } from "node:crypto";
+          import { createReadStream } from "node:fs";
+          import { readFile } from "node:fs/promises";
+          import { join } from "node:path";
+          import { parsePlatformUpdateManifest } from "./scripts/merge-update-manifests.ts";
+
+          const [, , assets, version] = process.argv;
+          const manifestPath = join(assets, "latest-mac.yml");
+          const manifest = parsePlatformUpdateManifest("mac", await readFile(manifestPath, "utf8"), manifestPath);
+          const archive = `CoCode-${version}-arm64.zip`;
+          if (manifest.version !== version || !manifest.files.some(({ url }) => url === archive)) {
+            throw new Error(`The macOS updater manifest must contain ${archive} for version ${version}.`);
+          }
+
+          const publishedAssets = new Set([archive, `CoCode-${version}-arm64.dmg`]);
+          for (const file of manifest.files) {
+            if (!publishedAssets.delete(file.url)) {
+              throw new Error(`The updater manifest repeats or refers to an unpublished asset: ${file.url}.`);
+            }
+            const sha512 = createHash("sha512");
+            let size = 0;
+            for await (const chunk of createReadStream(join(assets, file.url))) {
+              size += chunk.length;
+              sha512.update(chunk);
+            }
+            if (file.size !== size || file.sha512 !== sha512.digest("base64")) {
+              throw new Error(`The updater manifest does not match the packaged bytes for ${file.url}.`);
+            }
+          }
+          NODE
 
       # Explicit names so a dmg blockmap or electron-builder's builder-debug.yml
       # cannot become a release asset the feed would serve.
