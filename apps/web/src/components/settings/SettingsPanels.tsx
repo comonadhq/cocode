@@ -22,7 +22,7 @@ import {
   ScreenReaderAnnouncements,
   ToolCallVisibility,
 } from "@cocode/contracts/settings";
-import { createModelSelection } from "@cocode/shared/model";
+import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import { resolvePastedPath } from "@cocode/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -1917,7 +1917,11 @@ export function ThreadsSettingsPanel() {
                       textGenerationModelSelection: resolveAppModelSelectionState(
                         {
                           ...settings,
-                          textGenerationModelSelection: createModelSelection(instanceId, model),
+                          textGenerationModelSelection: pickModelSelection(
+                            mixedTextGenerationModel ? null : textGenerationModelSelection,
+                            instanceId,
+                            model,
+                          ),
                         },
                         textGenerationProviders,
                       ),

@@ -28,7 +28,7 @@ import {
   type SpeechModelUnloadTimeout,
   type VoiceShortcutMode,
 } from "@cocode/contracts";
-import { createModelSelection } from "@cocode/shared/model";
+import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@cocode/shared/serverSettings";
 import { cloudSpeechLanguages } from "@cocode/shared/speech";
 import {
@@ -572,7 +572,7 @@ function CleanupModelRow() {
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                   getModelDisabledReason={modelDisabledReason}
                   onInstanceModelChange={(instanceId, model) =>
-                    setModel(createModelSelection(instanceId, model))
+                    setModel(pickModelSelection(selection, instanceId, model))
                   }
                 />
                 <TraitsPicker
