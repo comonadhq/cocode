@@ -45,6 +45,9 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     initial.setPrompt(draftId, "First draft preview");
   });
   await expect.element(row).toHaveAccessibleName("First draft preview, Unsent draft");
+  const visiblePreview = screen.getByText("First draft preview", { exact: true });
+  await expect.element(visiblePreview).toBeVisible();
+  expect(visiblePreview.element().closest('[aria-hidden="true"]')).toBeNull();
 
   const rendersBeforeOtherComposer = onRender.mock.calls.length;
   await act(() =>
