@@ -22,6 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import { ProviderEventLoggers } from "@cocode/provider-core/server/ProviderEventLoggers";
 import { makeProviderFailure } from "@cocode/provider-core/server/failure";
@@ -464,21 +465,24 @@ it.effect("cancels a stalled registration without retrying or retaining its prom
   }).pipe(Effect.provide(realQueryRunner)),
 );
 
-it.effect("does not reuse a fresh session ID after MCP registration times out", () =>
+it.effect("retries a fresh session once after MCP registration times out", () =>
   Effect.gen(function* () {
     const registrationStarted = Promise.withResolvers<void>();
     const disposed = vi.fn(async () => {});
-    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(
-      () =>
-        ({
-          initializationResult: async () => ({}),
-          setMcpServers: () => {
-            registrationStarted.resolve();
-            return new Promise<ClaudeSdk.McpSetServersResult>(() => {});
-          },
-          [Symbol.asyncDispose]: disposed,
-        }) as unknown as ClaudeSdk.Query,
-    );
+    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
+      const first = querySpy.mock.calls.length === 1;
+      return {
+        initializationResult: async () => ({}),
+        setMcpServers: () => {
+          registrationStarted.resolve();
+          return first
+            ? new Promise<ClaudeSdk.McpSetServersResult>(() => {})
+            : Promise.resolve({ added: ["cocode"], removed: [], errors: {} });
+        },
+        close: vi.fn(),
+        [Symbol.asyncDispose]: disposed,
+      } as unknown as ClaudeSdk.Query;
+    });
     yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
     const runner = yield* ClaudeAgentSdkQueryRunner;
     const { resume, ...options } = resumedMcpQueryInput.options;
@@ -492,9 +496,18 @@ it.effect("does not reuse a fresh session ID after MCP registration times out", 
     yield* TestClock.adjust("90 seconds");
     const result = yield* Fiber.join(opening);
 
-    assert.equal(result._tag, "Failure");
-    assert.equal(querySpy.mock.calls.length, 1);
+    assert.equal(result._tag, "Success");
+    if (result._tag === "Success") yield* result.success.close;
+    assert.equal(querySpy.mock.calls.length, 2);
     assert.equal(disposed.mock.calls.length, 1);
+    const initial = requirePresent(querySpy.mock.calls[0])[0];
+    const retry = requirePresent(querySpy.mock.calls[1])[0].options;
+    assert.isString(retry?.sessionId);
+    assert.notEqual(retry?.sessionId, initial.options?.sessionId);
+    assert.isUndefined(retry?.resume);
+    const prompt = initial.prompt;
+    assert(typeof prompt !== "string");
+    assert.isTrue((yield* Effect.promise(() => prompt[Symbol.asyncIterator]().next())).done);
   }).pipe(Effect.provide(realQueryRunner)),
 );
 
@@ -503,37 +516,43 @@ it.effect.each([
   ["times out a CLI that never boots", "5 minutes", false],
 ] as const)("%s", ([, bootWait, boots]) =>
   Effect.gen(function* () {
-    const waiting = Promise.withResolvers<void>();
+    const attempts = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const booted = Promise.withResolvers<void>();
-    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(
-      () =>
-        ({
-          initializationResult: () => {
-            waiting.resolve();
-            return booted.promise;
-          },
-          // The CLI answers control requests only after it has booted.
-          setMcpServers: async () => {
-            waiting.resolve();
-            await booted.promise;
-            return { added: ["cocode"], removed: [], errors: {} };
-          },
-          close: vi.fn(),
-          [Symbol.asyncDispose]: async () => {},
-        }) as unknown as ClaudeSdk.Query,
-    );
+    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
+      const waiting = requirePresent(attempts[querySpy.mock.calls.length - 1]);
+      return {
+        initializationResult: () => {
+          waiting.resolve();
+          return booted.promise;
+        },
+        // The CLI answers control requests only after it has booted.
+        setMcpServers: async () => {
+          waiting.resolve();
+          await booted.promise;
+          return { added: ["cocode"], removed: [], errors: {} };
+        },
+        close: vi.fn(),
+        [Symbol.asyncDispose]: async () => {},
+      } as unknown as ClaudeSdk.Query;
+    });
     yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
     const runner = yield* ClaudeAgentSdkQueryRunner;
     const { resume, ...options } = resumedMcpQueryInput.options;
     const opening = yield* runner
       .open({ ...resumedMcpQueryInput, options: { ...options, sessionId: resume } })
       .pipe(Effect.result, Effect.forkChild);
-    yield* Effect.promise(() => waiting.promise);
+    yield* Effect.promise(() => requirePresent(attempts[0]).promise);
     yield* TestClock.adjust(bootWait);
     if (boots) booted.resolve();
+    else {
+      assert.equal(querySpy.mock.calls.length, 2);
+      yield* Effect.promise(() => requirePresent(attempts[1]).promise);
+      yield* TestClock.adjust(bootWait);
+    }
     const result = yield* Fiber.join(opening);
 
     assert.equal(result._tag, boots ? "Success" : "Failure");
+    assert.equal(querySpy.mock.calls.length, boots ? 1 : 2);
     if (result._tag === "Success") yield* result.success.close;
     else
       assert.equal(
