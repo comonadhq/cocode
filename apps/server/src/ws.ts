@@ -1,4 +1,5 @@
 import { OrchestrationDispatchCommandError } from "@cocode/contracts";
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -54,6 +55,7 @@ import {
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  SOCKET_COMPRESSION_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -263,6 +265,7 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
+import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import { isNetworkPath } from "@cocode/shared/path";
 import * as RelayClient from "@cocode/shared/relayClient";
 import {
@@ -3452,6 +3455,28 @@ export const layer = Layer.unwrap(
             failEnvironmentInternal("internal_error", error),
           ),
         );
+        if (
+          session.subject === "desktop-bootstrap" &&
+          url.value.searchParams.get(SOCKET_COMPRESSION_QUERY_PARAM) === "off" &&
+          url.value.protocol === "http:" &&
+          isLocalLoopbackHost(url.value.hostname) &&
+          ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].every(
+            (header) => request.headers[header] === undefined,
+          )
+        ) {
+          const incoming = NodeHttpServerRequest.toIncomingMessage(request);
+          const socket = incoming?.socket;
+          if (
+            socket !== undefined &&
+            String(socket.localPort) === (url.value.port || "80") &&
+            [socket.localAddress, socket.remoteAddress].every(
+              (address) =>
+                address !== undefined && isLocalLoopbackHost(address.replace(/^::ffff:/i, "")),
+            )
+          ) {
+            delete incoming.headers["sec-websocket-extensions"];
+          }
+        }
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;

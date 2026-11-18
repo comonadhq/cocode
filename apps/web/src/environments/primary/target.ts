@@ -141,6 +141,18 @@ export function isLoopbackHostname(hostname: string): boolean {
   return LOOPBACK_HOSTNAMES.has(normalizeHostname(hostname));
 }
 
+export function prefersUncompressedDesktopSocket(primary: PrimaryEnvironmentTarget): boolean {
+  if (primary.source !== "desktop-managed") return false;
+  const http = new URL(primary.target.httpBaseUrl);
+  const socket = new URL(primary.target.wsBaseUrl);
+  return (
+    http.protocol === "http:" &&
+    socket.protocol === "ws:" &&
+    http.host === socket.host &&
+    isLoopbackHostname(socket.hostname)
+  );
+}
+
 function resolveHttpRequestBaseUrl(primaryTarget: PrimaryEnvironmentTarget): string {
   const httpBaseUrl = primaryTarget.target.httpBaseUrl;
   const configuredDevServerUrl = import.meta.env.VITE_DEV_SERVER_URL?.trim();

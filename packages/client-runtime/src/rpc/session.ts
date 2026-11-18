@@ -1,4 +1,5 @@
 import {
+  SOCKET_COMPRESSION_QUERY_PARAM,
   type ServerConfig,
   type ServerConfigStreamEvent,
   WsSubscribeServerConfigRpc,
@@ -237,6 +238,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     };
     const socketUrl = new URL(connection.socketUrl);
     socketUrl.searchParams.set(SOCKET_FRAME_PARTS_QUERY_PARAM, "1");
+    socketUrl.searchParams.delete(SOCKET_COMPRESSION_QUERY_PARAM);
+    if (
+      connection.target._tag === "PrimaryConnectionTarget" &&
+      connection.target.preferUncompressedSocket === true &&
+      socketUrl.origin === new URL(connection.target.wsBaseUrl).origin
+    ) {
+      socketUrl.searchParams.set(SOCKET_COMPRESSION_QUERY_PARAM, "off");
+    }
     const layerSocket = Layer.effect(
       Socket.Socket,
       Effect.map(Effect.service(Socket.Socket), joinSocketFrameParts),

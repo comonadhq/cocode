@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  SOCKET_COMPRESSION_QUERY_PARAM,
   ServerConfig,
   type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
@@ -30,6 +31,7 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
+  SshConnectionTarget,
   type PreparedConnection,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -291,6 +293,51 @@ const publishConfigEvents = Effect.fn("TestRpcSessionFactory.publishConfigEvents
 });
 
 describe("RpcSessionFactory", () => {
+  const desktopTarget = new PrimaryConnectionTarget({
+    environmentId: TARGET.environmentId,
+    label: TARGET.label,
+    httpBaseUrl: "http://127.0.0.1:3773/",
+    wsBaseUrl: "ws://127.0.0.1:3773/",
+    preferUncompressedSocket: true,
+  });
+  it.effect.each([
+    {
+      path: "owned desktop listener",
+      target: desktopTarget,
+      origin: desktopTarget.wsBaseUrl,
+      preference: "off",
+    },
+    {
+      path: "redirected desktop route",
+      target: desktopTarget,
+      origin: "ws://127.0.0.1:3774/",
+      preference: null,
+    },
+    {
+      path: "forwarded SSH route",
+      target: new SshConnectionTarget({
+        environmentId: TARGET.environmentId,
+        label: TARGET.label,
+        connectionId: "ssh-fixture",
+      }),
+      origin: desktopTarget.wsBaseUrl,
+      preference: null,
+    },
+  ])("negotiates compression for an RPC session on the $path", ({ target, origin, preference }) =>
+    Effect.gen(function* () {
+      const { factory, sockets } = yield* makeFactory();
+      const url = new URL("/ws?wsTicket=test", origin);
+      if (preference === null) url.searchParams.set(SOCKET_COMPRESSION_QUERY_PARAM, "off");
+      const session = yield* factory.connect({ ...PREPARED, target, socketUrl: url.href });
+      const ready = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      expect(new URL(socket.url).searchParams.get(SOCKET_COMPRESSION_QUERY_PARAM)).toBe(preference);
+      socket.open();
+      yield* completeInitialConfig(socket);
+      yield* Fiber.join(ready);
+    }),
+  );
+
   it.effect("connects while a large config snapshot downloads at 4000 bytes per second", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory();
