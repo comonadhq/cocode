@@ -582,7 +582,7 @@ it.effect("names the screenshot destination when saving it fails", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("refuses preview tools to a client outside a thread before they run", () =>
+it.effect("does not expose a thread-bound preview tool to an outside client", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const readOnly = {
@@ -594,13 +594,11 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
     const click = yield* server
       .callTool({ name: "preview_act", arguments: { action: "click", locator: "text=Send" } })
       .pipe(
+        Effect.flip,
         Effect.provideService(McpInvocationContext.McpInvocationContext, readOnly),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
-    expect(click.isError).toBe(true);
-    expect(click.content).toEqual([
-      { type: "text", text: expect.stringContaining("needs an agent running inside CoCode") },
-    ]);
+    expect(click.message).toContain("Tool 'preview_act' not found");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -2014,13 +2012,17 @@ it.effect(
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const scopeFor = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
+      const scopeFor = (
+        token: string,
+        subagent = false,
+      ): McpInvocationContext.McpThreadInvocationScope => ({
         environmentId,
         requestNamespace: token,
         thread: {
           threadId: ThreadId.make(`thread-${token}`),
           providerSessionId: token,
           providerInstanceId: ProviderInstanceId.make("copilot"),
+          subagent,
         },
         client: undefined,
         capabilities: new Set(["orchestration"]),
@@ -2028,35 +2030,68 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       });
       const scopes = new Map([
         ["deferringToken", scopeFor("deferringToken")],
-        ["otherToken", scopeFor("otherToken")],
+        ["otherToken", scopeFor("otherToken", true)],
       ]);
+      const externalScope = (linked: boolean): McpInvocationContext.McpInvocationScope => ({
+        environmentId,
+        requestNamespace: linked ? "client:linked" : "client:outside",
+        thread: undefined,
+        client: {
+          sessionId: linked ? "linked" : "outside",
+          label: linked ? "Linked CoCode" : "Outside client",
+          access: "read-only",
+          linked,
+        },
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      });
       const tool = (name: string, description: string) =>
         Tool.make(name, {
           description,
           success: Schema.Struct({}),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
+          dependencies: [McpInvocationContext.McpInvocationContext],
         });
       const OptionalToolkit = Toolkit.make(
-        tool("delegate_task", "Delegates a task."),
-        tool("preview_open", "Opens a browser preview."),
+        tool("delegate_task", "Delegates a task.").annotate(
+          McpSchema.EnabledWhen,
+          McpInvocationContext.hiddenFromOutsideClients,
+        ),
+        tool("preview_open", "Opens a browser preview.").annotate(
+          McpSchema.EnabledWhen,
+          McpInvocationContext.hiddenFromOutsideClients,
+        ),
         tool("schedule_task", "Schedules a task."),
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({}));
+      const readsAsCaller = McpToolAccess.readsAsCaller(() => Effect.succeed({}));
       const serverLayer = McpHttpServer.layerMcpTransport(
         Layer.mergeAll(
           McpHttpServer.toolkitRegistration(
             OptionalToolkit,
             McpToolAccess.toLayer(OptionalToolkit, {
-              delegate_task: reads,
-              preview_open: reads,
+              delegate_task: readsAsCaller,
+              preview_open: readsAsCaller,
               schedule_task: reads,
             }),
           ),
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
-        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+        Layer.provide(
+          Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+            authenticate: (request) =>
+              Effect.succeed(
+                request.headers.authorization === "Bearer outside.token"
+                  ? externalScope(false)
+                  : request.headers.authorization === "Bearer linked.token"
+                    ? externalScope(true)
+                    : undefined,
+              ),
+          }),
+        ),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -2124,6 +2159,13 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const other = yield* session("otherToken", false);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      const outside = yield* session("outside.token", false);
+      const linked = yield* session("linked.token", false);
+      expect(yield* outside.listed).toEqual(["schedule_task"]);
+      expect(yield* linked.listed).toEqual(["schedule_task"]);
+      expect((yield* outside.call("schedule_task", {})).structuredContent).toEqual({});
+      expect((yield* linked.call("schedule_task", {})).structuredContent).toEqual({});
+      expect((yield* other.call("preview_open", {})).structuredContent).toEqual({});
       expect((yield* deferring.call("schedule_task", {})).structuredContent).toEqual({});
 
       expect(
