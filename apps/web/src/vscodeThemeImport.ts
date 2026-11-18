@@ -9,6 +9,8 @@ import {
   readableThemeColorOn,
   renameTheme,
   themeColorToHex,
+  themeCssForMode,
+  themeCssForPair,
   themeIdFromName,
   THEME_FILE_VERSION,
   type ThemeAppearance,
@@ -426,6 +428,7 @@ export function pairVsCodeThemes(
             appearance: "light",
             colors: light.colors,
             variants: { dark: dark.colors },
+            ...themeCssForPair(themeCssForMode(light, "light"), themeCssForMode(dark, "dark")),
           }),
         });
         continue;

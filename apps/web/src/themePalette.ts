@@ -4,7 +4,9 @@ import {
   ThemeWallpaperAsset,
   type EnvironmentId,
   type EnvironmentTheme,
+  type ThemeCssFields,
 } from "@cocode/contracts";
+import { parseThemeCss } from "@cocode/shared/themeCss";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -37,6 +39,7 @@ import {
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { themeEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
+import { applyThemeCss } from "./themeCss";
 import {
   queueWallpaperRemovals,
   wallpaperKey,
@@ -45,7 +48,11 @@ import {
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, COCODE_CHAT_THEME, THEME_COLOR_ROLES };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeVariants };
-export type ThemeDefinition = BaseThemeDefinition & { readonly wallpaper?: ThemeWallpaperSource };
+export type ThemeDefinition = BaseThemeDefinition &
+  ThemeCssFields & {
+    readonly wallpaper?: ThemeWallpaperSource;
+    readonly cssEnvironmentId?: EnvironmentId;
+  };
 
 const COCODE_CHAT_THEME_ID = "cocode-chat" as const;
 const GROVE_THEME_ID = "grove" as const;
@@ -69,16 +76,17 @@ export type ThemeColorOverrides = Readonly<Partial<Record<ThemeColorRole, string
 export type ThemeVariantOverrides = Readonly<Partial<Record<ThemeAppearance, ThemeColorOverrides>>>;
 export type ThemePreferenceMode = ThemeAppearance | "system";
 export type ThemeCollection = Readonly<{ id: string; label: string }>;
-export type ThemeFile = Readonly<{
-  version: typeof THEME_FILE_VERSION;
-  id: string;
-  name: string;
-  appearance: ThemeAppearance;
-  colors: ThemeColorOverrides;
-  variants?: ThemeVariantOverrides;
-  collection?: ThemeCollection;
-  managed?: boolean;
-}>;
+export type ThemeFile = ThemeCssFields &
+  Readonly<{
+    version: typeof THEME_FILE_VERSION;
+    id: string;
+    name: string;
+    appearance: ThemeAppearance;
+    colors: ThemeColorOverrides;
+    variants?: ThemeVariantOverrides;
+    collection?: ThemeCollection;
+    managed?: boolean;
+  }>;
 
 const customThemeListeners = new Set<() => void>();
 type CustomThemeLibrarySnapshot =
@@ -206,6 +214,13 @@ function parseStoredTheme(
   const variants = parseStoredThemeVariants(value.variants, value.appearance);
   if (value.variants !== undefined && variants === null) return null;
   const collection = parseThemeCollection(value.collection);
+  const ownsCss =
+    publishedEnvironment === undefined ||
+    (publishedEnvironment !== null && value.cssEnvironmentId === publishedEnvironment);
+  const style =
+    ownsCss && (value.css !== undefined || value.cssVariants !== undefined)
+      ? parseThemeCss(value)
+      : null;
   let wallpaper: ThemeWallpaperSource | undefined;
   if (isRecord(value.wallpaper)) {
     if (publishedEnvironment === undefined && value.wallpaper.kind === "uploaded") {
@@ -235,6 +250,8 @@ function parseStoredTheme(
     ...(variants ? { variants } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
+    ...style,
+    ...(style && publishedEnvironment ? { cssEnvironmentId: publishedEnvironment } : {}),
     ...(wallpaper === undefined ? {} : { wallpaper }),
   };
 }
@@ -329,6 +346,10 @@ function environmentThemeDefinition(
   theme: EnvironmentTheme,
   environmentId: EnvironmentId | null,
 ): ThemeDefinition {
+  const style =
+    environmentId !== null && (theme.css !== undefined || theme.cssVariants !== undefined)
+      ? parseThemeCss(theme)
+      : null;
   const variants: Partial<Record<ThemeAppearance, ThemeColors>> = {};
   for (const [variantAppearance, variantColors] of Object.entries(theme.variants ?? {})) {
     if (variantAppearance === theme.appearance) continue;
@@ -344,6 +365,8 @@ function environmentThemeDefinition(
     label: theme.name,
     appearance: theme.appearance,
     colors: publishedThemeColors(theme, theme.appearance, theme.colors),
+    ...style,
+    ...(style && environmentId ? { cssEnvironmentId: environmentId } : {}),
     ...(environmentId !== null && theme.wallpaperRevision !== undefined
       ? {
           wallpaper: {
@@ -362,7 +385,9 @@ function environmentThemeDefinition(
     ...(theme.canvas !== undefined &&
     theme.accent !== undefined &&
     theme.colors === undefined &&
-    theme.variants === undefined
+    theme.variants === undefined &&
+    theme.css === undefined &&
+    theme.cssVariants === undefined
       ? { managed: true }
       : {}),
   };
@@ -1612,6 +1637,12 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
   if (RESERVED_THEME_IDS.has(id)) {
     throw new Error(`The theme id "${id}" is reserved.`);
   }
+  const style = parseThemeCss(value);
+  if (style === null) {
+    throw new Error(
+      "Theme CSS must use valid supported rules and local resources within the size limit.",
+    );
+  }
 
   const overrides =
     seeded &&
@@ -1653,6 +1684,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     label: name.trim(),
     appearance,
     colors: { ...fallback, ...overrides },
+    ...style,
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
@@ -1666,6 +1698,7 @@ export function renameTheme(theme: ThemeDefinition, name: string): ThemeDefiniti
     name,
     appearance: theme.appearance,
     colors: theme.colors,
+    ...parseThemeCss(theme),
     ...(theme.variants ? { variants: theme.variants } : {}),
     ...(theme.managed ? { managed: true } : {}),
   });
@@ -1679,11 +1712,21 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     name: canonicalTheme.label,
     appearance: canonicalTheme.appearance,
     colors: canonicalTheme.colors,
+    ...parseThemeCss(canonicalTheme),
     ...(canonicalTheme.variants ? { variants: canonicalTheme.variants } : {}),
     ...(canonicalTheme.collection ? { collection: canonicalTheme.collection } : {}),
     ...(canonicalTheme.managed ? { managed: true } : {}),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+export function themeCssForMode(theme: ThemeCssFields, appearance: ThemeAppearance): string {
+  return [theme.css, theme.cssVariants?.[appearance]].filter(Boolean).join("\n");
+}
+
+export function themeCssForPair(light: string, dark: string): ThemeCssFields {
+  if (light === dark) return light ? { css: light } : {};
+  return { cssVariants: { light, dark } };
 }
 
 const APP_THEME_VARIABLES: Readonly<Record<ThemeColorRole, string>> = {
@@ -1757,7 +1800,11 @@ export function getThemeColorVariable(role: ThemeColorRole): string {
 export const THEME_PREVIEW_ID = "__preview";
 
 /** Callers must restore the stored theme with refreshTheme when the draft closes. */
-export function applyThemeColorPreview(colors: ThemeColors, appearance: ThemeAppearance): void {
+export function applyThemeColorPreview(
+  colors: ThemeColors,
+  appearance: ThemeAppearance,
+  styles?: ThemeCssFields,
+): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   if (!root?.style) return;
@@ -1768,6 +1815,7 @@ export function applyThemeColorPreview(colors: ThemeColors, appearance: ThemeApp
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
+  applyThemeCss(styles, appearance);
   setThemePreviewAppearance(appearance);
 }
 
@@ -1788,11 +1836,13 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   if (palette) {
     root.dataset.themeId = palette.id;
     const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
-    const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
+    const variantColors = getThemeColorsForMode(palette, mode);
+    const colors = variantColors ?? palette.colors;
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
+    applyThemeCss(palette, variantColors === null ? palette.appearance : mode);
     return;
   }
 
@@ -1801,6 +1851,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     root.style.removeProperty(variable);
   }
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
+  applyThemeCss(undefined, appearance ?? "light");
 }
 
 export function resolveThemeAppearance(

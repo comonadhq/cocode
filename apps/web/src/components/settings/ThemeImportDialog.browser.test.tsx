@@ -148,9 +148,7 @@ it("sizes an oversized theme file just under 1 MB as 1.00 MB", async () => {
 
   await expect
     .element(page.getByText(/^That file is/))
-    .toHaveTextContent(
-      "That file is 1.00 MB. Theme files are only a few KB, so this one was not read (limit 256 KB).",
-    );
+    .toHaveTextContent("That file is 1.00 MB. The theme import limit is 256 KB.");
 });
 
 function themeJsonc(name: string, background: string) {

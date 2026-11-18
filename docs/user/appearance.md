@@ -59,7 +59,14 @@ offers several environments, select where to store it. Save the theme to apply t
 You can use static PNG, JPEG, or WebP images up to 4 MB.
 
 To clear the image, choose **Remove wallpaper**. Save the theme again.
-Theme exports contain the palette. Each browser or desktop client keeps its wallpaper selection.
+Theme exports contain the palette and custom CSS. Each browser or desktop client keeps its wallpaper selection.
+
+Open **Custom CSS** in the theme editor to change the web or desktop app beyond its colors.
+**Shared CSS** applies in both appearances. **Light CSS** and **Dark CSS** apply in their own appearance.
+The editor previews safe changes. Choose **Cancel** to restore the previous look.
+
+The combined CSS limit is 100 KB. Styles can use local fragments, static raster images, and simple
+inline SVG shapes with local gradients. Use **Chat wallpaper** to select or upload a background image.
 
 ## Environment themes
 
@@ -73,7 +80,8 @@ it. **Duplicate** makes an independent copy you can edit. A saved custom theme w
 takes precedence. If the server stops publishing the selected theme, CoCode falls back to its
 standard theme.
 
-Run this on the server to set a default and switch connected clients to it:
+The command applies to the server's web app and the desktop app using the same CoCode home.
+Run it on the server.
 
 ```bash
 cocode theme set nightfall
@@ -114,7 +122,7 @@ For an integration that generates a palette, this shorter format also works:
 
 Set `appearance` to `light` or `dark` and supply hex colors for `canvas` and `accent`. CoCode
 generates the rest. The optional `colors` overrides use the names in the theme editor's advanced
-view.
+view. Use `css` for shared styles and `cssVariants.light` or `cssVariants.dark` for one appearance.
 
 Write updates to a temporary file and rename it into place so clients never read a partial theme.
 Invalid files are not published.

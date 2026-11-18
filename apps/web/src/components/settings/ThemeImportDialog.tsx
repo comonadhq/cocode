@@ -35,7 +35,7 @@ const MAX_HIGHLIGHTED_JSON_LENGTH = 20_000;
 
 function describeOversizedThemeFile(bytes: number): string | null {
   if (bytes <= MAX_THEME_FILE_BYTES) return null;
-  return `That file is ${formatBytes(bytes)}. Theme files are only a few KB, so this one was not read (limit ${formatBytes(MAX_THEME_FILE_BYTES)}).`;
+  return `That file is ${formatBytes(bytes)}. The theme import limit is ${formatBytes(MAX_THEME_FILE_BYTES)}.`;
 }
 
 function isThemeIdTaken(themeId: string): boolean {

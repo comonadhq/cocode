@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   getThemeColorsForMode,
   parseThemeFile,
+  serializeThemeFile,
   themeColorToHex,
   THEME_FILE_VERSION,
   toCanonicalThemeColor,
@@ -66,6 +67,32 @@ const VSCODE_DARK = {
 };
 
 describe("theme import text", () => {
+  it("keeps each stylesheet on its own appearance when files are paired", () => {
+    const lightCss = "main { outline-color: red; }";
+    const darkCss = "main { outline-color: blue; }";
+    const themes = pairVsCodeThemes(
+      [
+        { appearance: "light", name: "Aurora Light", css: lightCss },
+        { appearance: "dark", name: "Aurora Dark", css: darkCss },
+      ].map((theme) =>
+        parseThemeFile({
+          version: THEME_FILE_VERSION,
+          colors: { canvas: "#6f6f6f" },
+          ...theme,
+        }),
+      ),
+    );
+    expect(themes).toMatchObject([
+      { label: "Aurora", cssVariants: { light: lightCss, dark: darkCss } },
+    ]);
+    const [theme] = themes;
+    if (!theme) throw new Error("Expected the paired theme");
+    expect(parseThemeImport(serializeThemeFile(theme)).cssVariants).toEqual({
+      light: lightCss,
+      dark: darkCss,
+    });
+  });
+
   it("preserves conversion of ordinary VS Code JSON", () => {
     expect(parseThemeImport(JSON.stringify(VSCODE_DARK))).toEqual(
       parseVsCodeThemeFile(VSCODE_DARK),

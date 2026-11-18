@@ -7,6 +7,8 @@ import {
   ChevronUpIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { THEME_CSS_MAX_BYTES, type ThemeCssFields } from "@cocode/contracts";
+import { parseThemeCss } from "@cocode/shared/themeCss";
 import {
   applyThemeColorPreview,
   THEME_COLOR_ROLES,
@@ -20,6 +22,8 @@ import {
   isThemeColor,
   parseThemeFile,
   removeCustomTheme,
+  themeCssForMode,
+  themeCssForPair,
   themeIdFromName,
   updateThemeColorFamily,
   updateCustomTheme,
@@ -35,6 +39,7 @@ import { queueWallpaperUploadCleanup } from "../../themeWallpaperStorage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
@@ -51,6 +56,7 @@ import {
 } from "./themeInspector";
 
 const THEME_EDITOR_SIMPLE_ROLES: ReadonlyArray<ThemeColorRole> = ["canvas", "accent"];
+const INVALID_CSS_MESSAGE = `Use supported CSS and local resources within the ${THEME_CSS_MAX_BYTES / 1_000} KB limit.`;
 
 type ThemeEditorColorFamily = Readonly<{
   id: string;
@@ -347,6 +353,8 @@ export function ThemeEditorPanel({
   const [colorsByAppearance, setColorsByAppearance] = useState<ThemeEditorColorsByAppearance>(() =>
     getThemeEditorColorsByAppearance(),
   );
+  const [cssDraft, setCssDraft] = useState<ThemeCssFields>({});
+  const validCss = parseThemeCss(cssDraft);
   const [simpleColorsDirtyByAppearance, setSimpleColorsDirtyByAppearance] = useState<
     Record<ThemeAppearance, boolean>
   >({ light: false, dark: false });
@@ -403,6 +411,7 @@ export function ThemeEditorPanel({
       setSimpleColorsDirtyByAppearance({ light: false, dark: false });
       setShouldRegenerateGuidedColors(sourceTheme !== null && sourceTheme.managed !== true);
       setColorsByAppearance(nextColors);
+      setCssDraft(sourceTheme === null ? {} : (parseThemeCss(sourceTheme) ?? {}));
       setSelectedRole(null);
       setUsageCount(null);
       setIsInspecting(false);
@@ -450,8 +459,12 @@ export function ThemeEditorPanel({
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- applies the edited colors to the document as a live theme preview while the editor is open
   useEffect(() => {
     if (!open) return;
-    applyThemeColorPreview(colorsByAppearance[activeAppearance], activeAppearance);
-  }, [activeAppearance, colorsByAppearance, open]);
+    applyThemeColorPreview(
+      colorsByAppearance[activeAppearance],
+      activeAppearance,
+      validCss ?? undefined,
+    );
+  }, [activeAppearance, colorsByAppearance, open, validCss]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
@@ -763,8 +776,26 @@ export function ThemeEditorPanel({
 
   const handleSubmit = async () => {
     if (saving || wallpaperReading) return;
+    if (validCss === null) {
+      setError(INVALID_CSS_MESSAGE);
+      return;
+    }
     if (!name.trim()) {
       setError("Name your theme first.");
+      return;
+    }
+
+    const editedModes = editingTheme ? getThemeModes(editingTheme) : [activeAppearance];
+    const styles = mergeTarget
+      ? parseThemeCss(
+          themeCssForPair(
+            themeCssForMode(editedModes.includes("light") ? validCss : mergeTarget, "light"),
+            themeCssForMode(editedModes.includes("dark") ? validCss : mergeTarget, "dark"),
+          ),
+        )
+      : validCss;
+    if (styles === null) {
+      setError(INVALID_CSS_MESSAGE);
       return;
     }
 
@@ -817,7 +848,6 @@ export function ThemeEditorPanel({
       let mergedAppearance: ThemeAppearance | null = null;
       let retiredTheme: ThemeDefinition | null = null;
       if (editingTheme && mergeTarget) {
-        const editedModes = getThemeModes(editingTheme);
         mergedAppearance = editedModes[0] ?? null;
         savedTheme = updateCustomTheme({
           ...parseThemeFile({
@@ -826,6 +856,7 @@ export function ThemeEditorPanel({
             name: mergeTarget.label,
             appearance: mergeTarget.appearance,
             colors: mergeTarget.colors,
+            ...styles,
             variants: {
               ...mergeTarget.variants,
               ...Object.fromEntries(editedModes.map((mode) => [mode, colorsForSave[mode]])),
@@ -847,6 +878,7 @@ export function ThemeEditorPanel({
             name,
             appearance: baseAppearance,
             colors: colorsForSave[baseAppearance],
+            ...styles,
             ...(getThemeModes(editingTheme).length > 1
               ? { variants: { [variantAppearance]: colorsForSave[variantAppearance] } }
               : {}),
@@ -864,6 +896,7 @@ export function ThemeEditorPanel({
             name: mergeTarget.label,
             appearance: mergeTarget.appearance,
             colors: mergeTarget.colors,
+            ...styles,
             variants: {
               ...mergeTarget.variants,
               [activeAppearance]: colorsForSave[activeAppearance],
@@ -880,6 +913,7 @@ export function ThemeEditorPanel({
             name,
             appearance: activeAppearance,
             colors: colorsForSave[activeAppearance],
+            ...styles,
             ...(isAdvanced ? {} : { managed: true }),
           }),
           ...wallpaperFields,
@@ -1257,6 +1291,36 @@ export function ThemeEditorPanel({
               {renderColorsHeader()}
               {renderColorFields()}
             </div>
+            <details className="space-y-2">
+              <summary className="cursor-pointer text-sm font-medium">Custom CSS</summary>
+              <label className="grid gap-1 text-xs">
+                Shared CSS
+                <Textarea
+                  rows={3}
+                  spellCheck={false}
+                  value={cssDraft.css ?? ""}
+                  onChange={(event) => setCssDraft({ ...cssDraft, css: event.target.value })}
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                {activeAppearance === "light" ? "Light CSS" : "Dark CSS"}
+                <Textarea
+                  rows={3}
+                  spellCheck={false}
+                  value={cssDraft.cssVariants?.[activeAppearance] ?? ""}
+                  onChange={(event) =>
+                    setCssDraft({
+                      ...cssDraft,
+                      cssVariants: {
+                        ...cssDraft.cssVariants,
+                        [activeAppearance]: event.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              {validCss === null ? <p role="alert">{INVALID_CSS_MESSAGE}</p> : null}
+            </details>
             <ThemeWallpaperField
               disabled={saving}
               draft={wallpaperDraft}

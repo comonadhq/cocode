@@ -740,6 +740,7 @@ describe("context chip colors", () => {
 
 describe("stored theme preferences", () => {
   it("[control:int-wallpaper-saved-theme] keeps a published wallpaper out of the custom theme that uses the same id", () => {
+    const css = "main { border-width: 1px; }";
     const [published] = publishedThemeDefinitions(
       [
         {
@@ -748,6 +749,7 @@ describe("stored theme preferences", () => {
           appearance: "dark",
           canvas: "#1a1b26",
           accent: "#7aa2f7",
+          css,
           wallpaperRevision: "1-2-3",
         },
       ],
@@ -771,6 +773,10 @@ describe("stored theme preferences", () => {
       expect(getThemeDefinition("aurora")?.wallpaper).toBeUndefined();
       getItem.mockReturnValue(null);
       invalidateCustomThemes();
+      expect(getThemeDefinition("aurora")).toMatchObject({
+        css,
+        cssEnvironmentId: "env-wallpaper",
+      });
       expect(getThemeDefinition("aurora")?.wallpaper).toEqual({
         kind: "published",
         environmentId: "env-wallpaper",

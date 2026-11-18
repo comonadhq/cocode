@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useState } from "react";
 
 import { act, render } from "../../../test/render";
 import {
+  applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
   getCustomThemes,
   getDefaultThemeColors,
@@ -131,6 +133,43 @@ async function editorElement(selector: string) {
 }
 
 describe("ThemeEditorPanel", () => {
+  it("previews supported CSS and clears the preview when closed", async () => {
+    const restoreTheme = () => applyThemePalette("light");
+    function Fixture() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <div data-theme-css-fixture>Style preview</div>
+          <ThemeEditorPanel
+            open={open}
+            onOpenChange={setOpen}
+            onSaved={() => true}
+            editingTheme={null}
+            initialAppearance="light"
+            restoreTheme={restoreTheme}
+          />
+        </>
+      );
+    }
+    await using screen = await render(<Fixture />);
+    await screen.getByText("Custom CSS", { exact: true }).click();
+    const editor = screen.getByRole("textbox", { name: "Shared CSS" });
+    const probe = screen.getByText("Style preview").element();
+    const readStyle = () => getComputedStyle(probe).getPropertyValue("--preview-changed").trim();
+    const css = "[data-theme-css-fixture] { --preview-changed: active; }";
+    await editor.fill(css);
+    await expect.poll(readStyle).toBe("active");
+
+    await editor.fill(css + '\n@import "fixture.css";');
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.poll(readStyle).toBe("");
+
+    await editor.fill(css);
+    await expect.poll(readStyle).toBe("active");
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(readStyle).toBe("");
+  });
+
   it("clears the saved wallpaper and records its environment for removal while offline", async () => {
     const wallpaper: UploadedThemeWallpaper = {
       kind: "uploaded",
