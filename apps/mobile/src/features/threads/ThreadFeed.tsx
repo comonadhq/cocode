@@ -38,10 +38,16 @@ import { SecretRequestCard } from "./SecretRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
+  WorktreeSetupBackgroundChip,
   WorktreeSetupCard,
+  WorktreeSetupDetails,
+  WorktreeSetupSummaryRow,
   type WorktreeSetupCardProps,
 } from "./worktree-setup-card";
-import type { WorktreePreparationMode } from "./worktree-setup-state";
+import {
+  resolveWorktreeSetupPlacement,
+  type WorktreePreparationMode,
+} from "./worktree-setup-state";
 import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
@@ -1732,6 +1738,7 @@ function renderFeedEntry(
     | "workspaceRoot"
   > & {
     readonly pendingFoldMessageId: MessageId | null;
+    readonly setupFoldChip: ReactNode;
     readonly copiedRowId: string | null;
     readonly expandedWorkRows: Record<string, boolean>;
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
@@ -1818,6 +1825,7 @@ function renderFeedEntry(
             iconColor={iconSubtleColor}
           />
         )}
+        {props.setupFoldChip}
         {entry.checkpointSummary ? (
           <TurnDiffStat
             checkpoint={entry.checkpointSummary}
@@ -3536,13 +3544,52 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       expandedTurnIds: new Set(current.expandedTurnIds).add(jumpRunId),
     }));
   }
-  const setupAnchorIndex = presentedFeed.findIndex(
-    (entry) => entry.type === "message" && entry.message.role === "user",
-  );
+  const setup = props.worktreeSetup ?? null;
+  const setupPlacement = setup
+    ? resolveWorktreeSetupPlacement(
+        setup.snapshot,
+        setup.turnStarted,
+        setup.launchRunId,
+        presentedFeed,
+      )
+    : null;
+  const setupFoldRowId = setupPlacement?.kind === "fold" ? setupPlacement.rowId : null;
+  const setupScope = setup
+    ? JSON.stringify([props.environmentId, props.threadId, setup.snapshot.startedAt])
+    : null;
+  const [openedSetupScope, setOpenedSetupScope] = useState<string | null>(null);
+  if (openedSetupScope !== null && openedSetupScope !== setupScope) setOpenedSetupScope(null);
+  const setupDetailsOpen = setupScope !== null && openedSetupScope === setupScope;
+  const setupDetailsControl = {
+    detailsOpen: setupDetailsOpen,
+    onOpenDetails: () => setOpenedSetupScope(setupScope),
+  };
+  const backgroundSetupChip = setup ? (
+    <WorktreeSetupBackgroundChip snapshot={setup.snapshot} {...setupDetailsControl} />
+  ) : null;
+  const inlineSetup =
+    setup && setupPlacement?.kind === "card" ? (
+      <WorktreeSetupCard snapshot={setup.snapshot} {...setupDetailsControl} />
+    ) : setup && setupPlacement?.kind === "summary" ? (
+      <WorktreeSetupSummaryRow snapshot={setup.snapshot} {...setupDetailsControl} />
+    ) : setupPlacement?.kind === "background" ? (
+      <View className="items-start px-2">{backgroundSetupChip}</View>
+    ) : !setup && props.preparingWorktree ? (
+      <WorktreePreparingHeader mode={props.preparingWorktree} />
+    ) : null;
+  const setupAnchorIndex =
+    inlineSetup === null
+      ? -1
+      : presentedFeed.findIndex(
+          (entry) =>
+            entry.type === "message" &&
+            entry.message.role === "user" &&
+            (setup?.launchMessageId == null || entry.message.id === setup.launchMessageId),
+        );
   const [groupFeed] = useState(createThreadFeedGrouping);
   const groupedFeed = groupFeed(presentedFeed, {
     workflowOpeningMessageId: workflowOpening?.messageId,
-    setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
+    setupAnchorIndex: setupAnchorIndex < 0 ? undefined : setupAnchorIndex,
   });
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
@@ -3781,6 +3828,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // estimatedItemSize tall, and scrolling up through unmeasured content
   // corrects each row's height as it mounts — the feed visibly jumps.
   const getFixedItemSize = (entry: ThreadFeedRow) => {
+    if (entry.id === setupFoldRowId) return undefined;
     if (entry.type === "guest-pending") return undefined;
     if (entry.type === "pending-fold") {
       return workRowSizing.fixedRowHeight === undefined
@@ -3877,6 +3925,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             environmentId: props.environmentId,
             dispatchingMessageId: props.dispatchingMessageId,
             pendingFoldMessageId,
+            setupFoldChip: info.item.id === setupFoldRowId ? backgroundSetupChip : null,
             onEditPendingMessage: props.onEditPendingMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             questionRoundComposer: props.questionRoundComposer,
@@ -3917,11 +3966,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             workspaceRoot: props.workspaceRoot,
             workflowOpening,
           })}
-          {props.worktreeSetup && info.index === setupAnchorIndex ? (
-            <WorktreeSetupCard key={props.threadId} {...props.worktreeSetup} />
-          ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
-            <WorktreePreparingHeader mode={props.preparingWorktree} />
-          ) : null}
+          {info.index === setupAnchorIndex ? inlineSetup : null}
         </ThreadMediaVisibility>
       </MessageImageGalleryScope>
     </DisclosureRow>
@@ -3970,6 +4015,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             extraData={{
               ...listAppearanceData,
               pendingFoldMessageId,
+              setupFoldRowId,
+              setupDetailsOpen,
               questionRoundMessageId,
               questionRoundComposer: props.questionRoundComposer,
             }}
@@ -4021,11 +4068,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             ListHeaderComponent={
               <>
                 {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
-                {setupAnchorIndex < 0 && props.worktreeSetup ? (
-                  <WorktreeSetupCard key={props.threadId} {...props.worktreeSetup} />
-                ) : setupAnchorIndex < 0 && props.preparingWorktree ? (
-                  <WorktreePreparingHeader mode={props.preparingWorktree} />
-                ) : null}
+                {setupAnchorIndex < 0 ? inlineSetup : null}
                 {props.historyControls ? (
                   <ThreadFeedLoadEarlierControl {...props.historyControls} />
                 ) : null}
@@ -4091,6 +4134,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           </View>
         ) : null}
         <VideoPreviewModal source={expandedVideo} onRequestClose={closeVideoPreview} />
+        {setupDetailsOpen && setup ? (
+          <WorktreeSetupDetails {...setup} onClose={() => setOpenedSetupScope(null)} />
+        ) : null}
         <FilePreviewModal source={expandedFile} onRequestClose={closeFilePreview} />
       </View>
     </PresentationSource>

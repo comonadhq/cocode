@@ -4,6 +4,7 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
+import { resolveWorktreeSetupLaunchRun } from "./worktree-setup-state";
 import { worktreeSetupAgentStarted } from "@cocode/client-runtime/worktree-setup";
 import { AppBar } from "../../components/ui/AppBar";
 import {
@@ -855,14 +856,12 @@ function ThreadRouteContent(
       }),
     );
   };
-  const setupTurnStartedAt = composer.selectedThreadActivityRun?.startedAt ?? null;
   const { visible: worktreeSetup } = useWorktreeSetup({
     environmentId: selectedThread?.environmentId ?? null,
     threadId: selectedThread?.id ?? null,
     preparing:
       composer.selectedThreadActivityRun?.status === "preparing" ||
       selectedThread?.runtime?.status === "preparing" ||
-      selectedThread?.worktreePath != null ||
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
     runs: selectedThreadDetail?.runs ?? [],
@@ -872,7 +871,16 @@ function ThreadRouteContent(
       ).length +
         composer.selectedThreadQueueCount >
       1,
+    hasWorktree: selectedThread?.worktreePath != null,
   });
+  const setupLaunchRun = resolveWorktreeSetupLaunchRun(
+    worktreeSetup,
+    selectedThreadDetail?.runs ?? [],
+  );
+  const setupTurnStarted =
+    setupLaunchRun === null
+      ? composer.selectedThreadActivityRun?.startedAt != null
+      : setupLaunchRun.startedAt !== null;
   const awaitingBootstrapTurn =
     worktreeSetup !== null
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
@@ -1041,8 +1049,7 @@ function ThreadRouteContent(
           pendingHandoff={composer.pendingHandoff}
           activityRun={composer.selectedThreadActivityRun}
           activeWorkStartedAt={
-            creationState?.kind === "preparing" ||
-            (worktreeSetup !== null && setupTurnStartedAt === null)
+            creationState?.kind === "preparing" || (worktreeSetup !== null && !setupTurnStarted)
               ? null
               : composer.activeWorkStartedAt
           }
@@ -1056,7 +1063,9 @@ function ThreadRouteContent(
             worktreeSetup
               ? {
                   snapshot: worktreeSetup,
-                  turnStarted: setupTurnStartedAt !== null,
+                  turnStarted: setupTurnStarted,
+                  launchRunId: setupLaunchRun?.id ?? null,
+                  launchMessageId: setupLaunchRun?.userMessageId ?? null,
                   onCancel: handleCancelWorktreeSetup,
                   onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
                 }
