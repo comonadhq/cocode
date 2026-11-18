@@ -4,6 +4,7 @@ import {
   RepositoryIdentity,
   SourceControlProviderKind,
 } from "@cocode/contracts";
+import { normalizeGitRemoteUrl } from "@cocode/shared/git";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveIssueLinkTarget } from "./issueLinks.ts";
@@ -12,7 +13,7 @@ const project = (id: string, owner: string, name: string, host = "github.com") =
   id: ProjectId.make(id),
   environmentId: EnvironmentId.make("env"),
   repositoryIdentity: RepositoryIdentity.make({
-    canonicalKey: `${host}/${owner}/${name}`,
+    canonicalKey: normalizeGitRemoteUrl(`https://${host}/${owner}/${name}.git`),
     locator: {
       source: "git-remote",
       remoteName: "origin",
@@ -53,6 +54,30 @@ describe("resolveIssueLinkTarget", () => {
       ],
     });
     expect(target?.ref.projectId).toBe("ported");
+  });
+
+  it("opens a custom enterprise issue only through its bound authority in this environment", () => {
+    const custom = [
+      project("bare", "acme", "web", "code.acme.test"),
+      project("ported", "acme", "web", "code.acme.test:8443"),
+    ];
+    const target = resolveIssueLinkTarget({
+      url: "https://code.acme.test:8443/acme/web/issues/7",
+      projects: custom,
+    });
+    expect(target?.project.environmentId).toBe("env");
+    expect(target?.ref).toMatchObject({
+      projectId: "ported",
+      host: "code.acme.test:8443",
+      scope: "acme/web",
+      key: "7",
+    });
+    expect(
+      resolveIssueLinkTarget({
+        url: "https://code.acme.test:9443/acme/web/issues/7",
+        projects: custom,
+      }),
+    ).toBeNull();
   });
 
   it.each([

@@ -6,6 +6,7 @@ import {
   IssueOperationError,
   IssueTrackerKind,
   IssueUnavailableError,
+  SourceControlProviderKind,
   type IssueCandidates,
   type IssueCommentInput,
   type IssueCommentsPage,
@@ -80,7 +81,7 @@ function resolveGitHostBinding(project: OrchestrationProjectShell): ProjectTrack
   if (!identity || kind === undefined || kind === "unknown" || scope === null) return null;
   return {
     tracker: IssueTrackerKind.make(kind),
-    host: sourceControlDefinitions.changeRequestHost(identity, kind),
+    host: sourceControlDefinitions.issueHost(identity, kind),
     scope,
   };
 }
@@ -635,8 +636,27 @@ const make = Effect.gen(function* () {
 
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
     function* (url, preferredProjectId) {
-      const gitHost = sourceControlDefinitions.parseIssueUrl(url);
+      const address = parseUrl(url);
+      const webAddress =
+        address?.protocol === "http:" || address?.protocol === "https:" ? address : null;
+      let gitHost = sourceControlDefinitions.parseIssueUrl(url);
       const standalone = gitHost === null ? findStandaloneIssueUrl(registry.standalone, url) : null;
+      const authority = webAddress?.host.toLowerCase();
+      const host = gitHost?.link.host ?? standalone?.link.host ?? webAddress?.hostname;
+      const { supported } =
+        host === undefined || authority === undefined
+          ? { supported: [] }
+          : yield* listProjects({ host, authority });
+      if (gitHost === null && standalone === null) {
+        for (const project of supported) {
+          if (project.host !== authority) continue;
+          gitHost = sourceControlDefinitions.parseIssueUrl(
+            url,
+            SourceControlProviderKind.make(project.tracker),
+          );
+          if (gitHost !== null) break;
+        }
+      }
       const parsed =
         gitHost === null
           ? standalone
@@ -650,8 +670,6 @@ const make = Effect.gen(function* () {
       }
       const { tracker, link } = parsed;
       // A link names its server's port; a binding does only when its remote or web URL did.
-      const authority = new URL(url).host.toLowerCase();
-      const { supported } = yield* listProjects({ host: link.host, authority });
       const onHost = supported.filter((project) => project.tracker === tracker);
       const onAuthority = onHost.filter((project) => project.host === authority);
       const onTracker = onAuthority.length > 0 ? onAuthority : onHost;

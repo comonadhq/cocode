@@ -1,4 +1,4 @@
-import { IssueTrackerKind, type IssueRef } from "@cocode/contracts";
+import { IssueTrackerKind, type IssueRef, type SourceControlProviderKind } from "@cocode/contracts";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
@@ -7,7 +7,7 @@ type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repository
 
 /** The host and scope a project's git-host tracker is bound to, the way the server resolves it. */
 function projectIssueBinding(project: LinkProject): {
-  readonly tracker: string;
+  readonly tracker: SourceControlProviderKind;
   readonly host: string;
   readonly scope: string;
 } | null {
@@ -17,7 +17,7 @@ function projectIssueBinding(project: LinkProject): {
   if (!identity || kind === undefined || kind === "unknown" || scope === null) return null;
   return {
     tracker: kind,
-    host: sourceControlClients.changeRequestHost(identity, kind),
+    host: sourceControlClients.issueHost(identity, kind),
     scope: scope.toLowerCase(),
   };
 }
@@ -42,19 +42,28 @@ export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
   readonly projects: ReadonlyArray<Project>;
   readonly preferredProjectId?: string | undefined;
 }): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = sourceControlClients.parseIssueUrl(input.url);
+  const authority = linkAuthority(input.url);
+  if (authority === null) return null;
+  const bindings = input.projects.flatMap((project) => {
+    const binding = projectIssueBinding(project);
+    return binding === null ? [] : [{ project, binding }];
+  });
+  let parsed = sourceControlClients.parseIssueUrl(input.url);
+  if (parsed === null) {
+    for (const { binding } of bindings) {
+      if (binding.host !== authority) continue;
+      parsed = sourceControlClients.parseIssueUrl(input.url, binding.tracker);
+      if (parsed !== null) break;
+    }
+  }
   if (parsed === null) return null;
   const { definition, link } = parsed;
   // A link names its server's port; a binding does only when its remote or web URL did.
-  const authority = linkAuthority(input.url);
-  const onHost = input.projects.flatMap((project) => {
-    const binding = projectIssueBinding(project);
-    return binding === null ||
-      binding.tracker !== definition.kind ||
-      (binding.host !== link.host && binding.host !== authority)
-      ? []
-      : [{ project, binding }];
-  });
+  const onHost = bindings.filter(
+    ({ binding }) =>
+      binding.tracker === definition.kind &&
+      (binding.host === link.host || binding.host === authority),
+  );
   const onAuthority = onHost.filter((candidate) => candidate.binding.host === authority);
   const bound = onAuthority.length > 0 ? onAuthority : onHost;
   const preferFirst = (candidates: typeof bound) =>

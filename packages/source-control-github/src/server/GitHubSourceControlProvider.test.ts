@@ -254,6 +254,38 @@ const githubContext = (host: string) => ({
 });
 
 describe("GitHubSourceControlProvider repository resolution", () => {
+  it.effect.each(["github", "unknown"] as const)(
+    "refines a custom Git host only when the checkout's connector reports %s",
+    (kind) =>
+      Effect.gen(function* () {
+        const provider = yield* makeProvider({});
+        const remoteUrl = "https://code.acme.test:8443/acme/web.git";
+        const identity = {
+          canonicalKey: "code.acme.test:8443/acme/web",
+          locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl },
+          rootPath: "/repo",
+          provider: SourceControlProviderKind.make("unknown"),
+        };
+        const refined = yield* (
+          provider.refineRepositoryIdentity?.({
+            identity,
+            resolveContext: ({ cwd, context }) =>
+              Effect.sync(() => {
+                assert.equal(cwd, "/repo");
+                assert.equal(context.remoteUrl, remoteUrl);
+                return {
+                  ...context,
+                  provider: { ...context.provider, kind: SourceControlProviderKind.make(kind) },
+                };
+              }),
+          }) ?? Effect.die("Missing GitHub repository refinement")
+        );
+        assert.deepStrictEqual(refined, {
+          ...identity,
+          provider: SourceControlProviderKind.make(kind),
+        });
+      }),
+  );
   it.effect("reads the repository gh would pick from the remotes", () => {
     const paths: string[] = [];
     const { layer } = harness({

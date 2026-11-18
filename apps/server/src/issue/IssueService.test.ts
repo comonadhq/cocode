@@ -197,6 +197,25 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect("resolves a custom enterprise host without lending its credentials across ports", () =>
+    Effect.gen(function* () {
+      const enterprise = yield* makeService({
+        projects: [project({ id: "ghes", repository: "acme/web", host: "code.acme.test:8443" })],
+        trackers: [fakeTracker()],
+      });
+      expect(
+        yield* enterprise.resolveUrl("https://code.acme.test:8443/acme/web/issues/7"),
+      ).toMatchObject({ projectId: "ghes", host: "code.acme.test:8443", key: "7", writable: true });
+      expect(
+        yield* enterprise.resolveUrl("https://code.acme.test:8443/other/web/issues/7"),
+      ).toMatchObject({ projectId: "ghes", scope: "other/web", writable: false });
+      expect(
+        yield* enterprise
+          .resolveUrl("https://code.acme.test:9443/acme/web/issues/7")
+          .pipe(Effect.result),
+      ).toMatchObject({ _tag: "Failure" });
+    }),
+  );
   it.effect("places a project where its host keeps its issues", () =>
     Effect.gen(function* () {
       const azure = IssueTrackerKind.make("azure-devops");

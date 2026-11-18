@@ -7,7 +7,6 @@ import type {
   IssueListSort,
   IssueScopeRef,
   IssueTrackerSummary,
-  SourceControlProviderKind,
 } from "@cocode/contracts";
 
 import { mergeIssueListPage } from "./state/issues.ts";
@@ -148,9 +147,7 @@ export function groupIssues(
         (p) => p.environmentId === environmentId && p.id === error.projectId,
       );
       const kind = project?.repositoryIdentity?.provider;
-      const host = kind
-        ? sourceControlClients.changeRequestHost(project?.repositoryIdentity, kind)
-        : null;
+      const host = kind ? sourceControlClients.issueHost(project?.repositoryIdentity, kind) : null;
       const group =
         (host ? byTracker.get(`${kind} ${host.toLowerCase()}`) : undefined) ??
         [...byTracker.values()][0];
@@ -177,7 +174,7 @@ export function issueFilterScopes(
       const kind = identity?.provider;
       const scope = sourceControlClients.issueScope(identity);
       if (!identity || !kind || scope === null) continue;
-      const host = sourceControlClients.changeRequestHost(identity, kind);
+      const host = sourceControlClients.issueHost(identity, kind);
       const tracker = page.answer.trackers.find(
         (t) => String(t.tracker) === kind && t.host.toLowerCase() === host.toLowerCase(),
       );

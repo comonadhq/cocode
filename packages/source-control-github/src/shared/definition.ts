@@ -9,6 +9,7 @@ import {
   parseChangeRequestPath,
   parseIssuePath,
   parseCommitPath,
+  parseGitRemoteHost,
   repositoryUrlFromPagePath,
   projectChangeRequestHost,
   remoteWebOrigin,
@@ -91,8 +92,13 @@ export const definition = defineSourceControl({
   parseCommitUrl: (url, known) =>
     known || isGitHubHost(url.hostname) ? parseCommitPath(url, COMMIT_PATH) : null,
   parseChangeRequestUrl: (url) => parseChangeRequestPath(url, CHANGE_REQUEST_PATH),
-  // `/issues/` is too generic a path to believe from a host that is not GitHub's.
-  parseIssueUrl: (url) => (isGitHubHost(url.hostname) ? parseIssuePath(url, ISSUE_PATH) : null),
+  parseIssueUrl: (url, known) =>
+    known || isGitHubHost(url.hostname) ? parseIssuePath(url, ISSUE_PATH) : null,
+  issueHost: (identity) => {
+    const host = projectChangeRequestHost(identity, KIND);
+    const remote = identity?.locator && parseGitRemoteHost(identity.locator.remoteUrl);
+    return remote?.hostname === host ? remote.host : host;
+  },
   repositoryUrlFromPage: (url) =>
     isGitHubHost(url.hostname) ? repositoryUrlFromPagePath(url, REPOSITORY_PAGE_PATH) : null,
   // GitHub writes every bare reference through `/issues/`, including pull requests.
