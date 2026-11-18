@@ -276,7 +276,7 @@ it("keeps the diff after a refresh that brings back the same page", async () => 
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
 });
 
-it("follows a dismissed Viewed mark and allows expanding a saved view", async () => {
+it("[control:reader-viewed-fold] follows a dismissed Viewed mark and the reader choice", async () => {
   setup({ paged: false });
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
   using _preferences = {

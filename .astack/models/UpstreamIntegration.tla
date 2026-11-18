@@ -40,8 +40,9 @@ SelectedFollowup == INSTANCE IntegrationSelectedFollowup WITH state <- state
 ViewerBoundaries == INSTANCE IntegrationViewerBoundaries WITH state <- state
 ScopedRoutes == INSTANCE IntegrationScopedRoutes WITH state <- state
 NativeUse == INSTANCE IntegrationNativeUse WITH state <- state
+ThreadControls == INSTANCE IntegrationThreadControls WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse", "threadControls"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -81,6 +82,7 @@ Init == branch \in Branches
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Init
              [] branch = "scopedRoutes" -> ScopedRoutes!Init
              [] branch = "nativeUse" -> NativeUse!Init
+             [] branch = "threadControls" -> ThreadControls!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -120,6 +122,7 @@ Next == UNCHANGED branch
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Next
              [] branch = "scopedRoutes" -> ScopedRoutes!Next
              [] branch = "nativeUse" -> NativeUse!Next
+             [] branch = "threadControls" -> ThreadControls!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -160,6 +163,7 @@ TypeOK == branch \in Branches
                [] branch = "viewerBoundaries" -> ViewerBoundaries!TypeOK
                [] branch = "scopedRoutes" -> ScopedRoutes!TypeOK
                [] branch = "nativeUse" -> NativeUse!TypeOK
+               [] branch = "threadControls" -> ThreadControls!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -390,4 +394,12 @@ AndroidControlsKeepTheirOwners == IF branch = "nativeUse" THEN NativeUse!Android
 ClockFollowsDevice == IF branch = "nativeUse" THEN NativeUse!ClockFollowsDevice ELSE TRUE
 WidgetSlotsOwnNoIdentity == IF branch = "nativeUse" THEN NativeUse!WidgetSlotsOwnNoIdentity ELSE TRUE
 FeedGeometryRequiresTheSameScope == IF branch = "nativeUse" THEN NativeUse!FeedGeometryRequiresTheSameScope ELSE TRUE
+ThemeIsLocalAndBounded == IF branch = "threadControls" THEN ThreadControls!ThemeIsLocalAndBounded ELSE TRUE
+BlockedStashRetainsMachine == IF branch = "threadControls" THEN ThreadControls!BlockedStashRetainsMachine ELSE TRUE
+VisitChangesBadgeOnly == IF branch = "threadControls" THEN ThreadControls!VisitChangesBadgeOnly ELSE TRUE
+DeviceOwnsPreferences == IF branch = "threadControls" THEN ThreadControls!DeviceOwnsPreferences ELSE TRUE
+ConcurrentPinsAreDistinct == IF branch = "threadControls" THEN ThreadControls!ConcurrentPinsAreDistinct ELSE TRUE
+OnlyAcceptedTargetCanSteer == IF branch = "threadControls" THEN ThreadControls!OnlyAcceptedTargetCanSteer ELSE TRUE
+ReaderChoiceOverridesViewed == IF branch = "threadControls" THEN ThreadControls!ReaderChoiceOverridesViewed ELSE TRUE
+DictationStaysWithItsDraft == IF branch = "threadControls" THEN ThreadControls!DictationStaysWithItsDraft ELSE TRUE
 =============================================================================

@@ -123,7 +123,7 @@ it("keeps the draft when stashing while a pasted image is still compressing", as
   expect(countPreparingComposerImages(target)).toBe(1);
 });
 
-it("keeps a machine stash through a blocked answer and restores it into the next draft", async () => {
+it("[control:stash-machine-owner] retains the machine stash through a blocked answer", async () => {
   const source = DraftId.make("stash-machine-source");
   const destination = DraftId.make("stash-machine-destination");
   const drafts = useComposerDraftStore.getState();

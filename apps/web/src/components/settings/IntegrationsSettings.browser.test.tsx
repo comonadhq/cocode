@@ -125,30 +125,33 @@ it.each([
     readOnly: true,
   },
   { scope: "a device", search: { machine: environmentId }, readOnly: false },
-])("uses the right device preference access for $scope", async ({ search, readOnly }) => {
-  await ensureClientSettingsHydrated();
-  await persistClientSettingsPatch(
-    { browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }] },
-    async () => {},
-  );
-  await using screen = await render(
-    <SettingsScopeProvider search={search} onChange={() => {}}>
-      <BrowserSettingsPanel />
-    </SettingsScopeProvider>,
-    { router: "/settings/browser" },
-  );
-
-  for (const name of ["Search engine", "Open links in"]) {
-    expect(isInert(screen.getByRole("combobox", { name, includeHidden: true }).element())).toBe(
-      readOnly,
+])(
+  "[control:browser-device-preferences] uses the device preference access for $scope",
+  async ({ search, readOnly }) => {
+    await ensureClientSettingsHydrated();
+    await persistClientSettingsPatch(
+      { browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }] },
+      async () => {},
     );
-  }
-  expect(isInert(screen.getByRole("switch", { name: "Agent browser access" }).element())).toBe(
-    false,
-  );
-  await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
-  await userEvent.click(screen.getByRole("button", { name: "Work options" }));
-  const defaultProfile = page.getByRole("menuitem", { name: "Set as default" });
-  if (readOnly) await expect.element(defaultProfile).toBeDisabled();
-  else await expect.element(defaultProfile).toBeEnabled();
-});
+    await using screen = await render(
+      <SettingsScopeProvider search={search} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    for (const name of ["Search engine", "Open links in"]) {
+      expect(isInert(screen.getByRole("combobox", { name, includeHidden: true }).element())).toBe(
+        readOnly,
+      );
+    }
+    expect(isInert(screen.getByRole("switch", { name: "Agent browser access" }).element())).toBe(
+      false,
+    );
+    await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Work options" }));
+    const defaultProfile = page.getByRole("menuitem", { name: "Set as default" });
+    if (readOnly) await expect.element(defaultProfile).toBeDisabled();
+    else await expect.element(defaultProfile).toBeEnabled();
+  },
+);

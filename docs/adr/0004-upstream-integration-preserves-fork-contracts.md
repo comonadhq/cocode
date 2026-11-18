@@ -1250,6 +1250,29 @@ A thread feed reuses live pane measurements when its layout and environment matc
 The [native use model](../../.astack/models/IntegrationNativeUse.tla) checks the bounded states.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D31. Keep thread controls and styles with their owners
+
+Theme CSS uses the existing environment theme permission and style limits.
+Draft stashes keep captured records until a destination accepts them.
+A visit can clear a badge. The underlying run retains its result.
+
+Project settings show device preferences as read-only.
+Thread pins allocate implicit order when the owning server commits them.
+The queue and diff controls preserve the accepted target and the reader choice.
+Dictation belongs to the original draft until the user finishes or discards it.
+
+[criterion:INT-CONTROL-THEME] Theme styles keep local resources bounded and light and dark palettes distinct.
+[criterion:INT-CONTROL-STASH] A blocked draft restore keeps its machine records in the stash.
+[criterion:INT-CONTROL-VISIT] A synced visit clears the sidebar badge and keeps the failed run.
+[criterion:INT-CONTROL-DEVICE] Device scope owns device preferences. Project headers protect active thread controls.
+[criterion:INT-CONTROL-PIN] Concurrent implicit pins receive distinct committed keys ahead of the older pin.
+[criterion:INT-CONTROL-STEER] The alternate queue edit action requires the accepted live target and capability.
+[criterion:INT-CONTROL-VIEWED] A link reveal or manual choice can open a file marked Viewed.
+[criterion:INT-CONTROL-DICTATE] A dictation recording keeps its original draft and becomes unusable when that draft is discarded.
+
+The [thread controls model](../../.astack/models/IntegrationThreadControls.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

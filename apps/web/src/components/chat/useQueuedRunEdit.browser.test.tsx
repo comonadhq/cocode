@@ -237,7 +237,7 @@ describe("useQueuedRunEdit", () => {
     { name: "unavailable steering", steerIntoActiveRun: true, steers: false },
     { name: "a different environment", steerIntoActiveRun: true, steers: false },
   ])(
-    "saves the edit and preserves the active target for $name",
+    "[control:current-queued-steer] preserves the accepted target for $name",
     async ({ name, steerIntoActiveRun, steers }) => {
       const { hook } = setup();
       const activeRun = RunId.make("run-active");

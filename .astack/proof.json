@@ -4,6 +4,311 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/shared/src/speechRecommendationPolicy.json",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "packages/shared/src/speech.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "packages/shared/src/speech.test.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "docs/user/voice-input.md",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/voiceInputSession.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/useTextFieldSpeech.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/useEnvironmentSpeechInput.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/requestMicrophone.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/requestMicrophone.test.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/browserPcmCapture.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/speech/browserPcmCapture.browser.test.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/routes/_chat.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/settings/speechModelBrowser.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/settings/speechModelBrowser.test.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SpeechModelComparison.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/settings/MicrophoneTest.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewAnnotationSpeech.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/chat/backgroundThread.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/chat/VoiceInputSetup.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/chat/GlobalVoiceInputIndicator.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerSpeechButton.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/ThreadRouteView.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/web/src/components/AppRouteModal.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/server/src/speech/catalog.json",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/server/scripts/sync-speech-catalog.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/server/scripts/speech-catalog.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/VoiceModelSection.tsx",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronAudio.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronAudio.test.ts",
+      "obligation": "INT-CONTROL-DICTATE",
+      "modelRefs": ["DictationStaysWithItsDraft"]
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestDiffFold.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestDiffFold.test.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "docs/user/source-control.md",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDiff.logic.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestDiff.logic.test.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestDiffDebug.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/pullRequestDiffDebug.test.ts",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "apps/mobile/src/features/diffs/nativeReviewDiffSurface.test.tsx",
+      "obligation": "INT-CONTROL-VIEWED",
+      "modelRefs": ["ReaderChoiceOverridesViewed"]
+    },
+    {
+      "path": "packages/shared/src/pinOrderKey.ts",
+      "obligation": "INT-CONTROL-PIN",
+      "modelRefs": ["ConcurrentPinsAreDistinct"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSort.ts",
+      "obligation": "INT-CONTROL-PIN",
+      "modelRefs": ["ConcurrentPinsAreDistinct"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSort.test.ts",
+      "obligation": "INT-CONTROL-PIN",
+      "modelRefs": ["ConcurrentPinsAreDistinct"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadOrderAvailability.test.ts",
+      "obligation": "INT-CONTROL-PIN",
+      "modelRefs": ["ConcurrentPinsAreDistinct"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadOrder.ts",
+      "obligation": "INT-CONTROL-PIN",
+      "modelRefs": ["ConcurrentPinsAreDistinct"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsLayout.tsx",
+      "obligation": "INT-CONTROL-DEVICE",
+      "modelRefs": ["DeviceOwnsPreferences"]
+    },
+    {
+      "path": "apps/web/src/components/settings/IntegrationsSettings.tsx",
+      "obligation": "INT-CONTROL-DEVICE",
+      "modelRefs": ["DeviceOwnsPreferences"]
+    },
+    {
+      "path": "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+      "obligation": "INT-CONTROL-DEVICE",
+      "modelRefs": ["DeviceOwnsPreferences"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatHeader.tsx",
+      "obligation": "INT-CONTROL-DEVICE",
+      "modelRefs": ["DeviceOwnsPreferences"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadSettled.ts",
+      "obligation": "INT-CONTROL-VISIT",
+      "modelRefs": ["VisitChangesBadgeOnly"]
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.ts",
+      "obligation": "INT-CONTROL-VISIT",
+      "modelRefs": ["ConcurrentPinsAreDistinct", "VisitChangesBadgeOnly"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
+      "obligation": "INT-CONTROL-STASH",
+      "modelRefs": ["BlockedStashRetainsMachine"]
+    },
+    {
+      "path": "packages/shared/src/themeCss.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "packages/shared/src/themeCss.test.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/src/vscodeThemeImport.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/src/vscodeThemeImport.test.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/src/themeCss.ts",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeImportDialog.tsx",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
+      "path": ".astack/models/IntegrationThreadControls.tla",
+      "obligation": "INT-CONTROL-THEME",
+      "modelRefs": ["ThemeIsLocalAndBounded"]
+    },
+    {
       "path": "apps/mobile/src/features/layout/workspace-content-width.ts",
       "obligation": "INT-NATIVE-VIEWPORT",
       "modelRefs": ["FeedGeometryRequiresTheSameScope"]
@@ -261,7 +566,7 @@
     {
       "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "obligation": "INT-ROUTE-SIDEBAR-TITLE",
-      "modelRefs": ["TitleUsesDrawnText"]
+      "modelRefs": ["TitleUsesDrawnText", "VisitChangesBadgeOnly"]
     },
     {
       "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
@@ -625,7 +930,7 @@
     {
       "path": "apps/desktop/src/ipc/methods/window.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["DictationStaysWithItsDraft", "LocaleRequiresExactCatalog"]
     },
     {
       "path": "apps/desktop/src/ipc/methods/snapShot.ts",
@@ -879,12 +1184,12 @@
     {
       "path": "apps/web/src/components/chat/useQueuedRunEdit.ts",
       "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
-      "modelRefs": ["UploadsKeepDraftAndMedia"]
+      "modelRefs": ["OnlyAcceptedTargetCanSteer", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
       "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
-      "modelRefs": ["UploadsKeepDraftAndMedia"]
+      "modelRefs": ["OnlyAcceptedTargetCanSteer", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/web/src/components/chat/useMultipleModelSend.ts",
@@ -899,7 +1204,7 @@
     {
       "path": "apps/web/src/components/chat/useComposerSend.ts",
       "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
-      "modelRefs": ["UploadsKeepDraftAndMedia"]
+      "modelRefs": ["OnlyAcceptedTargetCanSteer", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/web/src/components/chat/composerSend.logic.ts",
@@ -974,7 +1279,7 @@
     {
       "path": "apps/web/src/components/settings/VoiceSettingsPanel.tsx",
       "obligation": "INT-COMPAT-SETTINGS-TRAITS",
-      "modelRefs": ["SelectionTraitsMatchModel"]
+      "modelRefs": ["DictationStaysWithItsDraft", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/web/src/components/settings/TextGeneratorsSettings.tsx",
@@ -1014,22 +1319,26 @@
     {
       "path": "apps/mobile/src/features/threads/threadListV2.ts",
       "obligation": "INT-COMPAT-ROW-LABEL",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "VisitChangesBadgeOnly"]
     },
     {
       "path": "apps/mobile/src/features/threads/threadListV2.test.ts",
       "obligation": "INT-COMPAT-ROW-LABEL",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["ThreadPresentationKeepsScope", "VisitChangesBadgeOnly"]
     },
     {
       "path": "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
       "obligation": "INT-COMPAT-ROW-LABEL",
-      "modelRefs": ["ListActionsRespectClaim", "ThreadPresentationKeepsScope"]
+      "modelRefs": [
+        "ListActionsRespectClaim",
+        "ThreadPresentationKeepsScope",
+        "VisitChangesBadgeOnly"
+      ]
     },
     {
       "path": "apps/mobile/src/features/home/useThreadListActions.ts",
       "obligation": "INT-COMPAT-UNDO-CLAIM",
-      "modelRefs": ["ListActionsRespectClaim"]
+      "modelRefs": ["ConcurrentPinsAreDistinct", "ListActionsRespectClaim"]
     },
     {
       "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
@@ -1944,7 +2253,7 @@
     {
       "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
       "obligation": "INT-NATIVE-STEERING-ACK",
-      "modelRefs": ["UnknownSteerNeverRetries"]
+      "modelRefs": ["OnlyAcceptedTargetCanSteer", "UnknownSteerNeverRetries"]
     },
     {
       "path": "apps/server/src/orchestration-v2/CommandPolicy.test.ts",
@@ -2079,7 +2388,7 @@
     {
       "path": "docs/user/project-settings.md",
       "obligation": "INT-SPARSE-GITLINK-IDENTITY",
-      "modelRefs": ["SparseSubmoduleNeedsCommittedIdentity"]
+      "modelRefs": ["DeviceOwnsPreferences", "SparseSubmoduleNeedsCommittedIdentity"]
     },
     {
       "path": "apps/web/public/schema/cocode.json",
@@ -2281,7 +2590,11 @@
     {
       "path": "apps/web/src/composerDraftStore.test.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice", "SelectionTraitsMatchModel"]
+      "modelRefs": [
+        "DictationStaysWithItsDraft",
+        "DraftKeepsSupportedChoice",
+        "SelectionTraitsMatchModel"
+      ]
     },
     {
       "path": "apps/web/src/components/sidebar/routeReveal.ts",
@@ -2341,7 +2654,7 @@
     {
       "path": "apps/web/src/components/chat/useComposerStash.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["BlockedStashRetainsMachine", "DraftKeepsSupportedChoice"]
     },
     {
       "path": "apps/web/src/components/chat/useComposerContextImport.ts",
@@ -2366,7 +2679,11 @@
     {
       "path": "apps/web/src/components/Sidebar.logic.test.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": [
+        "ConcurrentPinsAreDistinct",
+        "DraftKeepsSupportedChoice",
+        "VisitChangesBadgeOnly"
+      ]
     },
     {
       "path": "apps/web/src/components/ChatView.logic.browser.test.ts",
@@ -2597,7 +2914,7 @@
     {
       "path": "packages/contracts/src/ipc.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
     },
     {
       "path": "apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx",
@@ -2662,7 +2979,7 @@
     {
       "path": "apps/desktop/src/preload.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
     },
     {
       "path": "apps/desktop/src/ipc/methods/preview.ts",
@@ -2672,7 +2989,7 @@
     {
       "path": "apps/desktop/src/ipc/channels.ts",
       "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
-      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "DictationStaysWithItsDraft"]
     },
     {
       "path": "scripts/scenarios/start-app.ts",
@@ -3380,7 +3697,12 @@
     {
       "path": "apps/web/src/components/chat/ChatComposer.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread", "SelectionTraitsMatchModel"]
+      "modelRefs": [
+        "DictationStaysWithItsDraft",
+        "OneSendClaimPerThread",
+        "OnlyAcceptedTargetCanSteer",
+        "SelectionTraitsMatchModel"
+      ]
     },
     {
       "path": "apps/mobile/src/state/use-thread-outbox.ts",
@@ -3477,7 +3799,11 @@
     {
       "path": "packages/client-runtime/package.json",
       "obligation": "INT-ATTACHMENT-UPLOADS",
-      "modelRefs": ["TransferKeepsLiveHolder", "UserInterfaceStaysEnglish"]
+      "modelRefs": [
+        "ReaderChoiceOverridesViewed",
+        "TransferKeepsLiveHolder",
+        "UserInterfaceStaysEnglish"
+      ]
     },
     {
       "path": "apps/web/src/lib/attachmentUploadQueue.ts",
@@ -3756,7 +4082,11 @@
     {
       "path": "packages/contracts/src/server.ts",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity", "SkillRepliesMatchWorkspaceAndRevision"]
+      "modelRefs": [
+        "ShownWallpaperMatchesIdentity",
+        "SkillRepliesMatchWorkspaceAndRevision",
+        "ThemeIsLocalAndBounded"
+      ]
     },
     {
       "path": "packages/contracts/src/index.ts",
@@ -3771,7 +4101,7 @@
     {
       "path": "docs/user/appearance.md",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/web/src/themeWallpaperStorage.ts",
@@ -3806,12 +4136,12 @@
     {
       "path": "apps/web/src/components/settings/ThemeEditorPanel.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/web/src/components/settings/ThemeEditorPanel.browser.test.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/web/src/components/settings/ThemeEditorHost.tsx",
@@ -3824,6 +4154,7 @@
       "modelRefs": [
         "CompactionRequiresConversation",
         "DraftKeepsSupportedChoice",
+        "OnlyAcceptedTargetCanSteer",
         "SelectionTraitsMatchModel",
         "ShownWallpaperMatchesIdentity"
       ]
@@ -3836,12 +4167,12 @@
     {
       "path": "apps/server/src/environmentTheme.ts",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/server/src/environmentTheme.test.ts",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/server/src/config.ts",
@@ -3931,7 +4262,11 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
       "obligation": "INT-ATTACHMENT-LIFETIME",
-      "modelRefs": ["BoundedReadKeepsMatchingItems", "LiveOrReservedAttachmentExists"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "ConcurrentPinsAreDistinct",
+        "LiveOrReservedAttachmentExists"
+      ]
     },
     {
       "path": "apps/server/src/orchestration-v2/AttachmentClaims.ts",
@@ -3941,12 +4276,20 @@
     {
       "path": "apps/web/src/themePalette.ts",
       "obligation": "INT-THEME-SELECTION",
-      "modelRefs": ["ShownWallpaperMatchesIdentity", "StockThemeIsExplicit"]
+      "modelRefs": [
+        "ShownWallpaperMatchesIdentity",
+        "StockThemeIsExplicit",
+        "ThemeIsLocalAndBounded"
+      ]
     },
     {
       "path": "apps/web/src/themePalette.test.ts",
       "obligation": "INT-THEME-SELECTION",
-      "modelRefs": ["ShownWallpaperMatchesIdentity", "StockThemeIsExplicit"]
+      "modelRefs": [
+        "ShownWallpaperMatchesIdentity",
+        "StockThemeIsExplicit",
+        "ThemeIsLocalAndBounded"
+      ]
     },
     {
       "path": "apps/web/src/hooks/useDefaultTheme.ts",
@@ -3961,7 +4304,7 @@
     {
       "path": "apps/server/src/cli/theme.ts",
       "obligation": "INT-THEME-SELECTION",
-      "modelRefs": ["StockThemeIsExplicit"]
+      "modelRefs": ["StockThemeIsExplicit", "ThemeIsLocalAndBounded"]
     },
     {
       "path": "apps/server/src/cli/theme.test.ts",
@@ -4242,11 +4585,13 @@
       "obligation": "INT-PULL-REQUEST-FILE",
       "modelRefs": [
         "CapturesUseAuthorizedCompleteFrame",
+        "ConcurrentPinsAreDistinct",
         "LaunchChecksStayOffCaller",
         "LiteralOutputPreservesSource",
         "OverwriteCoversWholeWideCell",
         "PatchMatchesBoundedRevision",
-        "ShownWallpaperMatchesIdentity"
+        "ShownWallpaperMatchesIdentity",
+        "ThemeIsLocalAndBounded"
       ]
     },
     {
@@ -4270,13 +4615,18 @@
       "modelRefs": [
         "FailedPrEditKeepsHostAnswer",
         "ManagedFindRevealsMatches",
-        "PatchMatchesBoundedRevision"
+        "PatchMatchesBoundedRevision",
+        "ReaderChoiceOverridesViewed"
       ]
     },
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "PatchMatchesBoundedRevision",
+        "ReaderChoiceOverridesViewed"
+      ]
     },
     {
       "path": "apps/server/src/pullRequest/PullRequestService.ts",
@@ -4321,7 +4671,7 @@
     {
       "path": "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "ReaderChoiceOverridesViewed"]
     },
     {
       "path": "apps/mobile/src/features/diffs/nativeReviewDiffSurface.ts",
@@ -4432,6 +4782,7 @@
       "path": "apps/web/src/composerDraftStore.ts",
       "obligation": "INT-QUESTION-ATTACHMENTS",
       "modelRefs": [
+        "DictationStaysWithItsDraft",
         "DraftKeepsSupportedChoice",
         "SelectionTraitsMatchModel",
         "UnansweredAttachmentRetained"
@@ -4539,10 +4890,12 @@
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
         "ClosedThreadClearsOwnedLink",
+        "ConcurrentPinsAreDistinct",
         "ForwardRetainsEnvironment",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
         "MonitorLineDoesNotWakeOwner",
+        "OnlyAcceptedTargetCanSteer",
         "ReplayFillsMissingKeptHistory",
         "RestoreRequiresChildCheckpoint",
         "RunChangesUseCurrentOwner",
@@ -4876,6 +5229,7 @@
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
         "CompactionRequiresConversation",
+        "ConcurrentPinsAreDistinct",
         "DraftKeepsSupportedChoice",
         "IdleSweepUsesBoundAndCurrentOwner",
         "LiveOrReservedAttachmentExists",
@@ -5233,12 +5587,12 @@
     {
       "path": "apps/web/src/hooks/useThreadActions.permissions.test.ts",
       "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
+      "modelRefs": ["ConcurrentPinsAreDistinct", "RetentionUntilDelete"]
     },
     {
       "path": "apps/web/src/hooks/useThreadActions.ts",
       "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["RetentionUntilDelete"]
+      "modelRefs": ["ConcurrentPinsAreDistinct", "RetentionUntilDelete"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/core.test.ts",
@@ -5324,6 +5678,7 @@
         "AnswerNeverErased",
         "CancellationNeverAnswered",
         "CarriedFileHasRefusedOwner",
+        "ConcurrentPinsAreDistinct",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
         "OwnerOnlyCancellation",
@@ -5382,6 +5737,7 @@
         "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
         "ReleasePeersCompatible",
+        "ThemeIsLocalAndBounded",
         "WidgetSlotsOwnNoIdentity",
         "WindowsLaunchOwnsNativePipes"
       ]
@@ -6235,6 +6591,38 @@
       {
         "name": "Android closes a menu when its keyboard hides.",
         "modelRef": "AndroidControlsKeepTheirOwners"
+      },
+      {
+        "name": "Theme styles keep local resources bounded and light and dark palettes distinct.",
+        "modelRef": "ThemeIsLocalAndBounded"
+      },
+      {
+        "name": "A blocked draft restore keeps its machine records in the stash.",
+        "modelRef": "BlockedStashRetainsMachine"
+      },
+      {
+        "name": "A synced visit clears the sidebar badge and keeps the failed run.",
+        "modelRef": "VisitChangesBadgeOnly"
+      },
+      {
+        "name": "Device scope owns device preferences. Project headers protect active thread controls.",
+        "modelRef": "DeviceOwnsPreferences"
+      },
+      {
+        "name": "Concurrent implicit pins receive distinct committed keys ahead of the older pin.",
+        "modelRef": "ConcurrentPinsAreDistinct"
+      },
+      {
+        "name": "The alternate queue edit action requires the accepted live target and capability.",
+        "modelRef": "OnlyAcceptedTargetCanSteer"
+      },
+      {
+        "name": "A link reveal or manual choice can open a file marked Viewed.",
+        "modelRef": "ReaderChoiceOverridesViewed"
+      },
+      {
+        "name": "A dictation recording keeps its original draft and becomes unusable when that draft is discarded.",
+        "modelRef": "DictationStaysWithItsDraft"
       }
     ],
     "adrs": [
@@ -6357,6 +6745,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D30"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D31"
       }
     ],
     "controls": {
@@ -6582,7 +6974,15 @@
         "INT-NATIVE-TIME",
         "INT-NATIVE-WIDGET",
         "INT-NATIVE-VIEWPORT",
-        "INT-NATIVE-KEYBOARD"
+        "INT-NATIVE-KEYBOARD",
+        "INT-CONTROL-THEME",
+        "INT-CONTROL-STASH",
+        "INT-CONTROL-VISIT",
+        "INT-CONTROL-DEVICE",
+        "INT-CONTROL-PIN",
+        "INT-CONTROL-STEER",
+        "INT-CONTROL-VIEWED",
+        "INT-CONTROL-DICTATE"
       ]
     }
   },
@@ -6685,7 +7085,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry. These changes compare accepted styles, captured context, visits, device scope, pin order, active targets and draft ownership.",
     "laws": [
       {
         "law": "id-left",
@@ -6783,7 +7183,10 @@
       "The UI resolves its English source while reading legacy settings.",
       "A gallery sibling stays available after one page fails.",
       "Android rejects shortcut routes to environments that left its catalog.",
-      "Retained feed geometry belongs to the measured pane."
+      "Retained feed geometry belongs to the measured pane.",
+      "CSS retains its appearance and cannot load remote resources.",
+      "A queue edit promotes only its live target.",
+      "A recording can continue in its original draft while another thread is open."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -8229,6 +8632,69 @@
           "symbol": "AndroidAnchoredMenu"
         },
         "modelAction": "UpdateAndroidControls"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/themeCss.ts",
+          "symbol": "parseThemeCss"
+        },
+        "modelAction": "PublishTheme"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/useComposerStash.ts",
+          "symbol": "useComposerStash"
+        },
+        "modelAction": "RestoreStash"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/Sidebar.logic.ts",
+          "symbol": "resolveSidebarThreadStatus"
+        },
+        "modelAction": "ProjectFailure"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/settings/IntegrationsSettings.tsx",
+          "symbol": "BrowserSettingsPanel"
+        },
+        "modelAction": "OpenPreferences"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "dispatchWithReceipt"
+        },
+        "modelAction": "AssignPin"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/useQueuedRunEdit.ts",
+          "symbol": "useQueuedRunEdit"
+        },
+        "modelAction": "StartQueuedEdit"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/pullRequestDiffFold.ts",
+          "symbol": "isFileDiffCollapsed"
+        },
+        "modelAction": "ApplyViewed"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/speech/voiceInputSession.ts",
+          "symbol": "useRetainedVoiceInputSession"
+        },
+        "modelAction": "FinishDictation"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/ChatHeader.tsx",
+          "symbol": "ChatHeader"
+        },
+        "modelAction": "OpenPreferences"
       }
     ],
     "omitted": [
@@ -8289,10 +8755,11 @@
       ".astack/models/IntegrationSelectedFollowup.tla",
       ".astack/models/IntegrationViewerBoundaries.tla",
       ".astack/models/IntegrationScopedRoutes.tla",
-      ".astack/models/IntegrationNativeUse.tla"
+      ".astack/models/IntegrationNativeUse.tla",
+      ".astack/models/IntegrationThreadControls.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-eight independent branches.",
+      "The root selects one of thirty-nine independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -8330,7 +8797,8 @@
       "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation.",
       "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read.",
       "The scoped route model uses two repositories, four pairing schemes, and one interface locale.",
-      "The native model bounds the gallery to two pages and the widget to three anonymous slots."
+      "The native model bounds the gallery to two pages and the widget to three anonymous slots.",
+      "The thread controls model has two competing pins, one queued edit, one file and two draft owners."
     ],
     "fairness": [],
     "invariants": [
@@ -8558,19 +9026,27 @@
       "AndroidControlsKeepTheirOwners",
       "ClockFollowsDevice",
       "WidgetSlotsOwnNoIdentity",
-      "FeedGeometryRequiresTheSameScope"
+      "FeedGeometryRequiresTheSameScope",
+      "ThemeIsLocalAndBounded",
+      "BlockedStashRetainsMachine",
+      "VisitChangesBadgeOnly",
+      "DeviceOwnsPreferences",
+      "ConcurrentPinsAreDistinct",
+      "OnlyAcceptedTargetCanSteer",
+      "ReaderChoiceOverridesViewed",
+      "DictationStaysWithItsDraft"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationNativeUse.tla",
-    "action": "OpenGallery",
-    "original": "!.siblingAvailable = TRUE",
-    "replacement": "!.siblingAvailable = ~state.failedFirst",
-    "defect": "Failure of the selected image removes its sibling from the gallery.",
+    "file": ".astack/models/IntegrationThreadControls.tla",
+    "action": "StartQueuedEdit",
+    "original": "/\\ state.kind = \"steer\" /\\ state.explicit /\\ state.saved /\\ state.current",
+    "replacement": "/\\ state.kind = \"steer\" /\\ state.explicit /\\ state.saved",
+    "defect": "An accepted edit can steer after its target has changed.",
     "expect": {
       "kind": "invariant",
-      "name": "GalleryFailureKeepsSibling"
+      "name": "OnlyAcceptedTargetCanSteer"
     }
   },
   "limits": [
@@ -8617,6 +9093,7 @@
     "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries.",
     "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set.",
     "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results.",
-    "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks."
+    "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks.",
+    "The model abstracts CSS parsing, client geometry, provider timing and native audio processes. The concrete checks cover remote CSS requests, serialized store writes, route changes, native folds and audio ownership."
   ]
 }

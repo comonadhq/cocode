@@ -431,7 +431,7 @@ it("finishes a retained recording from another view with its original cleanup en
   expect(mocks.committed).not.toHaveBeenCalled();
 });
 
-it("drops off-screen audio when its saved draft is discarded", async () => {
+it("[control:voice-draft-owner] drops background audio when its draft is discarded", async () => {
   setup({ destination: "env-a" });
   let draft: string | null = "";
   const persistentDraft = { readStoredText: () => draft, commitStoredText: vi.fn(), open: vi.fn() };

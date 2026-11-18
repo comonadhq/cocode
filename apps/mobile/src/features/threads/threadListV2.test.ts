@@ -151,7 +151,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
 });
 
 describe("resolveThreadListV2Status", () => {
-  it("clears the row badge at a synced visit while keeping the run failed", () => {
+  it("[control:seen-failure-badge] clears the badge at a synced visit", () => {
     const thread = presentThreadShell(
       environmentId,
       makeRawThreadShell({

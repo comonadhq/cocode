@@ -194,7 +194,13 @@
     "apps/mobile/src/features/threads/messageTimestamp.test.ts",
     "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
     "apps/mobile/src/lib/filePreview.test.ts",
-    "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.test.tsx"
+    "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.test.tsx",
+    "apps/server/src/environmentTheme.test.ts",
+    "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
+    "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+    "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+    "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx"
   ],
   "links": [
     {
@@ -1866,6 +1872,38 @@
     {
       "criterion": "INT-NATIVE-KEYBOARD",
       "controls": ["native-keyboard-menu"]
+    },
+    {
+      "criterion": "INT-CONTROL-THEME",
+      "controls": ["bounded-theme-css"]
+    },
+    {
+      "criterion": "INT-CONTROL-STASH",
+      "controls": ["stash-machine-owner"]
+    },
+    {
+      "criterion": "INT-CONTROL-VISIT",
+      "controls": ["seen-failure-badge"]
+    },
+    {
+      "criterion": "INT-CONTROL-DEVICE",
+      "controls": ["browser-device-preferences"]
+    },
+    {
+      "criterion": "INT-CONTROL-PIN",
+      "controls": ["concurrent-top-pins"]
+    },
+    {
+      "criterion": "INT-CONTROL-STEER",
+      "controls": ["current-queued-steer"]
+    },
+    {
+      "criterion": "INT-CONTROL-VIEWED",
+      "controls": ["reader-viewed-fold"]
+    },
+    {
+      "criterion": "INT-CONTROL-DICTATE",
+      "controls": ["voice-draft-owner"]
     }
   ],
   "exemptions": [

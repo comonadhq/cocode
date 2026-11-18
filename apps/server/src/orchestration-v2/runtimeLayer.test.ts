@@ -4378,83 +4378,81 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }),
   );
 
-  it.effect(
-    "commits concurrent pins ahead of the previous pin without moving a pinned thread",
-    () =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const projectId = ProjectId.make("pin-order-project");
-        yield* seedProject({
-          projectId,
-          title: "Pinned project",
-          workspaceRoot: "/workspace/pinned",
-          defaultModelSelection: null,
-          createdAt: "2026-09-07T00:00:00.000Z",
-        });
-        const previous = ThreadId.make("pin-order-previous");
-        const hidden = ThreadId.make("pin-order-archived");
-        const first = ThreadId.make("pin-order-first");
-        const second = ThreadId.make("pin-order-second");
-        for (const threadId of [previous, hidden, first, second]) {
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`create:${threadId}`),
-            threadId,
-            projectId,
-            title: threadId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-          });
-        }
-        const pin = (threadId: ThreadId, key: string, orderKey?: string) =>
-          orchestrator.dispatch({
-            type: "thread.pin",
-            commandId: CommandId.make(key),
-            threadId,
-            ...(orderKey === undefined ? {} : { orderKey }),
-          });
-        yield* pin(previous, "pin-order-explicit", "m");
-        yield* pin(hidden, "pin-order-hidden", "b");
+  it.effect("[control:concurrent-top-pins] commits concurrent pins ahead of the previous pin", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("pin-order-project");
+      yield* seedProject({
+        projectId,
+        title: "Pinned project",
+        workspaceRoot: "/workspace/pinned",
+        defaultModelSelection: null,
+        createdAt: "2026-09-07T00:00:00.000Z",
+      });
+      const previous = ThreadId.make("pin-order-previous");
+      const hidden = ThreadId.make("pin-order-archived");
+      const first = ThreadId.make("pin-order-first");
+      const second = ThreadId.make("pin-order-second");
+      for (const threadId of [previous, hidden, first, second]) {
         yield* orchestrator.dispatch({
-          type: "thread.archive",
-          commandId: CommandId.make("pin-order-hide"),
-          threadId: hidden,
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`create:${threadId}`),
+          threadId,
+          projectId,
+          title: threadId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
         });
+      }
+      const pin = (threadId: ThreadId, key: string, orderKey?: string) =>
+        orchestrator.dispatch({
+          type: "thread.pin",
+          commandId: CommandId.make(key),
+          threadId,
+          ...(orderKey === undefined ? {} : { orderKey }),
+        });
+      yield* pin(previous, "pin-order-explicit", "m");
+      yield* pin(hidden, "pin-order-hidden", "b");
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("pin-order-hide"),
+        threadId: hidden,
+      });
 
-        const placements = yield* Effect.forEach(
-          [first, second],
-          (threadId) =>
-            pin(threadId, `pin:${threadId}`).pipe(
-              Effect.map(({ sequence }) => ({ threadId, sequence })),
-            ),
-          { concurrency: "unbounded" },
-        );
-        const [earlier, later] = placements.toSorted((a, b) => a.sequence - b.sequence);
-        const earlierId = requirePresent(earlier).threadId;
-        const laterId = requirePresent(later).threadId;
-        const earlierKey = requirePresent(
-          (yield* orchestrator.getThreadProjection(earlierId)).thread.pinOrderKey,
-        );
-        const laterKey = requirePresent(
-          (yield* orchestrator.getThreadProjection(laterId)).thread.pinOrderKey,
-        );
-        assert.isTrue(laterKey < earlierKey && earlierKey < "m");
-        assert.isTrue(earlierKey > "b");
+      const placements = yield* Effect.forEach(
+        [first, second],
+        (threadId) =>
+          pin(threadId, `pin:${threadId}`).pipe(
+            Effect.map(({ sequence }) => ({ threadId, sequence })),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const [earlier, later] = placements.toSorted((a, b) => a.sequence - b.sequence);
+      const earlierId = requirePresent(earlier).threadId;
+      const laterId = requirePresent(later).threadId;
+      const earlierKey = requirePresent(
+        (yield* orchestrator.getThreadProjection(earlierId)).thread.pinOrderKey,
+      );
+      const laterKey = requirePresent(
+        (yield* orchestrator.getThreadProjection(laterId)).thread.pinOrderKey,
+      );
+      assert.isTrue(laterKey < earlierKey && earlierKey < "m");
+      assert.isTrue(earlierKey > "b");
 
-        assert.isTrue((yield* pin(earlierId, `pin:${earlierId}`)).replayed);
-        yield* pin(earlierId, "pin-order-repeat");
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(earlierId)).thread.pinOrderKey,
-          earlierKey,
-        );
-        assert.equal((yield* orchestrator.getThreadProjection(previous)).thread.pinOrderKey, "m");
-        assert.equal((yield* orchestrator.getThreadProjection(hidden)).thread.pinOrderKey, "b");
-      }),
+      assert.isTrue((yield* pin(earlierId, `pin:${earlierId}`)).replayed);
+      yield* pin(earlierId, "pin-order-repeat");
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(earlierId)).thread.pinOrderKey,
+        earlierKey,
+      );
+      assert.equal((yield* orchestrator.getThreadProjection(previous)).thread.pinOrderKey, "m");
+      assert.equal((yield* orchestrator.getThreadProjection(hidden)).thread.pinOrderKey, "b");
+    }),
   );
 
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
