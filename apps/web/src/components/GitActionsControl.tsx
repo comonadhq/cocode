@@ -1112,7 +1112,6 @@ export default function GitActionsControl({
     activeDraftThread?.envMode === "worktree" &&
     activeDraftThread.worktreePath === null;
 
-  // Until a clone finishes, the status names an unborn HEAD that the repository may never have.
   const activeProjectClone = useProjectClone(
     activeDraftThread
       ? scopeProjectRef(activeDraftThread.environmentId, activeDraftThread.projectId)

@@ -322,7 +322,7 @@ interface ActiveOpenCodeTurn {
   admissionUncertain: boolean;
   admissionStatusSequence: number;
   admissionSettled: Deferred.Deferred<void>;
-  admissionAbortController: AbortController | null;
+  admissionCancellation: Deferred.Deferred<void> | null;
 }
 
 type OpenCodeAdmissionSignal =
@@ -405,7 +405,6 @@ interface OpenCodeSubagentContext {
   launch: ToolPart | null;
 }
 
-/** Root work OpenCode began with no CoCode turn, such as a background task's result; held until a run admits it. */
 interface OpenCodeWake {
   readonly events: Array<OpenCodeEvent>;
   // A user message alone can be a late update; only a busy root is work worth a run.
@@ -926,7 +925,6 @@ function terminalStatusForError(
   return turn.interrupted || isMessageAbortedError(event) ? "interrupted" : "failed";
 }
 
-// Events of one session's work; other events update adapter bookkeeping and are never held.
 function sessionWorkEventSessionId(event: OpenCodeEvent): string | undefined {
   switch (event.type) {
     case "message.part.updated":
@@ -1102,7 +1100,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const threads = new Map<string, OpenCodeThreadState>();
         const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
         const commandReceipts = new Map<string, Deferred.Deferred<void>>();
-        const commandControllers = new Map<string, Set<AbortController>>();
+        const commandCancellations = new Map<string, Set<Deferred.Deferred<void>>>();
         const pendingRequests = new Map<string, PendingOpenCodeRequest>();
         const pendingRequestsByNativeId = new Map<string, PendingOpenCodeRequest>();
         const subagentsByNativeItemId = new Map<string, OpenCodeSubagentContext>();
@@ -2238,7 +2236,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             readonly threadDisposition?: "reusable" | "broken";
           },
         ) {
-          // Once claimed, terminal publication must finish even if the routing budget expires.
           return yield* Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               if (turn.finalized) return;
@@ -2269,7 +2266,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   yield* resolveRuntimeRequest(pending.nativeRequestId, "cancelled");
                 }
               }
-              // Prompts read the catalog only for variants; a completed turn needs its context window.
               const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(turn.modelSelection.model);
               if (status === "completed" && turn.usage.lastStep !== null && parsedModel !== null) {
                 yield* restore(
@@ -2512,7 +2508,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             admissionUncertain: false,
             admissionStatusSequence: 0,
             admissionSettled: Deferred.makeUnsafe<void>(),
-            admissionAbortController: null,
+            admissionCancellation: null,
           };
           state.activeTurn = turn;
           state.providerTurns.set(String(providerTurnId), providerTurn);
@@ -2878,8 +2874,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           const isRoot = sessionId === owner.nativeSessionId;
           const rootStatus =
             isRoot && event.type === "session.status" ? event.properties.status.type : undefined;
-          // A later execution buffered into the same wake is unsettled until its own idle. Its new
-          // user message comes before busy, while prompt.ts may still be registering it.
           const newRootUserMessage =
             wake !== null &&
             isRoot &&
@@ -2919,7 +2913,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (wake !== null && isRoot && (rootStatus === "idle" || event.type === "session.idle")) {
             yield* Deferred.succeed(wake.settled, undefined);
           }
-          // Idle before busy: nothing ran, so the held user message was only an update.
           if (
             wake !== null &&
             !wake.offered &&
@@ -2971,7 +2964,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             method: event.type,
             payload: event,
           });
-          // A slow native call only delays events, as on main; Stop goes through lifecyclePermit.
           yield* eventPermit.withPermit(acceptEvent(event));
         });
 
@@ -2982,7 +2974,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           const historicalRoot =
             historicalRootSessionId !== undefined &&
             sessionWorkEventSessionId(event) === historicalRootSessionId;
-          // A foreground prompt inherits held output, but has not submitted its own native work yet.
           if (
             historicalRoot &&
             (event.type === "session.status" ||
@@ -3232,7 +3223,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               });
               yield* updateProviderSession("error", detail);
               for (const state of threads.values()) {
-                // No continuation can admit a wake this stream will never finish.
                 state.wake = null;
                 if (state.activeTurn !== null)
                   yield* finalizeTurn(state, state.activeTurn, "failed", {
@@ -3485,7 +3475,27 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           };
         };
 
-        // Native commands await generation; user-message receipts admit their background requests.
+        const cancelledAdmission = (operation: string, cancellation: Deferred.Deferred<void>) =>
+          Deferred.await(cancellation).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new OpenCodeRuntime.OpenCodeRuntimeError({
+                  operation,
+                  detail: "OpenCode stopped before admitting the request.",
+                }),
+              ),
+            ),
+          );
+
+        const settleAdmission = (
+          turn: ActiveOpenCodeTurn,
+          cancellation: Deferred.Deferred<void>,
+          settled: Deferred.Deferred<void>,
+        ) =>
+          Effect.sync(() => {
+            if (turn.admissionCancellation === cancellation) turn.admissionCancellation = null;
+          }).pipe(Effect.andThen(Deferred.succeed(settled, undefined)), Effect.asVoid);
+
         const submitPrompt = Effect.fn("OpenCode.submitPrompt")(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
@@ -3493,7 +3503,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             messageID: string;
             sessionID: string;
           },
-          abortController: AbortController,
+          cancellation: Deferred.Deferred<void>,
           userMessageText: string,
         ) {
           const { variant, ...payloadWithoutVariant } = inputPayload;
@@ -3501,7 +3511,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             client,
             inputPayload.model,
             variant,
-            abortController.signal,
+            undefined,
             variantCache,
           );
           const payload = {
@@ -3517,17 +3527,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             : undefined;
           if (!command) {
             return yield* sdkCall("session.promptAsync", payload, (signal) =>
-              client.session.promptAsync(payload, {
-                signal: AbortSignal.any([signal, abortController.signal]),
-              }),
+              client.session.promptAsync(payload, { signal }),
             ).pipe(Effect.asVoid);
           }
           const receipt = Deferred.makeUnsafe<void>();
           commandReceipts.set(payload.messageID, receipt);
-          const controllers =
-            commandControllers.get(payload.sessionID) ?? new Set<AbortController>();
-          controllers.add(abortController);
-          commandControllers.set(payload.sessionID, controllers);
+          const cancellations =
+            commandCancellations.get(payload.sessionID) ?? new Set<Deferred.Deferred<void>>();
+          cancellations.add(cancellation);
+          commandCancellations.set(payload.sessionID, cancellations);
           const generation = turn.admissionGeneration;
           const commandPayload = {
             sessionID: payload.sessionID,
@@ -3542,15 +3550,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             parts: payload.parts?.filter((part) => part.type === "file") ?? [],
           };
           const request = yield* sdkCall("session.command", commandPayload, (signal) =>
-            client.session.command(commandPayload, {
-              signal: AbortSignal.any([signal, abortController.signal]),
-            }),
+            client.session.command(commandPayload, { signal }),
           ).pipe(
             Effect.asVoid,
             // OpenCode answers only when generation ends; once admitted, the event stream owns the outcome.
             Effect.tapError((cause) =>
               Deferred.isDoneUnsafe(receipt) ||
-              abortController.signal.aborted ||
+              Deferred.isDoneUnsafe(cancellation) ||
               turn.finalized ||
               turn.admissionGeneration !== generation
                 ? Effect.void
@@ -3558,11 +3564,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     failure: makeProviderFailure({ cause, class: "provider_error" }),
                   }),
             ),
+            Effect.raceFirst(cancelledAdmission("session.command", cancellation)),
             Effect.ensuring(
               Effect.sync(() => {
                 commandReceipts.delete(payload.messageID);
-                controllers.delete(abortController);
-                if (controllers.size === 0) commandControllers.delete(payload.sessionID);
+                cancellations.delete(cancellation);
+                if (cancellations.size === 0) commandCancellations.delete(payload.sessionID);
               }),
             ),
             Effect.forkIn(scope),
@@ -3576,10 +3583,14 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   detail: "OpenCode command admission did not complete within 10 seconds.",
                   cause,
                 });
-                abortController.abort();
-                return finalizeTurn(state, turn, "failed", {
-                  failure: makeProviderFailure({ cause: error, class: "provider_error" }),
-                }).pipe(Effect.andThen(Effect.fail(error)));
+                return Deferred.succeed(cancellation, undefined).pipe(
+                  Effect.andThen(
+                    finalizeTurn(state, turn, "failed", {
+                      failure: makeProviderFailure({ cause: error, class: "provider_error" }),
+                    }),
+                  ),
+                  Effect.andThen(Effect.fail(error)),
+                );
               },
             }),
           );
@@ -3715,7 +3726,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 );
               }
               yield* applyPermissionRules(state, turnInput.runtimePolicy);
-              // A continuation admits a wake OpenCode is already running, so it sends no prompt.
               const isCompaction =
                 !continuation &&
                 turnInput.message.text.trim() === "/compact" &&
@@ -3739,9 +3749,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 startedAt,
                 completedAt: null,
               };
-              const admissionMessageId = continuation
+              const admission = continuation
                 ? null
-                : yield* makeOpenCodeMessageId(messageIdClock);
+                : {
+                    messageId: yield* makeOpenCodeMessageId(messageIdClock),
+                    cancellation: Deferred.makeUnsafe<void>(),
+                  };
               const turn: ActiveOpenCodeTurn = {
                 isRoot: true,
                 threadId: turnInput.threadId,
@@ -3762,7 +3775,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,
-                admissionMessageId,
+                admissionMessageId: admission?.messageId ?? null,
                 priorWakePromptIds: new Set(),
                 priorWakeSettled: null,
                 interrupted: false,
@@ -3778,15 +3791,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 admissionUncertain: false,
                 admissionStatusSequence: 0,
                 admissionSettled: Deferred.makeUnsafe<void>(),
-                admissionAbortController: continuation
-                  ? null
-                  : // @effect-diagnostics-next-line abortControllerInEffect:off - Turn interruption owns prompt admission cancellation.
-                    new AbortController(),
+                admissionCancellation: admission?.cancellation ?? null,
               };
               if (turn.admissionMessageId !== null)
                 turn.usage.promptMessageIds.add(turn.admissionMessageId);
               const admissionSettled = turn.admissionSettled;
-              const admissionAbortController = turn.admissionAbortController;
               yield* state.lifecyclePermit.withPermit(
                 Effect.gen(function* () {
                   const candidate = state.wake;
@@ -3800,7 +3809,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   }
                   yield* eventPermit.withPermit(
                     Effect.gen(function* () {
-                      // Do not yield before turn installation; EOF may otherwise finish scanning before registration.
                       if (closing || nativeStreamFailure !== null) {
                         return yield* protocolError(
                           "OpenCode event stream has ended; reconnect the provider session before starting another turn.",
@@ -3838,7 +3846,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                           }
                         }
                       }
-                      // Work held after this turn settles is a later result; it starts its own wake.
                       yield* Effect.forEach(wake?.events ?? [], (event) =>
                         (state.activeTurn === turn
                           ? routeEvent(event, continuation ? undefined : sessionId)
@@ -3853,7 +3860,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                                 "OpenCode buffered replay failed; reconnect the provider session.",
                               class: "transport_error",
                             });
-                            turn.admissionAbortController?.abort();
+                            if (turn.admissionCancellation !== null)
+                              yield* Deferred.succeed(turn.admissionCancellation, undefined);
                             yield* Deferred.succeed(admissionSettled, undefined);
                             yield* updateProviderSession("error", nativeStreamFailure.message);
                             yield* cleanupSessionWork(state, abortRootSession(state)).pipe(
@@ -3866,19 +3874,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                           }),
                         ),
                       );
-                      // Stop or a newer turn took the wake first; nothing is left to run.
                       if (continuation && wake === null)
                         yield* finalizeTurn(state, turn, "completed");
                     }),
                   );
                 }),
               );
-              if (continuation) return;
+              if (admission === null) return;
+              const { messageId, cancellation } = admission;
               if (turn.priorWakeSettled !== null) {
                 yield* Deferred.await(turn.priorWakeSettled);
                 turn.priorWakeSettled = null;
                 if (!turnIsLive(state, turn)) {
-                  yield* Deferred.succeed(admissionSettled, undefined);
+                  yield* settleAdmission(turn, cancellation, admissionSettled);
                   return;
                 }
               }
@@ -3889,9 +3897,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   (signal) =>
                     client.session.summarize(
                       { sessionID: sessionId, ...parsedModel, auto: false },
-                      { signal: AbortSignal.any([signal, admissionAbortController!.signal]) },
+                      { signal },
                     ),
                 ).pipe(
+                  Effect.raceFirst(cancelledAdmission("session.summarize", cancellation)),
                   Effect.tap(() =>
                     turn.interrupted ||
                     turn.finalized ||
@@ -3908,7 +3917,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       failure: makeProviderFailure({ cause, class: "provider_error" }),
                     }),
                   ),
-                  Effect.ensuring(Deferred.succeed(admissionSettled, undefined)),
+                  Effect.catchIf(
+                    () => Deferred.isDoneUnsafe(cancellation),
+                    () => Effect.void,
+                  ),
+                  Effect.ensuring(settleAdmission(turn, cancellation, admissionSettled)),
                 );
                 return;
               }
@@ -3917,34 +3930,27 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 turn,
                 {
                   sessionID: sessionId,
-                  messageID: turn.admissionMessageId!,
+                  messageID: messageId,
                   model: parsedModel,
                   ...turnPromptOptions(turn),
                   parts,
                 },
-                admissionAbortController!,
+                cancellation,
                 turnInput.message.text,
               ).pipe(
+                Effect.raceFirst(cancelledAdmission("session.promptAsync", cancellation)),
                 Effect.tapError((cause) =>
-                  admissionAbortController!.signal.aborted
+                  Deferred.isDoneUnsafe(cancellation)
                     ? Effect.void
                     : finalizeTurn(state, turn, "failed", {
                         failure: makeProviderFailure({ cause, class: "provider_error" }),
                       }),
                 ),
-                Effect.catch((cause) =>
-                  admissionAbortController!.signal.aborted ? Effect.void : Effect.fail(cause),
+                Effect.catchIf(
+                  () => Deferred.isDoneUnsafe(cancellation),
+                  () => Effect.void,
                 ),
-                Effect.ensuring(
-                  Effect.all([
-                    Deferred.succeed(admissionSettled, undefined).pipe(Effect.ignore),
-                    Effect.sync(() => {
-                      if (turn.admissionAbortController === admissionAbortController) {
-                        turn.admissionAbortController = null;
-                      }
-                    }),
-                  ]).pipe(Effect.asVoid),
-                ),
+                Effect.ensuring(settleAdmission(turn, cancellation, admissionSettled)),
               );
               if (turnIsLive(state, turn)) {
                 const admissionAction = advanceOpenCodePromptAdmission(turn, "accepted");
@@ -4023,7 +4029,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 ...files,
               ];
               const admissionMessageId = yield* makeOpenCodeMessageId(messageIdClock);
-              while (turn.admissionAbortController !== null) {
+              while (turn.admissionCancellation !== null) {
                 const pendingAdmission = turn.admissionSettled;
                 yield* Deferred.await(pendingAdmission);
                 if (turn.admissionSettled === pendingAdmission) break;
@@ -4042,12 +4048,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               turn.admissionMessageObserved = false;
               turn.idleDuringAdmission = false;
               turn.admissionSettled = Deferred.makeUnsafe<void>();
-              // @effect-diagnostics-next-line abortControllerInEffect:off - Steering replaces the admission request independently of this command fiber.
-              turn.admissionAbortController = new AbortController();
+              const cancellation = Deferred.makeUnsafe<void>();
+              turn.admissionCancellation = cancellation;
               if (turn.admissionMessageId !== null)
                 turn.usage.promptMessageIds.add(turn.admissionMessageId);
               const admissionSettled = turn.admissionSettled;
-              const admissionAbortController = turn.admissionAbortController;
               const generation = turn.admissionGeneration;
               const acceptAdmission = Effect.suspend(() =>
                 state.activeTurn === turn &&
@@ -4067,9 +4072,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   ...turnPromptOptions(turn),
                   parts,
                 },
-                admissionAbortController!,
+                cancellation,
                 steerInput.message.text,
               ).pipe(
+                Effect.raceFirst(cancelledAdmission("session.promptAsync", cancellation)),
                 Effect.tapError((error) => {
                   if (!promptAdmissionIsCurrent(state, turn, generation)) return Effect.void;
                   if (isOpenCodePromptRejected(error) && !turn.admissionUncertain) {
@@ -4079,16 +4085,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   turn.admissionUncertain = true;
                   return acceptAdmission;
                 }),
-                Effect.ensuring(
-                  Effect.all([
-                    Deferred.succeed(admissionSettled, undefined).pipe(Effect.ignore),
-                    Effect.sync(() => {
-                      if (turn.admissionAbortController === admissionAbortController) {
-                        turn.admissionAbortController = null;
-                      }
-                    }),
-                  ]).pipe(Effect.asVoid),
-                ),
+                Effect.ensuring(settleAdmission(turn, cancellation, admissionSettled)),
               );
               yield* acceptAdmission;
             },
@@ -4112,8 +4109,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               if (state === undefined) {
                 if (interruptInput.requestRuntimeRestart !== true)
                   return yield* protocolError(`OpenCode session ${sessionId} is not registered`);
-                for (const controller of commandControllers.get(sessionId) ?? [])
-                  controller.abort();
+                for (const cancellation of commandCancellations.get(sessionId) ?? [])
+                  yield* Deferred.succeed(cancellation, undefined);
                 const descendants = yield* abortDescendants(sessionId).pipe(Effect.result);
                 yield* interruptLaunchedSubagents(sessionId);
                 if (descendants._tag === "Failure") return yield* descendants.failure;
@@ -4126,8 +4123,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     (turn === undefined || turn === null) &&
                     interruptInput.requestRuntimeRestart === true
                   ) {
-                    for (const controller of commandControllers.get(sessionId) ?? [])
-                      controller.abort();
+                    for (const cancellation of commandCancellations.get(sessionId) ?? [])
+                      yield* Deferred.succeed(cancellation, undefined);
                     const wake = state.wake;
                     if (wake !== null) yield* cancelWake(state, wake);
                     else yield* cleanupSessionWork(state, Effect.void);
@@ -4143,15 +4140,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     );
                   }
                   turn.interrupted = true;
-                  for (const controller of commandControllers.get(sessionId) ?? [])
-                    controller.abort();
+                  for (const cancellation of commandCancellations.get(sessionId) ?? [])
+                    yield* Deferred.succeed(cancellation, undefined);
                   const admissionWasPending = turn.admissionPending;
                   cancelOpenCodePromptAdmission(turn, state!.nextAdmissionGeneration++);
-                  turn.admissionAbortController?.abort();
+                  if (turn.admissionCancellation !== null)
+                    yield* Deferred.succeed(turn.admissionCancellation, undefined);
                   if (turn.priorWakeSettled !== null)
                     yield* Deferred.succeed(turn.priorWakeSettled, undefined);
                   if (admissionWasPending) {
-                    // Local admission timeout must not block the server-side abort.
                     yield* Deferred.await(turn.admissionSettled).pipe(
                       Effect.timeout("10 seconds"),
                       Effect.ignore,

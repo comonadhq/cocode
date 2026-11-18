@@ -467,7 +467,6 @@ export function BranchToolbarBranchSelector({
     const refName = listedRef.worktreePath
       ? await readSelectedRef(listedRef.worktreePath, listedRef)
       : listedRef;
-    // A later pick made while this one was confirming its worktree wins.
     if (selectionId !== latestSelectionIdRef.current) return;
     latest = readLatestThreadState();
     const selectionTarget = resolveBranchSelectionTarget({
@@ -518,7 +517,6 @@ export function BranchToolbarBranchSelector({
           nextBranchName,
           selectionTarget.nextWorktreePath,
           false,
-          // A failed move leaves the thread in its old checkout, which never had the new branch.
           movesCheckout
             ? () => setBranchHold((current) => (current === hold ? null : current))
             : undefined,
@@ -527,7 +525,6 @@ export function BranchToolbarBranchSelector({
           hold = {
             branch: nextBranchName,
             environmentId,
-            // The thread keeps its old checkout until the metadata update moves it to the new one.
             checkouts: [
               { cwd: branchCwd, replaces: canonicalActiveBranch },
               ...(movesCheckout
@@ -620,7 +617,6 @@ export function BranchToolbarBranchSelector({
   useEffect(() => {
     if (projectCloneDone) refreshStaleRefs();
   }, [projectCloneDone]);
-  // A checkout made outside CoCode, such as a clone finishing, leaves refs listed before it.
   const statusBranch = branchStatusQuery.data?.refName ?? null;
   const refreshRefsMissingStatusBranch = useEffectEvent((branch: string | null) => {
     if (isInitialBranchesLoadPending || branch === null) return;

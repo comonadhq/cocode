@@ -229,10 +229,6 @@ export function isBranchHoldCurrent(
   );
 }
 
-/**
- * The base a New worktree thread gets without the user picking one. Only a listed ref qualifies:
- * during a clone the status names an unborn HEAD that no ref backs.
- */
 export function resolveDefaultWorktreeBaseBranch(
   refs: ReadonlyArray<Pick<VcsRef, "name" | "isDefault" | "current">>,
 ): string | null {
@@ -288,10 +284,6 @@ export function resolveLocalCheckoutBranchMismatch(input: {
   return { threadBranch: activeThreadBranch, currentBranch: currentGitBranch };
 }
 
-/**
- * Keeps a picked ref's worktree claim only when a read in that worktree finds it checked out.
- * `freshRead` is `null` when the read failed.
- */
 export function resolveConfirmedSelectedRef(
   listedRef: VcsRef,
   freshRead: { readonly refs: ReadonlyArray<VcsRef> } | null,

@@ -84,30 +84,34 @@ export function ThemeWallpaperField({
     readingFile.current = controller;
     setError(null);
     onReadingChange(true);
-    try {
-      if (file.size > THEME_WALLPAPER_MAX_BYTES) {
-        throw new Error("Choose an image of 4 MB or less.");
-      }
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const image = await decodeThemeWallpaper(bytes);
-      if (controller.signal.aborted) return;
-      onChange({
-        kind: "upload",
-        wallpaper: { kind: "uploaded", environmentId: target, id: randomUUID() },
-        bytes,
-        image,
-        name: file.name,
+    const buffer =
+      file.size > THEME_WALLPAPER_MAX_BYTES
+        ? Promise.reject(new Error("Choose an image of 4 MB or less."))
+        : file.arrayBuffer();
+    await buffer
+      .then(async (raw) => {
+        const bytes = new Uint8Array(raw);
+        const image = await decodeThemeWallpaper(bytes);
+        if (controller.signal.aborted) return;
+        onChange({
+          kind: "upload",
+          wallpaper: { kind: "uploaded", environmentId: target, id: randomUUID() },
+          bytes,
+          image,
+          name: file.name,
+        });
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : "Could not read this image.");
+        }
+      })
+      .finally(() => {
+        if (readingFile.current === controller) {
+          readingFile.current = null;
+          onReadingChange(false);
+        }
       });
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setError(error instanceof Error ? error.message : "Could not read this image.");
-      }
-    } finally {
-      if (readingFile.current === controller) {
-        readingFile.current = null;
-        onReadingChange(false);
-      }
-    }
   };
 
   return (

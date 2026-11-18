@@ -437,7 +437,6 @@ const make = Effect.gen(function* () {
     if (remoteName !== null) {
       const defaultBranch = yield* git.resolveDefaultBranchName(cwd, remoteName);
       if (defaultBranch !== null) {
-        // Fetch freshens the default branch the way the recorded base would have been.
         const remoteBase = yield* git
           .fetchWorktreeBaseCommit({
             cwd,

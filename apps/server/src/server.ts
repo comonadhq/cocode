@@ -229,8 +229,6 @@ import {
   disableTailscaleServe,
   ensureTailscaleServe,
   readTailscaleServeRootHolder,
-  readTailscaleServeRoutesTo,
-  readTailscaleStatus,
 } from "@cocode/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 
@@ -1093,7 +1091,6 @@ const layerMakeServer = Layer.unwrap(
               readIngressOrigin: endpointRuntime.inspectConnector.pipe(
                 Effect.map((connector) => connector?.origin ?? null),
               ),
-              // Like startup, a publish-only link never routes the tunnel to this host.
               register: CloudCliState.readCliDesiredLinkMode.pipe(
                 Effect.flatMap((mode) =>
                   mode === "publish_only"

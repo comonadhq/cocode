@@ -146,7 +146,6 @@ function fillGhosttyRunText(
   }
 }
 
-// Draws in the current fill style, so a block cursor can redraw them in its text colour.
 function fillCellDecorations(
   context: CanvasRenderingContext2D,
   cell: GhosttyCell,

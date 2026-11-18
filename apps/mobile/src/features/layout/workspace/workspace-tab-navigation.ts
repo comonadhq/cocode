@@ -273,7 +273,6 @@ export function workspaceTabNavigationState<
   return { ...state, index: routes.length - 1, routes };
 }
 
-/** The page opening `tab` would show beside its list, which the hidden tab renders ahead. */
 export function workspaceTabPage(
   state: { readonly routes: readonly RouteLike[] },
   tab: WorkspaceTab | "settings",

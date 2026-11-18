@@ -381,7 +381,6 @@ interface ServerTab {
   pendingInitialRequestUrl: string | null;
   navigationGeneration: number;
   stoppedGeneration: number | null;
-  /** The reported title a watch in the main document's isolated world waits to change from. */
   titleWatch: { readonly contextId: number; readonly title: string } | null;
   lastReport: PreviewReportStatusInput | null;
 
@@ -476,7 +475,6 @@ const editingCommand = (key: string, modifiers: number) => {
 
 const TITLE_LIMIT = 512;
 const TITLE_WORLD = "cocode-preview-title";
-// Observe root replacement without subscribing to body subtree mutations.
 const titleChange = (reported: string) => `new Promise((resolve) => {
   const changed = () => document.title.slice(0, ${TITLE_LIMIT}) !== ${JSON.stringify(reported)};
   if (changed()) return resolve();

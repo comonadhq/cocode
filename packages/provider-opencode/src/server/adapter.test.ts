@@ -3246,7 +3246,6 @@ describe("OpenCodeAdapterV2", () => {
           messages: async () => ({ data: [] }),
           children: async () => ({ data: [] }),
           abort: async (_input: unknown, options?: { readonly signal?: AbortSignal }) => {
-            // Only the Stop request hangs; session teardown still gets an answer.
             if (++abortCalls > 1) return { data: true };
             abortCalled.resolve();
             const signal = options?.signal;

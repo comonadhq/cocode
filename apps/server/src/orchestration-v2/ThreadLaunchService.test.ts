@@ -3231,7 +3231,6 @@ it.effect("re-bases a stored base that no longer exists on the remote default br
       yield* command(cwd, ["checkout", "--detach"]);
       yield* command(cwd, ["commit", "--allow-empty", "-m", "local only"]);
 
-      // Tasks saved before the base followed the default branch still record "main".
       yield* launchFromBase(harness(), "main");
       assert.equal((yield* command(worktreePath, ["rev-parse", "HEAD"])).stdout.trim(), remoteHead);
     }),

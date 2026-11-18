@@ -35,7 +35,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { I18nManager, Keyboard, Platform, View, type ViewStyle } from "react-native";
+import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -148,7 +148,6 @@ export interface ThreadComposerProps {
   readonly serverConfig: CoCodeServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
-  /** Sending declines a pending approval and redirects the agent, so `/side` is plain text. */
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
   readonly environmentId: EnvironmentId;
@@ -333,7 +332,6 @@ export const ThreadComposer = function ThreadComposer({
     });
   const sendPresentation = resolveComposerSendPresentation({
     editingQueuedMessage: queuedEdit !== null,
-    // A side-chat command starts a side chat; it never queues or steers the running turn.
     running:
       props.activeThreadBusy &&
       (props.redirectsApproval || parseSideChatCommand(draftMessage) === null),

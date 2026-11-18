@@ -484,18 +484,6 @@ export const ensureTailscaleServe = Effect.fn("tailscale.ensureTailscaleServe")(
   return yield* runTailscaleCommand(args, TAILSCALE_SERVE_TIMEOUT);
 });
 
-/** A Serve route: a web handler at `mount` on `servePort`, or a TCP forward without one. */
-export interface TailscaleServeRoute {
-  readonly servePort: number;
-  readonly mount?: string;
-  /** The machine name a web route serves under. */
-  readonly host?: string;
-  /** A target, such as a name, that may dial this server or another service on the same port. */
-  readonly ambiguous?: string;
-  /** The Tailscale Service it belongs to, or `foreground` for a `tailscale serve` still running. */
-  readonly owner?: string;
-}
-
 /** Removes the web handler at `mount` on `servePort`, the root one `ensureTailscaleServe` adds by default. */
 export const disableTailscaleServe = Effect.fn("tailscale.disableTailscaleServe")(function* (
   input: {
@@ -587,68 +575,6 @@ const reachesTarget = (url: string, target: { readonly host: string; readonly po
   const reach = reaches(dialed.host, target.host);
   return reach === undefined ? undefined : { reach, hostname: dialed.host };
 };
-
-const parseTailscaleServeRoutesTo = (
-  rawServeStatusJson: string,
-  target: { readonly host: string; readonly port: number },
-): ReadonlyArray<TailscaleServeRoute> | undefined => {
-  const status = decodeTailscaleServeStatusJson(rawServeStatusJson);
-  if (Option.isNone(status)) return undefined;
-  const routesIn = (
-    config: typeof TailscaleServeConfigJson.Type | undefined,
-    owner?: string,
-  ): ReadonlyArray<TailscaleServeRoute> => {
-    const scope = owner === undefined ? {} : { owner };
-    const reached = (url: string) => {
-      const found = reachesTarget(url, target);
-      if (found === undefined) return undefined;
-      return found.reach === "either" ? { ambiguous: found.hostname } : {};
-    };
-    const tcp = Object.entries(config?.TCP ?? {}).flatMap(([port, handler]) => {
-      const reach =
-        handler.TCPForward === undefined || handler.TCPForward.startsWith("unix:")
-          ? undefined
-          : reached(`tcp://${handler.TCPForward}`);
-      return reach !== undefined && Number.isInteger(Number(port))
-        ? [{ servePort: Number(port), ...reach, ...scope }]
-        : [];
-    });
-    const web = Object.entries(config?.Web ?? {}).flatMap(([hostPort, site]) => {
-      const separator = hostPort.lastIndexOf(":");
-      const servePort = Number(hostPort.slice(separator + 1));
-      if (!Number.isInteger(servePort)) return [];
-      const host = hostPort.slice(0, separator);
-      return Object.entries(site.Handlers ?? {}).flatMap(([mount, handler]) => {
-        const reach = handler.Proxy === undefined ? undefined : reached(expandProxy(handler.Proxy));
-        return reach === undefined ? [] : [{ servePort, mount, host, ...reach, ...scope }];
-      });
-    });
-    return [...tcp, ...web];
-  };
-  return [
-    ...routesIn(status.value ?? undefined),
-    ...Object.entries(status.value?.Services ?? {}).flatMap(([name, service]) =>
-      routesIn(service, name),
-    ),
-    ...Object.values(status.value?.Foreground ?? {}).flatMap((session) =>
-      routesIn(session, "foreground"),
-    ),
-  ];
-};
-
-/** The Serve routes that forward to the server bound at `target` on this machine. */
-export const readTailscaleServeRoutesTo = (target: {
-  readonly host: string;
-  readonly port: number;
-}) =>
-  readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
-    Effect.flatMap((status) => {
-      const routes = parseTailscaleServeRoutesTo(status, target);
-      return routes === undefined
-        ? Effect.fail(new TailscaleStatusParseError({ cause: "unreadable serve status" }))
-        : Effect.succeed(routes);
-    }),
-  );
 
 /** A handler at the root of a Serve port: this server's, or another with the loopback port it dials. */
 export type TailscaleServeRootHolder =

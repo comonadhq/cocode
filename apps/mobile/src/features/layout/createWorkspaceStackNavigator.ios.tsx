@@ -47,7 +47,6 @@ import {
   WorkspaceSidebarTabsFooter,
 } from "./workspace/WorkspaceNativeTabs.ios";
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
-import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
@@ -569,8 +568,6 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
         }
       >
         {(slotWorkspace, headerOnly) => {
-          // A tab not shown yet renders the page opening it shows, under the key it opens with,
-          // so that page is already on screen in the tab when it's selected.
           const tab = slotWorkspace.settingsOpen ? "settings" : slotWorkspace.state.selectedTab;
           const page = headerOnly
             ? workspaceTabPage(props.state, tab, currentWorkspaceSelections(), {

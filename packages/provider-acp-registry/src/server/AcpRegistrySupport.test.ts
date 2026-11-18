@@ -356,8 +356,6 @@ describe("AcpRegistrySupport", () => {
       expect(
         yield* (yield* catalog("C:\\bin\\cmdc.exe")).resolve(bare, "/workspace"),
       ).toMatchObject({ spawn: { command: "C:\\bin\\cmdc.exe", shell: false } });
-      // A bare name that PATHEXT resolves to a batch shim never launches, so the transport it
-      // selects cannot matter: there is no session to attach MCP servers to.
       expect(
         yield* (yield* catalog("C:\\bin\\cmdc.cmd")).resolve(bare, "/workspace").pipe(Effect.flip),
       ).toMatchObject({ reason: "runner_unavailable" });

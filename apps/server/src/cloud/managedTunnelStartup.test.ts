@@ -35,7 +35,6 @@ describe("retryManagedTunnelRegistration", () => {
 describe("watchManagedTunnelOrigin", () => {
   const localOrigin = "http://127.0.0.1:3773";
 
-  /** Runs the watcher for `minutes`, serving each check the next ingress in `ingress`. */
   const watch = (input: {
     readonly ingress: ReadonlyArray<string | null>;
     readonly minutes: number;
@@ -82,7 +81,6 @@ describe("watchManagedTunnelOrigin", () => {
         failRegistration: true,
       });
       expect(result.registeredAtMinute).toEqual([1, 3]);
-      // Minutes 1, 3, and 7; the match at 7 restores the one-minute interval.
       expect(result.checks).toBe(4);
     }),
   );

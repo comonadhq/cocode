@@ -535,11 +535,8 @@ internal data class DiffRow(
   val commentText: String,
   val commentRangeLabel: String,
   val commentSectionTitle: String,
-  /** A notice drawn in the warning colors. */
   val tone: String = "",
-  /** A notice that reports taps through `onPressNotice`. */
   val actionable: Boolean = false,
-  /** Where a cut line's note starts in `content`. */
   val cutNoteStartUtf16: Int? = null
 ) {
   val resolvedFileId: String get() = fileId.ifEmpty { id }

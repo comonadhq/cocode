@@ -575,12 +575,9 @@ export const make = Effect.gen(function* () {
         cwd,
         Effect.gen(function* () {
           const refreshUpstream = !Duration.isZero(yield* automaticFetchInterval);
-          // Bump the PR lookup epoch after earlier remote writers have finished.
           yield* workflow.invalidateStatus(cwd);
           const remoteRead = yield* readRemoteStatus(cwd, { refreshUpstream });
-          // Fetch can move the base used for local Changes totals.
           yield* refreshLocalStatusCore(cwd);
-          // Without a fetch, the cached behind count cannot justify an automatic pull.
           const pulled = refreshUpstream
             ? yield* maybeAutoPull(cwd, remoteRead, [policyCwd])
             : null;
@@ -610,7 +607,6 @@ export const make = Effect.gen(function* () {
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
     const localDone = yield* Deferred.make<void>();
-    // Owned by the broadcaster so a client disconnecting mid-switch still leaves status correct.
     yield* refreshLocalStatusCore(cwd).pipe(
       Effect.ensuring(Deferred.succeed(localDone, undefined)),
       Effect.andThen(refreshRemoteAndLocalTotals(cwd, rawCwd)),

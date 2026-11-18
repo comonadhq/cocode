@@ -306,7 +306,6 @@ export const buildWslRuntimeInstallScript = (
   if (linuxArchivePath === null) {
     return [
       ...readyCheck,
-      // The .tmp. name lets pruning collect a stage orphaned by a crash.
       `archive_stage=$(mktemp -d "$runtime_parent/.${safeRuntimeId}.tmp.XXXXXX")`,
       `printf 'archiveStage:%s\\n' "$archive_stage"`,
     ].join("\n");
@@ -870,7 +869,6 @@ const installWslRuntimeFromHostCopy = Effect.fn("desktop.wsl.installRuntimeFromH
       const copy = yield* runWslProcess(
         [...buildDistroArgs(distro), "--exec", "dd", `of=${linuxArchivePath}`, "bs=65536"],
         archiveBytes.pipe(
-          // Ending stdin on a read error lets dd exit instead of waiting out the timeout.
           Stream.catch((error) =>
             Stream.drain(Stream.fromEffect(Ref.set(readError, Option.some(error)))),
           ),

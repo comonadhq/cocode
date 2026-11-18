@@ -324,7 +324,6 @@ describe("CloudManagedEndpointRuntime", () => {
         hostname: "env.example.code.comonad.co.uk",
         origin: "http://127.0.0.1:3773",
       });
-      // Before the edge pushes a config, the origin is unknown rather than wrong.
       for (const missing of [null, undefined]) {
         ingress = missing;
         expect(yield* runtime.inspectConnector).toMatchObject({ hostname: null, origin: null });

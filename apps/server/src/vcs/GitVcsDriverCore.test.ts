@@ -4995,7 +4995,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const cwd = yield* makeTmpDir();
         const driver = yield* GitVcsDriver.GitVcsDriver;
         yield* driver.initRepo({ cwd });
-        // `git clone` points HEAD here until checkout; status then prints `branch.head (unknown)`.
         yield* (yield* FileSystem.FileSystem).writeFileString(
           NodePath.join(cwd, ".git", "HEAD"),
           "ref: refs/heads/.invalid\n",

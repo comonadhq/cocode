@@ -10,7 +10,6 @@ export function useComposerFocus(composerRef: ComposerHandleRef) {
   });
   const scheduleComposerFocus = useStableCallback(() => {
     window.requestAnimationFrame(() => {
-      // The model picker stays open through its own changes, so it keeps focus.
       if (!isModelPickerOpen()) focusComposer();
     });
   });

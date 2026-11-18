@@ -266,7 +266,6 @@ it.effect.each([
       .listRefs({ cwd: destinationPath })
       .pipe(Effect.map((result) => result.refs.map((ref) => ref.name)));
     let duringClone: ReadonlyArray<string> | null = null;
-    // Stands in for git clone so the read lands at a chosen point inside it.
     const cloneInTwoSteps = Effect.gen(function* () {
       yield* fs.makeDirectory(destinationPath).pipe(Effect.orDie);
       if (readBeforeInit) duringClone = yield* refNames;

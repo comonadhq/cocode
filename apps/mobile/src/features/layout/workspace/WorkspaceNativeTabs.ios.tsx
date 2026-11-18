@@ -5,6 +5,7 @@ import {
 } from "./navigation-tabs";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -48,7 +49,6 @@ function RetainedWorkspaceTab(props: {
   readonly slot: string;
   readonly tab: NavigationTab;
   readonly active: boolean;
-  /** Render a slot that hasn't been shown yet: its header, and the page it opens with. */
   readonly prewarm: boolean;
   readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
@@ -69,7 +69,6 @@ function RetainedWorkspaceTab(props: {
   const stale = content?.source !== workspace || content?.children !== props.children;
   if (props.active && (content?.headerOnly !== false || stale))
     setContent({ source: workspace, workspace, children: props.children, headerOnly: false });
-  // A slot not shown yet follows the workspace, so the page it opens with stays current.
   else if (!props.active && props.prewarm && (content === null || (content.headerOnly && stale)))
     setContent({
       source: workspace,
@@ -95,17 +94,16 @@ function RetainedWorkspaceTab(props: {
   const mounted = content !== null && !content.headerOnly;
   const headerOnly = content?.headerOnly === true;
   const { slot, setMountedSlots, setPrewarmRequests } = props;
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reports the slot's mount to the host, which uncovers the tab then
+  const markMounted = useEffectEvent((committedOptions: ReadonlyMap<string, object>) => {
+    if (committedOptions !== optionsByRoute) return;
+    setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot)));
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reports committed header options to UIKit before revealing the tab
   useEffect(() => {
     if (!mounted) return;
-    // Each header write commits in the render after it; the slot is ready once a frame passes
-    // without one, which is when its native header and content are in place.
-    const frame = requestAnimationFrame(() =>
-      setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot))),
-    );
+    const frame = requestAnimationFrame(() => markMounted(optionsByRoute));
     return () => cancelAnimationFrame(frame);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each header write re-arms the frame
-  }, [mounted, optionsByRoute, slot, setMountedSlots]);
+  }, [mounted, optionsByRoute]);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a replacement slot (e.g. a re-enabled fourth tab) must report its own mount
   useEffect(
     () => () =>

@@ -5,7 +5,6 @@ import { expect } from "e2e";
 
 import { test, WEB } from "./cocode.ts";
 
-// A page that renames itself on a click, with no navigation.
 const PAGE = `<!doctype html>
 <title>Original title</title>
 <body style="margin:0;height:100vh" onpointerdown="document.title = 'Updated title'">
@@ -36,7 +35,6 @@ test(
       await browser.keyboard.press("Enter");
       await expect(screen.getByText("Original title")).toBeVisible();
 
-      // The page draws on the canvas beside its input proxy.
       await browser.locator('canvas:has(~ textarea[aria-label="Browser page"])').tap();
       await expect(screen.getByText("Updated title")).toBeVisible();
       await app.screenshot("after-title-change");

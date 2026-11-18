@@ -783,7 +783,7 @@ export function ThemeEditorPanel({
     }
 
     setSaving(true);
-    try {
+    await (async () => {
       let wallpaper = wallpaperDraft.kind === "clear" ? null : savedWallpaper;
       if (wallpaperDraft.kind === "upload") {
         queueWallpaperUploadCleanup(wallpaperDraft.wallpaper);
@@ -905,17 +905,17 @@ export function ThemeEditorPanel({
         return;
       }
       onOpenChange(false);
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : isEditing
-            ? "Could not save the theme."
-            : "Could not create the theme.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    })()
+      .catch((cause: unknown) => {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isEditing
+              ? "Could not save the theme."
+              : "Could not create the theme.",
+        );
+      })
+      .finally(() => setSaving(false));
   };
 
   const renderNameField = () => (

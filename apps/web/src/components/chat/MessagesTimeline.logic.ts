@@ -397,7 +397,6 @@ export function resolveTimelineMinimapVisibleRange(state: {
   return { start, end };
 }
 
-/** A turn spans its user message up to the next one, so a long reply keeps its strip lit. */
 export function isTimelineMinimapTurnVisible(
   turnStartRowIndex: number,
   nextTurnStartRowIndex: number | undefined,

@@ -4,6 +4,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import * as Schema from "effect/Schema";
+import * as Exit from "effect/Exit";
 import { expect } from "e2e";
 
 import { COCODE_HOME } from "../e2e.config.ts";
@@ -23,7 +24,18 @@ const decodeThreadSummary = Schema.decodeUnknownSync(
   ),
 );
 
+const decodeJsonObject = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeProviderInstances = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.Unknown),
+);
+const decodePrompt = Schema.decodeUnknownExit(
+  Schema.fromJsonString(Schema.Struct({ messageID: Schema.String })),
+);
+
 function fakeOpenCode() {
+  const providerProbed = Promise.withResolvers<void>();
   const streams = new Set<NodeHttp.ServerResponse>();
   let sequence = 0;
   const emit = (type: string, properties: unknown) => {
@@ -100,7 +112,6 @@ function fakeOpenCode() {
       time: 1,
     });
 
-  // The foreground turn launches the task in the background and settles before it finishes.
   const runPrompt = (messageID: string) => {
     user(ROOT, messageID);
     status(ROOT, "busy");
@@ -155,11 +166,13 @@ function fakeOpenCode() {
     if (path === "/global/health") return json({ healthy: true, version: "1.19.5" });
     if (path === "/provider") {
       const model = { id: MODEL.modelID, name: "GPT-5.4 mini", release_date: "2026-01-01" };
-      return json({
+      json({
         all: [{ id: MODEL.providerID, name: "OpenAI", models: { [model.id]: model } }],
         default: { [MODEL.providerID]: model.id },
         connected: [MODEL.providerID],
       });
+      providerProbed.resolve();
+      return;
     }
     if (path === "/agent") return json([{ name: "build", mode: "primary" }]);
     if (path === "/command" || path === "/skill") return json([]);
@@ -172,14 +185,19 @@ function fakeOpenCode() {
       if (action === "children") return json([]);
       if (action === "abort") return json(true);
       if (action === "prompt_async") {
+        const prompt = decodePrompt(body);
+        if (Exit.isFailure(prompt)) {
+          response.writeHead(400).end();
+          return;
+        }
         response.writeHead(204).end();
-        return runPrompt(JSON.parse(body).messageID);
+        return runPrompt(prompt.value.messageID);
       }
     }
     response.writeHead(404, { "content-type": "application/json" });
     response.end("{}");
   });
-  return { server, finishBackgroundTask };
+  return { server, finishBackgroundTask, providerProbed: providerProbed.promise };
 }
 
 test(
@@ -193,13 +211,23 @@ test(
       if (address === null || typeof address === "string") throw new Error("Expected TCP listener");
       const { port } = address;
       const settingsPath = NodePath.join(COCODE_HOME, "userdata/settings.json");
-      const settings = JSON.parse(await NodeFSP.readFile(settingsPath, "utf8"));
-      settings.providerInstances.opencode = {
-        driver: "opencode",
-        enabled: true,
-        config: { serverUrl: `http://127.0.0.1:${port}` },
-      };
-      await NodeFSP.writeFile(settingsPath, JSON.stringify(settings));
+      const settings = decodeJsonObject(await NodeFSP.readFile(settingsPath, "utf8"));
+      const instances = decodeProviderInstances(settings.providerInstances ?? {});
+      await NodeFSP.writeFile(
+        settingsPath,
+        JSON.stringify({
+          ...settings,
+          providerInstances: {
+            ...instances,
+            opencode: {
+              driver: "opencode",
+              enabled: true,
+              config: { serverUrl: `http://127.0.0.1:${port}` },
+            },
+          },
+        }),
+      );
+      await opencode.providerProbed;
 
       const project = await cocode.project("demo");
       const { cli } = makeState(COCODE_HOME);
@@ -216,25 +244,13 @@ test(
         `${MODEL.providerID}/${MODEL.modelID}`,
         "--json",
       ];
-      // The settings watcher enables OpenCode a moment after the write.
-      let started = "";
-      await expect
-        .poll(
-          async () => {
-            const result = await runPromise(cli(start, [0, 1])).catch(() => undefined);
-            if (result?.stdout.includes("threadId")) started = result.stdout;
-            return started.length > 0;
-          },
-          { timeout: 60_000 },
-        )
-        .toBe(true);
-      const { threadId } = decodeThreadId(started);
+      const started = await runPromise(cli(start));
+      const { threadId } = decodeThreadId(started.stdout);
       await cocode.open({ threadId });
 
       await expect(screen.getByText("PARENT_OK")).toBeVisible({ timeout: 60_000 });
       opencode.finishBackgroundTask();
       await expect(screen.getByText(WAKE_TEXT)).toBeVisible({ timeout: 30_000 });
-      // OpenCode's own turn is a second run, and it settles.
       await expect
         .poll(
           async () => {

@@ -243,7 +243,6 @@ export const watchManagedTunnelOrigin = Effect.fn("ManagedTunnelOrigin.watch")(f
   while (true) {
     yield* Effect.sleep(wait);
     const ingress = yield* options.readIngressOrigin;
-    // An unreadable ingress says nothing, so it keeps whatever backoff is running.
     if (ingress === null) continue;
     const ingressOrigin = urlOrigin(ingress);
     if (ingressOrigin !== null && ingressOrigin === localOrigin) {

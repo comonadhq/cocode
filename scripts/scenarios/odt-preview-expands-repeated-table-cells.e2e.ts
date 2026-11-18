@@ -6,7 +6,6 @@ import JSZip from "jszip";
 
 import { runPromise, test, WEB } from "./cocode.ts";
 
-// A 2 by 2 table stored the compact way ODF allows: one row repeated twice, one cell repeated twice.
 async function repeatedTableOdt() {
   const cell =
     '<table:table-cell table:number-columns-repeated="2"><text:p>Approved</text:p></table:table-cell>';
@@ -39,7 +38,6 @@ test(
     await screen.getByPlaceholder("Search files…").fill("decisions.odt");
     await screen.getByRole("option", "decisions.odt", { exact: false }).tap();
 
-    // The first document preview loads its worker, which a cold Vite cache optimizes on demand.
     await expect(screen.getByText("1 page", { exact: false })).toBeVisible({ timeout: 120_000 });
     const document = browser.frameLocator('iframe[title^="decisions.odt"]');
     await expect(document.getByRole("cell", "Approved").first()).toBeVisible();

@@ -49,7 +49,6 @@ test(
     await screen.getByRole("menuitem", "Commit").tap();
     await screen.getByPlaceholder("Leave empty to auto-generate").fill("Finish merge");
     await screen.getByRole("button", "Commit", { exact: true }).tap();
-    // On a failed assertion e2e captures the committed merge itself.
     await expect(
       screen.getByText("unresolved merge conflicts in README.md", { exact: false }),
     ).toBeVisible();
