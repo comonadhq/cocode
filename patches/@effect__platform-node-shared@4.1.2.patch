@@ -13,7 +13,7 @@ diff --git a/dist/NodeChildProcessSpawner.d.ts b/dist/NodeChildProcessSpawner.d.
  import * as FileSystem from "effect/FileSystem";
  import * as Layer from "effect/Layer";
  import * as Path from "effect/Path";
-@@ -45,6 +49,26 @@
+@@ -45,6 +49,27 @@
   * @since 4.0.0
   */
  export declare const layer: Layer.Layer<ChildProcessSpawner, never, FileSystem.FileSystem | Path.Path>;
@@ -34,6 +34,7 @@ diff --git a/dist/NodeChildProcessSpawner.d.ts b/dist/NodeChildProcessSpawner.d.
 +    readonly interruptible: boolean;
 +}
 +export declare const layerWithLaunch: (hooks: {
++    readonly killWindowsTree?: (pid: number, done: (error: Error | null) => void) => void;
 +    readonly accessCwd: (cwd: string) => Effect.Effect<void, PlatformError.PlatformError>;
 +    readonly prepare: (command: ChildProcess.StandardCommand, options: NodeChildProcess.SpawnOptions) => Effect.Effect<ChildProcessLaunch, PlatformError.PlatformError>;
 +}) => Layer.Layer<ChildProcessSpawner, never, FileSystem.FileSystem | Path.Path>;
@@ -43,7 +44,21 @@ diff --git a/dist/NodeChildProcessSpawner.d.ts b/dist/NodeChildProcessSpawner.d.
 diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
 --- a/dist/NodeChildProcessSpawner.js
 +++ b/dist/NodeChildProcessSpawner.js
-@@ -90,13 +90,13 @@
+@@ -81,22 +81,26 @@
+     return isUnsignallableProcessGroup(error);
+   }
+ };
+-const taskkill = (childProcess, onExit = () => {}) => {
++const taskkill = (childProcess, onExit = () => {}, killWindowsTree) => {
+   if (hasExited(childProcess)) {
+     onExit(null);
++    return;
++  }
++  if (killWindowsTree) {
++    killWindowsTree(childProcess.pid, onExit);
+     return;
+   }
+   NodeChildProcess.execFile("taskkill", ["/pid", String(childProcess.pid), "/T", "/F"], {
      windowsHide: true
    }, onExit);
  };
@@ -59,7 +74,7 @@ diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
      return path.resolve(options.cwd);
    });
    const resolveEnvironment = options => {
-@@ -333,28 +333,31 @@
+@@ -333,28 +337,31 @@
        all
      };
    };
@@ -112,7 +127,25 @@ diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
    const killProcessGroup = (command, childProcess, signal) => {
      if (globalThis.process.platform === "win32") {
        return Effect.callback(resume => {
-@@ -484,11 +487,16 @@
+@@ -364,7 +371,7 @@
+           } else {
+             resume(Effect.void);
+           }
+-        });
++        }, hooks?.killWindowsTree);
+       });
+     }
+     return Effect.try({
+@@ -377,7 +384,7 @@
+   const killProcessGroupOnExit = (childProcess, signal) => {
+     if (globalThis.process.platform === "win32") {
+       // ignore errors during best-effort cleanup
+-      taskkill(childProcess);
++      taskkill(childProcess, undefined, hooks?.killWindowsTree);
+       return;
+     }
+     try {
+@@ -484,11 +491,16 @@
            const cwd = yield* resolveWorkingDirectory(cmd.options);
            const env = resolveEnvironment(cmd.options);
            const stdio = buildStdioArray(stdinConfig, stdoutConfig, stderrConfig, resolvedAdditionalFds);
@@ -131,7 +164,7 @@ diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
              const exited = yield* Deferred.isDone(exitSignal);
              if (exited) {
                const [code] = yield* Deferred.await(exitSignal);
-@@ -665,7 +673,8 @@
+@@ -665,7 +677,8 @@
   * @category layers
   * @since 4.0.0
   */

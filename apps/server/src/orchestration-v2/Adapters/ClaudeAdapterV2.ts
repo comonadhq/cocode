@@ -83,6 +83,7 @@ import {
 } from "@cocode/shared/mcpApp";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
+import { spawnPiped } from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@cocode/shared/model";
 import { compareSemverVersions } from "@cocode/shared/semver";
@@ -1536,12 +1537,11 @@ export const layerQueryRunner: Layer.Layer<
               }
               return child;
             }
-            const child = NodeChildProcess.spawn(spawnOptions.command, spawnOptions.args, {
+            const child = spawnPiped(spawnOptions.command, spawnOptions.args, {
               cwd: spawnOptions.cwd,
               env: spawnOptions.env,
               signal: spawnOptions.signal,
               windowsHide: true,
-              stdio: ["pipe", "pipe", "pipe"],
             });
             child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
             return child;

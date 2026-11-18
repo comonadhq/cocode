@@ -35,6 +35,7 @@ import {
   type SpawnOptions as ClaudeSpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import { spawnPiped } from "../process/SpawnWorker.ts";
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
@@ -247,16 +248,22 @@ function spawnClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOption
   });
 }
 
+function spawnWindowsClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
+  const child = spawnPiped(command, args, { cwd, env, signal, windowsHide: true });
+  child.stderr.resume();
+  return child;
+}
+
 export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly executablePath: string;
   readonly abortController: AbortController;
   readonly environment: NodeJS.ProcessEnv;
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
-  readonly spawnThroughEnv?: boolean;
+  readonly spawnProcess?: ClaudeQueryOptions["spawnClaudeCodeProcess"];
 }): ClaudeQueryOptions {
   return {
-    ...(input.spawnThroughEnv ? { spawnClaudeCodeProcess: spawnClaudeProbe } : {}),
+    ...(input.spawnProcess ? { spawnClaudeCodeProcess: input.spawnProcess } : {}),
     persistSession: false,
     pathToClaudeCodeExecutable: input.executablePath,
     abortController: input.abortController,
@@ -485,8 +492,13 @@ const probeClaudeCapabilities = (
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
         })
       : 0;
-    const spawnThroughEnv =
-      (yield* HostProcess.Platform) === "linux" && (yield* Effect.promise(supportsEnvChdir));
+    const platform = yield* HostProcess.Platform;
+    const spawnProcess =
+      platform === "win32"
+        ? spawnWindowsClaudeProbe
+        : platform === "linux" && (yield* Effect.promise(supportsEnvChdir))
+          ? spawnClaudeProbe
+          : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
         const q = claudeQuery({
@@ -500,7 +512,7 @@ const probeClaudeCapabilities = (
             environment: claudeEnvironment,
             cwd,
             managedMcpConfig,
-            spawnThroughEnv,
+            spawnProcess,
           }),
         });
         const init = await q.initializationResult();

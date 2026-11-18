@@ -149,15 +149,17 @@ const usableCwd = (cwd: string) =>
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    if ((yield* HostProcess.Platform) !== "linux") return NodeChildProcessSpawner.layer;
-    const hasTrampoline = yield* Effect.promise(supportsEnvChdir);
+    const platform = yield* HostProcess.Platform;
+    if (platform !== "linux" && platform !== "win32") return NodeChildProcessSpawner.layer;
+    const hasTrampoline = platform === "linux" && (yield* Effect.promise(supportsEnvChdir));
     const hostEnvironment = yield* HostProcess.Environment;
     const workers = yield* Effect.acquireRelease(
-      Effect.sync(() => new SpawnWorkerPool()),
+      Effect.sync(() => new SpawnWorkerPool(platform)),
       (pool) => Effect.sync(() => pool.close()),
     );
     return NodeChildProcessSpawner.layerWithLaunch({
       accessCwd,
+      ...(platform === "win32" ? { killWindowsTree: workers.killWindowsTree } : {}),
       prepare: Effect.fn("NonBlockingSpawner.prepare")(function* (command, options) {
         const args = command.args.map((arg) =>
           Redacted.isRedacted(arg) ? Redacted.value(arg) : arg,

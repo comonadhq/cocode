@@ -31,10 +31,10 @@ const processRunner = ProcessRunner.layer.pipe(Layer.provide(platform));
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
 
-describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Linux process launch", () => {
-  it.live(
-    "keeps fallback child stdio on a launcher thread without changing the child PID or cwd",
-    () =>
+describe("Process launch", () => {
+  it.live.each(["linux", "win32"] as const)(
+    "keeps %s worker child stdio off the caller thread and preserves PID and cwd",
+    (host) =>
       Effect.gen(function* () {
         using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(false);
         yield* Effect.gen(function* () {
@@ -74,11 +74,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Linux process 
           expect(JSON.parse(stdout)).toEqual([child.pid, cwd, "input", "entry $HOME ' literal"]);
           expect(stderr).toBe("diagnostic");
           expect(code).toBe(0);
-        }).pipe(Effect.scoped, Effect.provide(platform), linux);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(platform),
+          Effect.provideService(HostProcess.Platform, host),
+        );
       }),
   );
 
-  it.effect(
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "times out stalled cwd checks without starting canceled work or holding unrelated launches",
     () =>
       Effect.gen(function* () {
