@@ -2697,7 +2697,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 ) {
   const productName = resolveDesktopProductName(version);
   const buildConfig: Record<string, unknown> = {
-    afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
+    afterPack: (yield* Path.Path).join(
+      yield* RepoRoot,
+      platform === "linux"
+        ? "scripts/prepare-linux-package.cjs"
+        : "scripts/prepare-server-compile-cache.cjs",
+    ),
     appId: DESKTOP_APP_ID,
     productName,
     // Filenames stay CoCode-${version}-${arch}.${ext} so a v0.1.5 install still matches the feed.
