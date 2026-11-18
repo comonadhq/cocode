@@ -844,6 +844,79 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect.each([
+    { name: "downloads the newer offer", feedVersion: "1.2.5", downloadedVersion: "1.2.5" },
+    { name: "stops when the feed withdraws the offer", feedVersion: null, downloadedVersion: null },
+    {
+      name: "keeps the known offer when the feed is unavailable",
+      feedVersion: "1.2.5",
+      downloadedVersion: "1.2.4",
+      checkFails: true,
+    },
+    {
+      name: "stops when the feed returns another channel",
+      feedVersion: "1.2.5-nightly.20261118.1",
+      downloadedVersion: null,
+    },
+  ])(
+    "$name after checking the feed before download",
+    ({ feedVersion, downloadedVersion, checkFails }) => {
+      let metadata = "1.2.4";
+      let latestVersion = feedVersion;
+      const downloads: string[] = [];
+      const harness = makeHarness({
+        checkForUpdates: Effect.suspend(() => {
+          if (checkFails) {
+            return Effect.fail(
+              new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+                channel: "latest",
+                cause: new Error("Feed unavailable."),
+              }),
+            );
+          }
+          if (latestVersion === null) {
+            harness.emit("update-not-available");
+          } else {
+            metadata = latestVersion;
+            harness.emit("update-available", { version: metadata });
+          }
+          return Effect.void;
+        }),
+        downloadUpdate: Effect.sync(() => {
+          downloads.push(metadata);
+          harness.emit("update-downloaded", { version: metadata });
+        }),
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-available", { version: metadata });
+
+          const result = yield* updates.download;
+          assert.isTrue(result.accepted);
+          assert.equal(result.completed, downloadedVersion !== null);
+          assert.equal(result.state.downloadedVersion, downloadedVersion);
+          assert.deepEqual(downloads, downloadedVersion === null ? [] : [downloadedVersion]);
+          assert.equal(harness.checkCount(), 1);
+
+          if (downloadedVersion !== null) {
+            latestVersion = "1.2.6";
+            assert.isFalse((yield* updates.installPrepared(latestVersion)).accepted);
+            assert.isTrue((yield* updates.installPrepared(downloadedVersion)).accepted);
+            assert.equal(harness.checkCount(), 1);
+            assert.equal(harness.quitAndInstalls(), 1);
+            assert.deepEqual(
+              [...harness.installRecords.values()],
+              [JSON.stringify({ fromVersion: "1.2.3", targetVersion: downloadedVersion })],
+            );
+          }
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
   it.effect("rejects a prepared install when the downloaded version changed", () => {
     const harness = makeHarness();
 

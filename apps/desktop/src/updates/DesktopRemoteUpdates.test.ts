@@ -20,6 +20,7 @@ import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRemoteUpdates from "./DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
+import { MAX_REMOTE_UPDATE_DOWNLOADS } from "./remoteUpdateFlow.ts";
 import { makeHarness } from "./updatesTestHarness.ts";
 
 // Updater runPromise handlers need real microtasks between test-runtime fiber yields.
@@ -431,19 +432,66 @@ describe("DesktopRemoteUpdates", () => {
     );
   });
 
+  it.effect("prepares successfully when the last download attempt finds a newer offer", () => {
+    const releaseDownload = Deferred.makeUnsafe<void>();
+    const nextVersion = "1.2.5";
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => {
+        const version =
+          harness.downloadCount() < MAX_REMOTE_UPDATE_DOWNLOADS - 1 ? "1.2.4" : nextVersion;
+        harness.emit("update-available", { version });
+      }),
+      downloadUpdate: Effect.suspend(() =>
+        harness.downloadCount() < MAX_REMOTE_UPDATE_DOWNLOADS
+          ? Effect.fail(
+              new ElectronUpdater.ElectronUpdaterDownloadUpdateError({
+                channel: "latest",
+                cause: new Error("Temporary download failure."),
+              }),
+            )
+          : Deferred.await(releaseDownload).pipe(
+              Effect.andThen(
+                Effect.sync(() => harness.emit("update-downloaded", { version: nextVersion })),
+              ),
+            ),
+      ),
+    });
+
+    return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(requests, request("req-last-download-attempt"));
+        yield* settle;
+        assert.deepEqual(terminalReports(reports), []);
+        assert.equal(harness.downloadCount(), MAX_REMOTE_UPDATE_DOWNLOADS);
+        assert.equal(harness.quitAndInstalls(), 0);
+
+        yield* Deferred.succeed(releaseDownload, undefined);
+        yield* settle;
+        yield* TestClock.adjust(Duration.millis(300));
+        yield* settle;
+        assert.deepEqual(
+          terminalReports(reports).map((report) => [
+            report.outcome,
+            report.state.downloadedVersion,
+          ]),
+          [["ready-to-install", nextVersion]],
+        );
+      }),
+    );
+  });
+
   it.effect("waits for a background check before installing a prepared update", () => {
     const backgroundCheckStarted = Deferred.makeUnsafe<void>();
     const releaseBackgroundCheck = Deferred.makeUnsafe<void>();
-    let checks = 0;
+    let blockCheck = false;
     const harness = makeHarness({
-      checkForUpdates: Effect.suspend(() => {
-        checks += 1;
-        return checks === 2
+      checkForUpdates: Effect.suspend(() =>
+        blockCheck
           ? Deferred.succeed(backgroundCheckStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseBackgroundCheck)),
             )
-          : Effect.void;
-      }),
+          : Effect.void,
+      ),
     });
 
     return runRemoteUpdatesTest(harness, ({ requests, commits }) =>
@@ -456,6 +504,7 @@ describe("DesktopRemoteUpdates", () => {
         harness.emit("update-downloaded", { version: "1.2.4" });
         yield* settle;
 
+        blockCheck = true;
         const backgroundCheck = yield* updates.check("poll").pipe(Effect.forkChild);
         yield* Deferred.await(backgroundCheckStarted);
         assert.isTrue(yield* updates.isActionActive);

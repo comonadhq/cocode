@@ -226,11 +226,19 @@ export const listen: Effect.Effect<
       case "update": {
         if (current._tag !== "Update") return;
         const state = yield* updates.getState;
-        if (state.downloadedVersion === null) {
-          const download = yield* updates.download;
-          if (!download.completed) return;
+        if (state.downloadedVersion !== null) {
+          yield* updates.installPrepared(current.version);
+          return;
         }
-        yield* updates.installPrepared(current.version);
+        const download = yield* updates.download;
+        const { downloadedVersion, notAppliedVersion } = download.state;
+        if (
+          !download.completed ||
+          downloadedVersion === null ||
+          downloadedVersion === notAppliedVersion
+        )
+          return;
+        yield* updates.installPrepared(downloadedVersion);
         return;
       }
       case "reinstall":

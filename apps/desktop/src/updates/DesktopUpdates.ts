@@ -495,9 +495,21 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const runUpdaterCheck = (allowDowngrade: boolean) =>
+    allowDowngrade
+      ? Effect.acquireUseRelease(
+          electronUpdater.allowDowngrade.pipe(
+            Effect.tap(() => electronUpdater.setAllowDowngrade(true)),
+          ),
+          () => electronUpdater.checkForUpdates,
+          electronUpdater.setAllowDowngrade,
+        )
+      : electronUpdater.checkForUpdates;
+
   const checkForUpdates = Effect.fn("desktop.updates.checkForUpdates")(function* (
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
+    allowDowngrade = false,
   ) {
     yield* Effect.annotateCurrentSpan({ reason });
     if (yield* Ref.get(desktopState.quitting)) return false;
@@ -521,7 +533,7 @@ export const make = Effect.gen(function* () {
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
-      return yield* electronUpdater.checkForUpdates.pipe(
+      return yield* runUpdaterCheck(allowDowngrade).pipe(
         Effect.as(true),
         Effect.catchTags({
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
@@ -574,9 +586,26 @@ export const make = Effect.gen(function* () {
       return { accepted: false, completed: false };
     }
 
-    const state = yield* Ref.get(updateStateRef);
+    const offer = yield* Ref.get(updateStateRef);
     return yield* Effect.gen(function* () {
-      yield* setState(reduceDesktopUpdateStateOnDownloadStart(state));
+      if (offer.status !== "available") return { accepted: true, completed: false };
+      yield* setState(reduceDesktopUpdateStateOnDownloadStart(offer));
+      yield* logUpdaterInfo("checking for updates", { reason: "download" });
+      yield* runUpdaterCheck(
+        offer.channel !== resolveDefaultDesktopUpdateChannel(environment.appVersion),
+      ).pipe(
+        Effect.catchTags({
+          ElectronUpdaterCheckForUpdatesError: (error) =>
+            logUpdaterWarning(error.message, {
+              errorTag: error._tag,
+              cause: describeUpdateErrorCause(error.cause),
+            }),
+        }),
+      );
+
+      if ((yield* Ref.get(updateStateRef)).status !== "downloading") {
+        return { accepted: true, completed: false };
+      }
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
@@ -601,9 +630,12 @@ export const make = Effect.gen(function* () {
         ),
       }),
       Effect.onInterrupt(() =>
-        updateState((current) => (current.status === "downloading" ? state : current)).pipe(
-          Effect.asVoid,
-        ),
+        updateState((current) => {
+          if (current.status !== "downloading") return current;
+          return current.availableVersion === offer.availableVersion
+            ? offer
+            : { ...current, status: "available", downloadPercent: null };
+        }).pipe(Effect.asVoid),
       ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
@@ -934,7 +966,11 @@ export const make = Effect.gen(function* () {
             yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
             return;
           }
-          if (isOffered(state) && state.availableVersion === info.version) return;
+          if (
+            (isOffered(state) || state.status === "downloading") &&
+            state.availableVersion === info.version
+          )
+            return;
 
           const checkedAt = yield* currentIsoTimestamp;
           const { releaseNotes, omittedReleaseCount } = normalizeDesktopUpdateReleaseNotes(
@@ -943,14 +979,15 @@ export const make = Effect.gen(function* () {
             state.channel,
             info.releaseDate,
           );
+          const offer = reduceDesktopUpdateStateOnUpdateAvailable(
+            state,
+            info.version,
+            checkedAt,
+            releaseNotes,
+            omittedReleaseCount,
+          );
           yield* setState(
-            reduceDesktopUpdateStateOnUpdateAvailable(
-              state,
-              info.version,
-              checkedAt,
-              releaseNotes,
-              omittedReleaseCount,
-            ),
+            state.status === "downloading" ? reduceDesktopUpdateStateOnDownloadStart(offer) : offer,
           );
           yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
           yield* logUpdaterInfo("update available", {
@@ -1204,11 +1241,7 @@ export const make = Effect.gen(function* () {
         }
 
         yield* applyAutoUpdaterChannel(nextChannel);
-        const allowDowngrade = yield* electronUpdater.allowDowngrade;
-        yield* electronUpdater.setAllowDowngrade(true);
-        yield* checkForUpdates("channel-change", "held").pipe(
-          Effect.ensuring(electronUpdater.setAllowDowngrade(allowDowngrade).pipe(Effect.ignore)),
-        );
+        yield* checkForUpdates("channel-change", "held", true);
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
     }),

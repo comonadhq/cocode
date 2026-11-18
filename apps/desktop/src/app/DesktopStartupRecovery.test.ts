@@ -85,20 +85,56 @@ describe("resolveStartupRecoveryOffer", () => {
 });
 
 it.effect.each([
-  { visible: false, started: false, closeMain: false },
-  { visible: true, started: false, closeMain: false },
-  { visible: true, started: true, closeMain: false },
-  { visible: true, started: false, closeMain: true },
-])("closes recovery safely with closeMain=$closeMain", ({ visible, started, closeMain }) =>
+  {
+    name: "closes recovery when the main window appears",
+    visible: false,
+    started: false,
+    closeMain: false,
+  },
+  {
+    name: "closes recovery after the first successful startup",
+    visible: true,
+    started: false,
+    closeMain: false,
+  },
+  {
+    name: "keeps a visible main window on backend failure",
+    visible: true,
+    started: true,
+    closeMain: false,
+  },
+  {
+    name: "closes recovery after the main window reopens",
+    visible: true,
+    started: false,
+    closeMain: true,
+  },
+  {
+    name: "installs the version startup recovery downloads",
+    visible: false,
+    started: false,
+    closeMain: false,
+    downloadNewOffer: true,
+  },
+])("$name", ({ visible, started, closeMain, downloadNewOffer }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const checked = yield* Deferred.make<void>();
       const remembered = yield* Deferred.make<void>();
+      const installVersion = yield* Deferred.make<string>();
+      const initialUpdate = downloadNewOffer
+        ? updateState({ status: "available", availableVersion: "0.1.4" })
+        : updateState({ status: "disabled" });
+      const downloadedUpdate = updateState({ status: "downloaded", downloadedVersion: "0.1.5" });
       const shouldRecover = !visible || !started;
       const closed = Promise.withResolvers<void>();
       const loaded: string[] = [];
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       const mainListeners = new Map<string, () => void>();
+      const navigationListeners = new Map<
+        string,
+        (event: { preventDefault: () => void }, url: string) => void
+      >();
       let closeCount = 0;
       let mainVisible = visible;
       const main = {
@@ -119,7 +155,13 @@ it.effect.each([
           return Promise.resolve();
         },
         once: () => {},
-        webContents: { setWindowOpenHandler: () => {}, on: () => {} },
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (
+            event: string,
+            listener: (event: { preventDefault: () => void }, url: string) => void,
+          ) => navigationListeners.set(event, listener),
+        },
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
       if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
@@ -153,13 +195,28 @@ it.effect.each([
               main: Ref.get(mainRef),
               create: () => Effect.succeed(recovery),
             } as unknown as ElectronWindow.ElectronWindow["Service"]),
-            Layer.succeed(DesktopUpdates.DesktopUpdates, {
-              subscribe: Effect.succeed({
-                latest: updateState({ status: "disabled" }),
-                changes: Stream.empty,
+            Layer.mock(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({ latest: initialUpdate, changes: Stream.empty }),
+              check: () =>
+                Deferred.succeed(checked, undefined).pipe(
+                  Effect.as({ checked: true, state: initialUpdate }),
+                ),
+              getState: Effect.succeed(initialUpdate),
+              download: Effect.succeed({
+                accepted: true,
+                completed: true,
+                state: downloadedUpdate,
               }),
-              check: () => Deferred.succeed(checked, undefined),
-            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+              installPrepared: (version) =>
+                Deferred.succeed(installVersion, version).pipe(
+                  Effect.as({
+                    accepted: true,
+                    completed: false,
+                    failed: false,
+                    state: downloadedUpdate,
+                  }),
+                ),
+            }),
           ),
         ),
       );
@@ -174,6 +231,12 @@ it.effect.each([
       expect(loaded.length).toBe(shouldRecover ? 1 : 0);
       if (shouldRecover) {
         expect(decodeURIComponent(loaded[0]!)).toContain("Failure details");
+        if (downloadNewOffer) {
+          const navigate = navigationListeners.get("will-navigate");
+          if (navigate === undefined) return yield* Effect.die("Recovery navigation is missing.");
+          navigate({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
+          expect(yield* Deferred.await(installVersion)).toBe(downloadedUpdate.downloadedVersion);
+        }
         if (closeMain) yield* Ref.set(mainRef, Option.none());
         yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
         yield* Deferred.await(remembered);
