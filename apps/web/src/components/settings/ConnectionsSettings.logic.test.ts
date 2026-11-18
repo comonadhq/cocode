@@ -7,10 +7,23 @@ import {
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
   resolveAccessEnvironment,
+  resolveCurrentOriginPairingUrl,
   resolveTailscaleServeBaseUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
+
+describe("resolveCurrentOriginPairingUrl", () => {
+  it.each([
+    ["cocode://app/settings/connections", null],
+    ["http://127.0.0.1:5173/settings", null],
+    ["http://[::1]:5173/settings", null],
+    ["https://demo.example/settings", "https://demo.example/pair#token=abc"],
+    ["http://192.168.1.20:3773/", "http://192.168.1.20:3773/pair#token=abc"],
+  ])("shares only reachable pairing links from %s", (href, expected) => {
+    expect(resolveCurrentOriginPairingUrl("abc", href)).toBe(expected);
+  });
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([
