@@ -15,6 +15,7 @@ const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 // RFC 8628: 5 seconds when the server names no interval, and 5 more after each slow_down.
 const DEFAULT_POLL_SECONDS = 5;
 const SLOW_DOWN_MS = 5_000;
+const TERMINATE_GRACE_MS = 5_000;
 
 function cocodeHome() {
   const raw = (process.env.COCODE_HOME || "").trim();
@@ -285,13 +286,62 @@ async function main() {
     child.on("message", (message) => process.connected && process.send(message));
     process.on("disconnect", () => child.connected && child.disconnect());
   }
+  let force;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process.on(signal, () => (ipc || signal !== "SIGINT") && child.kill(signal));
+    process.on(signal, () => {
+      if (!ipc && signal === "SIGINT") return;
+      if (child.kill(signal)) {
+        force ??= setTimeout(() => stopRuntimeTree(child), TERMINATE_GRACE_MS).unref();
+      }
+    });
   }
-  child.on("error", (error) => fail(executableError(key, error.message)));
-  child.on("exit", (code, signal) =>
-    process.exit(code ?? 128 + (NodeOS.constants.signals[signal] || 1)),
+  child.on("error", (error) =>
+    fail(executableError(`${process.platform}-${process.arch}`, error.message)),
   );
+  child.on("exit", (code, signal) => {
+    clearTimeout(force);
+    process.exit(code ?? 128 + (NodeOS.constants.signals[signal] || 1));
+  });
+}
+
+function stopRuntimeTree(child) {
+  const { pid } = child;
+  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+
+  if (process.platform !== "win32") {
+    const table = NodeChildProcess.spawnSync("ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      timeout: 2_000,
+    });
+    if (table.status === 0) {
+      const parents = new Map();
+      const children = new Map();
+      for (const row of table.stdout.trim().split("\n")) {
+        const [childPid, parentPid] = row.trim().split(/\s+/).map(Number);
+        if (!Number.isSafeInteger(childPid) || childPid <= 0 || !Number.isSafeInteger(parentPid)) {
+          continue;
+        }
+        parents.set(childPid, parentPid);
+        const siblings = children.get(parentPid) ?? [];
+        siblings.push(childPid);
+        children.set(parentPid, siblings);
+      }
+      if (parents.get(pid) === process.pid) {
+        const descendants = [pid];
+        for (const ancestor of descendants) {
+          descendants.push(...(children.get(ancestor) ?? []));
+        }
+        for (const descendant of descendants.slice(1).toReversed()) {
+          try {
+            process.kill(descendant, "SIGKILL");
+          } catch (error) {
+            if (error.code !== "ESRCH") process.stderr.write(`cocode: ${error.message}\n`);
+          }
+        }
+      }
+    }
+  }
+  child.kill("SIGKILL");
 }
 
 function executableError(key, detail) {

@@ -28,6 +28,18 @@ const decodeManifest = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
+const decodeLauncherStopMessage = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("ready"),
+      runtime: Schema.Int,
+      provider: Schema.Int,
+    }),
+    Schema.Struct({ kind: Schema.Literal("signal") }),
+    Schema.Struct({ kind: Schema.Literal("deadline"), armed: Schema.Boolean }),
+  ]),
+);
+
 const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(
     Stream.decodeText(),
@@ -416,6 +428,118 @@ syncBuiltinESMExports();
           yield* fs.readDirectory(path.join(root, "other-home/runtime/versions")),
           [],
         );
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "forces a stalled runtime and its provider to exit after the forwarded signal",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-launcher-stop-" });
+        const output = yield* buildNpmLauncher({
+          version: VERSION,
+          relayUrl: RELAY_URL,
+          outputDir: path.join(root, "out"),
+        });
+        const hostPath = (yield* HostProcess.Environment).PATH;
+        const installed = path.join(root, "package-root");
+        yield* fs.makeDirectory(installed);
+        const unpack = yield* run("tar", ["-xzf", output.tarball, "-C", installed], {
+          cwd: root,
+          env: { PATH: hostPath },
+        });
+        assert.equal(unpack.exitCode, 0, unpack.stderr);
+        const home = path.join(root, "home");
+        const versionDir = path.join(home, "runtime/versions", VERSION);
+        yield* fs.makeDirectory(versionDir, { recursive: true });
+        yield* fs.writeFileString(path.join(versionDir, ".install-complete"), VERSION);
+        const childPath = path.join(versionDir, "cocode");
+        yield* fs.writeFileString(
+          childPath,
+          `#!${process.execPath}
+const provider = require("node:child_process").spawn(
+  process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "inherit", "inherit"] },
+);
+provider.once("spawn", () => process.send({ kind: "ready", runtime: process.pid, provider: provider.pid }));
+process.on("SIGTERM", () => process.send({ kind: "signal" }));
+`,
+        );
+        yield* fs.chmod(childPath, 0o755);
+        const clock = path.join(root, "launcher-clock.mjs");
+        yield* fs.writeFileString(
+          clock,
+          `
+const setRealTimeout = globalThis.setTimeout;
+let expire;
+globalThis.setTimeout = (callback, delay, ...args) => {
+  if (delay !== 5000) return setRealTimeout(callback, delay, ...args);
+  expire = () => callback(...args);
+  return setRealTimeout(() => {}, delay).unref();
+};
+process.on("message", (message) => {
+  if (message !== "expire") return;
+  process.send({ kind: "deadline", armed: expire !== undefined }, () => expire?.());
+});
+`,
+        );
+
+        const launcher = NodeChildProcess.fork(
+          path.join(installed, "package/bin/cocode.mjs"),
+          ["serve"],
+          {
+            cwd: root,
+            env: { PATH: hostPath, COCODE_HOME: home },
+            silent: true,
+            execArgv: ["--import", clock],
+          },
+        );
+        const messages = NodeEvents.on(launcher, "message");
+        const receive = async () => {
+          const next = await messages.next();
+          if (next.done) throw new Error("Launcher IPC closed");
+          const [message]: unknown[] = next.value;
+          return decodeLauncherStopMessage(message);
+        };
+        const stdout = launcher.stdout;
+        if (!stdout) throw new Error("Missing launcher output pipe");
+        const exit = NodeEvents.once(launcher, "exit");
+        const close = NodeEvents.once(stdout, "close");
+        let owned: number[] = [];
+        let finished = false;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            if (finished) return;
+            launcher.kill("SIGKILL");
+            for (const pid of owned) {
+              try {
+                process.kill(pid, "SIGKILL");
+              } catch (cause) {
+                if (
+                  typeof cause !== "object" ||
+                  cause === null ||
+                  !("code" in cause) ||
+                  cause.code !== "ESRCH"
+                ) {
+                  throw cause;
+                }
+              }
+            }
+          }),
+        );
+
+        const ready = yield* Effect.promise(receive);
+        if (ready.kind !== "ready") throw new Error("Runtime did not send its owned PIDs");
+        owned = [ready.provider, ready.runtime];
+        launcher.kill("SIGTERM");
+        assert.deepStrictEqual(yield* Effect.promise(receive), { kind: "signal" });
+        launcher.send("expire");
+        assert.deepStrictEqual(yield* Effect.promise(receive), { kind: "deadline", armed: true });
+        const status = yield* Effect.promise(() => exit);
+        yield* Effect.promise(() => close);
+        finished = true;
+        assert.deepStrictEqual(status, [137, null]);
       }),
   );
 
