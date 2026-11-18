@@ -50,7 +50,7 @@ describe("HtmlRenderFrame", () => {
     };
     const html = `<script>parent.postMessage(${JSON.stringify(notification)}, "*")</script>`;
     asset.url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    using page = {
+    using _page = {
       url: asset.url,
       [Symbol.dispose]() {
         URL.revokeObjectURL(this.url);

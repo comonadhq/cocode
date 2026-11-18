@@ -46,32 +46,31 @@ export function useNativeFileDrag(
       window.addEventListener("pointerup", cancel, listenerOptions);
       window.addEventListener("mouseup", cancel, listenerOptions);
       window.addEventListener("blur", cancel, listenerOptions);
-      void (async () => {
-        try {
-          const path = await resolvePath();
+      const showFailure = (description: string) => {
+        if (pending.signal.aborted) return;
+        toastManager.add({ type: "error", title: "Unable to drag file", description });
+      };
+      void Promise.resolve()
+        .then(resolvePath)
+        .then((path) => {
           if (
             pending.signal.aborted ||
             appAtomRegistry.get(hostEnvironmentIdAtom) !== environmentId ||
             !readEnvironmentScope(environmentId, AuthFilesystemReadScope) ||
             !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
           ) {
-            return;
+            return undefined;
           }
-          if (!(await startFileDrag({ environmentId, path }))) {
-            throw new Error("The file is unavailable on this computer.");
-          }
-        } catch (error) {
-          if (!pending.signal.aborted) {
-            toastManager.add({
-              type: "error",
-              title: "Unable to drag file",
-              description: error instanceof Error ? error.message : "The file is unavailable.",
-            });
-          }
-        } finally {
-          pending.abort();
-        }
-      })();
+          return startFileDrag({ environmentId, path });
+        })
+        .then(
+          (started) => {
+            if (started === false) showFailure("The file is unavailable on this computer.");
+          },
+          (error: unknown) =>
+            showFailure(error instanceof Error ? error.message : "The file is unavailable."),
+        )
+        .finally(cancel);
     },
   };
 }
