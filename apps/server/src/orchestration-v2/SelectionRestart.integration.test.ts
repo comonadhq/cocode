@@ -444,7 +444,7 @@ it.live("retries a failed selection restart session open before completing", () 
 );
 
 it.live.each(["pooled", "exclusive"] as const)(
-  "a workspace handoff on a %s session completes its run and starts the queued continuation",
+  "[control:int-provider-worktree-handoff] a workspace handoff on a %s session completes its run and starts the queued continuation",
   (mode) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace(`workspace-handoff-${mode}`);

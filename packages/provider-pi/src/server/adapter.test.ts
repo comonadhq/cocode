@@ -2855,7 +2855,7 @@ describe("PiAdapterV2", () => {
     { stop: "runtime restart", restart: true, hasState: true },
     { stop: "abort with no state reply", restart: false, hasState: false },
   ])(
-    "keeps the last confirmed Pi file when a handoff is stopped by $stop",
+    "[control:int-pi-confirmed-stop-session] keeps the last confirmed Pi file when a handoff is stopped by $stop",
     ({ restart, hasState }) =>
       Effect.gen(function* () {
         const fake = yield* makeFakePi;

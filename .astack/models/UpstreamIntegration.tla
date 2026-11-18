@@ -31,8 +31,9 @@ DeferredReads == INSTANCE IntegrationDeferredReads WITH state <- state
 DeferredDelivery == INSTANCE IntegrationDeferredDelivery WITH state <- state
 PromptAndRecovery == INSTANCE IntegrationPromptAndRecovery WITH state <- state
 DeferredServices == INSTANCE IntegrationDeferredServices WITH state <- state
+DeferredClientWork == INSTANCE IntegrationDeferredClientWork WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -63,6 +64,7 @@ Init == branch \in Branches
              [] branch = "deferredDelivery" -> DeferredDelivery!Init
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Init
              [] branch = "deferredServices" -> DeferredServices!Init
+             [] branch = "deferredClientWork" -> DeferredClientWork!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -93,6 +95,7 @@ Next == UNCHANGED branch
              [] branch = "deferredDelivery" -> DeferredDelivery!Next
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Next
              [] branch = "deferredServices" -> DeferredServices!Next
+             [] branch = "deferredClientWork" -> DeferredClientWork!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -124,6 +127,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredDelivery" -> DeferredDelivery!TypeOK
                [] branch = "promptAndRecovery" -> PromptAndRecovery!TypeOK
                [] branch = "deferredServices" -> DeferredServices!TypeOK
+               [] branch = "deferredClientWork" -> DeferredClientWork!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -260,4 +264,18 @@ ListPagesKeepPositiveBounds == IF branch = "deferredServices" THEN DeferredServi
 SkillRepliesMatchWorkspaceAndRevision == IF branch = "deferredServices" THEN DeferredServices!SkillRepliesMatchWorkspaceAndRevision ELSE TRUE
 TitleUsesCurrentLiveThread == IF branch = "deferredServices" THEN DeferredServices!TitleUsesCurrentLiveThread ELSE TRUE
 RecoveryPreservesOwnedCheckout == IF branch = "deferredServices" THEN DeferredServices!RecoveryPreservesOwnedCheckout ELSE TRUE
+RunChangesUseCurrentOwner == IF branch = "deferredClientWork" THEN DeferredClientWork!RunChangesUseCurrentOwner ELSE TRUE
+WaitUsesOwnActionableWork == IF branch = "deferredClientWork" THEN DeferredClientWork!WaitUsesOwnActionableWork ELSE TRUE
+RestoreRequiresChildCheckpoint == IF branch = "deferredClientWork" THEN DeferredClientWork!RestoreRequiresChildCheckpoint ELSE TRUE
+FailedPrEditKeepsHostAnswer == IF branch = "deferredClientWork" THEN DeferredClientWork!FailedPrEditKeepsHostAnswer ELSE TRUE
+ForwardRetainsEnvironment == IF branch = "deferredClientWork" THEN DeferredClientWork!ForwardRetainsEnvironment ELSE TRUE
+BrowserClosesAfterUnloadOrLimit == IF branch = "deferredClientWork" THEN DeferredClientWork!BrowserClosesAfterUnloadOrLimit ELSE TRUE
+ViewerReopensAfterNativeClose == IF branch = "deferredClientWork" THEN DeferredClientWork!ViewerReopensAfterNativeClose ELSE TRUE
+UsageCountsEachRecordOnce == IF branch = "deferredClientWork" THEN DeferredClientWork!UsageCountsEachRecordOnce ELSE TRUE
+DraftKeepsSupportedChoice == IF branch = "deferredClientWork" THEN DeferredClientWork!DraftKeepsSupportedChoice ELSE TRUE
+FilesChooseMatchingWorktree == IF branch = "deferredClientWork" THEN DeferredClientWork!FilesChooseMatchingWorktree ELSE TRUE
+OneTimeRemovalFollowsCompletion == IF branch = "deferredClientWork" THEN DeferredClientWork!OneTimeRemovalFollowsCompletion ELSE TRUE
+PiKeepsVerifiedSession == IF branch = "deferredClientWork" THEN DeferredClientWork!PiKeepsVerifiedSession ELSE TRUE
+SparseSubmoduleNeedsCommittedIdentity == IF branch = "deferredClientWork" THEN DeferredClientWork!SparseSubmoduleNeedsCommittedIdentity ELSE TRUE
+LinuxPackageUsesStrongRequirements == IF branch = "deferredClientWork" THEN DeferredClientWork!LinuxPackageUsesStrongRequirements ELSE TRUE
 =============================================================================

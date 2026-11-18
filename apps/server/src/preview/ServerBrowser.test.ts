@@ -1901,7 +1901,7 @@ it.effect("closing a desktop tab during setup unloads its page before disconnect
 );
 
 it.effect.each(["agent", "client", "all", "concurrent"] as const)(
-  "closing a desktop tab waits for unload before removal (%s)",
+  "[control:int-desktop-tab-unload] closing a desktop tab waits for unload before removal (%s)",
   (source) =>
     Effect.scoped(
       Effect.gen(function* () {

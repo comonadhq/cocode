@@ -953,6 +953,51 @@ Equality observes scope, file identity, page size, workspace revision, and desti
 The [service integration model](../../.astack/models/IntegrationDeferredServices.tla) names the operations.
 The [control matrix](../../.astack/integration-controls.json) links the code's checked examples.
 
+### D22. Apply deferred operations to the current owner
+
+Run effects and delegated waits keep their attempt, provider process, and thread ownership.
+Git restores apply to child checkpoints explicitly. Sparse setup can read a tracked manifest outside the checkout.
+Pull request edits separate the visible pending state from the saved host answer.
+Remote access still uses the issued environment and its authenticated address.
+The native viewer accepts presentation callbacks only for its current revision.
+A one-time scheduled task retires after its own provider run completes.
+A Pi handoff keeps the last confirmed native file.
+Linux builds use strong ELF requirements to select the Debian glibc floor.
+
+[criterion:INT-RUN-PROCESS-OWNERSHIP] A provider process may settle its own attempt. A handoff preserves the run and Stop authority.
+[criterion:INT-DELEGATED-RUN-WAIT] A delegated follow-up waits for its own actionable background work.
+[criterion:INT-CHILD-CHECKPOINT-OWNERSHIP] A submodule restore requires its own checkpoint. Ordinary Git status and review reads preserve that scope.
+[criterion:INT-PR-EDIT-SETTLEMENT] An optimistic pull request edit holds server state separately and hides a refused edit after settlement.
+[criterion:INT-REMOTE-ENVIRONMENT-BINDING] A fallback address can forward a request only through the same granted environment.
+[criterion:INT-DESKTOP-PREVIEW-CLOSE] Closing a browser preview waits for its unload signal or its bounded fallback.
+[criterion:INT-NATIVE-VIEWER-REVISION] Only the current native viewer accepts its callback. A finished viewer can reopen.
+[criterion:INT-LOCAL-USAGE-IDENTITY] Local transcript usage deduplicates repeated records and reads of one physical directory.
+[criterion:INT-CLIENT-DRAFT-SELECTION] A draft retains its supported user choice when the environment changes.
+[criterion:INT-CLIENT-FILE-IDENTITY] A valid worktree file wins over a project fallback for the same link.
+[criterion:INT-SCHEDULED-COMPLETION] A spent one-time schedule retires only when the matching run completes.
+[criterion:INT-PI-CONFIRMED-SESSION] A Pi continuation records a replacement session file only after confirmation from its current process.
+[criterion:INT-SPARSE-GITLINK-IDENTITY] A requested sparse submodule uses a matching tracked Git link and the committed manifest when needed.
+[criterion:INT-LINUX-GLIBC-COMPATIBILITY] Linux package validation uses strong glibc requirements. Weak requirements do not raise the floor.
+
+#### Formal claim
+
+The model checks identity, selected state, and terminal conditions before each effect.
+It models one operation at a time.
+Interrupted operations can preserve their last confirmed state.
+
+#### Category composition
+
+A persisted identity and its current owner determine an effect's destination.
+An optimistic view composes with the saved host result until its write settles.
+Git restore composes an installed checkpoint with the exact child repository.
+Package metadata uses the maximum strong requirement.
+Equality observes the environment, session, checkpoint, host result, and package floor.
+
+#### Implementation correspondence
+
+The [client and worktree model](../../.astack/models/IntegrationDeferredClientWork.tla) names the actions.
+The [control matrix](../../.astack/integration-controls.json) links the checked examples.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

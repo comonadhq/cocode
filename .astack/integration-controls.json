@@ -117,7 +117,19 @@
     "apps/server/src/mcp/McpDeviceToolkit.test.ts",
     "scripts/mobile-native-client.test.ts",
     "apps/server/src/provider/ProviderRegistry.test.ts",
-    "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts"
+    "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
+    "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+    "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+    "apps/server/src/vcs/GitVcsDriver.test.ts",
+    "packages/client-runtime/src/state/pullRequests.test.ts",
+    "apps/server/src/peer/PeerLinks.test.ts",
+    "apps/mobile/src/components/ui/FilePreviewSession.test.tsx",
+    "packages/shared/src/usageMerge.test.ts",
+    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+    "apps/web/src/terminal-links.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+    "packages/provider-pi/src/server/adapter.test.ts",
+    "scripts/linux-glibc.test.ts"
   ],
   "links": [
     {
@@ -1369,6 +1381,62 @@
     {
       "criterion": "INT-GIT-OWNED-SUBMODULES",
       "controls": ["int-git-submodule-siblings"]
+    },
+    {
+      "criterion": "INT-RUN-PROCESS-OWNERSHIP",
+      "controls": ["int-provider-worktree-handoff"]
+    },
+    {
+      "criterion": "INT-DELEGATED-RUN-WAIT",
+      "controls": ["int-own-delegated-background"]
+    },
+    {
+      "criterion": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "controls": ["int-uncaptured-submodule-preserved"]
+    },
+    {
+      "criterion": "INT-PR-EDIT-SETTLEMENT",
+      "controls": ["int-pull-request-rejected-overlay"]
+    },
+    {
+      "criterion": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "controls": ["int-verified-peer-address"]
+    },
+    {
+      "criterion": "INT-DESKTOP-PREVIEW-CLOSE",
+      "controls": ["int-desktop-tab-unload"]
+    },
+    {
+      "criterion": "INT-NATIVE-VIEWER-REVISION",
+      "controls": ["int-native-late-presentation"]
+    },
+    {
+      "criterion": "INT-LOCAL-USAGE-IDENTITY",
+      "controls": ["int-local-usage-physical-source"]
+    },
+    {
+      "criterion": "INT-CLIENT-DRAFT-SELECTION",
+      "controls": ["int-draft-selected-models"]
+    },
+    {
+      "criterion": "INT-CLIENT-FILE-IDENTITY",
+      "controls": ["int-compiler-path-range"]
+    },
+    {
+      "criterion": "INT-SCHEDULED-COMPLETION",
+      "controls": ["int-one-time-run-completion"]
+    },
+    {
+      "criterion": "INT-PI-CONFIRMED-SESSION",
+      "controls": ["int-pi-confirmed-stop-session"]
+    },
+    {
+      "criterion": "INT-SPARSE-GITLINK-IDENTITY",
+      "controls": ["int-sparse-hidden-submodule-manifest"]
+    },
+    {
+      "criterion": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "controls": ["int-linux-weak-glibc"]
     }
   ],
   "exemptions": [

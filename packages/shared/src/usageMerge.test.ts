@@ -616,7 +616,7 @@ describe("mergeUsage", () => {
       ]);
     });
 
-    it("counts it once when one server reaches it through two mounts", () => {
+    it("[control:int-local-usage-physical-source] counts it once when one server reaches it through two mounts", () => {
       const secondMount = { ...wsl, homePath: "/mnt/win/Users/user/.claude/projects" };
       const merged = mergeUsage(
         [

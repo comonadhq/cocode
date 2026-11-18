@@ -208,7 +208,7 @@ it.each([
   },
 );
 
-it("keeps a new viewer resolving when the previous item reports presentation late", async () => {
+it("[control:int-native-late-presentation] keeps a new viewer resolving when the previous item reports presentation late", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   harness.presentationFinished = true;
   harness.refreshAssetUrl.mockReset();

@@ -2372,82 +2372,85 @@ it.effect.each([
   ),
 );
 
-it.effect("puts readers back when the host refuses an action, and saves nothing it guessed", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const sent = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const open = { ...actionReference, state: "open", isDraft: false, observedAt: 100 };
-      const saved = new Map<string, string>();
-      const client = actionReplyClient({
-        [WS_METHODS.pullRequestsDetail]: () => Effect.succeed(open),
-        [WS_METHODS.pullRequestsList]: () => Effect.succeed(listResult([open])),
-        [WS_METHODS.pullRequestsRunAction]: () =>
-          Effect.gen(function* () {
-            yield* Deferred.succeed(sent, undefined);
-            yield* Deferred.await(release);
-            return yield* new PullRequestOperationError({
-              operation: "runAction",
-              detail: "You cannot close this pull request.",
-            });
-          }),
-      });
-      const { atoms, registry } = yield* makeTestRuntime(
-        client,
-        undefined,
-        false,
-        {},
-        {
-          load: (_environmentId, key) => Effect.sync(() => Option.fromUndefinedOr(saved.get(key))),
-          save: (_environmentId, key, payload) => Effect.sync(() => void saved.set(key, payload)),
-        },
-      );
-      const target = { environmentId: TARGET.environmentId, input: actionReference };
-      const detail = atoms.detail(target);
-      const list = atoms.list({ environmentId: target.environmentId, input: { state: "open" } });
-      const loaded: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<object, unknown>>> = [
-        detail,
-        list,
-      ];
-      for (const atom of loaded) {
-        registry.mount(atom);
-        yield* Effect.promise(() => executeAtomQuery(registry, atom));
-      }
-
-      const acting = yield* Effect.promise(() =>
-        atoms.runAction.run(registry, {
-          ...target,
-          input: { ...actionReference, action: "close" },
-        }),
-      ).pipe(Effect.forkScoped);
-      yield* Deferred.await(sent);
-      expect(Option.getOrThrow(AsyncResult.value(registry.get(detail))).state).toBe("closed");
-      const held = Option.getOrThrow(
-        AsyncResult.value(
-          registry.get(
-            atoms.list.hostAnswer({
-              environmentId: target.environmentId,
-              input: { state: "open" },
+it.effect(
+  "[control:int-pull-request-rejected-overlay] puts readers back when the host refuses an action, and saves nothing it guessed",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const open = { ...actionReference, state: "open", isDraft: false, observedAt: 100 };
+        const saved = new Map<string, string>();
+        const client = actionReplyClient({
+          [WS_METHODS.pullRequestsDetail]: () => Effect.succeed(open),
+          [WS_METHODS.pullRequestsList]: () => Effect.succeed(listResult([open])),
+          [WS_METHODS.pullRequestsRunAction]: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(sent, undefined);
+              yield* Deferred.await(release);
+              return yield* new PullRequestOperationError({
+                operation: "runAction",
+                detail: "You cannot close this pull request.",
+              });
             }),
-          ),
-        ),
-      ).entries;
-      const shownHeld = () =>
-        editHeldPullRequestListEntries({ state: "open" }, held, () =>
-          registry.get(pullRequestPendingEditsFor(target.environmentId, actionReference)),
+        });
+        const { atoms, registry } = yield* makeTestRuntime(
+          client,
+          undefined,
+          false,
+          {},
+          {
+            load: (_environmentId, key) =>
+              Effect.sync(() => Option.fromUndefinedOr(saved.get(key))),
+            save: (_environmentId, key, payload) => Effect.sync(() => void saved.set(key, payload)),
+          },
         );
-      expect(shownHeld()).toEqual([]);
-      yield* Deferred.succeed(release, undefined);
-      expect((yield* Fiber.join(acting))._tag).toBe("Failure");
+        const target = { environmentId: TARGET.environmentId, input: actionReference };
+        const detail = atoms.detail(target);
+        const list = atoms.list({ environmentId: target.environmentId, input: { state: "open" } });
+        const loaded: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<object, unknown>>> = [
+          detail,
+          list,
+        ];
+        for (const atom of loaded) {
+          registry.mount(atom);
+          yield* Effect.promise(() => executeAtomQuery(registry, atom));
+        }
 
-      expect(Option.getOrThrow(AsyncResult.value(registry.get(detail))).state).toBe("open");
-      expect(Option.getOrThrow(AsyncResult.value(registry.get(list))).entries).toMatchObject([
-        { state: "open" },
-      ]);
-      expect(shownHeld()).toMatchObject([{ state: "open" }]);
-      expect([...saved.values()].some((payload) => payload.includes('"closed"'))).toBe(false);
-    }),
-  ),
+        const acting = yield* Effect.promise(() =>
+          atoms.runAction.run(registry, {
+            ...target,
+            input: { ...actionReference, action: "close" },
+          }),
+        ).pipe(Effect.forkScoped);
+        yield* Deferred.await(sent);
+        expect(Option.getOrThrow(AsyncResult.value(registry.get(detail))).state).toBe("closed");
+        const held = Option.getOrThrow(
+          AsyncResult.value(
+            registry.get(
+              atoms.list.hostAnswer({
+                environmentId: target.environmentId,
+                input: { state: "open" },
+              }),
+            ),
+          ),
+        ).entries;
+        const shownHeld = () =>
+          editHeldPullRequestListEntries({ state: "open" }, held, () =>
+            registry.get(pullRequestPendingEditsFor(target.environmentId, actionReference)),
+          );
+        expect(shownHeld()).toEqual([]);
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* Fiber.join(acting))._tag).toBe("Failure");
+
+        expect(Option.getOrThrow(AsyncResult.value(registry.get(detail))).state).toBe("open");
+        expect(Option.getOrThrow(AsyncResult.value(registry.get(list))).entries).toMatchObject([
+          { state: "open" },
+        ]);
+        expect(shownHeld()).toMatchObject([{ state: "open" }]);
+        expect([...saved.values()].some((payload) => payload.includes('"closed"'))).toBe(false);
+      }),
+    ),
 );
 
 it.effect(

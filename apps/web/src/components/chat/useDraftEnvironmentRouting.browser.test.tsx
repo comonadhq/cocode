@@ -289,7 +289,7 @@ function fanoutSetup() {
   return { ...routing, selectionsOn, models };
 }
 
-it("keeps the selected models when the draft switches machine by hand", async () => {
+it("[control:int-draft-selected-models] keeps the selected models when the draft switches machine by hand", async () => {
   const { a, b, draftId, input, store, selectionsOn, models } = fanoutSetup();
   await using screen = await render(
     <Harness

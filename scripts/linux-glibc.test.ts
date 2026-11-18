@@ -39,7 +39,7 @@ Version definition section '.gnu.version_d' contains 1 entry:
   ).toBeUndefined();
 });
 
-it("does not count weak requirements", () => {
+it("[control:int-linux-weak-glibc] does not count weak requirements", () => {
   expect(
     parseGlibcNeeds(`Version needs section '.gnu.version_r' contains 1 entry:
   0x0010: Version: 1  File: libc.so.6  Cnt: 2

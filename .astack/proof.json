@@ -4,6 +4,911 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "scripts/prepare-linux-package.cjs",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "scripts/linux-glibc.ts",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "scripts/linux-glibc.test.ts",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "scripts/build-desktop-artifact.ts",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "scripts/build-desktop-artifact.test.ts",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "docs/operations/development.md",
+      "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "modelRefs": ["LinuxPackageUsesStrongRequirements"]
+    },
+    {
+      "path": "packages/contracts/src/cocodeProjectFile.ts",
+      "obligation": "INT-SPARSE-GITLINK-IDENTITY",
+      "modelRefs": ["SparseSubmoduleNeedsCommittedIdentity"]
+    },
+    {
+      "path": "docs/user/project-settings.md",
+      "obligation": "INT-SPARSE-GITLINK-IDENTITY",
+      "modelRefs": ["SparseSubmoduleNeedsCommittedIdentity"]
+    },
+    {
+      "path": "apps/web/public/schema/cocode.json",
+      "obligation": "INT-SPARSE-GITLINK-IDENTITY",
+      "modelRefs": ["SparseSubmoduleNeedsCommittedIdentity"]
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.ts",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.test.ts",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/pi_transcript.ndjson",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/thread_rollback_after_stop/pi_transcript.ndjson",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/thread_rollback/pi_transcript.ndjson",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/thread_rollback/pi_output.ts",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/provider_thread_resume/pi_transcript.ndjson",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/provider_thread_resume/pi_output.ts",
+      "obligation": "INT-PI-CONFIRMED-SESSION",
+      "modelRefs": ["PiKeepsVerifiedSession"]
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+      "obligation": "INT-SCHEDULED-COMPLETION",
+      "modelRefs": ["OneTimeRemovalFollowsCompletion"]
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+      "obligation": "INT-SCHEDULED-COMPLETION",
+      "modelRefs": ["OneTimeRemovalFollowsCompletion"]
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/shared/src/markdownPipeline.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/shared/src/composerTrigger.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/client-runtime/src/workspaceBasenameLookup.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/workspaceBasenameLookup.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/terminal-links.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/terminal-links.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/state/entities.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/components/chat/TimelineAssistantRows.tsx",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/web/src/components/ChatMarkdown.tsx",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/server/src/speech/customWords.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/server/src/speech/SpeechService.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/messageSearchIndex.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSearch.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/mobile/src/lib/markdownInlineFileLinks.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/mobile/src/lib/enrichedLinkPresentation.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "apps/mobile/src/lib/enrichedLinkPresentation.test.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/orchestrationV2Projection.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/orchestrationV2Projection.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/contextWindow.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/test/fakeEnvironment.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/routeReveal.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/routeReveal.browser.test.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.logic.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.logic.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewView.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/desktop/SnapShotCoordinator.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/desktop/SnapShotCoordinator.browser.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerStash.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerContextImport.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/composerAttachmentFiles.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.logic.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.browser.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/server/src/keybindings.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/server/src/keybindings.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "apps/mobile/src/state/use-composer-drafts.test.ts",
+      "obligation": "INT-CLIENT-DRAFT-SELECTION",
+      "modelRefs": ["DraftKeepsSupportedChoice"]
+    },
+    {
+      "path": "packages/shared/src/usageMerge.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/shared/src/usageMerge.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-pi/src/server/usage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-grok/src/server/usage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-grok/src/server/usage.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-grok/src/server/driver.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-grok/src/server/driver.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-fx/src/server/status.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-cursor/src/server/driver.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/provider-core/src/server/usage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "packages/contracts/src/usage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageTranscriptStreaming.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageTranscriptReader.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageTranscriptReader.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageScanCache.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageScanCache.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageAggregation.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/usageAggregation.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/codexUsage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/codexUsage.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/antigravityUsageReader.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityUsage.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendConfiguration.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendConfiguration.test.ts",
+      "obligation": "INT-LOCAL-USAGE-IDENTITY",
+      "modelRefs": ["UsageCountsEachRecordOnce"]
+    },
+    {
+      "path": "apps/mobile/src/lib/layout.ts",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/lib/layout.test.ts",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["FilesChooseMatchingWorktree", "ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceSidebarTabs.ios.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewSession.test.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.types.ts",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FilePreviewModal.tsx",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeControlsModule.swift",
+      "obligation": "INT-NATIVE-VIEWER-REVISION",
+      "modelRefs": ["ViewerReopensAfterNativeClose"]
+    },
+    {
+      "path": "packages/contracts/src/ipc.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/web/src/hooks/useRightPanelSurfaceClose.browser.test.tsx",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/web/src/components/preview/closePreviewSession.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/web/src/browser/browserViewportLayout.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/web/src/browser/browserViewportLayout.test.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/web/src/browser/HostedBrowserWebview.tsx",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/server/src/preview/Manager.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/server/src/preview/DesktopBrowserChannel.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/server/src/preview/DesktopBrowserChannel.test.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.test.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/preload.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/preview.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/channels.ts",
+      "obligation": "INT-DESKTOP-PREVIEW-CLOSE",
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit"]
+    },
+    {
+      "path": "scripts/scenarios/start-app.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["FilesChooseMatchingWorktree", "ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/session.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/session.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.tsx",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinks.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinkRequests.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/peer/PeerLinkRequests.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/cli/pair.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/cli/pair.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/server/src/background/KeepAwake.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/mobile/src/state/session.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/desktop/src/shell/DesktopShellEnvironment.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+      "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "modelRefs": ["ForwardRetainsEnvironment"]
+    },
+    {
+      "path": "packages/shared/src/pullRequestAnchor.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "packages/shared/src/pullRequestAnchor.test.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "packages/contracts/src/review.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/pullRequests.test.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/state/pullRequests.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/state/pullRequests.test.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/usePullRequestDetail.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestLabelPicker.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/diffs/useReviewFilePatches.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/web/src/components/diffs/useReviewFilePatches.browser.test.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/server/src/git/GitManager.test.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/mobile/src/state/pull-requests.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/useReviewDiffData.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestList.ts",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestList.test.tsx",
+      "obligation": "INT-PR-EDIT-SETTLEMENT",
+      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+    },
+    {
+      "path": "packages/contracts/src/threadPullRequest.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.test.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/storageCleanup.test.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/pullRequestWatch.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/pullRequestWatch.test.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/git/GitManager.ts",
+      "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/output.ts",
+      "obligation": "INT-DELEGATED-RUN-WAIT",
+      "modelRefs": ["WaitUsesOwnActionableWork"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RestartBackgroundNote.ts",
+      "obligation": "INT-DELEGATED-RUN-WAIT",
+      "modelRefs": ["WaitUsesOwnActionableWork"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+      "obligation": "INT-DELEGATED-RUN-WAIT",
+      "modelRefs": ["WaitUsesOwnActionableWork"]
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/provider/CodexProvider.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/provider/AcpRegistrySessions.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.test.ts",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredClientWork.tla",
+      "obligation": "INT-RUN-PROCESS-OWNERSHIP",
+      "modelRefs": ["RunChangesUseCurrentOwner"]
+    },
+    {
       "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.ts",
       "obligation": "INT-PROVIDER-CURRENT-TITLE",
       "modelRefs": ["TitleUsesCurrentLiveThread"]
@@ -46,12 +951,12 @@
     {
       "path": "apps/server/src/provider/ProviderRegistry.ts",
       "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
-      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision", "UsageCountsEachRecordOnce"]
     },
     {
       "path": "apps/server/src/provider/ProviderRegistry.test.ts",
       "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
-      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision", "UsageCountsEachRecordOnce"]
     },
     {
       "path": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
@@ -161,7 +1066,7 @@
     {
       "path": "apps/server/src/storageCleanup.ts",
       "obligation": "INT-MCP-RESERVED-PROJECT",
-      "modelRefs": ["McpProtectsReservedProject"]
+      "modelRefs": ["McpProtectsReservedProject", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/project/scratchFolderRoot.ts",
@@ -181,7 +1086,7 @@
     {
       "path": "apps/server/src/project/ManagedProjectFolders.ts",
       "obligation": "INT-MCP-RESERVED-PROJECT",
-      "modelRefs": ["McpProtectsReservedProject"]
+      "modelRefs": ["McpProtectsReservedProject", "RunChangesUseCurrentOwner"]
     },
     {
       "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
@@ -246,7 +1151,7 @@
     {
       "path": "apps/web/src/components/ChatView.logic.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["CompactionRequiresConversation"]
+      "modelRefs": ["CompactionRequiresConversation", "DraftKeepsSupportedChoice"]
     },
     {
       "path": "apps/web/src/components/ChatView.logic.test.ts",
@@ -456,7 +1361,7 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["ForwardRetainsEnvironment", "OneSendClaimPerThread"]
     },
     {
       "path": "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx",
@@ -546,7 +1451,7 @@
     {
       "path": "apps/server/src/peer/PeerLinks.test.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["ForwardRetainsEnvironment", "PeerCodeMatchesPurpose"]
     },
     {
       "path": "apps/server/src/environment/ServerEnvironment.ts",
@@ -621,12 +1526,24 @@
     {
       "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
-      "modelRefs": ["RecoveryPreservesOwnedCheckout", "SkippedUntrackedScanHasEvidence"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "RecoveryPreservesOwnedCheckout",
+        "RestoreRequiresChildCheckpoint",
+        "SkippedUntrackedScanHasEvidence",
+        "SparseSubmoduleNeedsCommittedIdentity"
+      ]
     },
     {
       "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
-      "modelRefs": ["RecoveryPreservesOwnedCheckout", "SkippedUntrackedScanHasEvidence"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "RecoveryPreservesOwnedCheckout",
+        "RestoreRequiresChildCheckpoint",
+        "SkippedUntrackedScanHasEvidence",
+        "SparseSubmoduleNeedsCommittedIdentity"
+      ]
     },
     {
       "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
@@ -661,7 +1578,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "RunChangesUseCurrentOwner"]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
@@ -671,7 +1588,7 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["BoundedReadKeepsMatchingItems"]
+      "modelRefs": ["BoundedReadKeepsMatchingItems", "WaitUsesOwnActionableWork"]
     },
     {
       "path": "scripts/scenarios/browser-tab-follows-page-title.e2e.ts",
@@ -681,12 +1598,12 @@
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
       "obligation": "INT-CURRENT-BROWSER-TITLE",
-      "modelRefs": ["PublishedTitleFollowsNavigation"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "PublishedTitleFollowsNavigation"]
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.test.ts",
       "obligation": "INT-CURRENT-BROWSER-TITLE",
-      "modelRefs": ["PublishedTitleFollowsNavigation"]
+      "modelRefs": ["BrowserClosesAfterUnloadOrLimit", "PublishedTitleFollowsNavigation"]
     },
     {
       "path": "apps/server/src/project/AgentSessionScanner.ts",
@@ -796,7 +1713,11 @@
     {
       "path": "apps/web/src/components/ChatView.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["CompactionRequiresConversation", "ShownWallpaperMatchesIdentity"]
+      "modelRefs": [
+        "CompactionRequiresConversation",
+        "DraftKeepsSupportedChoice",
+        "ShownWallpaperMatchesIdentity"
+      ]
     },
     {
       "path": "apps/web/src/appInit.tsx",
@@ -962,6 +1883,7 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "TitleUsesCurrentLiveThread",
         "UnknownResumeStaysNative"
@@ -1025,9 +1947,10 @@
       "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -1036,6 +1959,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -1046,6 +1970,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -1076,6 +2001,7 @@
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "SkillRepliesMatchWorkspaceAndRevision",
         "StoppedPromptReplayNeedsRefusal",
         "TextRoutingKeepsToolPolicy",
@@ -1090,6 +2016,7 @@
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "SkillRepliesMatchWorkspaceAndRevision",
         "StoppedPromptReplayNeedsRefusal",
         "TitleUsesCurrentLiveThread",
@@ -1127,12 +2054,12 @@
     {
       "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.ts",
@@ -1177,7 +2104,7 @@
     {
       "path": "packages/source-control-core/src/server/PullRequestProvider.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "packages/shared/src/diffCutLines.ts",
@@ -1196,12 +2123,12 @@
     {
       "path": "packages/contracts/src/pullRequest.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "packages/client-runtime/src/state/pullRequests.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
     },
     {
       "path": "apps/web/src/components/pullRequest/cutLineNotes.ts",
@@ -1211,22 +2138,22 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
     },
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
     },
     {
       "path": "apps/server/src/pullRequest/PullRequestService.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/pullRequest/PullRequestService.test.ts",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision"]
+      "modelRefs": ["PatchMatchesBoundedRevision", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/mobile/src/features/review/reviewModel.ts",
@@ -1321,7 +2248,7 @@
     {
       "path": "apps/server/src/orchestration-v2/PullRequestSyncReactor.ts",
       "obligation": "INT-KEYED-REACTIONS",
-      "modelRefs": ["KeyedWorkBoundedAndOrdered"]
+      "modelRefs": ["KeyedWorkBoundedAndOrdered", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderContinuationService.ts",
@@ -1370,7 +2297,7 @@
     {
       "path": "apps/web/src/composerDraftStore.ts",
       "obligation": "INT-QUESTION-ATTACHMENTS",
-      "modelRefs": ["UnansweredAttachmentRetained"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "UnansweredAttachmentRetained"]
     },
     {
       "path": "docs/user/providers-antigravity.md",
@@ -1398,6 +2325,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "ReplayFillsMissingKeptHistory",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -1438,6 +2366,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "ReplayFillsMissingKeptHistory",
+        "RunChangesUseCurrentOwner",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
@@ -1470,13 +2399,17 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
+        "ForwardRetainsEnvironment",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
         "ReplayFillsMissingKeptHistory",
+        "RestoreRequiresChildCheckpoint",
+        "RunChangesUseCurrentOwner",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
         "TitleUsesCurrentLiveThread",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "WaitUsesOwnActionableWork"
       ]
     },
     {
@@ -1673,13 +2606,14 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "RetryMatchesAuthority",
-        "TaskViewsProtectWebhook"
+        "TaskViewsProtectWebhook",
+        "WaitUsesOwnActionableWork"
       ]
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority", "TaskViewsProtectWebhook"]
+      "modelRefs": ["RetryMatchesAuthority", "TaskViewsProtectWebhook", "WaitUsesOwnActionableWork"]
     },
     {
       "path": ".astack/models/IntegrationDeferredBoundaries.tla",
@@ -1773,13 +2707,15 @@
         "BoundedReadKeepsMatchingItems",
         "CarriedFileHasRefusedOwner",
         "CompactionRequiresConversation",
+        "DraftKeepsSupportedChoice",
         "LiveOrReservedAttachmentExists",
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
         "ReplayFillsMissingKeptHistory",
         "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "WaitUsesOwnActionableWork"
       ]
     },
     {
@@ -1850,7 +2786,7 @@
     {
       "path": "knip.jsonc",
       "obligation": "INT-ISSUE-BINDING",
-      "modelRefs": ["IssueWriteMatchesScope"]
+      "modelRefs": ["IssueWriteMatchesScope", "LinuxPackageUsesStrongRequirements"]
     },
     {
       "path": "vite.config.ts",
@@ -2016,6 +2952,7 @@
         "IndependentEvidence",
         "PastSelection",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -2029,6 +2966,7 @@
         "IndependentEvidence",
         "PastSelection",
         "RetryDeadlineRespectsStop",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -2041,7 +2979,7 @@
     {
       "path": "apps/server/src/ws.ts",
       "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+      "modelRefs": ["RunChangesUseCurrentOwner", "ThreadAudience", "UserPlanAuthority"]
     },
     {
       "path": "apps/web/src/components/settings/settingsSearch.ts",
@@ -2056,8 +2994,12 @@
         "BindingAuthority",
         "CarriedFileHasRefusedOwner",
         "CompactionRequiresConversation",
+        "DraftKeepsSupportedChoice",
+        "ForwardRetainsEnvironment",
+        "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "WaitUsesOwnActionableWork"
       ]
     },
     {
@@ -2081,7 +3023,7 @@
     {
       "path": "apps/web/src/components/Sidebar.tsx",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["TypeOK", "BindingAuthority"]
+      "modelRefs": ["BindingAuthority", "DraftKeepsSupportedChoice", "TypeOK"]
     },
     {
       "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
@@ -2184,9 +3126,11 @@
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
         "OwnerOnlyCancellation",
+        "RestoreRequiresChildCheckpoint",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "WaitUsesOwnActionableWork"
       ]
     },
     {
@@ -2647,6 +3591,62 @@
       {
         "name": "Submodule clone recovery initializes blank healthy siblings while preserving existing checkout work and the original failure.",
         "modelRef": "RecoveryPreservesOwnedCheckout"
+      },
+      {
+        "name": "A provider process may settle its own attempt. A handoff preserves the run and Stop authority.",
+        "modelRef": "RunChangesUseCurrentOwner"
+      },
+      {
+        "name": "A delegated follow-up waits for its own actionable background work.",
+        "modelRef": "WaitUsesOwnActionableWork"
+      },
+      {
+        "name": "A submodule restore requires its own checkpoint. Ordinary Git status and review reads preserve that scope.",
+        "modelRef": "RestoreRequiresChildCheckpoint"
+      },
+      {
+        "name": "An optimistic pull request edit holds server state separately and hides a refused edit after settlement.",
+        "modelRef": "FailedPrEditKeepsHostAnswer"
+      },
+      {
+        "name": "A fallback address can forward a request only through the same granted environment.",
+        "modelRef": "ForwardRetainsEnvironment"
+      },
+      {
+        "name": "Closing a browser preview waits for its unload signal or its bounded fallback.",
+        "modelRef": "BrowserClosesAfterUnloadOrLimit"
+      },
+      {
+        "name": "Only the current native viewer accepts its callback. A finished viewer can reopen.",
+        "modelRef": "ViewerReopensAfterNativeClose"
+      },
+      {
+        "name": "Local transcript usage deduplicates repeated records and reads of one physical directory.",
+        "modelRef": "UsageCountsEachRecordOnce"
+      },
+      {
+        "name": "A draft retains its supported user choice when the environment changes.",
+        "modelRef": "DraftKeepsSupportedChoice"
+      },
+      {
+        "name": "A valid worktree file wins over a project fallback for the same link.",
+        "modelRef": "FilesChooseMatchingWorktree"
+      },
+      {
+        "name": "A spent one-time schedule retires only when the matching run completes.",
+        "modelRef": "OneTimeRemovalFollowsCompletion"
+      },
+      {
+        "name": "A Pi continuation records a replacement session file only after confirmation from its current process.",
+        "modelRef": "PiKeepsVerifiedSession"
+      },
+      {
+        "name": "A requested sparse submodule uses a matching tracked Git link and the committed manifest when needed.",
+        "modelRef": "SparseSubmoduleNeedsCommittedIdentity"
+      },
+      {
+        "name": "Linux package validation uses strong glibc requirements. Weak requirements do not raise the floor.",
+        "modelRef": "LinuxPackageUsesStrongRequirements"
       }
     ],
     "adrs": [
@@ -2733,6 +3733,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D21"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D22"
       }
     ],
     "controls": {
@@ -2853,7 +3857,21 @@
         "INT-MCP-LIST-LIMITS",
         "INT-PROVIDER-WORKSPACE-SKILLS",
         "INT-PROVIDER-CURRENT-TITLE",
-        "INT-GIT-OWNED-SUBMODULES"
+        "INT-GIT-OWNED-SUBMODULES",
+        "INT-RUN-PROCESS-OWNERSHIP",
+        "INT-DELEGATED-RUN-WAIT",
+        "INT-CHILD-CHECKPOINT-OWNERSHIP",
+        "INT-PR-EDIT-SETTLEMENT",
+        "INT-REMOTE-ENVIRONMENT-BINDING",
+        "INT-DESKTOP-PREVIEW-CLOSE",
+        "INT-NATIVE-VIEWER-REVISION",
+        "INT-LOCAL-USAGE-IDENTITY",
+        "INT-CLIENT-DRAFT-SELECTION",
+        "INT-CLIENT-FILE-IDENTITY",
+        "INT-SCHEDULED-COMPLETION",
+        "INT-PI-CONFIRMED-SESSION",
+        "INT-SPARSE-GITLINK-IDENTITY",
+        "INT-LINUX-GLIBC-COMPATIBILITY"
       ]
     }
   },
@@ -3741,6 +4759,104 @@
           "symbol": "recoverClonedSubmodules"
         },
         "modelAction": "RecoverCheckout"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+          "symbol": "startRootRun"
+        },
+        "modelAction": "EndOwnedRun"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+          "symbol": "holdingTaskIdsByProviderThread"
+        },
+        "modelAction": "WaitForOwnWork"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/GitVcsDriver.ts",
+          "symbol": "restoreCheckpoint"
+        },
+        "modelAction": "RestoreSubmodule"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/state/pullRequests.ts",
+          "symbol": "settleEdit"
+        },
+        "modelAction": "SettlePrEdit"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/peer/PeerLinks.ts",
+          "symbol": "resolve"
+        },
+        "modelAction": "Forward"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/preview/ServerBrowser.ts",
+          "symbol": "unloadDesktopPage"
+        },
+        "modelAction": "ReleaseBrowser"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+          "symbol": "FilePreviewSession"
+        },
+        "modelAction": "ApplyViewerCallback"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/usageMerge.ts",
+          "symbol": "mergeUsage"
+        },
+        "modelAction": "AccountForUsage"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
+          "symbol": "useDraftEnvironmentRouting"
+        },
+        "modelAction": "SwitchDraft"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/workspaceBasenameLookup.ts",
+          "symbol": "pickWorkspaceBasenameMatch"
+        },
+        "modelAction": "ResolveFile"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+          "symbol": "recordRunOutcome"
+        },
+        "modelAction": "ConsumeOneTimeTask"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-pi/src/server/adapter.ts",
+          "symbol": "sessionHeaderNamesCwd"
+        },
+        "modelAction": "SelectPiSession"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+          "symbol": "createWorktree"
+        },
+        "modelAction": "InitializeSparseSubmodule"
+      },
+      {
+        "concrete": {
+          "path": "scripts/linux-glibc.ts",
+          "symbol": "validateLinuxPackage"
+        },
+        "modelAction": "PackageLinux"
       }
     ],
     "omitted": [
@@ -3792,10 +4908,11 @@
       ".astack/models/IntegrationDeferredReads.tla",
       ".astack/models/IntegrationDeferredDelivery.tla",
       ".astack/models/IntegrationPromptAndRecovery.tla",
-      ".astack/models/IntegrationDeferredServices.tla"
+      ".astack/models/IntegrationDeferredServices.tla",
+      ".astack/models/IntegrationDeferredClientWork.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-nine independent branches.",
+      "The root selects one of thirty independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -3824,7 +4941,8 @@
       "The deferred read branch abstracts one candidate each for transcript, navigation, projection, branch status and reported model routing.",
       "The delivery branch uses a single code, two transfer holders and two scoped thread claims.",
       "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary.",
-      "The deferred services branch selects one command, one provider response, or one Git recovery target."
+      "The deferred services branch selects one command, one provider response, or one Git recovery target.",
+      "The client and worktree branch models one foreground operation in a typed mode."
     ],
     "fairness": [],
     "invariants": [
@@ -3958,19 +5076,33 @@
       "ListPagesKeepPositiveBounds",
       "SkillRepliesMatchWorkspaceAndRevision",
       "TitleUsesCurrentLiveThread",
-      "RecoveryPreservesOwnedCheckout"
+      "RecoveryPreservesOwnedCheckout",
+      "RunChangesUseCurrentOwner",
+      "WaitUsesOwnActionableWork",
+      "RestoreRequiresChildCheckpoint",
+      "FailedPrEditKeepsHostAnswer",
+      "ForwardRetainsEnvironment",
+      "BrowserClosesAfterUnloadOrLimit",
+      "ViewerReopensAfterNativeClose",
+      "UsageCountsEachRecordOnce",
+      "DraftKeepsSupportedChoice",
+      "FilesChooseMatchingWorktree",
+      "OneTimeRemovalFollowsCompletion",
+      "PiKeepsVerifiedSession",
+      "SparseSubmoduleNeedsCommittedIdentity",
+      "LinuxPackageUsesStrongRequirements"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredServices.tla",
-    "action": "ApplyTitle",
-    "original": "state.liveSession /\\ state.sameInstance /\\ state.sameThread",
-    "replacement": "state.liveSession /\\ state.sameInstance",
-    "defect": "A queued rename reaches another live native thread.",
+    "file": ".astack/models/IntegrationDeferredClientWork.tla",
+    "action": "RestoreSubmodule",
+    "original": "state.mode = \"git\" /\\ state.checkpoint /\\ state.childExists",
+    "replacement": "state.mode = \"git\" /\\ state.childExists",
+    "defect": "Parent Git recursion changes a child that has no checkpoint.",
     "expect": {
       "kind": "invariant",
-      "name": "TitleUsesCurrentLiveThread"
+      "name": "RestoreRequiresChildCheckpoint"
     }
   },
   "limits": [
@@ -4008,6 +5140,7 @@
     "The deferred read model abstracts SQLite planning and cost, Git path decoding, Chromium event delivery and provider probe freshness.",
     "Delivery abstracts transfer retry progress, pairing code expiry, and thread scheduling fairness.",
     "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls.",
-    "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details."
+    "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details.",
+    "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states."
   ]
 }

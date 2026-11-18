@@ -1141,14 +1141,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         { discard: true },
       );
 
-      yield* Effect.gen(function* () {
+      const sparseCheckoutConfigured = yield* Effect.gen(function* () {
         const sparseConfig = yield* execute({
           operation,
           cwd: input.cwd,
           args: ["config", "--bool", "core.sparseCheckout"],
           allowNonZeroExit: true,
         });
-        let sparseCheckout = sparseConfig.stdout.trim() === "true";
+        const sparseConfigured = sparseConfig.stdout.trim() === "true";
+        let sparseCheckout = sparseConfigured;
         if (sparseCheckout) {
           const help = yield* execute({
             operation,
@@ -1710,10 +1711,12 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: [...durableWrite, "update-ref", input.checkpointRef, commitOid],
         });
+        return sparseConfigured;
       }).pipe(Effect.ensuring(cleanupTempIndex));
 
       // The tree records only each submodule's HEAD, so submodules keep their own ref.
       const hasSubmodules =
+        sparseCheckoutConfigured ||
         topLevel === undefined ||
         (yield* fileSystem
           .exists(path.join(topLevel, ".gitmodules"))

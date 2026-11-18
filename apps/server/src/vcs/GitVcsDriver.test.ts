@@ -1574,9 +1574,9 @@ const addTestSubmodule = (cwd: string, url: string, name: string) =>
     Effect.andThen(runGit(cwd, ["commit", "-m", `add ${name}`])),
   );
 
-it.effect(
-  "restores and deletes nested submodule checkpoints with whitespace in the root path",
-  () =>
+it.effect.each(["full", "sparse"] as const)(
+  "restores and deletes nested submodule checkpoints with whitespace in the root path (%s)",
+  (checkout) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1598,6 +1598,10 @@ it.effect(
         "--init",
         "--recursive",
       ]);
+      if (checkout === "sparse") {
+        yield* git(root, ["sparse-checkout", "set", "--no-cone", "/*", "!/.gitmodules"]);
+        assert.isFalse(yield* fileSystem.exists(path.join(root, ".gitmodules")));
+      }
       const libraryCwd = path.join(root, "library");
       const nestedCwd = path.join(libraryCwd, "nested");
       const files = [
@@ -1639,48 +1643,50 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
-it.effect("keeps an uncaptured submodule when Git recursion is enabled", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const driver = yield* GitVcsDriver.makeVcsDriverShape();
-    const root = yield* makeSubmoduleTestRepository("root");
-    const library = yield* makeSubmoduleTestRepository("library");
-    yield* addTestSubmodule(root, library, "library");
-    yield* runGit(root, ["submodule", "deinit", "--", "library"]);
-    const checkpointRef = CheckpointRef.make("refs/cocode/checkpoints/uncaptured-submodule");
-    yield* driver.checkpoints.captureCheckpoint({ cwd: root, checkpointRef });
-    yield* runGit(root, [
-      "-c",
-      "protocol.file.allow=always",
-      "submodule",
-      "update",
-      "--init",
-      "--",
-      "library",
-    ]);
-    yield* runGit(root, ["config", "submodule.recurse", "true"]);
-    const cwd = path.join(root, "library");
-    const file = path.join(cwd, "file.txt");
-    assert.isFalse(yield* driver.checkpoints.hasCheckpointRef({ cwd, checkpointRef }));
-    yield* runGit(cwd, ["switch", "-c", "private-branch"]);
-    yield* fileSystem.writeFileString(file, "staged\n");
-    yield* runGit(cwd, ["add", "file.txt"]);
-    yield* fileSystem.writeFileString(file, "unstaged\n");
+it.effect(
+  "[control:int-uncaptured-submodule-preserved] keeps an uncaptured submodule when Git recursion is enabled",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const root = yield* makeSubmoduleTestRepository("root");
+      const library = yield* makeSubmoduleTestRepository("library");
+      yield* addTestSubmodule(root, library, "library");
+      yield* runGit(root, ["submodule", "deinit", "--", "library"]);
+      const checkpointRef = CheckpointRef.make("refs/cocode/checkpoints/uncaptured-submodule");
+      yield* driver.checkpoints.captureCheckpoint({ cwd: root, checkpointRef });
+      yield* runGit(root, [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+        "--",
+        "library",
+      ]);
+      yield* runGit(root, ["config", "submodule.recurse", "true"]);
+      const cwd = path.join(root, "library");
+      const file = path.join(cwd, "file.txt");
+      assert.isFalse(yield* driver.checkpoints.hasCheckpointRef({ cwd, checkpointRef }));
+      yield* runGit(cwd, ["switch", "-c", "private-branch"]);
+      yield* fileSystem.writeFileString(file, "staged\n");
+      yield* runGit(cwd, ["add", "file.txt"]);
+      yield* fileSystem.writeFileString(file, "unstaged\n");
 
-    assert.isTrue(
-      yield* driver.checkpoints.restoreCheckpoint({
-        cwd: root,
-        checkpointRef,
-        fallbackToHead: false,
-      }),
-    );
-    assert.strictEqual(yield* fileSystem.readFileString(file), "unstaged\n");
-    const git = (args: ReadonlyArray<string>) =>
-      driver.execute({ operation: "checkpoint-test", cwd, args });
-    assert.strictEqual((yield* git(["show", ":file.txt"])).stdout, "staged\n");
-    assert.strictEqual((yield* git(["branch", "--show-current"])).stdout, "private-branch\n");
-  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({
+          cwd: root,
+          checkpointRef,
+          fallbackToHead: false,
+        }),
+      );
+      assert.strictEqual(yield* fileSystem.readFileString(file), "unstaged\n");
+      const git = (args: ReadonlyArray<string>) =>
+        driver.execute({ operation: "checkpoint-test", cwd, args });
+      assert.strictEqual((yield* git(["show", ":file.txt"])).stdout, "staged\n");
+      assert.strictEqual((yield* git(["branch", "--show-current"])).stdout, "private-branch\n");
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
 // The real VCS process, spawning `command` wherever the driver runs git.

@@ -6823,7 +6823,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
     );
 
     it.effect.each(["recursive", "none"] as const)(
-      "uses committed sparse patterns and hidden submodule settings (%s)",
+      "[control:int-sparse-hidden-submodule-manifest] uses committed sparse patterns and hidden submodule settings (%s)",
       (mode) =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
