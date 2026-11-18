@@ -144,3 +144,35 @@ it("keeps a pending image reference as text inside a code block", () => {
     editor.destroy();
   }
 });
+
+it.each(["first", "second"] as const)(
+  "keeps same-name image identities in paste order when the %s upload finishes first",
+  (finishesFirst) => {
+    const editor = createEditor({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Compare screenshots" }] }],
+    });
+    try {
+      using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, "Compare".length + 1)),
+      );
+      const earlier = { ...image, contextId: "image_earlier", label: "capture.png" };
+      const later = { ...image, contextId: "image_later", label: "capture.png" };
+      const first = captureComposerAttachmentInsertion(editor);
+      const failed = captureComposerAttachmentInsertion(editor);
+      const second = captureComposerAttachmentInsertion(editor);
+      failed.dispose();
+      expect(failed.insert([{ ...image, contextId: "image_failed" }])).toBe(false);
+      if (finishesFirst === "second") expect(second.insert([later])).toBe(true);
+      expect(first.insert([earlier])).toBe(true);
+      if (finishesFirst === "first") expect(second.insert([later])).toBe(true);
+
+      expect(serializeEditorDoc(editor.state.doc).value).toBe(
+        `Compare ${formatInlineContextReference(earlier)} ${formatInlineContextReference(later)} screenshots`,
+      );
+    } finally {
+      editor.destroy();
+    }
+  },
+);

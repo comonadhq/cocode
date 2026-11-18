@@ -1,4 +1,5 @@
 import type { Editor, EditorEvents } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import {
   flatToMarkdown,
   flatToPm,
@@ -13,14 +14,33 @@ import {
 } from "../lib/composerContextReferences";
 import { markAsClipboardEdit } from "../composer-undo-grouping";
 
+const completedInsertions = new WeakMap<
+  Transaction,
+  {
+    readonly order: number;
+    readonly from: number;
+    readonly replacedEnd: number;
+    readonly insertedEnd: number;
+  }
+>();
+let nextInsertionOrder = 0;
+
 export function captureComposerAttachmentInsertion(editor: Editor) {
+  const order = nextInsertionOrder++;
   let { from, to } = editor.state.selection;
   let lost = false;
+  let active = true;
   const track = ({ transaction, appendedTransactions }: EditorEvents["transaction"]) => {
     // Keep the attachment before text typed at the paste point while its image is preparing.
     for (const tr of [transaction, ...appendedTransactions]) {
-      const start = tr.mapping.mapResult(from, -1);
-      const end = tr.mapping.mapResult(to, -1);
+      const insertion = completedInsertions.get(tr);
+      const followsEarlier = insertion !== undefined && insertion.order < order;
+      if (insertion !== undefined && from === insertion.from && to <= insertion.replacedEnd) {
+        from = to = followsEarlier ? insertion.insertedEnd : insertion.from;
+        continue;
+      }
+      const start = tr.mapping.mapResult(from, followsEarlier ? 1 : -1);
+      const end = tr.mapping.mapResult(to, followsEarlier ? 1 : -1);
       // A replacement spanning the paste point (such as a controlled setContent) leaves no
       // position to keep, so the caller falls back to the current caret.
       lost ||= start.deletedAcross || end.deletedAcross;
@@ -30,10 +50,13 @@ export function captureComposerAttachmentInsertion(editor: Editor) {
   };
   editor.on("transaction", track);
   const dispose = () => {
+    if (!active) return;
+    active = false;
     editor.off("transaction", track);
   };
   return {
     insert: (references: ReadonlyArray<ComposerContextReference>): boolean => {
+      if (!active) return false;
       dispose();
       if (lost || editor.isDestroyed || references.length === 0) return false;
       const nodeType = editor.schema.nodes["composer-context-reference"];
@@ -56,11 +79,14 @@ export function captureComposerAttachmentInsertion(editor: Editor) {
           ])
         : [editor.schema.text(edit.text)];
       if (acceptsReference && edit.text.startsWith(" ")) content.unshift(editor.schema.text(" "));
-      const tr = editor.state.tr.replaceWith(
+      const replacedEnd = flatToPm(map, markdownToFlat(map, edit.end));
+      const tr = editor.state.tr.replaceWith(from, replacedEnd, content);
+      completedInsertions.set(tr, {
+        order,
         from,
-        flatToPm(map, markdownToFlat(map, edit.end)),
-        content,
-      );
+        replacedEnd,
+        insertedEnd: tr.mapping.map(replacedEnd, 1),
+      });
       editor.view.dispatch(markAsClipboardEdit(tr, "paste"));
       return true;
     },
