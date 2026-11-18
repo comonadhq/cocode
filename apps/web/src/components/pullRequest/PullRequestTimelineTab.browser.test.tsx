@@ -88,6 +88,47 @@ it("mounts only the timeline rows near the viewport of a huge pull request", asy
   expect(mounted).toBeLessThan(COMMITS / 10);
 });
 
+it.each([
+  { provider: "gitcafe", reactions: 0 },
+  { provider: "github", reactions: 1 },
+])("shows $reactions review reactions on $provider", async ({ provider, reactions }) => {
+  const review: PullRequestDetailView = {
+    ...detail,
+    provider: SourceControlProviderKind.make(provider),
+    commits: [],
+    capabilities: { ...detail.capabilities, reactions: true },
+    comments: [
+      {
+        id: "review-1",
+        kind: "review",
+        author: detail.author,
+        body: "Review summary",
+        createdAt: detail.createdAt,
+        url: detail.url,
+        path: null,
+        reviewState: "APPROVED",
+      },
+    ],
+  };
+  await using screen = await render(
+    <div style={{ height: 600 }}>
+      <PullRequestTimelineTab
+        scrollerRef={() => {}}
+        detail={review}
+        environmentId={EnvironmentId.make("environment")}
+        reference={review}
+        order="oldest"
+        onOpenCommit={() => {}}
+        onRefresh={() => {}}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("Review summary")).toBeVisible();
+  expect(screen.container.querySelectorAll('button[aria-label="Add a reaction"]')).toHaveLength(
+    reactions,
+  );
+});
+
 it.each(["review", "issue-comment", "resolved-reply"] as const)(
   "reveals a linked %s below the virtual viewport",
   async (kind) => {
