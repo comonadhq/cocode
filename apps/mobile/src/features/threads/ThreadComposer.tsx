@@ -147,7 +147,6 @@ export interface ThreadComposerProps {
   readonly hasCompactableConversation: boolean;
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
-  readonly redirectsApproval?: boolean;
   readonly serverConfig: CoCodeServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;

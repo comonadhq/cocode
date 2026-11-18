@@ -1895,7 +1895,6 @@ function ThreadDetailBody(
                           props.activePendingUserInput === null
                         }
                         serverConfig={props.serverConfig}
-                        redirectsApproval={props.activePendingApproval !== null}
                         queueCount={props.selectedThreadQueueCount}
                         activeThreadBusy={props.activeThreadBusy}
                         redirectsApproval={
