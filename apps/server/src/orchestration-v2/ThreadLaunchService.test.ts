@@ -37,6 +37,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -135,6 +136,7 @@ interface HarnessOptions {
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly getLaunchSettings?: ServerSettings.ServerSettingsService["Service"]["getSettings"];
+  readonly beforeLaunchReplyRead?: Effect.Effect<void>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly git?: Partial<GitWorkflow.GitWorkflowService["Service"]>;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
@@ -155,6 +157,18 @@ function makeHarness(options: HarnessOptions = {}) {
     Layer.provide(layerServerSettings),
     Layer.provide(layerReceipts),
   );
+  const beforeLaunchReplyRead = options.beforeLaunchReplyRead;
+  const layerLaunchThreadManagement =
+    beforeLaunchReplyRead === undefined
+      ? layerThreadManagement
+      : Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            getThreadProjection: (threadId) =>
+              beforeLaunchReplyRead.pipe(Effect.andThen(threads.getThreadProjection(threadId))),
+          })),
+        ).pipe(Layer.provide(layerThreadManagement));
   const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
   const createWorktree = vi.fn(
     options.createWorktree ??
@@ -252,7 +266,7 @@ function makeHarness(options: HarnessOptions = {}) {
         layerExternalServices,
         layerReceipts,
         layerOrchestrator,
-        layerThreadManagement,
+        layerLaunchThreadManagement,
         IdAllocator.layer,
         options.getLaunchSettings === undefined
           ? Layer.empty
@@ -645,6 +659,71 @@ it.effect("provisions independent launches concurrently instead of behind a glob
       yield* Deferred.succeed(allowSetup, undefined);
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect.each([false, true])(
+  "begins durable worktree setup during a full reply read, reuse empty thread=%s",
+  (reuseExistingThread) =>
+    Effect.gen(function* () {
+      const readingReply = yield* Deferred.make<void>();
+      const releaseReply = yield* Deferred.make<void>();
+      const setupStarted = yield* Deferred.make<void>();
+      const releaseSetup = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        beforeLaunchReplyRead: Deferred.succeed(readingReply, undefined).pipe(
+          Effect.andThen(Deferred.await(releaseReply)),
+        ),
+        runSetup: () =>
+          Deferred.succeed(setupStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseSetup)),
+            Effect.as({ status: "no-script" as const }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const input = launchInput({
+          command: "command:launch:slow-reply",
+          thread: "thread:launch:slow-reply",
+          message: "Set up my workspace.",
+          workspace: { type: "worktree", baseRef: "main", branch: "slow-reply" },
+        });
+        if (reuseExistingThread) {
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("command:launch:empty-thread"),
+            threadId: input.threadId,
+            projectId: input.projectId,
+            title: input.title,
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+            interactionMode: input.interactionMode,
+            branch: null,
+            worktreePath: null,
+            createdBy: input.createdBy,
+            creationSource: input.creationSource,
+          });
+        }
+        const reply = yield* launches
+          .launch({ ...input, reuseExistingThread })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(readingReply);
+        yield* TestClock.adjust("1 millis");
+        const preparingDuringReply = yield* setupTracker.get(input.threadId);
+        yield* Deferred.succeed(releaseReply, undefined);
+        const launched = yield* Fiber.join(reply);
+        yield* Deferred.await(setupStarted);
+        yield* Deferred.succeed(releaseSetup, undefined);
+        const settled = yield* preparationSettled(launched.threadId);
+        assert.equal(preparingDuringReply?.baseRef, "main");
+        assert.equal(launched.threadId, input.threadId);
+        assert.equal(settled.messages[0]?.text, "Set up my workspace.");
+        assert.equal(settled.runs[0]?.status, "starting");
+        assert.equal(harness.createWorktree.mock.calls.length, 1);
+        assert.equal(harness.runSetup.mock.calls.length, 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
 it.effect.each([" /COMPACT "])(
