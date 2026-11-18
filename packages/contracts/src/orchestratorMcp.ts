@@ -749,7 +749,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   lastRunStatus: ScheduledTaskRunStatus,
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Public URL for the sender. Absent: no CoCode Connect tunnel. The user must enable CoCode Connect remote access.",
+      "Webhook URL returned on creation when CoCode Connect remote access is on and the caller can run the task. The user can copy an existing URL from Settings.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
 });
@@ -765,6 +765,7 @@ export const OrchestratorMcpListScheduledTasksInput = Schema.Struct({
       description: "Default: your thread's project, or all outside a thread.",
     }),
   ),
+  scheduledTaskId: Schema.optional(ScheduledTaskId),
 });
 export type OrchestratorMcpListScheduledTasksInput =
   typeof OrchestratorMcpListScheduledTasksInput.Type;

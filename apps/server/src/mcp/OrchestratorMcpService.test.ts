@@ -3454,26 +3454,56 @@ describe("OrchestratorMcpService provider resolution", () => {
         ),
       );
 
-    it.effect("hides a webhook URL from a caller below the task's modes", () =>
+    it.effect(
+      "filters scheduled tasks by exact task and project without returning a webhook URL",
+      () =>
+        Effect.gen(function* () {
+          const upserted = yield* Ref.make(0);
+          const visible = task({});
+          const higherModes = task({
+            id: ScheduledTaskId.make("scheduled-task:full-access"),
+            runtimeMode: "full-access",
+          });
+          const elsewhere = task({
+            id: ScheduledTaskId.make("scheduled-task:elsewhere"),
+            projectId: ProjectId.make("project:elsewhere"),
+          });
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(service([visible, higherModes, elsewhere], null, upserted)),
+          );
+          const exact = { projectId, scheduledTaskId: visible.id };
+          const otherProject = { projectId, scheduledTaskId: elsewhere.id };
+
+          const listed = yield* mcp.listScheduledTasks(supervisedClient, exact);
+          assert.deepEqual(
+            listed.tasks.map((summary) => [
+              summary.scheduledTaskId,
+              summary.webhookUrl,
+              summary.webhookSignature,
+            ]),
+            [[visible.id, undefined, "none"]],
+          );
+          assert.deepEqual(
+            (yield* mcp.listScheduledTasks(supervisedClient, otherProject)).tasks,
+            [],
+          );
+        }),
+    );
+
+    it.effect("updates a runnable webhook task without returning its URL", () =>
       Effect.gen(function* () {
         const upserted = yield* Ref.make(0);
-        const listed = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) => mcp.listScheduledTasks(supervisedClient, { projectId })),
-          Effect.provide(
-            service(
-              [
-                task({ runtimeMode: "full-access" }),
-                task({ id: ScheduledTaskId.make("scheduled-task:supervised") }),
-              ],
-              null,
-              upserted,
-            ),
-          ),
+        const hook = task({});
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([hook], null, upserted)),
         );
-        assert.deepEqual(
-          listed.tasks.map((summary) => summary.webhookUrl),
-          [undefined, "https://cocode.example/hooks/secret"],
-        );
+        const updated = yield* mcp.updateScheduledTask(supervisedClient, {
+          scheduledTaskId: hook.id,
+          prompt: "Check the repository",
+        });
+        assert.equal(yield* Ref.get(upserted), 1);
+        assert.equal(updated.scheduledTaskId, hook.id);
+        assert.equal(updated.webhookUrl, undefined);
       }),
     );
 
