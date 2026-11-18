@@ -23,8 +23,8 @@ import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import {
+  createWorkspaceFeedViewportCache,
   WorkspaceFeedViewportContext,
-  type WorkspaceFeedViewportCache,
 } from "../features/layout/workspace-content-width";
 import type { ThreadFeedEntry } from "./threadActivity";
 import type { MarkdownImageRenderer } from "../native/SelectableMarkdownText";
@@ -1546,7 +1546,7 @@ it("commits measured geometry once when returning to a thread in the same split 
   feedViewport.probe = probe;
   const environmentId = EnvironmentId.make("local");
   const viewport = { width: 725, height: 562 };
-  const cache: WorkspaceFeedViewportCache = { viewport: null };
+  const cache = createWorkspaceFeedViewportCache();
   const scope = { cache, paneLayoutKey: "expanded" };
   const renderThread = (thread: string, environment = environmentId, viewportScope = scope) => {
     const threadId = ThreadId.make(thread);

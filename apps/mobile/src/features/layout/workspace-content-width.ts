@@ -17,11 +17,23 @@ export function useWorkspaceSettledContentWidth() {
   return use(WorkspaceSettledContentWidthContext);
 }
 
-export interface WorkspaceFeedViewportCache {
-  viewport: { readonly key: string; readonly width: number; readonly height: number } | null;
+type WorkspaceFeedViewport = {
+  readonly key: string;
+  readonly width: number;
+  readonly height: number;
+};
+
+export function createWorkspaceFeedViewportCache() {
+  let viewport: WorkspaceFeedViewport | null = null;
+  return {
+    read: () => viewport,
+    write(next: WorkspaceFeedViewport) {
+      viewport = next;
+    },
+  };
 }
 
 export const WorkspaceFeedViewportContext = createContext<{
-  readonly cache: WorkspaceFeedViewportCache;
+  readonly cache: ReturnType<typeof createWorkspaceFeedViewportCache>;
   readonly paneLayoutKey: string;
 } | null>(null);

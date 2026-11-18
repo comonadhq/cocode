@@ -2897,7 +2897,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ])
       : null;
   const [initialViewport] = useState(() => {
-    const previous = viewportScope?.cache.viewport;
+    const previous = viewportScope?.cache.read();
     if (
       !previous ||
       previous.key !== viewportKey ||
@@ -3664,7 +3664,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const nextWidth = Math.round(event.nativeEvent.layout.width);
     const nextHeight = Math.round(event.nativeEvent.layout.height);
     if (viewportScope && viewportKey !== null && nextWidth > 0 && nextHeight > 0) {
-      viewportScope.cache.viewport = { key: viewportKey, width: nextWidth, height: nextHeight };
+      viewportScope.cache.write({ key: viewportKey, width: nextWidth, height: nextHeight });
     }
     setViewportWidth((current) => (Math.abs(current - nextWidth) > 1 ? nextWidth : current));
     setViewportHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));

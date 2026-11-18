@@ -88,10 +88,10 @@ import { WorkspaceInspectorPane } from "./workspace-inspector-pane";
 import { WorkspaceInspectorSheet } from "./workspace-inspector-sheet";
 import type { InspectorContent } from "./inspector-panes";
 import {
+  createWorkspaceFeedViewportCache,
   WorkspaceContentWidthContext,
   WorkspaceFeedViewportContext,
   WorkspaceSettledContentWidthContext,
-  type WorkspaceFeedViewportCache,
 } from "./workspace-content-width";
 import {
   NativeWorkspaceModeContext,
@@ -901,7 +901,7 @@ function AdaptiveWorkspaceLayoutContent(
     [panes, fileInspector, primarySidebarSearchQuery, sidebarToggleable, sidebarByOrientation],
   );
 
-  const [feedViewportCache] = useState<WorkspaceFeedViewportCache>(() => ({ viewport: null }));
+  const [feedViewportCache] = useState(createWorkspaceFeedViewportCache);
   const paneLayoutKey = `${contentTargetWidth}:${panes.primarySidebarVisible}`;
   const feedViewportScope = useMemo(
     () => ({ cache: feedViewportCache, paneLayoutKey }),
