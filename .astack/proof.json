@@ -4,6 +4,11 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "scripts/scenarios/terminal-hostname-file-link-opens-its-file.e2e.ts",
+      "obligation": "INT-CLIENT-FILE-IDENTITY",
+      "modelRefs": ["FilesChooseMatchingWorktree"]
+    },
+    {
       "path": "scripts/prepare-linux-package.cjs",
       "obligation": "INT-LINUX-GLIBC-COMPATIBILITY",
       "modelRefs": ["LinuxPackageUsesStrongRequirements"]

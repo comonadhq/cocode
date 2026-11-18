@@ -20,7 +20,7 @@ const readLines = (file: string) =>
   );
 
 test(
-  "Ctrl+click on a GNU ls --hyperlink filename, whose file URI names this machine, opens that file",
+  "Ctrl+click opens a terminal file link that names the environment",
   WEB,
   async ({ cocode, app, browser, screen }) => {
     await runPromise(
@@ -35,11 +35,14 @@ test(
     // The input mounts before fonts and WASM finish loading and its handlers are installed.
     await expect(input).toHaveAttribute("data-workspace-focus-default", "");
     await input.focus();
-    // GNU ls writes `file://<hostname>/<path>`. Enough rows to scroll, so every row is the link.
     await browser.keyboard.type(
-      "for i in $(seq 1 100); do command ls --hyperlink=always --color=never -1 one.txt; done; touch ls.done\n",
+      [
+        "host=$(hostname)",
+        'for i in $(seq 1 100); do printf \'\\033]8;;file://%s%s/one.txt\\007one.txt\\033]8;;\\007\\n\' "$host" "$PWD"; done',
+        "touch links.done",
+      ].join("; ") + "\n",
     );
-    await expect.poll(() => readLines(`${project}/ls.done`), { timeout: 30_000 }).toEqual([""]);
+    await expect.poll(() => readLines(`${project}/links.done`), { timeout: 30_000 }).toEqual([""]);
     await browser.setViewport({ width: 1000, height: 700 });
     await app.screenshot("listed-and-resized");
 
