@@ -52,6 +52,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GuestShareService from "./GuestShareService.ts";
@@ -116,19 +117,22 @@ const layerCleanup = Layer.effect(
   Layer.provide(layerConfig),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
-const layerTest = GuestShareService.layer.pipe(
-  Layer.provideMerge(
-    CommandOutputHub.layer.pipe(
-      Layer.provideMerge(layerOrchestration.pipe(Layer.provide(layerCleanup))),
+const makeLayerTest = (layerDocuments = DocumentText.layer) =>
+  GuestShareService.layer.pipe(
+    Layer.provideMerge(
+      CommandOutputHub.layer.pipe(
+        Layer.provideMerge(layerOrchestration.pipe(Layer.provide(layerCleanup))),
+      ),
     ),
-  ),
-  Layer.provide(layerProviders),
-  Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-  Layer.provide(layerConnect),
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provideMerge(layerConfig),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
+    Layer.provide(layerProviders),
+    Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
+    Layer.provide(layerConnect),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(layerDocuments),
+    Layer.provideMerge(layerConfig),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+const layerTest = makeLayerTest();
 
 const threadId = ThreadId.make("thread:guest-share-service");
 
@@ -693,6 +697,11 @@ it.effect("ends a running command's output once the owner stops sharing", () =>
 
 const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13);
 const MIB = 1024 * 1024;
+const guestNotes = {
+  name: "notes.rtf",
+  contentType: "application/rtf",
+  bytes: new TextEncoder().encode(String.raw`{\rtf1 Available}`),
+};
 
 /** Files as the multipart parser leaves them: on disk, with the browser's name and type. */
 const uploadsOf = Effect.fn(function* (
@@ -798,22 +807,97 @@ it.effect("refuses too many files, too many bytes, and images that are not what 
 it.effect("caps the bytes of files waiting in one share", () =>
   Effect.gen(function* () {
     const { guestShares, session, shareId } = yield* joinedGuest;
-    const submit = (sizeBytes: number) =>
+    const submit = (sizeBytes: number, ...more: Parameters<typeof uploadsOf>[0]) =>
       Effect.gen(function* () {
         return guestShares.submit(
           session,
           { shareId, text: "Look" },
-          yield* uploadsOf([png("big.png", sizeBytes)]),
+          yield* uploadsOf([png("big.png", sizeBytes), ...more]),
         );
       }).pipe(Effect.flatten);
     yield* submit(9 * MIB);
     yield* submit(9 * MIB);
-    const error = yield* Effect.flip(submit(9 * MIB));
+    const before = yield* storedFiles;
+    const error = yield* Effect.flip(submit(9 * MIB, guestNotes));
     assert.equal(error.reason, "files_busy");
+    assert.deepEqual(yield* storedFiles, before);
     // Text alone still goes through.
     yield* guestShares.submit(session, { shareId, text: "One more thing" }, []);
     assert.equal((yield* waitingMessages).length, 3);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("exposes extracted guest document text and serves original files", () =>
+  Effect.gen(function* () {
+    const { guestShares, session, shareId } = yield* joinedGuest;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const malformedText = "not an office archive";
+    const pdfText = "%PDF-1.4\n%%EOF\n";
+    yield* guestShares.submit(
+      session,
+      { shareId, text: "Look" },
+      yield* uploadsOf([
+        guestNotes,
+        {
+          name: "malformed.docx",
+          contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          bytes: new TextEncoder().encode(malformedText),
+        },
+        {
+          name: "report.pdf",
+          contentType: "application/pdf",
+          bytes: new TextEncoder().encode(pdfText),
+        },
+      ]),
+    );
+    const [message] = yield* waitingMessages;
+    const [notes, malformed, pdf] = requirePresent(message?.attachments);
+    const notesFile = yield* guestShares.attachment(session, requirePresent(notes).id);
+    const extracted = yield* DocumentText.resolveExtractedTextPath(notesFile.path);
+    assert.equal(extracted, notesFile.path + ".txt");
+    assert.equal(yield* fileSystem.readFileString(requirePresent(extracted)), "Available");
+    const malformedFile = yield* guestShares.attachment(session, requirePresent(malformed).id);
+    assert.equal(yield* fileSystem.readFileString(malformedFile.path), malformedText);
+    assert.isFalse(yield* fileSystem.exists(malformedFile.path + ".txt"));
+    const pdfFile = yield* guestShares.attachment(session, requirePresent(pdf).id);
+    assert.equal(pdfFile.attachment.mimeType, "application/pdf");
+    assert.equal(yield* fileSystem.readFileString(pdfFile.path), pdfText);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("releases copied guest files and extracted text when submission is interrupted", () =>
+  Effect.gen(function* () {
+    const extracted = yield* Deferred.make<void>();
+    const layerDocuments = Layer.effect(
+      DocumentText.DocumentText,
+      Effect.gen(function* () {
+        const documents = yield* DocumentText.DocumentText;
+        return {
+          ensure: (path: string) =>
+            documents.ensure(path).pipe(
+              Effect.tap(() => Deferred.succeed(extracted, undefined)),
+              Effect.andThen(Effect.never),
+            ),
+        };
+      }),
+    ).pipe(Layer.provide(DocumentText.layer));
+    yield* Effect.gen(function* () {
+      const { guestShares, session, shareId } = yield* joinedGuest;
+      const before = yield* storedFiles;
+      const submission = yield* guestShares
+        .submit(session, { shareId, text: "Look" }, yield* uploadsOf([guestNotes]))
+        .pipe(Effect.forkChild);
+      const result = yield* Effect.race(
+        Deferred.await(extracted).pipe(Effect.as("extracted")),
+        Fiber.await(submission).pipe(Effect.as("finished")),
+      );
+      assert.equal(result, "extracted");
+      assert.isTrue((yield* storedFiles).some((name) => name.endsWith(".rtf.txt")));
+      yield* Fiber.interrupt(submission);
+      assert.deepEqual(yield* storedFiles, before);
+      assert.deepEqual(yield* waitingMessages, []);
+    }).pipe(Effect.scoped, Effect.provide(makeLayerTest(layerDocuments)));
+  }),
 );
 
 it.effect("deletes a waiting message's files when the owner dismisses it or stops sharing", () =>
