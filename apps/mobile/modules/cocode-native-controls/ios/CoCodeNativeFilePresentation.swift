@@ -203,25 +203,7 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     do {
       let download = directory.appendingPathComponent("original")
-      var mimeType: String?
-      if url.isFileURL {
-        try FileManager.default.copyItem(at: url, to: download)
-      } else if url.scheme == "data" {
-        try Data(contentsOf: url).write(to: download, options: .atomic)
-        if url.absoluteString.prefix(32).lowercased().hasPrefix("data:image/svg+xml") {
-          mimeType = "image/svg+xml"
-        }
-      } else {
-        guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
-          throw URLError(.unsupportedURL)
-        }
-        let (temporaryFile, response) = try await URLSession.shared.download(from: url)
-        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-          throw URLError(.badServerResponse)
-        }
-        mimeType = response.mimeType
-        try FileManager.default.moveItem(at: temporaryFile, to: download)
-      }
+      let mimeType = try await stagePreviewSource(from: url, to: download)
       try Task.checkCancellation()
       let filename = URL(fileURLWithPath: title).lastPathComponent as NSString
       let originalExtension = filename.pathExtension
@@ -254,5 +236,26 @@ final class CoCodeNativeFilePresentation: NSObject, QLPreviewControllerDataSourc
       try? FileManager.default.removeItem(at: directory)
       throw error
     }
+  }
+
+  private nonisolated static func stagePreviewSource(from url: URL, to destination: URL) async throws -> String? {
+    if url.isFileURL {
+      try FileManager.default.copyItem(at: url, to: destination)
+      return nil
+    }
+    if url.scheme == "data" {
+      try Data(contentsOf: url).write(to: destination, options: .atomic)
+      return url.absoluteString.prefix(32).lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
+    }
+    guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+      throw URLError(.unsupportedURL)
+    }
+    let (temporaryFile, response) = try await URLSession.shared.download(from: url)
+    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    let mimeType = response.mimeType
+    try FileManager.default.moveItem(at: temporaryFile, to: destination)
+    return mimeType
   }
 }
