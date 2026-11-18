@@ -2126,7 +2126,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect("adds the session MCP server without replacing launch-argument servers", () =>
+  it.effect("routes delegation and waits through the scoped direct MCP server", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
@@ -2154,6 +2154,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             if (method === "thread/start") requests.push(params);
           }),
       );
+      const directTools = ["cocode_thread_wait", "delegate_task"];
       assert.deepEqual(requests, [
         {
           cwd: "/workspace",
@@ -2167,13 +2168,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["cocode_thread_wait"],
+              disabled_tools: directTools,
             },
             "mcp_servers.cocode-direct": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              enabled_tools: ["cocode_thread_wait"],
+              enabled_tools: directTools,
               omit_tools_from: ["code_mode", "deferred"],
             },
           },

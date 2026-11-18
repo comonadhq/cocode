@@ -60,15 +60,15 @@ check the `orchestration` capability before reading or mutating state.
 ### Codex V2
 
 Codex gets CoCode's MCP server in each thread's `thread/start`, `thread/resume`,
-and `thread/fork` config, with the provider-session token in an
-`Authorization` header. The same server is registered twice:
+and `thread/fork` config. Both server entries share the provider-session token
+in their `Authorization` header.
 
-- `cocode`: every tool except `cocode_thread_wait`.
-- `cocode-direct`: only `cocode_thread_wait`, with `omit_tools_from = ["code_mode", "deferred"]`.
+The `cocode-direct` entry exposes `cocode_thread_wait` and `delegate_task` as
+direct calls. It uses `omit_tools_from = ["code_mode", "deferred"]`. The
+`cocode` entry exposes the remaining tools.
 
-Code Mode runs a nested call as part of a script, so the model keeps working
-while a blocking wait runs. The second entry makes the wait a direct tool call,
-like Codex's own wait tools. Codex reports calls as `<server>.<tool>`, so
+Code Mode can yield a script while a nested wait is still pending. Codex
+reports direct calls as `<server>.<tool>`, so
 `packages/shared/src/cocodeMcpToolPresentation.ts` must resolve both server names.
 Tool display and pending-work detection depend on it.
 
