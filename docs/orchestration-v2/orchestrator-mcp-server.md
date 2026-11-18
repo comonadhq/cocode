@@ -337,22 +337,23 @@ without a prompt remain idle. `create_threads` is local-only: `target.environmen
 
 ### `cocode_thread_launch`
 
-Launches one ordinary top-level thread through the app's launch service. Use an
-explicit `workspaceStrategy` to create a new worktree (`worktree` with `baseRef`),
-attach an existing checkout (`existing_worktree` with `worktreePath`), or use the
-project root (`root`, also the default). The thread is bound to that workspace
-before the agent starts. Creating a worktree in the task prompt does not update
-this binding.
+Launches one top-level thread and binds its workspace before the agent starts.
+Use `worktree` with `baseRef` to create a worktree. Use `existing_worktree` with
+`worktreePath` to attach an existing checkout. Use `root` for the project checkout.
 
-Pass the task in `message`. Project, model, and modes inherit when omitted;
-workspace does not. `scratch: true` launches in its own folder under the
+Outside a thread, an omitted strategy follows the selected project's workspace
+setting. The worktree default uses the project's current branch. Empty
+repositories and detached checkouts use the project checkout. Inside a thread,
+an omitted strategy uses the project checkout.
+
+Pass the task in `message`. Omitted project, model, and modes inherit from the
+calling thread. `scratch: true` launches in its own folder under the
 environment's Scratch project. When you omit `startFromOrigin`, a new worktree
 uses the selected project's new-worktree setting. For stacked PRs, use the
-parent branch as `baseRef` with `startFromOrigin: false`. The new thread may not run with broader runtime or
-interaction modes than the caller. As for `delegate_task`, a runtime mode the
-provider does not offer is refused, and an inherited or default one steps down
-to the broadest mode it offers. Launch has no retry key, so inspect existing threads after a failed or lost response before
-launching again. `create_threads` remains the batch option for a shared checkout.
+parent branch as `baseRef` with `startFromOrigin: false`. The new thread stays
+within the caller's runtime and interaction limits. Use the same
+`clientRequestId` after a lost response to replay the accepted launch.
+`create_threads` remains the batch option for a shared checkout.
 
 ### `cocode_thread_list`
 

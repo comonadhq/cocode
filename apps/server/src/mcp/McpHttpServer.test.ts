@@ -63,6 +63,7 @@ import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
@@ -338,6 +339,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
         Layer.mock(PreviewManager.PreviewManager)({}),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        Layer.mock(CoCodeProjectFileLoader.CoCodeProjectFileLoader)({}),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: process.cwd(),
         }),

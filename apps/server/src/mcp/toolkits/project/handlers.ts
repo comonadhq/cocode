@@ -14,6 +14,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as CoCodeProjectFileLoader from "../../../project/CoCodeProjectFileLoader.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import { localSharedHistoryOutcome } from "../localSharedHistory.ts";
@@ -24,7 +25,10 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
-import { resolveProjectSettings } from "@cocode/shared/projectSettings";
+import {
+  resolveProjectFileBackedSetting,
+  resolveProjectSettings,
+} from "@cocode/shared/projectSettings";
 import { resolveRuntimeMode } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -99,6 +103,42 @@ const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
       message: "A launch retry must use the original workspace.",
     });
   }
+});
+
+const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(function* (cwd: string) {
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const cannotReadBranch = new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "Could not use the project's current branch. Retry or pass workspaceStrategy.",
+  });
+  const hasCommit = yield* git.resolveCommit({ cwd, revision: "HEAD" }).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) => error.reason === "ref_not_found" || error.reason === "not_a_repository",
+      () => Effect.succeed(false),
+    ),
+    Effect.mapError(() => cannotReadBranch),
+  );
+  if (!hasCommit) return undefined;
+  const head = yield* git
+    .execute({
+      operation: "mcp.defaultWorktreeStrategy",
+      cwd,
+      args: ["symbolic-ref", "--quiet", "HEAD"],
+      allowNonZeroExit: true,
+      timeoutMs: 5_000,
+    })
+    .pipe(Effect.mapError(() => cannotReadBranch));
+  if (head.exitCode === 1) return undefined;
+  const baseRef = head.stdout.replace(/\r?\n$/, "");
+  if (
+    head.exitCode !== 0 ||
+    !baseRef.startsWith("refs/heads/") ||
+    baseRef === "refs/heads/" ||
+    baseRef.trim() !== baseRef
+  )
+    return yield* cannotReadBranch;
+  return { type: "worktree", baseRef } satisfies ThreadLaunch.ThreadLaunchWorkspaceStrategy;
 });
 
 /** A fixed-length id, so a long key fits in the scratch folder name derived from it. */
@@ -209,7 +249,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (provider !== undefined)
             yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
         }
-        const requestedStrategy = input.workspaceStrategy;
+        let requestedStrategy = input.workspaceStrategy;
         const inheritsWorktreeBase =
           requestedStrategy?.type === "worktree" && requestedStrategy.startFromOrigin === undefined;
         const projectSettings =
@@ -222,8 +262,33 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ),
               )
             : undefined;
+        if (
+          requestedStrategy === undefined &&
+          caller === undefined &&
+          input.scratch !== true &&
+          project !== undefined &&
+          projectSettings !== undefined
+        ) {
+          const mode =
+            projectSettings.defaultThreadEnvMode ??
+            (yield* CoCodeProjectFileLoader.CoCodeProjectFileLoader.pipe(
+              Effect.flatMap((loader) => loader.load(project.workspaceRoot)),
+              Effect.map(
+                (file) =>
+                  resolveProjectFileBackedSetting(
+                    "defaultThreadEnvMode",
+                    null,
+                    Option.getOrNull(file),
+                  ).value,
+              ),
+            ));
+          if (mode === "worktree")
+            requestedStrategy = yield* defaultWorktreeStrategy(project.workspaceRoot);
+        }
         const strategy =
-          inheritsWorktreeBase && projectSettings !== undefined
+          requestedStrategy?.type === "worktree" &&
+          requestedStrategy.startFromOrigin === undefined &&
+          projectSettings !== undefined
             ? { ...requestedStrategy, startFromOrigin: projectSettings.newWorktreesStartFromOrigin }
             : requestedStrategy;
         if (!replaying && strategy?.type === "worktree")
