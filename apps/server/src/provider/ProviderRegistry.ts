@@ -315,6 +315,10 @@ export const mergeProviderSnapshot = (
       : previousWorkspaceSnapshots !== undefined
         ? { workspaceSnapshots: previousWorkspaceSnapshots }
         : {}),
+    ...(nextProvider.workspaceSnapshotRevision === undefined &&
+    previousProvider.workspaceSnapshotRevision !== undefined
+      ? { workspaceSnapshotRevision: previousProvider.workspaceSnapshotRevision }
+      : {}),
     ...(shouldRetainMissingOpenCodeMetadata(nextProvider)
       ? {
           slashCommands:
@@ -485,7 +489,11 @@ export const layer = Layer.effect(
         cacheDir: config.providerStatusCacheDir,
         instanceId: key,
       }).pipe(Effect.provideService(Path.Path, path));
-      const { workspaceSnapshots: _workspaceSnapshots, ...machineProvider } = provider;
+      const {
+        workspaceSnapshots: _workspaceSnapshots,
+        workspaceSnapshotRevision: _workspaceSnapshotRevision,
+        ...machineProvider
+      } = provider;
       yield* writeProviderStatusCache({ filePath, provider: machineProvider }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -846,7 +854,7 @@ export const layer = Layer.effect(
       return yield* instance.snapshot.resolveMaintenance(options);
     });
 
-    const syncLiveSources = syncSemaphore.withPermits(1)(
+    const syncLiveSources: Effect.Effect<void, never, Scope.Scope> = syncSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const instances = yield* instanceRegistry.listInstances;
         const unavailableProviders = yield* instanceRegistry.listUnavailable;
@@ -887,7 +895,12 @@ export const layer = Layer.effect(
               const providers = previousProviders.map((provider) => {
                 if (!rebuiltInstanceIds.has(provider.instanceId)) return provider;
                 const { workspaceSnapshots: _workspaceSnapshots, ...machineSnapshot } = provider;
-                return machineSnapshot;
+                return provider.workspaceSnapshotRevision !== undefined
+                  ? {
+                      ...machineSnapshot,
+                      workspaceSnapshotRevision: provider.workspaceSnapshotRevision + 1,
+                    }
+                  : machineSnapshot;
               });
               return [[previousProviders, providers] as const, providers];
             },
@@ -903,6 +916,15 @@ export const layer = Layer.effect(
           yield* Stream.runForEach(source.streamChanges, (provider) =>
             correlateSnapshotWithSource(source, provider).pipe(Effect.flatMap(syncProvider)),
           ).pipe(Effect.forkScoped);
+          if (instance.workspaceRescans) {
+            yield* Stream.runForEach(instance.workspaceRescans, (cwd) =>
+              refreshWorkspaceSnapshot({
+                instanceId: instance.instanceId,
+                cwd,
+                rescan: instance,
+              }).pipe(Effect.catchCause(recoverRefreshFailure)),
+            ).pipe(Effect.forkScoped);
+          }
         }
         yield* Effect.yieldNow;
 
@@ -975,17 +997,6 @@ export const layer = Layer.effect(
       Scope.provide(serviceScope),
     );
 
-    yield* upsertProviders(
-      fallbackProviders.filter((_, index) => !awaitingBootInstances.has(bootInstances[index]!)),
-      { publish: false },
-    );
-    const instanceChanges = yield* instanceRegistry.subscribeChanges;
-    yield* syncLiveSources;
-    yield* Stream.runForEach(
-      Stream.fromSubscription(instanceChanges),
-      () => syncLiveSourcesAndContinue,
-    ).pipe(Effect.forkScoped);
-
     const recoverRefreshFailure = Effect.fn("recoverRefreshFailure")(function* (
       cause: Cause.Cause<unknown>,
     ) {
@@ -1018,7 +1029,12 @@ export const layer = Layer.effect(
       readonly cwd: string;
       readonly scanCwd?: string;
       readonly fresh?: boolean;
+      readonly rescan?: ProviderInstance;
     }) {
+      const runningScan = input.rescan
+        ? (yield* Ref.get(workspaceRefreshesRef)).get(input.rescan)?.get(input.cwd)
+        : undefined;
+      if (runningScan) yield* Deferred.await(runningScan);
       if (input.fresh) {
         yield* updateProviders((providers) =>
           providers.map((candidate) =>
@@ -1038,6 +1054,7 @@ export const layer = Layer.effect(
         !provider ||
         !provider.enabled ||
         (!input.fresh &&
+          !input.rescan &&
           scannedFrom &&
           !isProviderWorkspaceSnapshotPending(scannedFrom) &&
           isProviderWorkspaceSnapshotCurrent(scannedFrom, DateTime.toEpochMillis(now)))
@@ -1049,6 +1066,9 @@ export const layer = Layer.effect(
       const instance = yield* instanceRegistry.getInstance(input.instanceId);
       const snapshotForCwd = instance?.snapshotForCwd;
       if (!instance || !snapshotForCwd) return providers;
+      if (input.rescan && (input.rescan !== instance || (!scannedFrom && !runningScan))) {
+        return providers;
+      }
       const token = yield* Deferred.make<void>();
       const refreshMachineSnapshot = input.fresh
         ? (instance.invalidateCaches ?? Effect.void).pipe(
@@ -1078,18 +1098,34 @@ export const layer = Layer.effect(
                 if (Ref.getUnsafe(workspaceRefreshesRef).get(instance)?.get(input.cwd) !== token) {
                   return currentProviders;
                 }
-                return currentProviders.map((candidate) =>
-                  candidate.instanceId === input.instanceId &&
-                  Equal.equals(workspaceSnapshotOf(candidate), scanBase)
-                    ? upsertProviderWorkspaceSnapshot(candidate, input.cwd, {
-                        ...scopedSnapshot,
-                        checkedAt: scannedAt,
-                        // Without driver command discovery, retain previous commands after failed health checks and retry.
-                        slashCommandsPending:
-                          scopedSnapshot.slashCommandsPending ?? scopedSnapshot.status === "error",
-                      })
-                    : candidate,
-                );
+                return currentProviders.map((candidate) => {
+                  if (
+                    candidate.instanceId !== input.instanceId ||
+                    !Equal.equals(workspaceSnapshotOf(candidate), scanBase)
+                  ) {
+                    return candidate;
+                  }
+                  const scanned = upsertProviderWorkspaceSnapshot(candidate, input.cwd, {
+                    ...scopedSnapshot,
+                    checkedAt: scannedAt,
+                    // Without driver command discovery, retain previous commands after failed health checks and retry.
+                    slashCommandsPending:
+                      scopedSnapshot.slashCommandsPending ?? scopedSnapshot.status === "error",
+                  });
+                  const updated = workspaceSnapshotOf(scanned);
+                  if (
+                    instance.workspaceRescans &&
+                    scanBase &&
+                    (!Equal.equals(scanBase.skills, updated?.skills) ||
+                      !Equal.equals(scanBase.slashCommands, updated?.slashCommands))
+                  ) {
+                    return {
+                      ...scanned,
+                      workspaceSnapshotRevision: (candidate.workspaceSnapshotRevision ?? 0) + 1,
+                    };
+                  }
+                  return scanned;
+                });
               });
             }),
           ),
@@ -1132,6 +1168,17 @@ export const layer = Layer.effect(
       }
       return yield* Fiber.join(claim.scan);
     });
+
+    yield* upsertProviders(
+      fallbackProviders.filter((_, index) => !awaitingBootInstances.has(bootInstances[index]!)),
+      { publish: false },
+    );
+    const instanceChanges = yield* instanceRegistry.subscribeChanges;
+    yield* syncLiveSources;
+    yield* Stream.runForEach(
+      Stream.fromSubscription(instanceChanges),
+      () => syncLiveSourcesAndContinue,
+    ).pipe(Effect.forkScoped);
 
     const invalidateModelCaches = Effect.fn("ProviderRegistry.invalidateModelCaches")(function* (
       input: Parameters<ProviderRegistry["Service"]["invalidateModelCaches"]>[0],

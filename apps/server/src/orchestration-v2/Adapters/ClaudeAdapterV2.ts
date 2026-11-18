@@ -5415,6 +5415,7 @@ export interface ClaudeAdapterV2Options {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
   readonly routeModelCatalog?: (
     catalog: ClaudeModelCatalog,
     cwd: string | null,
@@ -12679,11 +12680,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.suspend(() => {
-                  if (
+                  const firstInit =
                     message.type === "system" &&
                     message.subtype === "init" &&
-                    !context.receivedInit
-                  ) {
+                    !context.receivedInit;
+                  if (firstInit) {
                     context.openedPermissionMode =
                       message.permissionMode ?? context.openedPermissionMode;
                     context.receivedInit = true;
@@ -12721,7 +12722,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       resultsReportingNewContextWindow.add(message);
                     }
                   }
-                  return handleSdkMessage({ query: querySession, message });
+                  const handled = handleSdkMessage({ query: querySession, message });
+                  const cwd = turnInput.runtimePolicy.cwd;
+                  return firstInit && cwd !== null && adapterOptions.onSessionInit
+                    ? adapterOptions.onSessionInit(cwd).pipe(Effect.andThen(handled))
+                    : handled;
                 }),
               ),
             ),
@@ -14168,7 +14173,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "modelCatalog" | "routeModelCatalog"
+      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

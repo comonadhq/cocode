@@ -748,6 +748,7 @@ const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
   provider && {
     enabled: provider.enabled,
     models: provider.models,
+    workspaceSnapshotRevision: provider.workspaceSnapshotRevision,
     ...(provider.catalogDigest === undefined
       ? { slashCommands: provider.slashCommands, skills: provider.skills }
       : { catalogDigest: provider.catalogDigest }),
@@ -798,10 +799,14 @@ export function recordFetchedWorkspaceSnapshot(
   providers: ServerConfig["providers"],
   configProvider: ServerProviderEntry | undefined,
 ): ReadonlyArray<FetchedWorkspaceSnapshot> {
-  const basis = snapshotBasis(configProvider);
-  const snapshot = providers
-    .find((provider) => provider.instanceId === input.instanceId)
-    ?.workspaceSnapshots?.find((candidate) => candidate.cwd === input.cwd);
+  const refreshed = providers.find((provider) => provider.instanceId === input.instanceId);
+  const replyRevision = refreshed?.workspaceSnapshotRevision;
+  if (refreshed && (replyRevision ?? 0) < (configProvider?.workspaceSnapshotRevision ?? 0)) {
+    return current;
+  }
+  const configBasis = snapshotBasis(configProvider);
+  const basis = configBasis && { ...configBasis, workspaceSnapshotRevision: replyRevision };
+  const snapshot = refreshed?.workspaceSnapshots?.find((candidate) => candidate.cwd === input.cwd);
   const stored = current.find(
     (entry) => entry.instanceId === input.instanceId && entry.snapshot.cwd === input.cwd,
   );

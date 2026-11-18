@@ -1,13 +1,16 @@
 import { ClaudeSettings, ProviderDriverKind } from "@cocode/contracts";
 import * as Cache from "effect/Cache";
+import type * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -169,6 +172,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             Effect.provideService(Path.Path, path),
           );
     const modelRoutes = yield* makeClaudeCodeModelRoutes(readModelScope);
+    const rescans = yield* Queue.unbounded<string, Cause.Done>();
+    const queuedCwds = new Set<string>();
+    yield* Effect.addFinalizer(() => Queue.end(rescans));
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
         instanceId,
@@ -181,6 +187,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+        onSessionInit: (cwd) =>
+          Effect.sync(() => {
+            if (!queuedCwds.has(cwd) && Queue.offerUnsafe(rescans, cwd)) queuedCwds.add(cwd);
+          }),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
       },
@@ -422,6 +432,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       enabled,
       snapshot,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
+      workspaceRescans: Stream.fromQueue(rescans).pipe(
+        Stream.tap((cwd) => Effect.sync(() => queuedCwds.delete(cwd))),
+      ),
       snapshotForCwd: (cwd: string) =>
         snapshot.getSnapshot.pipe(
           Effect.flatMap((machineSnapshot) =>
