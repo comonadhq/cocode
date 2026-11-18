@@ -188,7 +188,7 @@ function deepActiveElement() {
 }
 
 describe("source file focus", () => {
-  it("hands panel focus to the file's editor, which owns mod+f", async () => {
+  it("returns typing to the editor after finding a match", async () => {
     using _settings = setup();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -224,6 +224,17 @@ describe("source file focus", () => {
       isMacPlatform(navigator.platform) ? "{Meta>}f{/Meta}" : "{Control>}f{/Control}",
     );
     await vi.waitFor(() => expect(deepActiveElement()).toBeInstanceOf(HTMLInputElement));
+    const findField = deepActiveElement();
+    if (!(findField instanceof HTMLInputElement)) throw new Error("Expected the find field");
+    await userEvent.keyboard("server");
+    findField.blur();
+    expect(focus.focus("panel", false)).toBe(true);
+    await vi.waitFor(editorHasFocus);
+    const editor = deepActiveElement();
+    await userEvent.keyboard("ab");
+    await vi.waitFor(() => expect(editor?.textContent).toContain("xabconst server"));
+    expect(findField.value).toBe("server");
+    editorHasFocus();
   });
 
   it("focuses the editor when a file row is clicked or activated with Enter", async () => {
