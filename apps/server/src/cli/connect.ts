@@ -184,8 +184,11 @@ function formatRelayClientStatus(executable: RelayClient.RelayClientStatus): Rea
 
 function formatCloudStatus(
   status: CloudCliStatus,
-  commands: { readonly link: string; readonly serviceStatus: string },
+  commands:
+    | { readonly format: "json" }
+    | { readonly format: "table"; readonly link: string; readonly serviceStatus: string },
 ): string {
+  if (commands.format === "json") return JSON.stringify(status, null, 2);
   const provisioned = status.revoked
     ? "removed from CoCode Connect"
     : status.linked
@@ -715,12 +718,12 @@ const connectStatusCommand = Command.make("status", {
           reachability,
         };
         if (flags.json) {
-          yield* Console.log(JSON.stringify(status, null, 2));
+          yield* Console.log(formatCloudStatus(status, { format: "json" }));
           return;
         }
         const link = yield* resolveHostCliHint("connect link", flags.baseDir);
         const serviceStatus = yield* resolveHostCliHint("service status", flags.baseDir);
-        yield* Console.log(formatCloudStatus(status, { link, serviceStatus }));
+        yield* Console.log(formatCloudStatus(status, { format: "table", link, serviceStatus }));
       }),
       {
         quietLogs: flags.json,
