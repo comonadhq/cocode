@@ -49,6 +49,7 @@ import {
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
+const RESPONSE_LABEL_MAX_CHARS = 64;
 
 // Truncate selections to wire bounds before persistence to avoid send-time encoding failures.
 const TRUNCATION_MARKER = "\n… truncated …";
@@ -188,11 +189,14 @@ export function responseContextRecord(
     }>;
   },
 ): ResponseContextRecord {
+  const text = input.citation.text;
+  const last = RESPONSE_LABEL_MAX_CHARS - 1;
+  const limit = (text.codePointAt(last) ?? 0) > 0xffff ? last : RESPONSE_LABEL_MAX_CHARS;
   return {
     version: 1,
     kind: "response",
     contextId: toKindScopedComposerContextId("response", input.citation.messageId),
-    label: sanitizeComposerContextLabel(input.citation.text.slice(0, 64), "response"),
+    label: sanitizeComposerContextLabel(text.slice(0, limit), "response"),
     citation: input.citation,
     itemId: input.itemId,
     ...(input.subagents.length > 0
