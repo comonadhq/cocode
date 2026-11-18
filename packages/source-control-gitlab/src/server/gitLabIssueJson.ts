@@ -406,8 +406,8 @@ export const ISSUE_NOTE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid:
   currentUser { username }
   project(fullPath: $fullPath) {
     mergeRequest: issue(iid: $iid) {
-      notes(first: ${PAGE_SIZE}, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
+      notes(last: ${PAGE_SIZE}, before: $cursor) {
+        pageInfo { hasNextPage: hasPreviousPage endCursor: startCursor }
         nodes { id awardEmoji { nodes { name user { username } } } }
       }
     }

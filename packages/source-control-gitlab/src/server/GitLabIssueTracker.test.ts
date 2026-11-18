@@ -178,9 +178,9 @@ describe("GitLabIssueTracker", () => {
       const target = { cwd: "/w", host: "gitlab.example.com", scope: "acme/web", key: "42" };
       const issue = yield* api.getIssue(target);
       // A later page of comments carries its own awards, found by the cursor's second half.
-      const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
+      const later = yield* api.getComments({ ...target, cursor: "2:before-100" });
       expect(later.comments.map((comment) => comment.reactions?.[0]?.count)).toEqual([2]);
-      expect(awardCursors).toEqual([null, "after-100"]);
+      expect(awardCursors).toEqual([null, "before-100"]);
       expect(issueAwardRequests).toEqual([
         "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1",
         "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2",
@@ -269,16 +269,58 @@ describe("GitLabIssueTracker", () => {
     }),
   );
 
-  it.effect("follows GitLab's next page past a short page of notes", () =>
+  it.effect("shows the latest notes and pages back with matching reactions", () =>
     Effect.gen(function* () {
       const notes = (next: string, rows: ReadonlyArray<unknown>) =>
         `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Next-Page: ${next}\r\nX-Page: 1\r\n\r\n${encode(rows)}`;
-      const api = yield* tracker((args) => {
+      const comments = [1, 2, 3].map((id) => ({
+        id,
+        body: `Comment ${id}`,
+        author: { username: "julius" },
+        created_at: `2026-07-0${id}T00:00:00Z`,
+      }));
+      const api = yield* tracker((args, input) => {
         const path = requirePresent(args[1]);
+        if (path === "graphql") {
+          const request = decodeGraphql(requirePresent(input.stdin));
+          const backward = request.query.includes("before: $cursor");
+          if (backward) {
+            expect(request.query).toContain(
+              "pageInfo { hasNextPage: hasPreviousPage endCursor: startCursor }",
+            );
+          }
+          const firstPage = request.variables.cursor === null;
+          const [initialIds, continuationIds] = backward ? [[2, 3], [1]] : [[1, 2], [3]];
+          const cursor = backward ? "before-2" : "after-2";
+          return encode({
+            data: {
+              currentUser: { username: "julius" },
+              project: {
+                mergeRequest: {
+                  notes: {
+                    pageInfo: {
+                      hasNextPage: firstPage,
+                      endCursor: firstPage ? cursor : null,
+                    },
+                    nodes: (firstPage ? initialIds : continuationIds).map((id) => ({
+                      id: `gid://gitlab/Note/${id}`,
+                      awardEmoji: {
+                        nodes: [
+                          { name: id === 3 ? "eyes" : "thumbsup", user: { username: "julius" } },
+                        ],
+                      },
+                    })),
+                  },
+                },
+              },
+            },
+          });
+        }
         if (path.includes("/notes?")) {
           const params = new URLSearchParams(path.split("?")[1]);
+          const firstPage = params.get("page") === "1";
           if (params.get("activity_filter") === "only_activity") {
-            return params.get("page") === "1"
+            return firstPage
               ? notes("2", [])
               : notes("", [
                   {
@@ -290,24 +332,33 @@ describe("GitLabIssueTracker", () => {
                   },
                 ]);
           }
-          return notes("2", [
-            {
-              id: 1,
-              body: "Hi",
-              author: { username: "julius" },
-              created_at: "2026-07-02T00:00:00Z",
-            },
-          ]);
+          const ordered = params.get("sort") === "desc" ? comments.toReversed() : comments;
+          return firstPage ? notes("2", ordered.slice(0, 2)) : notes("", ordered.slice(2));
         }
         return answer(path);
       });
-      const issue = yield* api.getIssue({
+      const target = {
         cwd: "/w",
         host: "gitlab.com",
         scope: "acme/web",
         key: "42",
+      };
+      const issue = yield* api.getIssue(target);
+      expect(
+        issue.comments.map((comment) => [comment.id, comment.reactions?.[0]?.content]),
+      ).toEqual([
+        ["2", "thumbs-up"],
+        ["3", "eyes"],
+      ]);
+      expect(issue.commentsCursor).toBe("2:before-2");
+      const older = yield* api.getComments({
+        ...target,
+        cursor: requirePresent(issue.commentsCursor),
       });
-      expect(issue.commentsCursor).toBe("2");
+      expect(
+        older.comments.map((comment) => [comment.id, comment.reactions?.[0]?.content]),
+      ).toEqual([["1", "thumbs-up"]]);
+      expect(older.nextCursor).toBeNull();
       expect(issue.events.map((event) => event.id)).toEqual(["label-3", "note-300"]);
     }),
   );

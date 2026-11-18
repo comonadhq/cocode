@@ -314,8 +314,9 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
       readonly page: number;
       readonly operation: string;
       readonly onlyActivity?: boolean;
-    }) =>
-      read({
+    }) => {
+      const sort = input.onlyActivity === true ? "asc" : "desc";
+      return read({
         cwd: input.cwd,
         host: input.host,
         operation: input.operation,
@@ -323,7 +324,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
           ["per_page", String(PAGE_SIZE)],
           ["page", String(input.page)],
           ["order_by", "created_at"],
-          ["sort", "asc"],
+          ["sort", sort],
           ...(input.onlyActivity === true ? [["activity_filter", "only_activity"] as const] : []),
         ])}`,
         includeHeaders: true,
@@ -336,10 +337,15 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                   ? null
                   : input.page + 1
                 : nextPage;
-            return { ...notes, nextCursor: next === null ? null : String(next) };
+            return {
+              ...notes,
+              comments: sort === "desc" ? notes.comments.toReversed() : notes.comments,
+              nextCursor: next === null ? null : String(next),
+            };
           });
         },
       });
+    };
 
     /** Every system note, wherever it falls among the comments, for the issue's timeline. */
     const activity = Effect.fn("GitLabIssueTracker.activity")(function* (input: {
