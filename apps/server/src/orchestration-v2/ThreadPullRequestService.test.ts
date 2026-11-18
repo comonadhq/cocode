@@ -599,9 +599,14 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
 
-        // Startup backfill sweep, then one periodic sweep.
         yield* Queue.take(sweeps);
         yield* service.drain;
+        for (let minute = 1; minute <= 29; minute += 1) {
+          yield* TestClock.adjust("1 minute");
+          yield* Queue.take(sweeps);
+          yield* service.drain;
+        }
+        expect(lookups.map((lookup) => lookup.branch)).toEqual([parent.branch]);
         yield* TestClock.adjust("1 minute");
         yield* Queue.take(sweeps);
         yield* service.drain;

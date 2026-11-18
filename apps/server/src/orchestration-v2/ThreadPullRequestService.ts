@@ -30,6 +30,7 @@ import { makeLinkedThreadsChangeDetector } from "../pullRequest/linkedThreads.ts
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 class ThreadPullRequestServiceV2 extends Context.Service<
@@ -123,6 +124,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const pendingBackfill = new Map<ThreadId, number>();
+  const noPullRequestRechecks = makeNoPullRequestRechecks();
 
   const finishBackfill = (threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>) => {
     for (const thread of threads) pendingBackfill.delete(thread.id);
@@ -156,6 +158,7 @@ export const make = Effect.gen(function* () {
           )
         : threadSnapshot.threads;
     const projects = new Map(projectShells.map((project) => [project.id, project]));
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     if (request.backfill) {
       for (const thread of snapshotThreads) {
         if (
@@ -182,16 +185,50 @@ export const make = Effect.gen(function* () {
         (thread.branch !== null || thread.branchPullRequest != null),
     );
     const groups = Map.groupBy(threads, (thread) =>
-      JSON.stringify([thread.projectId, thread.worktreePath, thread.branch]),
+      JSON.stringify([
+        thread.projectId,
+        projects.get(thread.projectId)?.workspaceRoot,
+        thread.worktreePath,
+        thread.branch,
+      ]),
+    );
+    const branchLookups = new Map<
+      string,
+      { readonly key: string; readonly activityAtMs: number; readonly scheduled: boolean }
+    >();
+    for (const [key, group] of groups) {
+      const first = group[0];
+      if (first === undefined || first.branch === null || !projects.has(first.projectId)) continue;
+      branchLookups.set(key, {
+        key,
+        activityAtMs: group.reduce(
+          (latest, thread) => Math.max(latest, DateTime.toEpochMillis(thread.updatedAt)),
+          Number.NEGATIVE_INFINITY,
+        ),
+        scheduled:
+          request.threadId === null &&
+          group.every(
+            (thread) => thread.branchPullRequest == null && !pendingBackfill.has(thread.id),
+          ),
+      });
+    }
+    const scheduledBranches = noPullRequestRechecks.select(
+      nowMs,
+      [...branchLookups.values()].filter((lookup) => lookup.scheduled),
     );
 
     yield* Effect.forEach(
-      groups.values(),
-      (group) =>
+      groups,
+      ([key, group]) =>
         Effect.gen(function* () {
-          const first = group[0]!;
+          const first = group[0];
+          if (first === undefined) return;
           const project = projects.get(first.projectId);
           if (project === undefined) return finishBackfill(group);
+          const lookup = branchLookups.get(key);
+          if (lookup?.scheduled === true && !scheduledBranches.has(key)) return;
+          const finishLookup =
+            lookup === undefined ? undefined : noPullRequestRechecks.begin(nowMs, lookup);
           const { project: resolvedProject, repository } =
             yield* resolveProjectForPullRequestDiscovery(project, repositoryIdentities, {
               refresh: request.refresh,
@@ -214,8 +251,10 @@ export const make = Effect.gen(function* () {
                   { refresh: request.refresh, confirmTerminal: false },
                 );
           if (detected !== null && !pullRequestMatchesProject(detected, resolvedProject)) {
+            finishLookup?.(false);
             return finishBackfill(group);
           }
+          finishLookup?.(detected !== null);
           const detectedReference =
             detected !== null && repository !== null
               ? {
@@ -372,6 +411,7 @@ export const make = Effect.gen(function* () {
       // Batch concurrent branch lookups into one GitHub GraphQL document.
       { concurrency: 32, discard: true },
     );
+    if (request.threadId === null) noPullRequestRechecks.retain(branchLookups);
   });
 
   const queuedThreadRequests = new Map<ThreadId, { threadId: ThreadId; refresh: boolean }>();
@@ -462,7 +502,10 @@ export const make = Effect.gen(function* () {
         yield* Effect.gen(function* () {
           // The sweep only catches pull requests opened outside a turn, which
           // nobody sees without a client. Thread events still refresh headless work.
-          if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) return;
+          if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) {
+            noPullRequestRechecks.retain(new Set());
+            return;
+          }
           yield* worker.enqueue({ threadId: null, refresh: false });
           yield* worker.drain;
         }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute"));

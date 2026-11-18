@@ -35,6 +35,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
@@ -59,6 +60,17 @@ function latestMillis(values: ReadonlyArray<number | null>): number | null {
     if (latest === null || value > latest) latest = value;
   }
   return latest;
+}
+
+function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidate): number {
+  return (
+    latestMillis([
+      toMillis(thread.latestUserMessageAt),
+      toMillis(thread.latestRunRequestedAt),
+      toMillis(thread.latestRunStartedAt),
+      toMillis(thread.latestRunCompletedAt),
+    ]) ?? DateTime.toEpochMillis(thread.createdAt)
+  );
 }
 
 function pullRequestMatchesProject(
@@ -228,13 +240,7 @@ export function resolveAutoSettlementAt(input: {
           };
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
-  const activityAtMs =
-    latestMillis([
-      toMillis(thread.latestUserMessageAt),
-      toMillis(thread.latestRunRequestedAt),
-      toMillis(thread.latestRunStartedAt),
-      toMillis(thread.latestRunCompletedAt),
-    ]) ?? DateTime.toEpochMillis(thread.createdAt);
+  const activityAtMs = threadActivityAtMs(thread);
   if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {
     return DateTime.makeUnsafe(activityAtMs);
   }
@@ -331,6 +337,7 @@ export const make = Effect.gen(function* () {
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
+  const noPullRequestRechecks = makeNoPullRequestRechecks();
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
@@ -340,7 +347,10 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
-    if (threads.length === 0) return;
+    if (threads.length === 0) {
+      if (threadId === undefined) noPullRequestRechecks.retain(new Set());
+      return;
+    }
     const projectShells = yield* projectStore.listShells();
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const projects = new Map(projectShells.map((project) => [project.id, project]));
@@ -478,6 +488,30 @@ export const make = Effect.gen(function* () {
       );
     };
     const groups = Map.groupBy(lookupCandidates, lookupKey);
+    const branchLookups = new Map<
+      string,
+      { readonly key: string; readonly activityAtMs: number }
+    >();
+    for (const [key, group] of groups) {
+      const first = group[0];
+      if (
+        first === undefined ||
+        first.linkedPullRequest != null ||
+        first.branchPullRequest != null ||
+        !lookupCwdByThreadId.has(first.id)
+      ) {
+        continue;
+      }
+      const activityAtMs = group.reduce(
+        (latest, thread) => Math.max(latest, threadActivityAtMs(thread)),
+        Number.NEGATIVE_INFINITY,
+      );
+      branchLookups.set(key, { key, activityAtMs });
+    }
+    const scheduledBranches =
+      mergedPullRequest === null && threadId === undefined
+        ? noPullRequestRechecks.select(nowMs, branchLookups.values())
+        : null;
 
     // wouldSettle and pullRequestFor run per lookup group; the git and pull request reads they make carry the spans.
     const wouldSettle = Effect.fnUntraced(function* (
@@ -502,9 +536,11 @@ export const make = Effect.gen(function* () {
     });
 
     const pullRequestFor = Effect.fnUntraced(function* (
+      key: string,
       group: ReadonlyArray<(typeof lookupCandidates)[number]>,
     ) {
-      const thread = group[0]!;
+      const thread = group[0];
+      if (thread === undefined) return undefined;
       const reference = thread.linkedPullRequest ?? thread.branchPullRequest;
       if (reference != null) {
         // Only matching PR links settle from this merge event; unrelated links require fresh lookup.
@@ -574,20 +610,25 @@ export const make = Effect.gen(function* () {
         return yield* Effect.die(new Error("thread project not found"));
       }
       const refresh = group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
+      if (!refresh && scheduledBranches !== null && !scheduledBranches.has(key)) return undefined;
+      const lookup = branchLookups.get(key);
+      const finishLookup =
+        lookup === undefined ? undefined : noPullRequestRechecks.begin(nowMs, lookup);
       const remembered = yield* git.branchPullRequest(
         { cwd, branch: thread.branch },
         { refresh, confirmTerminal: false },
       );
+      finishLookup?.(remembered !== null);
       if (refresh || remembered === null || remembered.state === "open") return remembered;
       if (!(yield* wouldSettle(group, remembered))) return undefined;
       return yield* git.branchPullRequest({ cwd, branch: thread.branch }, { freshGitState: true });
     });
 
     yield* Effect.forEach(
-      groups.values(),
-      (group) =>
+      groups,
+      ([key, group]) =>
         Effect.gen(function* () {
-          const pullRequest = yield* pullRequestFor(group);
+          const pullRequest = yield* pullRequestFor(key, group);
           if (pullRequest === undefined) return;
           yield* Effect.forEach(group, (thread) => settleThread(thread, pullRequest), {
             discard: true,
@@ -604,6 +645,7 @@ export const make = Effect.gen(function* () {
         ),
       { concurrency: 8, discard: true },
     );
+    if (threadId === undefined) noPullRequestRechecks.retain(branchLookups);
   });
 
   const runSweep = (
