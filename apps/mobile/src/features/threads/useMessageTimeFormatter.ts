@@ -1,7 +1,11 @@
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
-import { createMessageTimeFormatter, formatMessageTimestamp } from "./messageTimestamp";
+import {
+  createMessageTimeFormatter,
+  currentMessageTimeZone,
+  refreshMessageTimeZone,
+} from "./messageTimestamp";
 
 function readClockPreference() {
   if (Platform.OS !== "android") return undefined;
@@ -11,17 +15,20 @@ function readClockPreference() {
 }
 
 export function useMessageTimeFormatter() {
-  const [is24Hour, setIs24Hour] = useState(readClockPreference);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reads the native setting when Android returns to the foreground
+  const [settings, setSettings] = useState(() => ({
+    is24Hour: readClockPreference(),
+    timeZone: currentMessageTimeZone(),
+  }));
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reads OS clock settings on foreground
   useEffect(() => {
-    if (Platform.OS !== "android") return;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") setIs24Hour(readClockPreference());
+      if (state !== "active") return;
+      const next = { is24Hour: readClockPreference(), timeZone: refreshMessageTimeZone() };
+      setSettings((current) =>
+        current.is24Hour === next.is24Hour && current.timeZone === next.timeZone ? current : next,
+      );
     });
     return () => subscription.remove();
   }, []);
-  return useMemo(
-    () => (is24Hour === undefined ? formatMessageTimestamp : createMessageTimeFormatter(is24Hour)),
-    [is24Hour],
-  );
+  return useMemo(() => createMessageTimeFormatter(settings.is24Hour), [settings]);
 }

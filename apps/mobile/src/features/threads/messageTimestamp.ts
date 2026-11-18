@@ -1,32 +1,62 @@
-const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" });
-const DATE_WITH_YEAR_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  month: "numeric",
-  day: "numeric",
-  year: "numeric",
-});
+const ZONE_RECHECK_MS = 1_000;
+let checkedZone: { readonly timeZone: string; readonly checkedAt: number } | null = null;
 
-/** Time only for today's messages; older ones lead with the day and month. */
-export function formatMessageTimestamp(
-  input: string,
-  nowMs: number = Date.now(),
-  timeFormatter: Intl.DateTimeFormat = TIME_FORMATTER,
-): string {
-  const timestamp = Date.parse(input);
-  if (Number.isNaN(timestamp)) return "";
-  const date = new Date(timestamp);
-  const now = new Date(nowMs);
-  const time = timeFormatter.format(date);
-  if (date.toDateString() === now.toDateString()) return time;
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return `${(sameYear ? DATE_FORMATTER : DATE_WITH_YEAR_FORMATTER).format(date)} ${time}`;
+export function refreshMessageTimeZone(): string {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  checkedZone = { timeZone, checkedAt: Date.now() };
+  return timeZone;
 }
 
-export function createMessageTimeFormatter(is24Hour: boolean, locale?: string) {
-  const timeFormatter = new Intl.DateTimeFormat(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: is24Hour ? "h23" : "h12",
-  });
-  return (input: string, nowMs?: number) => formatMessageTimestamp(input, nowMs, timeFormatter);
+export function currentMessageTimeZone(): string {
+  if (checkedZone && Math.abs(Date.now() - checkedZone.checkedAt) < ZONE_RECHECK_MS) {
+    return checkedZone.timeZone;
+  }
+  return refreshMessageTimeZone();
 }
+
+// Hermes can retain Date's local offset after a zone change (react/react-native#59131).
+function buildFormatters(timeZone: string) {
+  return {
+    timeZone,
+    times: new Map<string, Intl.DateTimeFormat>(),
+    date: new Intl.DateTimeFormat(undefined, { timeZone, month: "numeric", day: "numeric" }),
+    dateWithYear: new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      month: "numeric",
+      day: "numeric",
+      year: "numeric",
+    }),
+    year: new Intl.DateTimeFormat(undefined, { timeZone, year: "numeric" }),
+  };
+}
+
+let cached: ReturnType<typeof buildFormatters> | null = null;
+
+export function createMessageTimeFormatter(is24Hour?: boolean, locale?: string) {
+  const hourCycle = is24Hour === undefined ? undefined : is24Hour ? "h23" : "h12";
+  const timeKey = `${hourCycle ?? ""}:${locale ?? ""}`;
+  return (input: string, nowMs = Date.now()): string => {
+    const timestamp = Date.parse(input);
+    if (Number.isNaN(timestamp)) return "";
+    const timeZone = currentMessageTimeZone();
+    if (cached?.timeZone !== timeZone) cached = buildFormatters(timeZone);
+
+    let timeFormatter = cached.times.get(timeKey);
+    if (!timeFormatter) {
+      timeFormatter = new Intl.DateTimeFormat(locale, {
+        timeZone,
+        hour: "numeric",
+        minute: "2-digit",
+        ...(hourCycle ? { hourCycle } : {}),
+      });
+      cached.times.set(timeKey, timeFormatter);
+    }
+    const time = timeFormatter.format(timestamp);
+    const dateWithYear = cached.dateWithYear.format(timestamp);
+    if (dateWithYear === cached.dateWithYear.format(nowMs)) return time;
+    const sameYear = cached.year.format(timestamp) === cached.year.format(nowMs);
+    return `${sameYear ? cached.date.format(timestamp) : dateWithYear} ${time}`;
+  };
+}
+
+export const formatMessageTimestamp = createMessageTimeFormatter();
