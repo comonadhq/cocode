@@ -4,6 +4,7 @@ import {
   PullRequestDetail as PullRequestDetailSchema,
   PullRequestPreview,
   PullRequestReviewGuideResult,
+  PullRequestStack,
   PullRequestListResult,
   PullRequestChecks,
   PullRequestDiffInput,
@@ -44,6 +45,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentQueryAtomFamily,
+  environmentConnectionAtom,
   queryPersistenceKey,
   type QueryAnswerHandler,
 } from "./runtime.ts";
@@ -55,6 +57,7 @@ import { isStalePullRequestReply } from "../pullRequestReply.ts";
 import { parsePullRequestQuery } from "../pullRequestQuery.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
+import type { RpcSession } from "../rpc/session.ts";
 
 export {
   type PullRequestDiffLoadError,
@@ -763,14 +766,46 @@ export function createPullRequestStackAtomFamily<R, E>(
   refreshes = createPullRequestRefreshAtomFamily(runtime),
 ) {
   const routedRequest = createPullRequestRouter();
-  return createEnvironmentRpcQueryAtomFamily(runtime, {
+  const readStackTarget = Schema.decodeSync(
+    Schema.fromJsonString(Schema.Tuple([EnvironmentId, PullRequestRef])),
+  );
+  const stackKey = (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: PullRequestRef;
+  }) => JSON.stringify([target.environmentId, target.input]);
+  const sessions = Atom.family((environmentId: EnvironmentId) =>
+    environmentConnectionAtom(runtime, environmentId).pipe(
+      Atom.map((result) => {
+        const connection = AsyncResult.getOrElse(result, () => null);
+        return connection?.[0].phase === "connected" ? Option.getOrNull(connection[1]) : null;
+      }),
+    ),
+  );
+  const hostAnswers = Atom.family((_key: string) =>
+    Atom.make<RpcSession | null>(null).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
+  const confirmed = Atom.family((key: string) => {
+    const [environmentId] = readStackTarget(key);
+    return Atom.make((get) => {
+      const current = get(sessions(environmentId));
+      return current !== null && get(hostAnswers(key)) === current;
+    });
+  });
+  const stack = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:pull-requests:stack",
+    persistence: persistQuery(Schema.NullOr(PullRequestStack)),
     tag: WS_METHODS.pullRequestsStack,
     execute: (input) => routedRequest(WS_METHODS.pullRequestsStack, input),
     staleTimeMs: 60_000,
     idleTtlMs: LINKED_PULL_REQUEST_IDLE_TTL_MS,
     refreshTrigger: ({ environmentId }) => refreshes({ environmentId, input: {} }),
+    onAnswer: (target, _value, registry) =>
+      Effect.sync(() =>
+        registry.set(hostAnswers(stackKey(target)), registry.get(sessions(target.environmentId))),
+      ),
   });
+  const answered = normalizePullRequestQuery((target) => confirmed(stackKey(target)));
+  return Object.assign(normalizePullRequestQuery(stack), { answered });
 }
 
 export function pullRequestDetailToVcsStatus(

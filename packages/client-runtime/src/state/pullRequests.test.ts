@@ -12,6 +12,7 @@ import {
   type AuthSessionState,
   type PullRequestListInput,
   type PullRequestListEntry,
+  type PullRequestStack,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
@@ -45,6 +46,7 @@ import {
   applyPullRequestSummaryEdits,
   createLinkedPullRequestSummaryAtomFamily,
   createPullRequestEnvironmentAtoms,
+  createPullRequestStackAtomFamily,
   editHeldPullRequestListEntries,
   heldPullRequestListEntriesAtom,
   pullRequestPendingEditsAtom,
@@ -2934,4 +2936,165 @@ it.effect.each(["accepted", "refused"] as const)(
         expect(state()).toBe(outcome === "accepted" ? "closed" : "open");
       }),
     ),
+);
+
+it.effect("shows a saved stack while the current environment answers", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const saved = new Map<string, string>();
+      const store = {
+        load: (environmentId: EnvironmentId, key: string) =>
+          Effect.sync(() =>
+            Option.fromUndefinedOr(saved.get(JSON.stringify([environmentId, key]))),
+          ),
+        save: (environmentId: EnvironmentId, key: string, payload: string) =>
+          Effect.sync(() => void saved.set(JSON.stringify([environmentId, key]), payload)),
+      };
+      const previous = {
+        id: "stack",
+        number: 1,
+        url: actionReply.url,
+        base: "main",
+        layers: [{ number: 1, headBranch: "feature", headSha: "first-head", state: "open" }],
+      } satisfies PullRequestStack;
+      const fresh = {
+        ...previous,
+        layers: previous.layers.map((layer) => ({ ...layer, headSha: "second-head" })),
+      };
+      const sent = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let reads = 0;
+      const initial = yield* makeTestRuntime(
+        actionReplyClient({
+          [WS_METHODS.pullRequestsStack]: () =>
+            Effect.sync(() => {
+              reads += 1;
+              return previous;
+            }),
+        }),
+        undefined,
+        false,
+        {},
+        store,
+      );
+      const target = { environmentId: TARGET.environmentId, input: actionReference };
+      const initialStacks = createPullRequestStackAtomFamily(initial.runtime);
+      const saving = initialStacks(target);
+      initial.registry.mount(saving);
+      yield* Effect.promise(() => executeAtomQuery(initial.registry, saving));
+      expect(reads).toBe(1);
+      expect(AsyncResult.value(initial.registry.get(saving))).toEqual(Option.some(previous));
+
+      const reopened = yield* makeTestRuntime(
+        actionReplyClient({
+          [WS_METHODS.pullRequestsStack]: () =>
+            Effect.gen(function* () {
+              reads += 1;
+              yield* Deferred.succeed(sent, undefined);
+              yield* Deferred.await(release);
+              return fresh;
+            }),
+        }),
+        undefined,
+        false,
+        {},
+        store,
+      );
+      const stacks = createPullRequestStackAtomFamily(reopened.runtime);
+      const reading = stacks(target);
+      reopened.registry.mount(reading);
+      yield* Deferred.await(sent);
+      expect(reads).toBe(2);
+      expect(AsyncResult.value(reopened.registry.get(reading))).toEqual(Option.some(previous));
+      expect(reopened.registry.get(stacks.answered(target))).toBe(false);
+
+      yield* Deferred.succeed(release, undefined);
+      yield* Effect.promise(() => executeAtomQuery(reopened.registry, reading));
+      expect(AsyncResult.value(reopened.registry.get(reading))).toEqual(Option.some(fresh));
+      expect(reads).toBe(2);
+      expect(reopened.registry.get(stacks.answered(target))).toBe(true);
+    }),
+  ),
+);
+
+it.effect("shares warmed review reads only within the same environment and host", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const reads: Array<{ connection: string; host: string | undefined; kind: string }> = [];
+      const host = (connection: string) =>
+        actionReplyClient({
+          [WS_METHODS.pullRequestsDetail]: (reference: { host?: string }) =>
+            Effect.sync(() => {
+              reads.push({ connection, host: reference.host, kind: "detail" });
+              return actionReply;
+            }),
+          [WS_METHODS.pullRequestsActivity]: (reference: { host?: string }) =>
+            Effect.sync(() => {
+              reads.push({ connection, host: reference.host, kind: "activity" });
+              return {
+                comments: [],
+                commentCount: 0,
+                commentsTruncated: false,
+                reviewThreads: [],
+                commits: [],
+              };
+            }),
+        });
+      const { atoms, registry, localSupervisor } = yield* makeTestRuntime(
+        host("paired"),
+        host("local"),
+      );
+      const first = { environmentId: TARGET.environmentId, input: actionReference };
+      const warm = [
+        atoms.detail({ ...first, input: { ...first.input, allowStale: false } }),
+        atoms.activity(first),
+      ];
+      const read = (readers: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>) =>
+        Effect.forEach(readers, (reader) =>
+          Effect.promise(() => executeAtomQuery(registry, reader)).pipe(Effect.asVoid),
+        );
+      yield* read(warm);
+      expect(reads).toEqual([
+        { connection: "paired", host: "github.example.com", kind: "detail" },
+        { connection: "paired", host: "github.example.com", kind: "activity" },
+      ]);
+      const open = {
+        environmentId: first.environmentId,
+        input: {
+          host: first.input.host,
+          number: first.input.number,
+          repository: first.input.repository,
+          projectId: first.input.projectId,
+        },
+      };
+      yield* read([
+        atoms.detail({ ...open, input: { ...open.input, allowStale: false } }),
+        atoms.activity(open),
+      ]);
+      expect(reads).toHaveLength(2);
+
+      yield* Effect.promise(() =>
+        executeAtomQuery(
+          registry,
+          atoms.activity({
+            ...first,
+            input: { ...first.input, host: "gitlab.example.test" },
+          }),
+        ),
+      );
+      yield* Effect.promise(() =>
+        executeAtomQuery(
+          registry,
+          atoms.activity({
+            ...first,
+            environmentId: localSupervisor.target.environmentId,
+          }),
+        ),
+      );
+      expect(reads.slice(2)).toEqual([
+        { connection: "paired", host: "gitlab.example.test", kind: "activity" },
+        { connection: "local", host: "github.example.com", kind: "activity" },
+      ]);
+    }),
+  ),
 );
