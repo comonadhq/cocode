@@ -83,7 +83,7 @@ describe("prependIssueComments", () => {
   });
 });
 
-it("retries only failed repositories without duplicating an active read", () => {
+it("[control:issue-retry] retries failed repositories and keeps active reads", () => {
   const registry = AtomRegistry.make();
   const target = (scope: string) => ({
     environmentId: EnvironmentId.make("issues"),

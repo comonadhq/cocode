@@ -185,7 +185,10 @@
     "apps/web/src/components/diffs/codeViewSearch.browser.test.ts",
     "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
     "apps/web/src/components/files/fileEditorDismissal.browser.test.tsx",
-    "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts"
+    "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts",
+    "packages/client-runtime/src/state/issues.test.ts",
+    "apps/web/src/components/sidebar/SidebarDraftBlock.browser.test.tsx",
+    "apps/server/src/ws.test.ts"
   ],
   "links": [
     {
@@ -1805,6 +1808,30 @@
     {
       "criterion": "INT-VIEWER-ACTIVITY",
       "controls": ["relay-live"]
+    },
+    {
+      "criterion": "INT-ROUTE-PAIRING",
+      "controls": ["route-pairing"]
+    },
+    {
+      "criterion": "INT-ROUTE-ISSUE-RETRY",
+      "controls": ["issue-retry"]
+    },
+    {
+      "criterion": "INT-ROUTE-SIDEBAR-TITLE",
+      "controls": ["sidebar-title"]
+    },
+    {
+      "criterion": "INT-ROUTE-LOCAL-SOCKET",
+      "controls": ["route-socket"]
+    },
+    {
+      "criterion": "INT-ROUTE-ICON-BROWSE",
+      "controls": ["icon-browse"]
+    },
+    {
+      "criterion": "INT-ROUTE-ENGLISH",
+      "controls": ["selected-locale"]
     }
   ],
   "exemptions": [

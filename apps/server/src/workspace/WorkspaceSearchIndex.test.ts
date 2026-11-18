@@ -61,7 +61,7 @@ function fileItem(relativePath: string): FileItem {
   };
 }
 
-it.live("finds an older icon beyond the ordinary workspace result cap", () =>
+it.live("[control:icon-browse] finds a file beyond the browse cap", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

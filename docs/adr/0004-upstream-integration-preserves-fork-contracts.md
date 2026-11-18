@@ -1209,6 +1209,29 @@ The relay reads aggregate activity for an available live card.
 The [viewer and transport model](../../.astack/models/IntegrationViewerBoundaries.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D29. Use English source messages and preserve scoped paths
+
+Web, desktop and mobile resolve their interface copy in English.
+The English catalog check rejects extra interface catalogs.
+The previous mobile language link opens General.
+
+Pairing links use a reachable HTTP origin for the serving environment.
+Issue filter retries keep completed and active reads.
+The sidebar gives its visible title to assistive tools.
+
+The owned desktop route can request plain frames.
+Icon browsing filters image candidates before the result limit.
+
+[criterion:INT-ROUTE-PAIRING] A browser shares the serving environment's reachable HTTP origin.
+[criterion:INT-ROUTE-ISSUE-RETRY] A filter retry starts read work only for a failed repository.
+[criterion:INT-ROUTE-SIDEBAR-TITLE] The sidebar exposes the drawn title to assistive technology.
+[criterion:INT-ROUTE-LOCAL-SOCKET] Plain frames require the owned and authenticated local desktop connection.
+[criterion:INT-ROUTE-ICON-BROWSE] Browse filters images before the cap. A typed query keeps its ranking and fallback.
+[criterion:INT-ROUTE-ENGLISH] The interface resolves English source text when preferences contain a previous language.
+
+The [scoped routes model](../../.astack/models/IntegrationScopedRoutes.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

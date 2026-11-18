@@ -38,8 +38,9 @@ DeferredQuality == INSTANCE IntegrationDeferredQuality WITH state <- state
 Compatibility == INSTANCE IntegrationCompatibility WITH state <- state
 SelectedFollowup == INSTANCE IntegrationSelectedFollowup WITH state <- state
 ViewerBoundaries == INSTANCE IntegrationViewerBoundaries WITH state <- state
+ScopedRoutes == INSTANCE IntegrationScopedRoutes WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -77,6 +78,7 @@ Init == branch \in Branches
              [] branch = "compatibility" -> Compatibility!Init
              [] branch = "selectedFollowup" -> SelectedFollowup!Init
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Init
+             [] branch = "scopedRoutes" -> ScopedRoutes!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -114,6 +116,7 @@ Next == UNCHANGED branch
              [] branch = "compatibility" -> Compatibility!Next
              [] branch = "selectedFollowup" -> SelectedFollowup!Next
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Next
+             [] branch = "scopedRoutes" -> ScopedRoutes!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -152,6 +155,7 @@ TypeOK == branch \in Branches
                [] branch = "compatibility" -> Compatibility!TypeOK
                [] branch = "selectedFollowup" -> SelectedFollowup!TypeOK
                [] branch = "viewerBoundaries" -> ViewerBoundaries!TypeOK
+               [] branch = "scopedRoutes" -> ScopedRoutes!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -370,4 +374,10 @@ EditorInputKeepsItsReceiver == IF branch = "viewerBoundaries" THEN ViewerBoundar
 CatalogRequiresParsedSource == IF branch = "viewerBoundaries" THEN ViewerBoundaries!CatalogRequiresParsedSource ELSE TRUE
 DelegateKeepsObjectContract == IF branch = "viewerBoundaries" THEN ViewerBoundaries!DelegateKeepsObjectContract ELSE TRUE
 ActivityReadsOnlyForLiveDevice == IF branch = "viewerBoundaries" THEN ViewerBoundaries!ActivityReadsOnlyForLiveDevice ELSE TRUE
+PairingOriginIsShareable == IF branch = "scopedRoutes" THEN ScopedRoutes!PairingOriginIsShareable ELSE TRUE
+OnlyFailedScopeBeginsRead == IF branch = "scopedRoutes" THEN ScopedRoutes!OnlyFailedScopeBeginsRead ELSE TRUE
+TitleUsesDrawnText == IF branch = "scopedRoutes" THEN ScopedRoutes!TitleUsesDrawnText ELSE TRUE
+OnlyOwnedLocalSocketCanUsePlainFrames == IF branch = "scopedRoutes" THEN ScopedRoutes!OnlyOwnedLocalSocketCanUsePlainFrames ELSE TRUE
+TypedIconSearchKeepsRanking == IF branch = "scopedRoutes" THEN ScopedRoutes!TypedIconSearchKeepsRanking ELSE TRUE
+UserInterfaceStaysEnglish == IF branch = "scopedRoutes" THEN ScopedRoutes!UserInterfaceStaysEnglish ELSE TRUE
 =============================================================================

@@ -4,6 +4,141 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "packages/client-runtime/src/locales.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/main.tsx",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/main.test.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/i18n/runtime.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/i18n/locales.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/i18n/initializeI18n.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/src/i18n/I18nProvider.tsx",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/web/gt.config.json",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/mobile/src/i18n/locales.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/components/settings-page-targets.ts",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "apps/mobile/gt.config.json",
+      "obligation": "INT-ROUTE-ENGLISH",
+      "modelRefs": ["UserInterfaceStaysEnglish"]
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/session.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/session.test.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "packages/client-runtime/src/connection/model.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "apps/web/src/environments/primary/target.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "apps/web/src/connection/platform.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "apps/web/src/connection/platform.test.ts",
+      "obligation": "INT-ROUTE-LOCAL-SOCKET",
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "obligation": "INT-ROUTE-SIDEBAR-TITLE",
+      "modelRefs": ["TitleUsesDrawnText"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
+      "obligation": "INT-ROUTE-SIDEBAR-TITLE",
+      "modelRefs": ["TitleUsesDrawnText"]
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarDraftBlock.browser.test.tsx",
+      "obligation": "INT-ROUTE-SIDEBAR-TITLE",
+      "modelRefs": ["TitleUsesDrawnText"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/issues.ts",
+      "obligation": "INT-ROUTE-ISSUE-RETRY",
+      "modelRefs": ["OnlyFailedScopeBeginsRead"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/issues.test.ts",
+      "obligation": "INT-ROUTE-ISSUE-RETRY",
+      "modelRefs": ["OnlyFailedScopeBeginsRead"]
+    },
+    {
+      "path": "apps/web/src/state/issues.ts",
+      "obligation": "INT-ROUTE-ISSUE-RETRY",
+      "modelRefs": ["OnlyFailedScopeBeginsRead"]
+    },
+    {
+      "path": "apps/mobile/src/state/issues.ts",
+      "obligation": "INT-ROUTE-ISSUE-RETRY",
+      "modelRefs": ["OnlyFailedScopeBeginsRead"]
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+      "obligation": "INT-ROUTE-PAIRING",
+      "modelRefs": ["PairingOriginIsShareable"]
+    },
+    {
+      "path": ".astack/models/IntegrationScopedRoutes.tla",
+      "obligation": "INT-ROUTE-PAIRING",
+      "modelRefs": ["PairingOriginIsShareable"]
+    },
+    {
       "path": "infra/relay/src/agentActivity/AgentActivityPublisher.ts",
       "obligation": "INT-VIEWER-ACTIVITY",
       "modelRefs": ["ActivityReadsOnlyForLiveDevice"]
@@ -171,102 +306,106 @@
     {
       "path": "scripts/i18n-check.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["CatalogRequiresParsedSource", "LocaleRequiresExactCatalog"]
+      "modelRefs": [
+        "CatalogRequiresParsedSource",
+        "LocaleRequiresExactCatalog",
+        "UserInterfaceStaysEnglish"
+      ]
     },
     {
       "path": "apps/web/src/i18n/translations/zh.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/ru.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/pt-BR.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/ko.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/ja.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/fr.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/es.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/en.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/i18n/translations/de.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/zh.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/ru.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/pt-BR.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/ko.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/ja.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/fr.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/es.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/en.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/translations/de.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/i18n/I18nProvider.tsx",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
@@ -276,7 +415,7 @@
     {
       "path": "apps/mobile/src/features/settings/SettingsLanguageRouteScreen.tsx",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/mobile/index.ts",
@@ -291,12 +430,12 @@
     {
       "path": "apps/desktop/src/window/DesktopApplicationMenu.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/desktop/src/preview/Passkeys.ts",
@@ -329,64 +468,14 @@
       "modelRefs": ["LocaleRequiresExactCatalog"]
     },
     {
-      "path": "apps/desktop/src/ipc/methods/clientSettings.ts",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/zh.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/sv.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/ru.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/pt-BR.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/ko.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/ja.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/fr.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/es.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
       "path": "apps/desktop/src/i18n/translations/en.json",
-      "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
-    },
-    {
-      "path": "apps/desktop/src/i18n/translations/de.json",
       "obligation": "INT-SELECTED-LOCALE",
       "modelRefs": ["LocaleRequiresExactCatalog"]
     },
     {
       "path": "apps/desktop/src/i18n/messages.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/desktop/src/backend/DesktopHomeOwner.ts",
@@ -421,7 +510,7 @@
     {
       "path": "apps/desktop/gt.config.json",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["LocaleRequiresExactCatalog", "UserInterfaceStaysEnglish"]
     },
     {
       "path": ".github/workflows/ci.yml",
@@ -735,7 +824,7 @@
     {
       "path": "apps/web/src/components/settings/SettingsPanels.tsx",
       "obligation": "INT-COMPAT-SETTINGS-TRAITS",
-      "modelRefs": ["SelectionTraitsMatchModel"]
+      "modelRefs": ["SelectionTraitsMatchModel", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/components/settings/ProjectDefaultsSettings.tsx",
@@ -1039,12 +1128,12 @@
     {
       "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
       "obligation": "INT-WSL-BACKEND-CHOICE",
-      "modelRefs": ["BackendUsesEnabledChoice"]
+      "modelRefs": ["BackendUsesEnabledChoice", "PairingOriginIsShareable"]
     },
     {
       "path": "apps/web/src/components/settings/ConnectionsSettings.logic.test.ts",
       "obligation": "INT-WSL-BACKEND-CHOICE",
-      "modelRefs": ["BackendUsesEnabledChoice"]
+      "modelRefs": ["BackendUsesEnabledChoice", "PairingOriginIsShareable"]
     },
     {
       "path": "patches/@ff-labs__fff-node@0.11.0.patch",
@@ -1374,12 +1463,20 @@
     {
       "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
       "obligation": "INT-GIT-DETAILED-STATUS",
-      "modelRefs": ["DetailedGitTotalsAreCurrent", "OtherWorkspaceSearchCanFinish"]
+      "modelRefs": [
+        "DetailedGitTotalsAreCurrent",
+        "OtherWorkspaceSearchCanFinish",
+        "TypedIconSearchKeepsRanking"
+      ]
     },
     {
       "path": "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
       "obligation": "INT-GIT-DETAILED-STATUS",
-      "modelRefs": ["DetailedGitTotalsAreCurrent", "OtherWorkspaceSearchCanFinish"]
+      "modelRefs": [
+        "DetailedGitTotalsAreCurrent",
+        "OtherWorkspaceSearchCanFinish",
+        "TypedIconSearchKeepsRanking"
+      ]
     },
     {
       "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
@@ -2656,7 +2753,7 @@
     {
       "path": "apps/server/src/ws.test.ts",
       "obligation": "INT-RUN-PROCESS-OWNERSHIP",
-      "modelRefs": ["RunChangesUseCurrentOwner"]
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames", "RunChangesUseCurrentOwner"]
     },
     {
       "path": "apps/server/src/provider/CodexProvider.ts",
@@ -3206,7 +3303,7 @@
     {
       "path": "packages/client-runtime/package.json",
       "obligation": "INT-ATTACHMENT-UPLOADS",
-      "modelRefs": ["TransferKeepsLiveHolder"]
+      "modelRefs": ["TransferKeepsLiveHolder", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/web/src/lib/attachmentUploadQueue.ts",
@@ -3255,7 +3352,7 @@
     {
       "path": "packages/contracts/src/environment.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames", "PeerCodeMatchesPurpose"]
     },
     {
       "path": "packages/contracts/src/auth.ts",
@@ -3305,7 +3402,7 @@
     {
       "path": "apps/server/src/auth/EnvironmentAuth.test.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["OnlyOwnedLocalSocketCanUsePlainFrames", "PeerCodeMatchesPurpose"]
     },
     {
       "path": "apps/mobile/src/state/peerPairingCode.ts",
@@ -3560,7 +3657,7 @@
     {
       "path": "apps/web/src/appInit.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "UserInterfaceStaysEnglish"]
     },
     {
       "path": "apps/server/src/environmentTheme.ts",
@@ -4896,6 +4993,7 @@
       "obligation": "SC-USERONLY",
       "modelRefs": [
         "LaunchKeepsRequestedPlacement",
+        "OnlyOwnedLocalSocketCanUsePlainFrames",
         "RunChangesUseCurrentOwner",
         "ThreadAudience",
         "UserPlanAuthority"
@@ -4904,7 +5002,7 @@
     {
       "path": "apps/web/src/components/settings/settingsSearch.ts",
       "obligation": "SC-USERONLY",
-      "modelRefs": ["UserPlanAuthority", "ThreadAudience"]
+      "modelRefs": ["ThreadAudience", "UserInterfaceStaysEnglish", "UserPlanAuthority"]
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
@@ -5905,6 +6003,30 @@
       {
         "name": "A delivery bundle reads aggregate activity only when a live iOS card needs it.",
         "modelRef": "ActivityReadsOnlyForLiveDevice"
+      },
+      {
+        "name": "A browser shares the serving environment's reachable HTTP origin.",
+        "modelRef": "PairingOriginIsShareable"
+      },
+      {
+        "name": "A filter retry starts read work only for a failed repository.",
+        "modelRef": "OnlyFailedScopeBeginsRead"
+      },
+      {
+        "name": "The sidebar exposes the drawn title to assistive technology.",
+        "modelRef": "TitleUsesDrawnText"
+      },
+      {
+        "name": "Plain frames require the owned and authenticated local desktop connection.",
+        "modelRef": "OnlyOwnedLocalSocketCanUsePlainFrames"
+      },
+      {
+        "name": "Browse filters images before the cap. A typed query keeps its ranking and fallback.",
+        "modelRef": "TypedIconSearchKeepsRanking"
+      },
+      {
+        "name": "The interface resolves English source text when preferences contain a previous language.",
+        "modelRef": "UserInterfaceStaysEnglish"
       }
     ],
     "adrs": [
@@ -6019,6 +6141,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D28"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D29"
       }
     ],
     "controls": {
@@ -6231,7 +6357,13 @@
         "INT-VIEWER-HIT",
         "INT-VIEWER-CATALOG-PARSE",
         "INT-VIEWER-DELEGATE",
-        "INT-VIEWER-ACTIVITY"
+        "INT-VIEWER-ACTIVITY",
+        "INT-ROUTE-PAIRING",
+        "INT-ROUTE-ISSUE-RETRY",
+        "INT-ROUTE-SIDEBAR-TITLE",
+        "INT-ROUTE-LOCAL-SOCKET",
+        "INT-ROUTE-ICON-BROWSE",
+        "INT-ROUTE-ENGLISH"
       ]
     }
   },
@@ -6334,7 +6466,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages.",
     "laws": [
       {
         "law": "id-left",
@@ -6426,7 +6558,10 @@
       "An admitted worktree uses the selected persisted run and one reservation.",
       "Find can ask a managed viewer to expose a collapsed match.",
       "The observable delegate target is an object regardless of the tolerated input form.",
-      "An Android-only or idle iOS delivery can omit its activity aggregate."
+      "An Android-only or idle iOS delivery can omit its activity aggregate.",
+      "The fallback pairing origin can be opened by another client.",
+      "A retry preserves successful or pending repository candidates.",
+      "The UI resolves its English source while reading legacy settings."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -7781,6 +7916,48 @@
           "symbol": "AgentActivityPublisher"
         },
         "modelAction": "DeliverDevice"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
+          "symbol": "resolveCurrentOriginPairingUrl"
+        },
+        "modelAction": "SharePairingOrigin"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/state/issues.ts",
+          "symbol": "createMergedIssueCandidatesAtoms"
+        },
+        "modelAction": "RetryCandidates"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
+          "symbol": "SidebarDraftBlock"
+        },
+        "modelAction": "ExposeDrawnTitle"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/ws.ts",
+          "symbol": "SOCKET_COMPRESSION_QUERY_PARAM"
+        },
+        "modelAction": "NegotiateSocket"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+          "symbol": "make"
+        },
+        "modelAction": "BrowseIcons"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/i18n/I18nProvider.tsx",
+          "symbol": "I18nProvider"
+        },
+        "modelAction": "ConfigureEnglish"
       }
     ],
     "omitted": [
@@ -7839,10 +8016,11 @@
       ".astack/models/IntegrationDeferredQuality.tla",
       ".astack/models/IntegrationCompatibility.tla",
       ".astack/models/IntegrationSelectedFollowup.tla",
-      ".astack/models/IntegrationViewerBoundaries.tla"
+      ".astack/models/IntegrationViewerBoundaries.tla",
+      ".astack/models/IntegrationScopedRoutes.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-six independent branches.",
+      "The root selects one of thirty-seven independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -7878,7 +8056,8 @@
       "The deferred quality model uses two scopes and up to three source offsets.",
       "The compatibility model uses two identities, two source rows, and at most two issue reads.",
       "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation.",
-      "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read."
+      "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read.",
+      "The scoped route model uses two repositories, four pairing schemes, and one interface locale."
     ],
     "fairness": [],
     "invariants": [
@@ -8094,19 +8273,25 @@
       "EditorInputKeepsItsReceiver",
       "CatalogRequiresParsedSource",
       "DelegateKeepsObjectContract",
-      "ActivityReadsOnlyForLiveDevice"
+      "ActivityReadsOnlyForLiveDevice",
+      "PairingOriginIsShareable",
+      "OnlyFailedScopeBeginsRead",
+      "TitleUsesDrawnText",
+      "OnlyOwnedLocalSocketCanUsePlainFrames",
+      "TypedIconSearchKeepsRanking",
+      "UserInterfaceStaysEnglish"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationViewerBoundaries.tla",
-    "action": "ValidateCatalogSource",
-    "original": "!.accepted = state.exitOkay /\\ ~state.parseError /\\ state.keysEqual",
-    "replacement": "!.accepted = state.exitOkay /\\ state.keysEqual",
-    "defect": "An incomplete generator run with a source parse error accepts the catalog.",
+    "file": ".astack/models/IntegrationScopedRoutes.tla",
+    "action": "ConfigureEnglish",
+    "original": "!.visible = \"en\"",
+    "replacement": "!.visible = IF state.saved = \"foreign\" THEN \"foreign\" ELSE \"en\"",
+    "defect": "A legacy language choice replaces English interface copy.",
     "expect": {
       "kind": "invariant",
-      "name": "CatalogRequiresParsedSource"
+      "name": "UserInterfaceStaysEnglish"
     }
   },
   "limits": [
@@ -8151,6 +8336,7 @@
     "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label.",
     "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage.",
     "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries.",
-    "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set."
+    "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set.",
+    "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results."
   ]
 }

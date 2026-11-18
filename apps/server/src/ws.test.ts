@@ -938,7 +938,7 @@ it.live.each([
     expected: "permessage-deflate",
   },
 ])(
-  "negotiates compression for $subject with preference=$preferPlain, framing=$framed and forwarding=$forwarded",
+  "[control:route-socket] negotiates for $subject plain=$preferPlain framed=$framed proxy=$forwarded",
   ({ subject, preferPlain, framed, forwarded, expected }) =>
     Effect.gen(function* () {
       const services = Layer.mergeAll(
