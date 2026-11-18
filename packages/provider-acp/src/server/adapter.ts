@@ -1509,11 +1509,12 @@ function acpPostSettleMonitorPromptShouldSuppress(
 }
 
 export function acpCompletedTurnShouldTerminalizeTool(
-  tool: AcpToolCallState,
+  tool: AcpToolCallState & { readonly backgroundCommandTaskId?: string },
   flavor: Pick<AcpAdapterV2Flavor, "extractBackgroundTaskId" | "extractSubagentUpdate">,
 ): boolean {
   const status = toolStatus(tool.status);
   if (status !== "pending" && status !== "running") return false;
+  if (tool.backgroundCommandTaskId !== undefined) return false;
   if (flavor.extractBackgroundTaskId?.(tool) !== undefined) return false;
   return flavor.extractSubagentUpdate?.(tool) === undefined;
 }
@@ -2329,6 +2330,32 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         // Grok re-prompts on stale monitor notices; suppress output until a genuine terminal or app turn.
         const suppressPostSettleMonitorPrompt = yield* Ref.make(false);
         const runningBackgroundTaskIds = yield* Ref.make<ReadonlySet<string>>(new Set());
+        const detachedBackgroundCommands = new Map<
+          string,
+          { readonly owner: ActiveAcpTurn; readonly toolCallId: string }
+        >();
+        const pruneDetachedBackgroundCommands = () => {
+          const historyLimit = 16;
+          if (detachedBackgroundCommands.size <= historyLimit) return;
+          const ended = [...detachedBackgroundCommands].filter(([, { owner, toolCallId }]) => {
+            const tool = owner.tools.get(toolCallId);
+            const status = tool === undefined ? "completed" : toolStatus(tool.status);
+            return status !== "pending" && status !== "running";
+          });
+          for (const [key] of ended.slice(0, -historyLimit)) detachedBackgroundCommands.delete(key);
+        };
+        const rememberDetachedBackgroundCommands = (owner: ActiveAcpTurn) => {
+          for (const taskId of owner.backgroundCommands.keys()) {
+            const toolCallId = owner.toolCallIdsByBackgroundTaskId.get(taskId);
+            if (toolCallId !== undefined) {
+              detachedBackgroundCommands.set(sessionScopedId(owner.nativeThreadId, taskId), {
+                owner,
+                toolCallId,
+              });
+            }
+          }
+          pruneDetachedBackgroundCommands();
+        };
         // Tombstones prevent mid-stream exit_code 0 and stale monitor events from resurrecting ended tasks.
         const endedBackgroundTaskIds = yield* Ref.make<ReadonlySet<string>>(new Set());
         const endedBackgroundTaskIdLimit = 128;
@@ -3857,6 +3884,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (context.pendingInjectedReport.size > 0) return true;
           for (const [taskId, toolCallId] of context.toolCallIdsByBackgroundTaskId) {
             if (context.persistentBackgroundTaskIds.has(taskId)) continue;
+            if (context.backgroundCommands.has(taskId)) continue;
             const tool = context.tools.get(toolCallId);
             if (tool === undefined) continue;
             const status = toolStatus(tool.status);
@@ -3967,7 +3995,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             context.backgroundCommands.set(backgroundCommandTaskId, null);
           }
           const completion =
-            context.promptSettled && backgroundCommandTaskId !== undefined
+            (context.promptSettled || context.finalized) && backgroundCommandTaskId !== undefined
               ? (context.backgroundCommands.get(backgroundCommandTaskId) ?? undefined)
               : undefined;
           // Preserve hydrated output; only a replayed start ACK needs its output restored.
@@ -4039,17 +4067,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 return next;
               });
             }
+            const detached = detachedBackgroundCommands.get(
+              sessionScopedId(context.nativeThreadId, backgroundCompletion.taskId),
+            );
+            const owner = detached?.owner ?? context;
             if (backgroundCompletion.status !== "running") {
-              context.awaitingBackgroundHydration.delete(backgroundCompletion.taskId);
+              owner.awaitingBackgroundHydration.delete(backgroundCompletion.taskId);
             }
-            const targetToolCallId = context.toolCallIdsByBackgroundTaskId.get(
+            const targetToolCallId = owner.toolCallIdsByBackgroundTaskId.get(
               backgroundCompletion.taskId,
             );
             if (targetToolCallId !== undefined) {
               hydratedRegisteredMonitor = true;
             }
             const target =
-              targetToolCallId !== undefined ? context.tools.get(targetToolCallId) : undefined;
+              targetToolCallId !== undefined ? owner.tools.get(targetToolCallId) : undefined;
             if (target !== undefined && target.toolCallId !== toolCall.toolCallId) {
               const nextStatus =
                 backgroundCompletion.status === "running"
@@ -4074,14 +4106,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               // completion for settlement when no task_completed recorded one.
               if (
                 backgroundCompletion.status !== "running" &&
-                context.backgroundCommands.get(backgroundCompletion.taskId) === null
+                owner.backgroundCommands.get(backgroundCompletion.taskId) === null
               ) {
-                context.backgroundCommands.set(backgroundCompletion.taskId, {
+                owner.backgroundCommands.set(backgroundCompletion.taskId, {
                   status: backgroundCompletion.status,
                   output: toolOutputText(hydrated),
                 });
               }
-              yield* emitTool(context, hydrated);
+              yield* emitTool(owner, hydrated);
+              if (detached !== undefined && backgroundCompletion.status !== "running") {
+                pruneDetachedBackgroundCommands();
+              }
             }
           }
 
@@ -4811,13 +4846,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         // Structured task ends are authoritative, but emitting before prompt
         // settlement marks the result handled and suppresses its continuation.
-        const finishRegisteredBackgroundTool = Effect.fnUntraced(function* (mutation: {
-          readonly taskId: string;
-          readonly status: "completed" | "failed";
-          readonly output?: string;
-        }) {
-          const context = yield* Ref.get(activeTurn);
-          if (context === null || context.finalized || !context.promptSettled) return;
+        const finishRegisteredBackgroundTool = Effect.fnUntraced(function* (
+          context: ActiveAcpTurn,
+          mutation: {
+            readonly taskId: string;
+            readonly status: "completed" | "failed";
+            readonly output?: string;
+          },
+        ) {
+          if (!context.promptSettled && !context.finalized) return;
           const toolCallId = context.toolCallIdsByBackgroundTaskId.get(mutation.taskId);
           const tool = toolCallId === undefined ? undefined : context.tools.get(toolCallId);
           if (tool === undefined) return;
@@ -4837,6 +4874,26 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             mutation.status,
           );
           yield* rearmDeferredFinalize(context);
+        });
+
+        const projectDetachedBackgroundCommand = Effect.fnUntraced(function* (
+          notification: EffectAcpSchema.SessionNotification,
+          active: ActiveAcpTurn | null,
+        ) {
+          const { update, sessionId } = notification;
+          if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
+            return false;
+          }
+          if (active?.finalized === false && active.tools.has(update.toolCallId)) return false;
+          if (sessionId !== (yield* Ref.get(activeSessionId))) return false;
+          for (const { owner, toolCallId } of detachedBackgroundCommands.values()) {
+            if (owner.nativeThreadId !== sessionId || toolCallId !== update.toolCallId) continue;
+            for (const event of parseSessionUpdateEvent(notification).events) {
+              if (event._tag === "ToolCallUpdated") yield* emitTool(owner, event.toolCall);
+            }
+            return true;
+          }
+          return false;
         });
 
         const bufferPostSettleWake = Effect.fnUntraced(function* (
@@ -5161,6 +5218,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           )
             return;
           if (yield* projectAgentTerminalUpdate(notification, context)) return;
+          if (
+            detachedBackgroundCommands.size > 0 &&
+            (yield* projectDetachedBackgroundCommand(notification, context))
+          )
+            return;
           if (
             update.sessionUpdate === "usage_update" ||
             update.sessionUpdate === "session_info_update"
@@ -7021,12 +7083,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   Effect.gen(function* () {
                     if (yield* Ref.get(stoppedRunQuarantine)) return;
                     if ((yield* Ref.get(activeSessionId)) !== incoming.sessionId) return;
-                    const context = yield* Ref.get(activeTurn);
+                    const detached = detachedBackgroundCommands.get(
+                      sessionScopedId(incoming.sessionId, incoming.taskId),
+                    );
+                    const active = yield* Ref.get(activeTurn);
+                    const context =
+                      detached?.owner ?? (active?.finalized === false ? active : undefined);
                     let mutation = incoming;
                     if (
                       incoming.status !== "running" &&
-                      context !== null &&
-                      !context.finalized &&
+                      context !== undefined &&
                       (incoming.report?.kind === "command" ||
                         context.backgroundCommands.has(incoming.taskId))
                     ) {
@@ -7056,14 +7122,20 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         outcome: mutation.status,
                       });
                     }
-                    yield* applyLateBackgroundMutation(mutation.sessionId, mutation);
-                    if (mutation.status !== "running") {
-                      yield* finishRegisteredBackgroundTool({
-                        taskId: mutation.taskId,
-                        status: mutation.status,
-                        ...(mutation.output === undefined ? {} : { output: mutation.output }),
-                      });
+                    const finish =
+                      context === undefined || mutation.status === "running"
+                        ? Effect.void
+                        : finishRegisteredBackgroundTool(context, {
+                            taskId: mutation.taskId,
+                            status: mutation.status,
+                            ...(mutation.output === undefined ? {} : { output: mutation.output }),
+                          });
+                    if (detached !== undefined) {
+                      yield* finish;
+                      if (mutation.status !== "running") pruneDetachedBackgroundCommands();
                     }
+                    yield* applyLateBackgroundMutation(mutation.sessionId, mutation);
+                    if (detached === undefined) yield* finish;
                   }),
                 ).pipe(Effect.asVoid),
             });
@@ -7322,6 +7394,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 yield* Ref.set(wakeReports, noWakeReports);
                 yield* Ref.set(continuationRequested, false);
                 yield* Ref.set(runningBackgroundTaskIds, new Set());
+                detachedBackgroundCommands.clear();
                 yield* Ref.set(endedBackgroundTaskIds, new Set());
                 yield* Ref.set(midTurnUnreportedCompletedTaskIds, new Set());
                 yield* Ref.set(handledBackgroundTaskIdsInActiveTurn, new Set());
@@ -7783,6 +7856,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               yield* Ref.set(wakeReports, noWakeReports);
               yield* Ref.set(continuationRequested, false);
               yield* Ref.set(runningBackgroundTaskIds, new Set());
+              detachedBackgroundCommands.clear();
               yield* Ref.set(midTurnUnreportedCompletedTaskIds, new Set());
               yield* Ref.set(carryoverSubagents, null);
               yield* Ref.set(lastTurnRoute, null);
@@ -7816,6 +7890,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
           }
           if (settledStatus === "completed") {
+            if (!directStopQuarantine && context.backgroundCommands.size > 0) {
+              rememberDetachedBackgroundCommands(context);
+            }
             yield* terminalizeOpenForegroundTools(context);
           } else if (settledStatus === "interrupted") {
             yield* terminalizeOpenRunOwnedItems(context, {
@@ -8583,7 +8660,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       context.promptSettledStatus = status;
                       for (const [taskId, completion] of context.backgroundCommands) {
                         if (completion === null) continue;
-                        yield* finishRegisteredBackgroundTool({ taskId, ...completion });
+                        yield* finishRegisteredBackgroundTool(context, { taskId, ...completion });
                       }
                     }
                     if (failure !== undefined) {

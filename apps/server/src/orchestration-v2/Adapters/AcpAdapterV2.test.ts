@@ -10201,7 +10201,7 @@ describe("AcpAdapterV2", () => {
     { status: "completed" as const, exitCode: 0 },
     { status: "failed" as const, exitCode: 1 },
   ])(
-    "retains early Grok $status command completion across sparse notifications and replayed ACKs",
+    "settles a Grok turn before its background shell and retains the $status result",
     ({ status, exitCode }) =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -10212,10 +10212,8 @@ describe("AcpAdapterV2", () => {
         let taskCompleted:
           | ((payload: unknown) => Effect.Effect<void, EffectAcpErrors.AcpError>)
           | undefined;
-        const promptStarted = yield* Deferred.make<void>();
-        const promptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+        const prompts = yield* Queue.unbounded<Deferred.Deferred<EffectAcpSchema.PromptResponse>>();
         const promptHeld = yield* Deferred.make<void>();
-        const finalizeScheduled = yield* Deferred.make<Duration.Input>();
         const continuationOffered = yield* Deferred.make<void>();
         const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
           [];
@@ -10236,17 +10234,18 @@ describe("AcpAdapterV2", () => {
           testHooks: {
             afterPromptSettledWithBackgroundWork: () =>
               Deferred.succeed(promptHeld, undefined).pipe(Effect.asVoid),
-            onDeferredFinalizeScheduled: (debounce) =>
-              Deferred.succeed(finalizeScheduled, debounce).pipe(Effect.asVoid),
           },
           flavor: {
             driver: ACP_TEST_DRIVER,
             capabilities: AcpProviderCapabilitiesV2,
             enablePostSettleContinuation: true,
             deferFinalizeForBackgroundWork: true,
-            normalizeToolCall: grokFlavor.normalizeToolCall!,
-            extractBackgroundTaskId: grokFlavor.extractBackgroundTaskId!,
-            isBackgroundCommandTool: grokFlavor.isBackgroundCommandTool!,
+            normalizeToolCall: requirePresent(grokFlavor.normalizeToolCall),
+            extractBackgroundTaskId: requirePresent(grokFlavor.extractBackgroundTaskId),
+            isBackgroundCommandTool: requirePresent(grokFlavor.isBackgroundCommandTool),
+            extractBackgroundTaskCompletion: requirePresent(
+              grokFlavor.extractBackgroundTaskCompletion,
+            ),
             registerExtensions: ({ runtime, applyBackgroundTaskMutation }) =>
               registerXAiBackgroundTaskTracking(runtime, applyBackgroundTaskMutation),
             makeRuntime: makeMockRuntime({
@@ -10266,9 +10265,11 @@ describe("AcpAdapterV2", () => {
                     }
                   }).pipe(Effect.andThen(runtime.handleExtNotification(method, schema, handler))),
                 prompt: () =>
-                  Deferred.succeed(promptStarted, undefined).pipe(
-                    Effect.andThen(Deferred.await(promptGate)),
-                  ),
+                  Effect.gen(function* () {
+                    const response = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+                    yield* Queue.offer(prompts, response);
+                    return yield* Deferred.await(response);
+                  }),
               }),
             }),
           },
@@ -10303,19 +10304,21 @@ describe("AcpAdapterV2", () => {
           modelSelection,
           runtimePolicy,
         });
-        const now = yield* DateTime.now;
-        yield* runtime
-          .startTurn(
-            makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now, ordinal: 1 }),
-          )
-          .pipe(Effect.forkScoped);
-        yield* Deferred.await(promptStarted);
-        assert.isDefined(sessionUpdateHandler);
-        assert.isDefined(taskCompleted);
+        const first = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        });
+        yield* runtime.startTurn(first);
+        const promptGate = yield* Queue.take(prompts);
+        const sessionUpdate = requirePresent(sessionUpdateHandler);
+        const taskCompletion = requirePresent(taskCompleted);
         const update = (update: EffectAcpSchema.SessionUpdate) =>
-          sessionUpdateHandler!({ sessionId: "mock-session-1", update });
+          sessionUpdate({ sessionId: "mock-session-1", update });
         const complete = (taskId: string, snapshot?: { output?: string; exit_code?: number }) =>
-          taskCompleted!({
+          taskCompletion({
             sessionId: "mock-session-1",
             update: { sessionUpdate: "task_completed", task_id: taskId, task_snapshot: snapshot },
           });
@@ -10371,10 +10374,34 @@ describe("AcpAdapterV2", () => {
             assert.equal(backgroundItem.turnItem.output ?? "", output);
           }
         });
+        yield* update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "blocker",
+          status: "in_progress",
+          rawOutput: { type: "Text", text: "Server ready" },
+        });
         yield* Deferred.succeed(promptGate, { stopReason: "end_turn" });
-        yield* Deferred.await(promptHeld);
+        const terminal = yield* Effect.raceFirst(
+          Effect.gen(function* () {
+            let blocker: OrchestrationV2TurnItem | undefined;
+            while (true) {
+              const event = yield* Queue.take(events);
+              if (event.type === "turn_item.updated") {
+                if (event.turnItem.nativeItemRef?.nativeId === "early") backgroundItem = event;
+                if (event.turnItem.nativeItemRef?.nativeId === "blocker") blocker = event.turnItem;
+              }
+              if (event.type === "turn.terminal") return { event, blocker };
+            }
+          }),
+          Deferred.await(promptHeld).pipe(
+            Effect.andThen(Effect.die("The background shell held the foreground turn")),
+          ),
+        );
+        assert.equal(terminal.event.status, "completed");
+        assert.equal(terminal.blocker?.status, "running");
+        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
         yield* assertCommand(status, "EARLY_BG_DONE\n");
-        assert.lengthOf(continuationRequests, 0, "the other command still holds the root open");
+        assert.lengthOf(continuationRequests, 0, "a running shell defers the native wake");
 
         const replayAck = () =>
           update({
@@ -10401,11 +10428,59 @@ describe("AcpAdapterV2", () => {
             yield* assertCommand(status, output);
           }
         }
-        yield* complete("blocker", { exit_code: 0, output: "BLOCKER_DONE\n" });
-        yield* TestClock.adjust(yield* Deferred.await(finalizeScheduled));
+        const second = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 2,
+        });
+        yield* runtime.startTurn(second);
+        const secondPrompt = yield* Queue.take(prompts);
+        const readBlocker = (output: string) =>
+          Effect.gen(function* () {
+            while (true) {
+              const event = yield* Queue.take(events);
+              if (
+                event.type === "turn_item.updated" &&
+                event.turnItem.type === "command_execution" &&
+                event.turnItem.nativeItemRef?.nativeId === "blocker" &&
+                event.turnItem.output === output
+              )
+                return event.turnItem;
+            }
+          });
+        yield* update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "blocker",
+          status: "in_progress",
+          rawOutput: { type: "Text", text: "Server served a request" },
+        });
+        const progress = yield* readBlocker("Server served a request");
+        assert.equal(progress.status, "running");
+        assert.equal(progress.runId, first.runId);
+        const finalOutput = status === "failed" ? "Server served a request" : "BLOCKER_DONE\n";
+        if (status === "failed") {
+          yield* update({
+            sessionUpdate: "tool_call",
+            toolCallId: "kill-blocker",
+            title: "Stop background shell",
+            status: "completed",
+            rawInput: { variant: "KillTask", task_id: "blocker" },
+            rawOutput: { type: "KillTask", outcome: "killed" },
+          });
+        } else {
+          yield* complete("blocker", { exit_code: 0, output: finalOutput });
+        }
+        const completed = yield* readBlocker(finalOutput);
+        assert.equal(completed.status, "completed");
+        assert.equal(completed.runId, first.runId);
+        yield* Deferred.succeed(secondPrompt, { stopReason: "end_turn" });
         while (true) {
           const event = yield* Queue.take(events);
           if (event.type !== "turn.terminal") continue;
+          assert.equal(event.runOrdinal, second.runOrdinal);
           assert.equal(event.status, "completed");
           break;
         }
@@ -10416,7 +10491,7 @@ describe("AcpAdapterV2", () => {
           0,
           "a task completion without native wake output must not replace the root answer",
         );
-        assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWork));
+        assert.isFalse(yield* requirePresent(runtime.hasPendingBackgroundWork));
 
         yield* update({
           sessionUpdate: "agent_thought_chunk",
@@ -10428,11 +10503,11 @@ describe("AcpAdapterV2", () => {
           sessionUpdate: "agent_message_chunk",
           content: { type: "text", text: "LATE_NATIVE_ANSWER" },
         });
-        yield* Deferred.await(continuationOffered);
+        if (status === "completed") yield* Deferred.await(continuationOffered);
         assert.lengthOf(
           continuationRequests,
-          1,
-          "duplicate completions must not offer another continuation",
+          status === "completed" ? 1 : 0,
+          "a native end offers one wake while an in-turn kill needs none",
         );
       }).pipe(Effect.provide(layerTest)),
   );
