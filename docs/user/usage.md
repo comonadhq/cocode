@@ -57,6 +57,20 @@ saved totals first, then updates them when Cursor's API responds.
 If recent work is missing or a new model shows no cost, refresh to rescan session history and
 update model pricing.
 
+## Keep local usage history
+
+Each server keeps scanned usage history for 92 days by default. In
+`<CoCode home>/userdata/settings.json`, set `usageHistoryRetentionDays` to a positive number
+of whole days such as `365`. Use `"unlimited"` to keep the history without an age limit.
+
+On refresh, Usage removes a cached transcript when the source file's last modification is
+older than the limit. The Cursor cache uses the account event date. Provider transcripts
+stay on disk and can supply history again. Raising the value cannot recover history once the
+cache and the provider's source data are both gone. The Usage date range still controls
+which records appear.
+
+If the server cannot read `settings.json`, it leaves the cache history in place.
+
 ## Set custom model prices
 
 On web or desktop, open the environment dropdown on **Usage**, then choose **Model prices** to add,

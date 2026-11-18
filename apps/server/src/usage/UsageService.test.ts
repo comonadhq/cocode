@@ -25,6 +25,7 @@ import {
 } from "@cocode/contracts";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -283,8 +284,9 @@ function totalOutputTokens(summary: { buckets: readonly { totals: { outputTokens
 
 const CURSOR_NOW = Date.parse("2026-08-02T12:00:00Z");
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
-function makeFakeCursor() {
+function makeFakeCursor(onRead?: Effect.Effect<unknown>) {
   const state = {
     accountKey: "account-a",
     events: [] as { readonly timestampMs: number; readonly outputTokens: number }[],
@@ -297,6 +299,7 @@ function makeFakeCursor() {
     Effect.gen(function* () {
       state.calls.push({ sinceMs, untilMs });
       state.credentials.push(credential);
+      if (onRead !== undefined) yield* onRead;
       if (state.gate !== undefined) yield* Deferred.await(state.gate);
       const { accountKey, error } = state;
       if (error !== null) return { accountKey, records: [], missing: false, error };
@@ -1901,6 +1904,64 @@ describe("UsageService", () => {
           }),
         ),
       );
+    }),
+  );
+
+  it.effect("widens Cursor history after a shared narrower refresh", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      yield* TestClock.setTime(CURSOR_NOW);
+      const started = yield* Deferred.make<void>();
+      const cursor = makeFakeCursor(Deferred.succeed(started, undefined));
+      const release = yield* Deferred.make<void>();
+      cursor.state.gate = release;
+      cursor.state.events = [
+        { timestampMs: CURSOR_NOW - 120 * DAY_MS, outputTokens: 5 },
+        { timestampMs: CURSOR_NOW - 3 * HOUR_MS, outputTokens: 7 },
+      ];
+      const services = yield* Layer.build(
+        layerCursorUsageAccounts(
+          Layer.succeed(CursorAccountReader.CursorAccountReader, { read: cursor.read }),
+        ).pipe(
+          Layer.provide(
+            layerService({ prefix: "usage-cursor-retention", home, settings, platform: "darwin" }),
+          ),
+        ),
+      );
+      const accounts = Context.get(services, CursorUsageAccounts.CursorUsageAccounts);
+      const input = {
+        instances: [
+          {
+            instanceId: ProviderInstanceId.make("cursor"),
+            environment: { CURSOR_API_KEY: "fixture-key" },
+          },
+        ],
+        windowStartMs: 0,
+        retentionCutoffMs: CURSOR_NOW - 92 * DAY_MS,
+        awaitRefresh: false,
+      };
+      assert.isTrue((yield* accounts.scan(input))[0]?.refreshing);
+      yield* Deferred.await(started);
+      const wide = yield* accounts
+        .scan({ ...input, retentionCutoffMs: 0, awaitRefresh: true })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      assert.equal(cursor.state.calls.length, 1);
+      yield* Deferred.succeed(release, undefined);
+      const sources = yield* Fiber.join(wide);
+      assert.deepStrictEqual(cursor.state.calls, [
+        { sinceMs: input.retentionCutoffMs, untilMs: CURSOR_NOW },
+        { sinceMs: 0, untilMs: CURSOR_NOW },
+      ]);
+      assert.deepStrictEqual(
+        sources[0]?.files?.flatMap(({ records }) =>
+          records.map(({ timestampMs, totals }) => ({
+            timestampMs,
+            outputTokens: totals.outputTokens,
+          })),
+        ),
+        cursor.state.events,
+      );
+      yield* accounts.awaitPersisted;
     }),
   );
 
@@ -3519,6 +3580,112 @@ describe("UsageService", () => {
           }),
         ),
       );
+    }),
+  );
+
+  it.effect.each([
+    { retention: undefined, expected: 3 },
+    { retention: "unlimited" as const, expected: 7 },
+  ])("retains cached transcripts through restart ($retention)", ({ retention, expected }) =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* TestClock.setTime(CURSOR_NOW);
+      const window = { ...WINDOW, sinceDay: UsageDay.make("2024-01-01") };
+      const files = [5, 92, 93].map((days, index) => {
+        const modifiedAt = CURSOR_NOW - days * DAY_MS;
+        return {
+          path: `${transcript}-${index}.jsonl`,
+          modifiedAt,
+          content: claudeLine(index, 2 ** index).replace(
+            "2026-08-01T10:00:00Z",
+            DateTime.formatIso(DateTime.makeUnsafe(modifiedAt)),
+          ),
+        };
+      });
+      yield* Effect.promise(async () => {
+        for (const { path, modifiedAt, content } of files) {
+          await NodeFSP.writeFile(path, content);
+          await NodeFSP.utimes(path, modifiedAt / 1000, modifiedAt / 1000);
+        }
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* UsageService.make;
+        assert.equal(totalOutputTokens(yield* first.readSummary(window)), 7);
+        yield* first.awaitPersisted;
+        for (const { path, content } of files) {
+          assert.equal(yield* Effect.promise(() => NodeFSP.readFile(path, "utf8")), content);
+          yield* Effect.promise(() => NodeFSP.rm(path));
+        }
+
+        const restarted = yield* UsageService.make;
+        assert.equal(totalOutputTokens(yield* restarted.readSummary(window)), expected);
+        const config = yield* ServerSettings.ServerSettingsService;
+        yield* config.updateSettings({ usageHistoryRetentionDays: 1 });
+        assert.equal(totalOutputTokens(yield* restarted.readSummary(window)), 0);
+        yield* restarted.awaitPersisted;
+        yield* config.updateSettings({ usageHistoryRetentionDays: "unlimited" });
+        const afterPruning = yield* UsageService.make;
+        assert.equal(totalOutputTokens(yield* afterPruning.readSummary(window)), 0);
+      }).pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-history-retention",
+            home,
+            settings: {
+              ...settings,
+              ...(retention === undefined ? {} : { usageHistoryRetentionDays: retention }),
+            },
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("keeps cached history when a shorter policy scan finishes after retention widens", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* TestClock.setTime(CURSOR_NOW);
+      const at = CURSOR_NOW - 180 * DAY_MS;
+      const content = claudeLine(1, 11).replace(
+        "2026-08-01T10:00:00Z",
+        DateTime.formatIso(DateTime.makeUnsafe(at)),
+      );
+      yield* Effect.promise(async () => {
+        await NodeFSP.writeFile(transcript, content);
+        await NodeFSP.utimes(transcript, at / 1000, at / 1000);
+      });
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let scans = 0;
+      yield* Effect.gen(function* () {
+        const config = yield* ServerSettings.ServerSettingsService;
+        const service = yield* UsageService.make.pipe(
+          Effect.provideService(CursorUsageAccounts.CursorUsageAccounts, {
+            scan: () =>
+              Effect.gen(function* () {
+                if (++scans === 1) {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(release);
+                }
+                return [];
+              }),
+            awaitPersisted: Effect.void,
+          }),
+        );
+        const window = { ...WINDOW, sinceDay: UsageDay.make("2024-01-01") };
+        const old = yield* service.readSummary(window).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* config.updateSettings({ usageHistoryRetentionDays: "unlimited" });
+        assert.equal(totalOutputTokens(yield* service.readSummary(window)), 11);
+        yield* service.awaitPersisted;
+        assert.equal(yield* Effect.promise(() => NodeFSP.readFile(transcript, "utf8")), content);
+        yield* Effect.promise(() => NodeFSP.rm(transcript));
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(old);
+        yield* service.awaitPersisted;
+        const restarted = yield* UsageService.make;
+        assert.equal(totalOutputTokens(yield* restarted.readSummary(window)), 11);
+      }).pipe(Effect.provide(layerService({ prefix: "usage-retention-race", home, settings })));
     }),
   );
 

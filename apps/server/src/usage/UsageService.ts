@@ -75,12 +75,18 @@ const RATES_REFRESH_FLOOR_MS = 60 * 1000;
 
 // mtime slack includes writes just before local midnight on the window's first day.
 const MTIME_SLACK_MS = 36 * 60 * 60 * 1000;
-const MAX_HOURLY_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-const CACHE_RETENTION_DAYS = 92;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_HOURLY_WINDOW_MS = DAY_MS;
 const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
 
 const TRANSCRIPT_READ_CONCURRENCY = 4;
+
+function retentionCutoff(
+  days: ServerSettingsValue["usageHistoryRetentionDays"],
+  nowMs: number,
+): number {
+  return days === "unlimited" ? 0 : Math.max(0, nowMs - days * DAY_MS);
+}
 
 const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
@@ -849,7 +855,7 @@ export const make = Effect.gen(function* () {
     const windowStartMs =
       (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
 
-    const retentionCutoffMs = startedAtMs - CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    const retentionCutoffMs = retentionCutoff(settings.usageHistoryRetentionDays, startedAtMs);
 
     const awaitRefresh = input.awaitRefresh === true;
     const collect = Effect.gen(function* () {
@@ -1114,13 +1120,25 @@ export const make = Effect.gen(function* () {
       });
     }
 
-    const pruned = pruneScanCache(fileCache, retentionCutoffMs);
-    if (pruned > 0) {
-      cacheDirty = true;
-      for (const [key, since] of coveredSince) {
-        if (since < retentionCutoffMs) coveredSince.set(key, retentionCutoffMs);
-      }
-    }
+    yield* settingsService
+      .withSettingsSnapshot((current) =>
+        Effect.sync(() => {
+          if (current.usageHistoryRetentionDays === "unlimited") return;
+          const cutoff = retentionCutoff(current.usageHistoryRetentionDays, startedAtMs);
+          if (pruneScanCache(fileCache, cutoff) === 0) return;
+          cacheDirty = true;
+          for (const [key, since] of coveredSince) {
+            if (since < cutoff) coveredSince.set(key, cutoff);
+          }
+        }),
+      )
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not read the current retention policy for the usage cache.", {
+            cause,
+          }),
+        ),
+      );
 
     const aggregated = aggregator.finish();
     const readAt = yield* DateTime.now;

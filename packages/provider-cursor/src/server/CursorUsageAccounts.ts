@@ -198,11 +198,21 @@ const make = Effect.gen(function* () {
     let refreshing = false;
     if (
       (recentFailure === undefined || nowMs - recentFailure.atMs >= CURSOR_ACCOUNT_TTL_MS) &&
-      !isCursorCacheFresh(caches.get(credentialKey), nowMs)
+      !isCursorCacheFresh(caches.get(credentialKey), nowMs, retentionStartMs)
     ) {
       const refresh = yield* startRefresh(credential, credentialKey, retentionStartMs);
-      if (awaitRefresh) yield* Deferred.await(refresh);
-      else refreshing = true;
+      if (awaitRefresh) {
+        yield* Deferred.await(refresh);
+        if (
+          !failures.has(credentialKey) &&
+          !isCursorCacheFresh(caches.get(credentialKey), nowMs, retentionStartMs)
+        ) {
+          const widerRefresh = yield* startRefresh(credential, credentialKey, retentionStartMs);
+          yield* Deferred.await(widerRefresh);
+        }
+      } else {
+        refreshing = true;
+      }
     }
 
     const cache = caches.get(credentialKey);
@@ -219,6 +229,7 @@ const make = Effect.gen(function* () {
     }
     // Account history spans machines; a stable fingerprint prevents duplicate environment counts.
     const source = `cursor-account:${cache.accountKey}`;
+    const visibleSinceMs = Math.max(windowStartMs, retentionStartMs);
     return {
       dir: source,
       hostId: "cursor.com",
@@ -226,7 +237,7 @@ const make = Effect.gen(function* () {
       files: [
         {
           path: source,
-          records: cache.records.filter((record) => record.timestampMs >= windowStartMs),
+          records: cache.records.filter((record) => record.timestampMs >= visibleSinceMs),
         },
       ],
       ...(failureMessage === undefined
