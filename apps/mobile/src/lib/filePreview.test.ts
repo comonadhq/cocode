@@ -22,6 +22,10 @@ import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
 import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
+import {
+  WorkspaceFeedViewportContext,
+  type WorkspaceFeedViewportCache,
+} from "../features/layout/workspace-content-width";
 import type { ThreadFeedEntry } from "./threadActivity";
 import type { MarkdownImageRenderer } from "../native/SelectableMarkdownText";
 
@@ -65,6 +69,17 @@ const audio = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
 }));
+type TestViewportSize = { readonly width: number; readonly height: number };
+type TestViewportHandler = (event: { nativeEvent: { layout: TestViewportSize } }) => void;
+
+const feedViewport = vi.hoisted(() => ({
+  probe: null as {
+    window: TestViewportSize;
+    onLayout: TestViewportHandler | null;
+    commits: Array<readonly [number, TestViewportSize | null]>;
+  } | null,
+}));
+
 vi.mock("expo-audio", () => ({
   AudioModule: { setAudioSessionOwner: audio.setSessionOwner },
   useAudioPlayer: () => audio.player,
@@ -82,14 +97,25 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "android", select: (values: { android?: unknown }) => values.android },
   StyleSheet: { create: (styles: unknown) => styles },
-  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  useWindowDimensions: () => ({
+    ...(feedViewport.probe?.window ?? { width: 390, height: 844 }),
+    fontScale: 1,
+  }),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => true,
     addEventListener: () => ({ remove() {} }),
   },
-  View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
+  View: (props: { children?: ReactNode; className?: string; onLayout?: TestViewportHandler }) => {
+    useLayoutEffect(() => {
+      const probe = feedViewport.probe;
+      if (probe && props.className === "flex-1" && props.onLayout) {
+        probe.onLayout = props.onLayout;
+      }
+    });
+    return createElement("div", null, props.children);
+  },
   Pressable: (props: {
     children?: ReactNode;
     onPress: () => void;
@@ -211,11 +237,28 @@ vi.mock("../native/SelectableMarkdownText", () => ({
 vi.mock("@legendapp/list/keyboard", () => ({
   KeyboardAwareLegendList: (props: {
     data: ThreadFeedEntry[];
+    extraData: { viewportWidth: number };
+    estimatedListSize?: TestViewportSize;
     renderItem(info: { item: ThreadFeedEntry; index: number }): ReactNode;
-  }) =>
-    props.data.map((item, index) =>
+  }) => {
+    useLayoutEffect(() => {
+      const probe = feedViewport.probe;
+      if (!probe) return;
+      const width = props.extraData.viewportWidth;
+      const size = props.estimatedListSize ?? null;
+      const previous = probe.commits.at(-1);
+      if (
+        previous?.[0] !== width ||
+        previous[1]?.width !== size?.width ||
+        previous[1]?.height !== size?.height
+      ) {
+        probe.commits.push([width, size]);
+      }
+    });
+    return props.data.map((item, index) =>
       createElement("div", { key: item.id }, props.renderItem({ item, index })),
-    ),
+    );
+  },
 }));
 vi.mock("@legendapp/list/react-native", () => ({
   useViewabilityAmount: (callback: (token: { sizeVisible: number }) => void) =>
@@ -269,9 +312,6 @@ vi.mock("../native/NativeWorkspaceColumns", () => ({
 vi.mock("../native/native-layout-metrics", () => ({
   useDeviceType: () => "phone",
   useNativeColumnLayoutMetrics: () => null,
-}));
-vi.mock("../features/layout/workspace-content-width", () => ({
-  useWorkspaceSettledContentWidth: () => null,
 }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ appearance: { baseFontSize: 14 }, themeAppearance: "dark" }),
@@ -1492,4 +1532,107 @@ describe("ThreadFeed previews", () => {
       await act(async () => root.unmount());
     }
   });
+});
+
+it("commits measured geometry once when returning to a thread in the same split pane", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const probe = {
+    window: { width: 1_180, height: 820 },
+    commits: [] as Array<readonly [number, TestViewportSize | null]>,
+    onLayout: null as TestViewportHandler | null,
+  };
+  feedViewport.probe = probe;
+  const environmentId = EnvironmentId.make("local");
+  const viewport = { width: 725, height: 562 };
+  const cache: WorkspaceFeedViewportCache = { viewport: null };
+  const scope = { cache, paneLayoutKey: "expanded" };
+  const renderThread = (thread: string, environment = environmentId, viewportScope = scope) => {
+    const threadId = ThreadId.make(thread);
+    return act(async () =>
+      root.render(
+        createElement(
+          WorkspaceFeedViewportContext,
+          { value: viewportScope },
+          createElement(ThreadFeed, {
+            key: `${environment}:${threadId}`,
+            environmentId: environment,
+            threadId,
+            detailRef: null,
+            threadTitle: thread,
+            workspaceRoot: "/repo",
+            feed: [],
+            queuedMessages: [],
+            dispatchingMessageId: null,
+            onEditPendingMessage: null,
+            contentPresentation: { kind: "ready" },
+            latestRun: null,
+            activeWorkStartedAt: null,
+            listRef: { current: null },
+            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
+            contentInsetEndAdjustment: { value: 0 } as Parameters<
+              typeof ThreadFeed
+            >[0]["contentInsetEndAdjustment"],
+            anchorMessageId: null,
+            keyboardOffset: 0,
+            layoutVariant: "expanded",
+          }),
+        ),
+      ),
+    );
+  };
+  const measure = (size: TestViewportSize) =>
+    act(async () => requirePresent(probe.onLayout)({ nativeEvent: { layout: size } }));
+
+  try {
+    await renderThread("first");
+    await measure(viewport);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [viewport.width, viewport],
+    ]);
+    probe.commits.length = 0;
+
+    await renderThread("second");
+    await measure(viewport);
+    expect(probe.commits).toEqual([[viewport.width, viewport]]);
+    probe.commits.length = 0;
+
+    await renderThread("first");
+    await measure(viewport);
+    expect(probe.commits).toEqual([[viewport.width, viewport]]);
+
+    probe.commits.length = 0;
+    const remote = EnvironmentId.make("remote");
+    await renderThread("remote-thread", remote);
+    await measure(viewport);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [viewport.width, viewport],
+    ]);
+
+    probe.commits.length = 0;
+    probe.window = { ...probe.window, height: 910 };
+    await renderThread("another-remote-thread", remote);
+    const resized = { ...viewport, height: 652 };
+    await measure(resized);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [resized.width, resized],
+    ]);
+
+    probe.commits.length = 0;
+    await renderThread("remote-thread", remote, { cache, paneLayoutKey: "sidebar hidden" });
+    const wider = { ...resized, width: 970 };
+    await measure(wider);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [wider.width, wider],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    feedViewport.probe = null;
+    vi.unstubAllGlobals();
+  }
 });

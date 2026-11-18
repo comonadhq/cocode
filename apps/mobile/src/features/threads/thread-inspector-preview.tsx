@@ -8,6 +8,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
 import {
   WorkspaceContentWidthContext,
+  WorkspaceFeedViewportContext,
   WorkspaceSettledContentWidthContext,
 } from "../layout/workspace-content-width";
 import {
@@ -52,7 +53,7 @@ export function InspectorContentScope({ children }: { readonly children: ReactNo
   return (
     <WorkspaceContentWidthContext value={null}>
       <WorkspaceSettledContentWidthContext value={null}>
-        {children}
+        <WorkspaceFeedViewportContext value={null}>{children}</WorkspaceFeedViewportContext>
       </WorkspaceSettledContentWidthContext>
     </WorkspaceContentWidthContext>
   );

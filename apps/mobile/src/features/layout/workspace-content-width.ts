@@ -16,3 +16,12 @@ export const WorkspaceSettledContentWidthContext = createContext<number | null>(
 export function useWorkspaceSettledContentWidth() {
   return use(WorkspaceSettledContentWidthContext);
 }
+
+export interface WorkspaceFeedViewportCache {
+  viewport: { readonly key: string; readonly width: number; readonly height: number } | null;
+}
+
+export const WorkspaceFeedViewportContext = createContext<{
+  readonly cache: WorkspaceFeedViewportCache;
+  readonly paneLayoutKey: string;
+} | null>(null);

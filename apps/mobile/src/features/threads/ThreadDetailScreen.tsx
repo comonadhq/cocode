@@ -121,6 +121,7 @@ import Animated, {
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import {
   useWorkspaceContentWidth,
+  useWorkspaceSettledContentWidth,
   WorkspaceSettledContentWidthContext,
 } from "../layout/workspace-content-width";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
@@ -326,10 +327,9 @@ export interface ThreadDetailScreenProps {
 const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animated.View;
 
 function ColumnWidth(props: { readonly width: number | null; readonly children: React.ReactNode }) {
-  return props.width === null ? (
-    props.children
-  ) : (
-    <WorkspaceSettledContentWidthContext value={props.width}>
+  const inheritedWidth = useWorkspaceSettledContentWidth();
+  return (
+    <WorkspaceSettledContentWidthContext value={props.width ?? inheritedWidth}>
       {props.children}
     </WorkspaceSettledContentWidthContext>
   );

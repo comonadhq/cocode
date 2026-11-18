@@ -3,7 +3,10 @@ import { formatDuration } from "@cocode/shared/orchestrationTiming";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
+import {
+  useWorkspaceSettledContentWidth,
+  WorkspaceFeedViewportContext,
+} from "../layout/workspace-content-width";
 import {
   ThreadMarkdownVideo,
   ThreadMediaRetainContext,
@@ -126,6 +129,7 @@ import { useDeviceType } from "../../native/native-layout-metrics";
 import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
+  use,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -2872,18 +2876,43 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const { themeAppearance } = useAppearancePreferences();
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerMaterialVisibleRef = useRef(false);
-  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const { appearance } = useAppearancePreferences();
   const workRowSizing = deriveThreadWorkLogSizing({
     baseFontSize: appearance.baseFontSize,
     fontScale,
   });
   const settledPaneWidth = useWorkspaceSettledContentWidth();
-  const splitLayout = (props.layoutVariant ?? "compact") !== "compact";
-  const [measuredViewportWidth, setViewportWidth] = useState(() => (splitLayout ? 0 : windowWidth));
+  const layoutVariant = props.layoutVariant ?? "compact";
+  const splitLayout = layoutVariant !== "compact";
+  const viewportScope = use(WorkspaceFeedViewportContext);
+  const viewportKey =
+    splitLayout && viewportScope
+      ? JSON.stringify([
+          props.environmentId,
+          layoutVariant,
+          windowWidth,
+          windowHeight,
+          viewportScope.paneLayoutKey,
+        ])
+      : null;
+  const [initialViewport] = useState(() => {
+    const previous = viewportScope?.cache.viewport;
+    if (
+      !previous ||
+      previous.key !== viewportKey ||
+      (settledPaneWidth !== null && Math.abs(settledPaneWidth - previous.width) > 1)
+    ) {
+      return null;
+    }
+    return previous;
+  });
+  const [measuredViewportWidth, setViewportWidth] = useState(() =>
+    splitLayout ? (initialViewport?.width ?? 0) : windowWidth,
+  );
   const viewportWidth =
     settledPaneWidth !== null ? Math.round(settledPaneWidth) : measuredViewportWidth;
-  const [viewportHeight, setViewportHeight] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(initialViewport?.height ?? 0);
   const [disclosureLayout, setDisclosureLayout] = useState<DisclosureLayout | null>(null);
   const disclosureMotionRef = useRef<DisclosureLayout | null>(null);
   const disclosureMotionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3634,6 +3663,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const handleViewportLayout = (event: LayoutChangeEvent) => {
     const nextWidth = Math.round(event.nativeEvent.layout.width);
     const nextHeight = Math.round(event.nativeEvent.layout.height);
+    if (viewportScope && viewportKey !== null && nextWidth > 0 && nextHeight > 0) {
+      viewportScope.cache.viewport = { key: viewportKey, width: nextWidth, height: nextHeight };
+    }
     setViewportWidth((current) => (Math.abs(current - nextWidth) > 1 ? nextWidth : current));
     setViewportHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
