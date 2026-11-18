@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 
+import { connectionFloatingStatus } from "./floating-working-status";
 import {
   projectThreadContentPresentation,
+  threadConnectionStatusLabel,
   threadSyncStatusLabel,
 } from "./threadContentPresentation";
 
@@ -34,6 +37,34 @@ describe("thread content presentation", () => {
 });
 
 describe("thread sync subtitle", () => {
+  it("reserves the connection pill for offline recovery, with retry status in the header", () => {
+    const onReconnect = vi.fn();
+    const connection = {
+      connectionError: "The laptop is asleep.",
+      environmentLabel: "Laptop",
+      onReconnect,
+    };
+    expect(connectionFloatingStatus({ ...connection, connectionState: "reconnecting" })).toBeNull();
+    expect(
+      threadConnectionStatusLabel({
+        connectionState: "reconnecting",
+        environmentLabel: connection.environmentLabel,
+        retryError: null,
+      }),
+    ).toBe("Reconnecting to Laptop…");
+    expect(
+      threadConnectionStatusLabel({
+        connectionState: "reconnecting",
+        environmentLabel: connection.environmentLabel,
+        retryError: connection.connectionError,
+      }),
+    ).toBe("Failed to connect. Retrying Laptop…");
+    const offline = connectionFloatingStatus({ ...connection, connectionState: "offline" });
+    expect(offline).toMatchObject({ kind: "connection", label: "You are offline" });
+    if (offline?.kind !== "connection") throw new Error("Expected offline recovery");
+    offline.onPress();
+    expect(onReconnect).toHaveBeenCalledOnce();
+  });
   it("[control:compat-sync-header] identifies cached history refresh", () => {
     expect(
       threadSyncStatusLabel({

@@ -247,6 +247,7 @@ type ThreadFeedEntryContent =
   | {
       readonly type: "run-fold";
       readonly deferredWorkItemIds?: ReadonlyArray<string>;
+      readonly workingSince?: string;
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId;
@@ -352,6 +353,7 @@ const runFoldRowsCache = new WeakMap<
   Extract<ThreadFeedEntry, { readonly type: "run-fold" }>
 >();
 let cachedThinkingRow: Extract<ThreadFeedEntry, { readonly type: "thinking" }> | null = null;
+let cachedLiveRunFoldRow: Extract<ThreadFeedEntry, { readonly type: "run-fold" }> | null = null;
 
 export function isContextCompactionActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
@@ -1230,23 +1232,8 @@ function deriveThreadFeedRunFolds(
           (entry) =>
             entry.id !== terminalAssistantId &&
             !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
-            entry.type !== "html-render" &&
-            entry.type !== "sent-message" &&
-            entry.type !== "mcp-app" &&
             entry.id !== visibleCompactionId &&
-            !(
-              entry.type === "activity-group" &&
-              entry.activities.some(
-                (activity) =>
-                  activity.prominent ||
-                  activity.workEntry.questionAnswer !== undefined ||
-                  activity.projectedItem.item.type === "notification" ||
-                  activity.projectedItem.item.type === "handoff" ||
-                  // A child still working outlives its settled launching run;
-                  // its group stays visible while any member is live.
-                  isLiveSubagentTurnItem(activity.projectedItem.item),
-              )
-            ),
+            !staysOutOfFold(entry),
         )
         .map((entry) => entry.id),
     );
@@ -1409,6 +1396,23 @@ function latestRunsEqual(left: ThreadFeedLatestRun | null, right: ThreadFeedLate
       left.completedAt === right.completedAt &&
       left.turnEnded === right.turnEnded &&
       left.providerStartingLabel === right.providerStartingLabel)
+  );
+}
+
+function staysOutOfFold(entry: ThreadFeedEntry): boolean {
+  return (
+    entry.type === "html-render" ||
+    entry.type === "sent-message" ||
+    entry.type === "mcp-app" ||
+    (entry.type === "activity-group" &&
+      entry.activities.some(
+        (activity) =>
+          activity.prominent ||
+          activity.workEntry.questionAnswer !== undefined ||
+          activity.projectedItem.item.type === "notification" ||
+          activity.projectedItem.item.type === "handoff" ||
+          isLiveSubagentTurnItem(activity.projectedItem.item),
+      ))
   );
 }
 
@@ -1687,6 +1691,7 @@ export function deriveThreadFeedPresentation(
   // compaction it asked for.
   const compactionCommandRunIds = new Set<RunId>();
   const compactionItemRunIds = new Set<RunId>();
+  let activeCompaction = false;
   for (const entry of feed) {
     if (
       entry.type === "message" &&
@@ -1694,12 +1699,14 @@ export function deriveThreadFeedPresentation(
       isCompactionCommandMessage(entry.message)
     ) {
       compactionCommandRunIds.add(entry.message.runId);
-    } else if (
-      entry.type === "activity-group" &&
-      entry.runId !== null &&
-      isContextCompactionActivityGroup(entry)
-    ) {
-      compactionItemRunIds.add(entry.runId);
+    } else if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
+      if (entry.runId !== null) compactionItemRunIds.add(entry.runId);
+      if (
+        entry.runId === activeRunId &&
+        entry.activities[0]?.projectedItem.item.status === "running"
+      ) {
+        activeCompaction = true;
+      }
     }
   }
   const foldsByAnchorId = zen
@@ -1711,9 +1718,44 @@ export function deriveThreadFeedPresentation(
       for (const entryId of fold.hiddenEntryIds) collapsedEntryIds.add(entryId);
     }
   }
+  const runlessPrompt =
+    activeRunId === null && runlessWorkActive
+      ? sourceFeed.findLast((entry) => isUserMessageEntry(entry) && feedEntryRunId(entry) === null)
+      : undefined;
+  const liveRunId =
+    activeRunId ?? (runlessPrompt ? RunId.make(`runless:${runlessPrompt.id}`) : null);
+  const liveFold =
+    !zen &&
+    answering &&
+    activeWorkStartedAt !== null &&
+    liveRunId !== null &&
+    !activeCompaction &&
+    !failedRunIds.has(liveRunId) &&
+    !compactionCommandRunIds.has(liveRunId) &&
+    !(runlessPrompt?.type === "message" && isCompactionCommandMessage(runlessPrompt.message))
+      ? liveRunFoldRow(liveRunId, activeWorkStartedAt)
+      : null;
+  let liveFoldPlaced = liveFold !== null && result.some((entry) => entry.id === liveFold.id);
+  let liveFoldReady =
+    liveFold !== null &&
+    activeRunId !== null &&
+    !sourceFeed.some((entry) => isUserMessageEntry(entry) && feedEntryRunId(entry) === activeRunId);
   for (let sourceIndex = 0; sourceIndex < sourceFeed.length; sourceIndex += 1) {
-    const entry = sourceFeed[sourceIndex]!;
-    const feedIndex = retainedFeedIndices[sourceIndex]!;
+    const entry = sourceFeed[sourceIndex];
+    const feedIndex = retainedFeedIndices[sourceIndex];
+    if (!entry || feedIndex === undefined) continue;
+    if (liveFold !== null && !liveFoldPlaced && feedEntryRunId(entry) === activeRunId) {
+      if (isUserMessageEntry(entry)) {
+        liveFoldReady = activeRunId !== null || entry === runlessPrompt;
+      } else if (
+        liveFoldReady &&
+        !staysOutOfFold(entry) &&
+        !(entry.type === "activity-group" && isContextCompactionActivityGroup(entry))
+      ) {
+        result.push(liveFold);
+        liveFoldPlaced = true;
+      }
+    }
     if (isUserMessageEntry(entry)) {
       restarts.push({ entry: feedIndex, rowsLength: result.length });
     }
@@ -1794,6 +1836,7 @@ export function deriveThreadFeedPresentation(
       );
     }
   }
+  if (liveFold !== null && !liveFoldPlaced) result.push(liveFold);
   if (
     isWorking &&
     activeWorkStartedAt !== null &&
@@ -1918,7 +1961,7 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
   );
 }
 
-const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
+export const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 /** Reads the feed before tool visibility filters it, so hidden newer parent work still counts. */
 function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId): number {
@@ -1931,6 +1974,21 @@ function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: 
     running += items.filter(isLiveSubagentTurnItem).length;
   }
   return running;
+}
+
+function liveRunFoldRow(runId: RunId, startedAt: string) {
+  if (cachedLiveRunFoldRow?.runId !== runId || cachedLiveRunFoldRow.workingSince !== startedAt) {
+    cachedLiveRunFoldRow = {
+      type: "run-fold",
+      id: `run-fold:${runId}`,
+      createdAt: startedAt,
+      runId,
+      label: "Working",
+      expanded: false,
+      workingSince: startedAt,
+    };
+  }
+  return cachedLiveRunFoldRow;
 }
 
 function thinkingRow(

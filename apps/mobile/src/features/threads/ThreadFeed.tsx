@@ -1,3 +1,5 @@
+import { toServerClock } from "@cocode/client-runtime/clock";
+import { formatDuration } from "@cocode/shared/orchestrationTiming";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -18,7 +20,12 @@ import {
   enrichedSkillReference,
 } from "../../lib/enrichedLinkPresentation";
 import { formatProviderSkillDisplayName } from "@cocode/shared/inlineSkills";
-import { ThreadContextDivider } from "./thread-context-divider";
+import {
+  ThreadContextDivider,
+  ThreadStatusLine,
+  type ThreadStatusLineModel,
+} from "./thread-context-divider";
+import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
   ThreadHandoffDivider,
   ThreadHandoffRow,
@@ -240,6 +247,7 @@ import {
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
+  appendPendingTurnRows,
   createThreadFeedGrouping,
   deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
@@ -343,6 +351,7 @@ export interface ThreadFeedProps {
   readonly preparingWorktree?: WorktreePreparationMode | undefined;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
+  readonly mayShowPendingTurn?: boolean;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -352,6 +361,7 @@ export interface ThreadFeedProps {
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   readonly pendingHandoff?: HandoffEndpoints | null;
+  readonly statusLines?: ReadonlyArray<ThreadStatusLineModel>;
   readonly contentPresentation: ThreadContentPresentation;
   readonly latestRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
@@ -1497,7 +1507,7 @@ function ThreadAutomationMessageRow(props: {
   const summary = taskTitle ?? props.text.trim().split(/\r?\n/, 1)[0] ?? "";
 
   return (
-    <View className="mb-5 items-end">
+    <View className="mb-2 items-end">
       <View
         className="min-w-0 rounded-[20px]"
         style={{
@@ -1584,9 +1594,42 @@ function ThreadAutomationMessageRow(props: {
 
 /** Leads with why CoCode compacted, when it did so without being asked. */
 function compactionLabel(label: string, title: string | undefined) {
-  return title !== undefined && label.startsWith("Context compacted")
-    ? title + label.slice("Context compacted".length)
-    : label;
+  const text =
+    title !== undefined && label.startsWith("Context compacted")
+      ? title + label.slice("Context compacted".length)
+      : label;
+  return text.replace(/ (→|tokens)/g, "\u00A0$1").replace(/→ /g, "→\u00A0");
+}
+
+function RunFoldStatus(props: {
+  readonly label: string;
+  readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
+}) {
+  return (
+    <View
+      className="min-w-0 flex-1 flex-row items-center"
+      style={{ minHeight: Math.max(TURN_FOLD_HEIGHT - 3.5, props.rowSizing.estimatedRowHeight) }}
+    >
+      <Text
+        key={props.rowSizing.textSizeKey}
+        numberOfLines={1}
+        className="shrink font-cocode-medium text-sm tabular-nums text-foreground-muted"
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+function RunFoldWorking(props: {
+  readonly environmentId: EnvironmentId;
+  readonly startedAt: string;
+  readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
+}) {
+  const now = toServerClock(props.environmentId, useVisibleSecondClock(true));
+  const seconds = Math.floor((now - Date.parse(props.startedAt)) / 1_000);
+  const duration = seconds > 0 ? formatDuration(seconds * 1_000) : "0s";
+  return <RunFoldStatus label={`Working for ${duration}`} rowSizing={props.rowSizing} />;
 }
 
 function RunFoldButton({
@@ -1688,6 +1731,7 @@ function renderFeedEntry(
     | "threadId"
     | "workspaceRoot"
   > & {
+    readonly pendingFoldMessageId: MessageId | null;
     readonly copiedRowId: string | null;
     readonly expandedWorkRows: Record<string, boolean>;
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
@@ -1746,18 +1790,34 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "pending-fold") {
+    return (
+      <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
+        <RunFoldStatus label="Pending" rowSizing={props.workRowSizing} />
+      </View>
+    );
+  }
+
   if (entry.type === "run-fold") {
     return (
       <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
-        <RunFoldButton
-          key={entry.id}
-          entry={entry}
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          onToggle={props.onToggleTurnFold}
-          rowSizing={props.workRowSizing}
-          iconColor={iconSubtleColor}
-        />
+        {entry.workingSince !== undefined ? (
+          <RunFoldWorking
+            environmentId={props.environmentId}
+            startedAt={entry.workingSince}
+            rowSizing={props.workRowSizing}
+          />
+        ) : (
+          <RunFoldButton
+            key={entry.id}
+            entry={entry}
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            onToggle={props.onToggleTurnFold}
+            rowSizing={props.workRowSizing}
+            iconColor={iconSubtleColor}
+          />
+        )}
         {entry.checkpointSummary ? (
           <TurnDiffStat
             checkpoint={entry.checkpointSummary}
@@ -2054,7 +2114,7 @@ function renderFeedEntry(
           visibleAttachments.length + pendingBubbleAttachments.length > 0);
       return (
         <Animated.View
-          className={cn("items-end", props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-5")}
+          className={cn("items-end", props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2")}
           {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
         >
           {presentation.attribution === "cocode" ? (
@@ -2268,7 +2328,11 @@ function renderFeedEntry(
                 </Text>
               ) : null}
               <Text className="font-cocode-medium text-xs tabular-nums text-foreground-secondary">
-                {entry.pendingMessage && !entry.acknowledged ? "Pending" : timestampLabel}
+                {entry.pendingMessage &&
+                !entry.acknowledged &&
+                entry.id !== props.pendingFoldMessageId
+                  ? "Pending"
+                  : timestampLabel}
               </Text>
               {props.onEditPendingMessage !== null &&
               entry.pendingMessage &&
@@ -3450,10 +3514,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   if (jumpReady && revealedMessageId !== jumpToMessageId) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
   }
-  const presentedFeed = appendGuestPendingMessages(
+  const feedWithPendingTurn = appendPendingTurnRows(
     useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-    guestShare,
+    {
+      dispatchingMessageId: props.dispatchingMessageId,
+      mayStart: props.mayShowPendingTurn === true,
+      zen: props.toolCallVisibility === "zen",
+    },
   );
+  const pendingFold = feedWithPendingTurn.at(-2);
+  const pendingFoldMessageId = pendingFold?.type === "pending-fold" ? pendingFold.messageId : null;
+  const presentedFeed = appendGuestPendingMessages(feedWithPendingTurn, guestShare);
   const jumpRunId =
     jumpReady &&
     !presentedFeed.some((entry) => entry.type === "message" && entry.id === jumpToMessageId)
@@ -3711,6 +3782,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // corrects each row's height as it mounts — the feed visibly jumps.
   const getFixedItemSize = (entry: ThreadFeedRow) => {
     if (entry.type === "guest-pending") return undefined;
+    if (entry.type === "pending-fold") {
+      return workRowSizing.fixedRowHeight === undefined
+        ? undefined
+        : resolveThreadFeedFixedItemSize("run-fold");
+    }
     if (entry.type === "html-render") {
       return htmlRenderRowHeight(htmlRenderFrameHeight(entry.render, contentWidth));
     }
@@ -3800,6 +3876,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             userMessageGrouping: info.item.userMessageGrouping,
             environmentId: props.environmentId,
             dispatchingMessageId: props.dispatchingMessageId,
+            pendingFoldMessageId,
             onEditPendingMessage: props.onEditPendingMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             questionRoundComposer: props.questionRoundComposer,
@@ -3892,6 +3969,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             data={groupedFeed}
             extraData={{
               ...listAppearanceData,
+              pendingFoldMessageId,
               questionRoundMessageId,
               questionRoundComposer: props.questionRoundComposer,
             }}
@@ -3899,6 +3977,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
             keyExtractor={(entry) => entry.id}
             getItemType={(entry) => {
+              if (entry.type === "pending-fold") return "run-fold";
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
               if (
@@ -3981,6 +4060,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     label="Context handoff pending"
                   />
                 ) : null}
+                {props.statusLines?.map((line) => (
+                  <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
+                ))}
               </>
             }
             contentContainerStyle={{

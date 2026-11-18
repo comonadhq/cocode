@@ -98,6 +98,7 @@ import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@cocode/client-runtime/state/thr
 import { useProjects } from "../../state/entities";
 import {
   projectThreadContentPresentation,
+  threadConnectionStatusLabel,
   threadSyncStatusLabel,
 } from "./threadContentPresentation";
 import {
@@ -137,6 +138,7 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 }
 
 const InspectorHeaderShownContext = createContext(false);
+const RECONNECT_ERROR_DELAY_MS = 5_000;
 
 function ThreadRouteFallbackLayout(props: { readonly children: ReactNode }) {
   const goBack = useWorkspaceBackNavigation();
@@ -959,21 +961,37 @@ function ThreadRouteContent(
           detailDeleted: selectedThreadDetailState.status === "deleted",
           connectionState: routeConnectionState,
         });
-  const threadSyncLabel = useDelayedStatus(
+  const environmentLabel = selectedEnvironmentConnection?.environmentLabel ?? null;
+  const connectionRetrying =
+    routeConnectionState === "connecting" || routeConnectionState === "reconnecting";
+  const retryError = connectionRetrying ? routeConnectionError : null;
+  const retryConnectionError = useDelayedStatus(
+    `${environmentId}:${retryError !== null}`,
+    retryError,
+    RECONNECT_ERROR_DELAY_MS,
+  );
+  const connectionLabel = threadConnectionStatusLabel({
+    connectionState: routeConnectionState,
+    environmentLabel,
+    retryError: retryConnectionError,
+  });
+  const threadStatusLabel = useDelayedStatus(
     selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     selectedThread === null || creationState !== null
       ? null
-      : threadSyncStatusLabel({
-          status: selectedThreadDetailState.status,
-          presentation: contentPresentation.kind,
-          connectionState: routeConnectionState,
-          detailError,
-        }),
+      : retryConnectionError !== null
+        ? connectionLabel
+        : (threadSyncStatusLabel({
+            status: selectedThreadDetailState.status,
+            presentation: contentPresentation.kind,
+            connectionState: routeConnectionState,
+            detailError,
+          }) ?? connectionLabel),
   );
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? "Thread"}
-      subtitle={threadSyncLabel ?? undefined}
+      subtitle={threadStatusLabel ?? undefined}
       {...props.inspectorPresentation}
     />
   ) : null;
@@ -1001,7 +1019,7 @@ function ThreadRouteContent(
             props.inspectorPresentation ? null : (
               <ThreadHeader
                 title={selectedThread.title}
-                subtitle={threadSyncLabel ?? headerSubtitle}
+                subtitle={threadStatusLabel ?? headerSubtitle}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
                 inspectorMode={inspectorMode}

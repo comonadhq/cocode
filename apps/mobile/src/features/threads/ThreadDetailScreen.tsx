@@ -163,7 +163,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import type { PendingUserInputDraftAnswer } from "@cocode/client-runtime/state/pending-user-input";
 import type { RunStopPresentation } from "@cocode/client-runtime/state/thread-execution";
 import type {
@@ -185,6 +184,7 @@ import {
   FloatingWorkingControl,
 } from "./floating-working-control";
 import { connectionFloatingStatus, type FloatingWorkingStatus } from "./floating-working-status";
+import type { ThreadStatusLineModel } from "./thread-context-divider";
 import {
   derivePendingUserInputMaxHeight,
   ESTIMATED_KEYBOARD_HEIGHT,
@@ -335,6 +335,7 @@ function ColumnWidth(props: { readonly width: number | null; readonly children: 
   );
 }
 const USAGE_LIMITS_PANEL_GAP = 12;
+const FEED_END_GAP = 12;
 const USAGE_LIMITS_PANEL_MIN_HEIGHT = 44;
 
 const USER_INPUT_TOGGLE_TIMING = {
@@ -377,7 +378,6 @@ const NO_RUN_STOP_ATOM = Atom.make<RunStopPresentation | null>(null).pipe(
 );
 
 // Connection failures survive retries and app suspension.
-const RECONNECT_ERROR_DELAY_MS = 5_000;
 
 // Anchors, the submitted message, follow state and pending scrolls belong to
 // one thread, so the body remounts when the thread changes.
@@ -552,14 +552,6 @@ function ThreadDetailBody(
   const composerBottomInset = useComposerBottomInset();
   const composerKeyboardOffset = composerBottomInset;
   const contentPresentationKind = props.contentPresentation.kind;
-  const connectionRetrying =
-    props.connectionStateLabel === "connecting" || props.connectionStateLabel === "reconnecting";
-  const retryError = connectionRetrying ? props.connectionError : null;
-  const retryConnectionError = useDelayedStatus(
-    `${props.environmentId}:${retryError !== null}`,
-    retryError,
-    RECONNECT_ERROR_DELAY_MS,
-  );
   const interruptThreadTurn = useAtomCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
@@ -732,27 +724,45 @@ function ThreadDetailBody(
           Dialog.alert("Pi", props.extensionStatuses?.map((status) => status.text).join("\n\n")),
       }
     : null;
-  const floatingStatus = ((): FloatingWorkingStatus | null => {
-    const connectionStatus = connectionFloatingStatus({
-      connectionError: connectionRetrying ? retryConnectionError : props.connectionError,
-      connectionState: props.connectionStateLabel,
-      environmentLabel: props.environmentLabel,
-      onReconnect: props.onReconnectEnvironment,
-    });
-    if (connectionStatus !== null && !props.draftMode) {
-      return connectionStatus;
+  const statusLines: ThreadStatusLineModel[] = [];
+  if (contentPresentationKind === "ready") {
+    if (pendingBackgroundWork !== null) {
+      statusLines.push({
+        key: "background",
+        icon: pendingBackgroundWork.waiting ? "person.2" : "terminal",
+        label: pendingBackgroundWork.title,
+        accessibilityLabel: `${pendingBackgroundWork.title}: ${pendingBackgroundWork.items
+          .map((item) => item.label)
+          .join(", ")}`,
+        onOpen: () => {
+          Keyboard.dismiss();
+          navigation.navigate("ThreadBackgroundWork", {
+            environmentId: props.environmentId,
+            threadId: props.selectedThread.id,
+          });
+        },
+        ...(runStop?.background === true
+          ? {}
+          : {
+              action: {
+                label: statusPending ? "Stopping…" : "Stop",
+                accessibilityLabel: "Stop background work",
+                disabled: !props.canOperateThread || statusPending,
+                onPress: () => void runStatusAction("stop"),
+              },
+            }),
+      });
     }
-    // Before the request check: an agent stuck on an approval may also ignore Stop.
-    if (runStop !== null && contentPresentationKind === "ready") {
+    if (runStop !== null) {
       const unresponsive = runStop.state === "unresponsive";
-      return {
-        kind: "stop",
-        unresponsive,
+      statusLines.push({
+        key: "stop",
+        icon: unresponsive ? "exclamationmark.triangle" : "stop.fill",
         label: unresponsive ? "Not responding to Stop" : "Stopping…",
-        action:
-          unresponsive && canForceStop
-            ? {
-                label: forceStoppingKey === selectedThreadKey ? "Force stopping..." : "Force stop",
+        ...(unresponsive && canForceStop
+          ? {
+              action: {
+                label: forceStoppingKey === selectedThreadKey ? "Force stopping…" : "Force stop",
                 accessibilityLabel: "Force stop the agent",
                 disabled: forceStoppingKey === selectedThreadKey,
                 onPress: () =>
@@ -764,79 +774,27 @@ function ThreadDetailBody(
                     destructive: true,
                     onConfirm: () => void forceStop(runStop.runId),
                   }),
-              }
-            : null,
-      };
+              },
+            }
+          : {}),
+      });
     }
-    if (props.activePendingApproval !== null || props.activePendingUserInput !== null) {
-      return null;
-    }
-    if (props.creationState?.kind === "preparing") {
-      // The feed shows worktree setup in place, so only a plain start needs the pill.
-      if (props.worktreeSetup || props.creationState.preparingWorktree) return null;
-      return { kind: "preparing", label: "Starting…" };
-    }
-    if (props.creationState?.kind === "failed") {
-      return null;
-    }
-    const childInput = childThreadInputs[0];
-    if (childInput && contentPresentationKind === "ready") {
-      return {
-        kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs),
-        accessibilityLabel: `Open ${childInput.hasPendingApprovals ? "approval" : "question"} from ${childInput.title}`,
-        onPress: () => {
-          Keyboard.dismiss();
-          openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
-        },
-      };
-    }
-    if (props.isCompacting && contentPresentationKind === "ready") {
-      return { kind: "compacting" };
-    }
-    if (props.activeWorkStartedAt !== null && contentPresentationKind === "ready") {
-      return {
-        kind: "working",
-        environmentId: props.environmentId,
-        startedAt: props.activeWorkStartedAt,
-      };
-    }
-    if (pendingBackgroundWork !== null && contentPresentationKind === "ready") {
-      return {
-        kind: "background",
-        label: pendingBackgroundWork.title,
-        accessibilityLabel: `${pendingBackgroundWork.title}: ${pendingBackgroundWork.items
-          .map((item) => item.label)
-          .join(", ")}`,
-        waiting: pendingBackgroundWork.waiting,
-        onPress: () => {
-          Keyboard.dismiss();
-          navigation.navigate("ThreadBackgroundWork", {
-            environmentId: props.environmentId,
-            threadId: props.selectedThread.id,
-          });
-        },
-        action: {
-          label: statusPending ? "Stopping..." : "Stop",
-          accessibilityLabel: "Stop background work",
-          disabled: !props.canOperateThread || statusPending,
-          onPress: () => void runStatusAction("stop"),
-        },
-      };
-    }
-    if (contentPresentationKind === "ready" && (lifecycleSnoozed || settled || woke)) {
-      const state = lifecycleSnoozed ? "snoozed" : settled ? "settled" : "woke";
-      const label =
+    if (lifecycleSnoozed || settled || woke) {
+      const wake =
         lifecycleSnoozed && snoozedUntil !== null
-          ? `Snoozed, wakes in ${snoozeWakeLabel(snoozedUntil, { now: lifecycleNow })}`
+          ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow })
+          : "now";
+      const actionLabel = lifecycleSnoozed ? "Wake now" : settled ? "Un-settle" : "Dismiss";
+      statusLines.push({
+        key: "lifecycle",
+        icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
+        label: lifecycleSnoozed
+          ? wake === "now"
+            ? "Snoozed"
+            : `Snoozed, ${wake} left`
           : settled
             ? "Settled"
-            : "Woke from snooze";
-      const actionLabel = lifecycleSnoozed ? "Wake now" : settled ? "Un-settle" : "Dismiss";
-      return {
-        kind: "lifecycle",
-        state,
-        label,
+            : "Woke from snooze",
         action: {
           label: statusPending
             ? lifecycleSnoozed
@@ -850,9 +808,45 @@ function ThreadDetailBody(
           onPress: () =>
             void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
         },
+      });
+    }
+    if (
+      props.creationState?.kind === "preparing" &&
+      !props.creationState.preparingWorktree &&
+      !props.worktreeSetup
+    ) {
+      statusLines.push({ key: "starting", icon: "arrow.triangle.branch", label: "Starting…" });
+    }
+  }
+  const floatingStatus = ((): FloatingWorkingStatus | null => {
+    const connectionStatus = connectionFloatingStatus({
+      connectionError: props.connectionError,
+      connectionState: props.connectionStateLabel,
+      environmentLabel: props.environmentLabel,
+      onReconnect: props.onReconnectEnvironment,
+    });
+    if (connectionStatus !== null && !props.draftMode) return connectionStatus;
+    if (
+      props.activePendingApproval !== null ||
+      props.activePendingUserInput !== null ||
+      props.creationState !== null ||
+      contentPresentationKind !== "ready"
+    ) {
+      return null;
+    }
+    const childInput = childThreadInputs[0];
+    if (childInput) {
+      return {
+        kind: "child-input",
+        label: childThreadInputsTitle(childThreadInputs),
+        accessibilityLabel: `Open ${childInput.hasPendingApprovals ? "approval" : "question"} from ${childInput.title}`,
+        onPress: () => {
+          Keyboard.dismiss();
+          openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
+        },
       };
     }
-    if (props.selectedThread.goal !== null && contentPresentationKind === "ready") {
+    if (props.selectedThread.goal !== null) {
       const goal = presentProviderGoal(props.selectedThread.goal, false);
       return {
         kind: "goal",
@@ -860,12 +854,11 @@ function ThreadDetailBody(
         accessibilityLabel: `${goal.title}: ${goal.objective}`,
       };
     }
-    if (extensionStatus !== null && contentPresentationKind === "ready") {
+    if (extensionStatus !== null) {
       return { kind: "extension", ...extensionStatus };
     }
     return null;
   })();
-  const showWorkingControl = floatingStatus !== null;
   const preparingWorktree =
     props.creationState?.kind === "preparing" &&
     props.creationState.preparingWorktree &&
@@ -876,18 +869,21 @@ function ThreadDetailBody(
       : undefined;
   const worktreeSetupInFeed =
     props.worktreeSetup?.snapshot.phase === "running" || preparingWorktree !== undefined;
+  const mayShowPendingTurn =
+    props.connectionStateLabel === "connected" &&
+    contentPresentationKind === "ready" &&
+    !worktreeSetupInFeed &&
+    props.creationState === null &&
+    props.activePendingApproval === null &&
+    props.activePendingUserInput === null &&
+    !props.isCompacting &&
+    runStop === null;
   const showFloatingStatus =
-    showWorkingControl ||
+    floatingStatus !== null ||
     queuedCount > 0 ||
     agentsSegment !== null ||
     devicePreviews.length > 0 ||
-    browserTabs.tabs.length > 0 ||
-    props.connectionStateLabel !== "connected" ||
-    (!worktreeSetupInFeed &&
-      (props.queuedMessages.length > 0 ||
-        props.selectedThreadFeed.some(
-          (entry) => "acknowledged" in entry && entry.acknowledged === true,
-        )));
+    browserTabs.tabs.length > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1126,13 +1122,16 @@ function ThreadDetailBody(
   );
   const userInputCoverageApplies = Platform.OS === "ios" && activeUserInputRequestId !== null;
   const questionStatusSpace = useAnimatedStyle(() => ({ height: floatingControlCoverage.value }));
-  const combinedContentInsetEndAdjustment = useSharedValue(estimatedOverlayHeight);
+  const estimatedContentBottomInset = questionInFlow
+    ? 0
+    : estimatedOverlayHeight + Math.max(FEED_END_GAP, floatingCoverageTarget);
+  const combinedContentInsetEndAdjustment = useSharedValue(estimatedContentBottomInset);
   useAnimatedReaction(
     () =>
       questionInFlow
         ? 0
         : contentInsetEndAdjustment.value +
-          floatingControlCoverage.value +
+          Math.max(FEED_END_GAP, floatingControlCoverage.value) +
           (userInputCoverageApplies
             ? userInputInsetProgress.value * userInputCardCoverage.value
             : 0),
@@ -1461,8 +1460,10 @@ function ThreadDetailBody(
                   workspaceRoot={props.threadCwd}
                   feed={props.selectedThreadFeed}
                   pendingHandoff={props.pendingHandoff}
+                  statusLines={statusLines}
                   worktreeSetup={props.worktreeSetup}
                   preparingWorktree={preparingWorktree}
+                  mayShowPendingTurn={mayShowPendingTurn}
                   queuedMessages={props.queuedMessages}
                   dispatchingMessageId={props.dispatchingMessageId}
                   onEditPendingMessage={
@@ -1484,12 +1485,7 @@ function ThreadDetailBody(
                   keyboardOffset={composerKeyboardOffset}
                   sendingWithKeyboard={sendingWithKeyboard}
                   fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
-                  contentBottomInset={
-                    questionInFlow
-                      ? 0
-                      : estimatedOverlayHeight +
-                        (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0)
-                  }
+                  contentBottomInset={estimatedContentBottomInset}
                   contentMaxWidth={contentMaxWidth}
                   historyControls={props.historyControls}
                   contentSideInsets={deriveContentSideInsets(nativeMetrics)}
@@ -1596,16 +1592,7 @@ function ThreadDetailBody(
                   <FloatingWorkingControl
                     colorScheme={isDarkMode ? "dark" : "light"}
                     status={floatingStatus}
-                    extensionStatus={
-                      floatingStatus !== null &&
-                      (floatingStatus.kind === "working" ||
-                        floatingStatus.kind === "compacting" ||
-                        floatingStatus.kind === "background" ||
-                        floatingStatus.kind === "goal" ||
-                        floatingStatus.kind === "lifecycle")
-                        ? extensionStatus
-                        : null
-                    }
+                    extensionStatus={floatingStatus?.kind === "goal" ? extensionStatus : null}
                     lift={floatingControlLift}
                     devicePreview={
                       devicePreviews.length > 0

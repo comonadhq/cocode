@@ -65,3 +65,17 @@ export function threadSyncStatusLabel(input: {
   if (input.presentation === "ready") return "Syncing messages…";
   return input.presentation === "loading" ? "Loading messages…" : null;
 }
+
+export function threadConnectionStatusLabel(input: {
+  readonly connectionState: EnvironmentConnectionPhase;
+  readonly environmentLabel: string | null;
+  readonly retryError: string | null;
+}): string | null {
+  if (input.connectionState !== "connecting" && input.connectionState !== "reconnecting") {
+    return null;
+  }
+  const label = input.environmentLabel ?? "environment";
+  return input.retryError === null
+    ? `Reconnecting to ${label}…`
+    : `Failed to connect. Retrying ${label}…`;
+}

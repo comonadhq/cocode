@@ -16,6 +16,7 @@ import { buildThreadFeed } from "../../lib/threadActivity";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendAcceptedThreadMessages,
+  appendPendingTurnRows,
   appendPendingThreadMessages,
   createThreadFeedGrouping,
   deriveQuestionRoundMessageId,
@@ -56,6 +57,40 @@ const delivered = (
     createdAt: "2026-09-06T10:00:00.000Z",
     updatedAt: "2026-09-06T10:00:00.000Z",
   },
+});
+
+it("reserves the pending run's feed rows only while the last message actually starts", () => {
+  const message = pending("queued");
+  const feed = appendPendingThreadMessages([], [], [message]);
+  const options = { dispatchingMessageId: null, mayStart: true, zen: false };
+  const sending = { ...options, dispatchingMessageId: message.messageId };
+  expect(appendPendingTurnRows(feed, options)).toBe(feed);
+  expect(appendPendingTurnRows(feed, sending).slice(1)).toEqual([
+    expect.objectContaining({ type: "pending-fold", messageId: message.messageId }),
+    expect.objectContaining({ id: "live-activity-row", label: "Sending…" }),
+  ]);
+  const accepted = appendAcceptedThreadMessages([], [message], null);
+  expect(appendPendingTurnRows(accepted, options).slice(1)).toEqual([
+    expect.objectContaining({ type: "pending-fold", messageId: message.messageId }),
+    expect.objectContaining({ id: "live-activity-row", label: "Starting…" }),
+  ]);
+  expect(appendPendingTurnRows(accepted, { ...options, mayStart: false })).toBe(accepted);
+  expect(appendPendingTurnRows(accepted, { ...options, zen: true }).slice(1)).toEqual([
+    expect.objectContaining({ id: "live-activity-row", label: "Starting…" }),
+  ]);
+  const live = [
+    ...accepted,
+    {
+      type: "thinking" as const,
+      id: "live-activity-row",
+      createdAt: message.createdAt,
+      runId: RunId.make("active-run"),
+    },
+    ...feed,
+  ];
+  expect(appendPendingTurnRows(live, sending)).toBe(live);
+  const compacting = appendAcceptedThreadMessages([], [{ ...message, text: "/compact" }], null);
+  expect(appendPendingTurnRows(compacting, options)).toBe(compacting);
 });
 
 it("[control:compat-media-projection] keeps accepted media through projection", () => {

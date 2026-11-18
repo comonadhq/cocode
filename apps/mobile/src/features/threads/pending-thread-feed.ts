@@ -6,7 +6,7 @@ import {
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@cocode/contracts";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadHasCaughtUpTo } from "@cocode/client-runtime/state/threads";
 import { resolveUserMessageGrouping } from "@cocode/client-runtime/user-message";
@@ -70,8 +70,60 @@ export function selectPendingAcknowledgedMessages(
   );
 }
 
+interface PendingTurnFoldFeedEntry {
+  readonly type: "pending-fold";
+  readonly id: string;
+  readonly createdAt: string;
+  readonly messageId: MessageId;
+}
+
 /** A row of the thread feed's list. */
-export type ThreadFeedRow = PendingThreadFeedEntry | GuestPendingFeedEntry;
+export type ThreadFeedRow =
+  | PendingThreadFeedEntry
+  | GuestPendingFeedEntry
+  | PendingTurnFoldFeedEntry;
+
+export function appendPendingTurnRows(
+  feed: ReadonlyArray<PendingThreadFeedEntry>,
+  options: {
+    readonly dispatchingMessageId: MessageId | null;
+    readonly mayStart: boolean;
+    readonly zen: boolean;
+  },
+): ReadonlyArray<ThreadFeedRow> {
+  const last = feed.at(-1);
+  if (
+    !options.mayStart ||
+    last?.type !== "message" ||
+    last.message.role !== "user" ||
+    last.pendingMessage === undefined ||
+    (last.acknowledged !== true &&
+      last.pendingMessage.messageId !== options.dispatchingMessageId) ||
+    isCompactionCommandMessage({ ...last.message, attachments: last.pendingMessage.attachments }) ||
+    feed.some(
+      (entry) =>
+        entry.id === LIVE_ACTIVITY_ROW_ID ||
+        (entry.type === "run-fold" && entry.workingSince !== undefined),
+    )
+  ) {
+    return feed;
+  }
+  const { messageId, createdAt } = last.pendingMessage;
+  const thinking: ThreadFeedEntry = {
+    type: "thinking",
+    id: LIVE_ACTIVITY_ROW_ID,
+    createdAt,
+    runId: null,
+    label: last.acknowledged === true ? "Starting…" : "Sending…",
+  };
+  return options.zen
+    ? [...feed, thinking]
+    : [
+        ...feed,
+        { type: "pending-fold", id: `pending-fold:${messageId}`, createdAt, messageId },
+        thinking,
+      ];
+}
 
 export type GroupedThreadFeedRow = ThreadFeedRow & {
   readonly userMessageGrouping: ReturnType<typeof resolveUserMessageGrouping>;
@@ -121,6 +173,7 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
     case "thinking":
+    case "pending-fold":
     case "html-render":
     case "sent-message":
     case "mcp-app":
@@ -171,7 +224,7 @@ export function deriveQuestionRoundMessageId(
 
 /** Waiting guest messages go after the transcript, oldest first. */
 export function appendGuestPendingMessages(
-  presentedFeed: ReadonlyArray<PendingThreadFeedEntry>,
+  presentedFeed: ReadonlyArray<ThreadFeedRow>,
   share: ThreadGuestShare | null,
 ): ReadonlyArray<ThreadFeedRow> {
   const pending = share?.messages.filter((message) => message.status === "pending") ?? [];
