@@ -426,7 +426,7 @@ export const make: Effect.Effect<
     // The id, not the display name: it is what the involvement filters compare against.
     getViewer: () => linear.viewer().pipe(Effect.map((data) => toActor(data.viewer).login)),
 
-    listIssues: (input) => {
+    listIssues: Effect.fn("LinearIssueTracker.listIssues")((input) => {
       const team = input.scope.trim().toUpperCase();
       const [, prefix, issueNumber] =
         /^(?:([A-Za-z][A-Za-z0-9_]*)-|#)?(\d+)$/.exec(input.query?.trim() ?? "") ?? [];
@@ -477,7 +477,7 @@ export const make: Effect.Effect<
             nextCursor: page.nextCursor,
           })),
         );
-    },
+    }),
 
     getIssue: Effect.fn("LinearIssueTracker.getIssue")(function* (input) {
       const identifier = yield* requireIdentifier("getIssue", input.key);

@@ -157,6 +157,7 @@ describe("LinearIssueTracker", () => {
           state: "all",
           involvement: "all",
           limit: 10,
+          sort: "updated",
         });
       }
       expect(filters).toEqual(
