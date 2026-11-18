@@ -50,6 +50,7 @@ it.effect.each(
   (
     [
       [false, "during delivery"],
+      [false, "before an unconfirmed reply"],
       [false, "before dispatch"],
       [true, "after delivery"],
       [true, "without native steering"],
@@ -65,8 +66,9 @@ it.effect.each(
     label:
       kind === "question" ? "delegated task question" : kind ? "mailbox notification" : "steering",
   })),
-)("delivers $label when completion wins $timing", ({ mailbox, question, timing }) =>
+)("settles $label when completion wins $timing", ({ mailbox, question, timing }) =>
   Effect.gen(function* () {
+    const deliveryUnconfirmed = timing === "before an unconfirmed reply";
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
     const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
     const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
@@ -158,7 +160,8 @@ it.effect.each(
                   driver,
                   providerThreadId: turn.providerThread.id,
                   providerTurnId: turn.providerTurnId,
-                  cause: "turn already completed",
+                  ...(deliveryUnconfirmed ? { deliveryUnconfirmed: true } : {}),
+                  cause: deliveryUnconfirmed ? "uncertain delivery" : "turn already completed",
                 });
               }),
             interruptTurn: () => Effect.void,
@@ -350,7 +353,9 @@ it.effect.each(
       }
       if (timing === "after delivery") yield* worker.drain();
       const delivery =
-        timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
+        timing === "during delivery" || deliveryUnconfirmed
+          ? yield* worker.runOnce().pipe(Effect.forkScoped)
+          : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
       const completed = yield* watch(
         (event) =>
@@ -379,6 +384,18 @@ it.effect.each(
       if (delivery !== null) {
         yield* Deferred.succeed(rejectSteer, undefined);
         yield* Fiber.join(delivery);
+      }
+      if (deliveryUnconfirmed) {
+        yield* worker.drain();
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const effects = yield* outbox.listByCommandId(CommandId.make("steer"));
+        const steering = effects.find((effect) => effect.request.type === "provider-turn.steer");
+        assert.equal(steering?.status, "failed");
+        assert.equal(steering?.attemptCount, 1);
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(projection.runs, 1);
+        assert.equal(steerCalls, 1);
+        return;
       }
       if (delivery !== null && !question) {
         const requeued = yield* orchestrator.getThreadProjection(threadId);

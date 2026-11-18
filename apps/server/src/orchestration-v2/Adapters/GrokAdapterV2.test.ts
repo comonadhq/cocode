@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ChatAttachmentId,
+  ChatImageAttachment,
   ProjectId,
   MessageId,
   NodeId,
@@ -10,6 +12,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   ProviderInstanceId,
   ProviderSessionId,
+  type ProviderTurnId,
   type RuntimeMode,
   ThreadId,
 } from "@cocode/contracts";
@@ -39,6 +42,7 @@ import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegist
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as RuntimePolicy from "../RuntimePolicy.ts";
 import { acpPermissionDisposition } from "@cocode/provider-acp/server/clientPolicy";
 import { acpCompletedTurnShouldTerminalizeTool } from "@cocode/provider-acp/server/adapter";
@@ -49,7 +53,11 @@ import {
   GROK_ACP_INITIALIZE_META,
 } from "@cocode/provider-grok/testing";
 
-import { makeAcpReplayRuntime, type AcpReplayTranscript } from "./AcpAdapterV2.testkit.ts";
+import {
+  makeAcpReplayRuntime,
+  makeTurnInput,
+  type AcpReplayTranscript,
+} from "./AcpAdapterV2.testkit.ts";
 
 const LAUNCH_TEST_GROK_SETTINGS = Schema.decodeSync(GrokSettings)({
   binaryPath: "grok-launch-test",
@@ -364,7 +372,7 @@ describe("Grok launch permission mode", () => {
   );
 });
 
-describe("Grok native questions", () => {
+describe("Grok ACP responses", () => {
   const layerHost = TestProviderHost.layer().pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -374,6 +382,183 @@ describe("Grok native questions", () => {
     IdAllocator.layer,
     McpProviderSessions.layer,
     layerHost,
+  );
+
+  it.live.each([
+    {
+      outcome: "queues",
+      reply: { result: { result: { status: "queued" } } },
+      errorTag: null,
+    },
+    {
+      outcome: "does not support",
+      reply: { error: { code: -32601, message: "Method not found" } },
+      errorTag: "ProviderAdapterSteerDeclinedError",
+    },
+    {
+      outcome: "cannot confirm",
+      reply: { result: { accepted: true } },
+      errorTag: "ProviderAdapterSteerRunError",
+    },
+  ])("Grok $outcome an interjection while a prompt runs", ({ outcome, reply, errorTag }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const host = yield* ProviderHost.ProviderHost;
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "grok-interject-" });
+      const attachment = ChatImageAttachment.make({
+        type: "image",
+        id: ChatAttachmentId.make("steer-image"),
+        name: "image.png",
+        mimeType: "image/png",
+        sizeBytes: 3,
+      });
+      const imagePath = host.resolveAttachmentPath(attachment);
+      if (imagePath === null) return yield* Effect.die("Missing test attachment path");
+      yield* fs.writeFile(imagePath, Uint8Array.of(65, 66, 67));
+      const sessionId = "grok-interject-session";
+      const transcript: AcpReplayTranscript = {
+        provider: GROK_PROVIDER,
+        protocol: "acp.ndjson-jsonrpc",
+        version: "1",
+        scenario: `grok-interject-${outcome}`,
+        entries: [
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "initialize", params: "<any>" },
+          },
+          {
+            type: "emit_inbound",
+            frame: {
+              kind: "response",
+              method: "initialize",
+              result: { protocolVersion: 1, authMethods: [{ id: "replay", name: "Replay" }] },
+            },
+          },
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "session/new", params: "<any>" },
+          },
+          {
+            type: "emit_inbound",
+            frame: { kind: "response", method: "session/new", result: { sessionId } },
+          },
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "session/prompt", params: "<any>" },
+          },
+          {
+            type: "expect_outbound",
+            frame: {
+              kind: "request",
+              method: "_x.ai/interject",
+              params: {
+                sessionId,
+                text: `Use this image.
+
+[Attached image "image.png" is saved at: ${imagePath}]`,
+                content: [{ type: "image", data: "QUJD", mimeType: "image/png" }],
+              },
+            },
+          },
+          {
+            type: "emit_inbound",
+            frame: { kind: "response", method: "_x.ai/interject", ...reply },
+          },
+          {
+            type: "emit_inbound",
+            frame: {
+              kind: "response",
+              method: "session/prompt",
+              result: { stopReason: "end_turn" },
+            },
+          },
+        ],
+      };
+      const scriptPath = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-replay-agent.ts", import.meta.url),
+      );
+      const instanceId = ProviderInstanceId.make("grok-interject");
+      const threadId = ThreadId.make("grok-interject-thread");
+      const adapter = yield* makeGrokAdapterV2({
+        instanceId,
+        settings: LAUNCH_TEST_GROK_SETTINGS,
+        environment: {},
+        hostPlatform: "darwin",
+        selfInvocation: yield* resolveSelfInvocation(),
+        makeRuntime: makeAcpReplayRuntime({
+          transcript,
+          statusPath: path.join(workspace, "status.json"),
+          scriptPath,
+          childProcessSpawner,
+          fileSystem: fs,
+          initializeMeta: GROK_ACP_INITIALIZE_META,
+        }),
+      });
+      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: workspace,
+      });
+      const modelSelection = { instanceId, model: "grok-build" };
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make(sessionId),
+        modelSelection,
+        runtimePolicy: policy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy: policy,
+      });
+      const running = yield* Deferred.make<ProviderTurnId>();
+      const terminal = yield* Deferred.make<string>();
+      yield* runtime.events.pipe(
+        Stream.runForEach((event) => {
+          if (event.type === "provider_turn.updated" && event.providerTurn.status === "running")
+            return Deferred.succeed(running, event.providerTurn.id);
+          if (event.type === "turn.terminal") return Deferred.succeed(terminal, event.status);
+          return Effect.void;
+        }),
+        Effect.forkScoped,
+      );
+      const first = makeTurnInput({
+        now: yield* DateTime.now,
+        threadId,
+        instanceId,
+        providerThread,
+        modelSelection,
+        runtimePolicy: policy,
+      });
+      yield* runtime.startTurn(first);
+      const input = {
+        threadId,
+        runId: first.runId,
+        providerThread,
+        providerTurnId: yield* Deferred.await(running),
+        message: {
+          ...first.message,
+          messageId: MessageId.make("interjected-message"),
+          text: "Use this image.",
+          attachments: [attachment],
+        },
+      };
+      if (errorTag === null) {
+        yield* runtime.steerTurn(input);
+      } else {
+        const error = yield* runtime.steerTurn(input).pipe(Effect.flip);
+        assert.equal(error._tag, errorTag);
+        if (errorTag === "ProviderAdapterSteerRunError")
+          assert.propertyVal(error, "deliveryUnconfirmed", true);
+      }
+      assert.equal(yield* Deferred.await(terminal), "completed");
+      assert.equal(
+        runtime.providerSession.capabilities.turns.supportsActiveSteering,
+        outcome !== "does not support",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.live("keeps x.ai multi-select questions live and returns all selected answers", () =>

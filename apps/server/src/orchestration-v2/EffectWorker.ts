@@ -38,6 +38,7 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
   {
     effectId: Schema.String,
     effectType: Schema.String,
+    deliveryUnconfirmed: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -398,6 +399,9 @@ export const layerExecutor: Layer.Layer<
                     new OrchestrationEffectExecutionError({
                       effectId: effect.id,
                       effectType: effect.request.type,
+                      ...(isProviderTurnControlError(cause) && cause.deliveryUnconfirmed
+                        ? { deliveryUnconfirmed: true }
+                        : {}),
                       cause,
                     }),
                 ),
@@ -955,7 +959,8 @@ export const layerWithOptions = (
 
         const error = Cause.pretty(exit.cause);
         const nonRetryable = isNonRetryableProviderTurnControlFailure(effect.request.type, error);
-        const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause))?.cause;
+        const executionFailure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+        const failure = executionFailure?.cause;
         const startPhase = isProviderTurnStartError(failure) ? failure.phase : undefined;
         const needsStartSettlement =
           startPhase === "settlement" &&
@@ -963,7 +968,9 @@ export const layerWithOptions = (
             effect.request.type === "provider-turn.restart") &&
           effect.request.targetAttemptId !== undefined;
         const canRetry =
-          needsStartSettlement || (effect.attemptCount < maxAttempts && startPhase !== "execution");
+          executionFailure?.deliveryUnconfirmed !== true &&
+          (needsStartSettlement ||
+            (effect.attemptCount < maxAttempts && startPhase !== "execution"));
         yield* Effect.logWarning("Orchestration effect execution failed", {
           effectId: effect.id,
           effectType: effect.request.type,

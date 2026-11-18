@@ -1201,6 +1201,7 @@ export class AcpSessionRuntime extends Context.Service<
     readonly request: (
       method: string,
       payload: unknown,
+      queued?: Deferred.Deferred<void>,
     ) => Effect.Effect<unknown, EffectAcpErrors.AcpError>;
     readonly notify: (
       method: string,
@@ -2635,7 +2636,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                   ...payload,
                 } satisfies EffectAcpSchema.PromptRequest;
                 const completed = yield* Deferred.make<void>();
-                const queued = yield* Deferred.make<void>();
+                const queued = promptOptions?.dispatched ?? (yield* Deferred.make<void>());
                 const fiber = yield* runLoggedRequest(
                   "session/prompt",
                   requestPayload,
@@ -2648,9 +2649,6 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                 ).pipe(Effect.forkIn(runtimeScope));
                 const active = { fiber, completed, queued } satisfies AcpActivePrompt;
                 yield* Ref.set(activePromptRef, Option.some(active));
-                if (promptOptions?.dispatched) {
-                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
-                }
                 return active;
               }).pipe(notificationSemaphore.withPermit),
             ),
@@ -2755,10 +2753,20 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         Effect.asVoid,
       ),
 
-    request: (method, payload) =>
-      ensureConnected.pipe(
-        Effect.andThen(runLoggedRequest(method, payload, acp.raw.request(method, payload))),
-      ),
+    request: (method, payload, queued) => {
+      const request = acp.raw.request(method, payload);
+      return ensureConnected.pipe(
+        Effect.andThen(
+          runLoggedRequest(
+            method,
+            payload,
+            queued === undefined
+              ? request
+              : request.pipe(Effect.provideService(EffectAcpProtocol.AcpOutgoingQueued, queued)),
+          ),
+        ),
+      );
+    },
     notify: (method, payload) =>
       ensureConnected.pipe(Effect.andThen(acp.raw.notify(method, payload))),
   } satisfies AcpSessionRuntime["Service"];

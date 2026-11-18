@@ -213,20 +213,19 @@ it("queues a steer for a provider that cannot steer either way", () => {
   );
 });
 
-// regression: #27014 a Grok follow-up cancels the foreground tool the user wanted to finish
-it("does not steer a Grok follow-up by interrupting its running turn", () => {
+it("steers a Grok follow-up into the running turn without interrupting tools", () => {
   const projection = dispatchProjection(GrokProviderCapabilitiesV2);
   for (const deliveryIntent of ["auto", "steer"] as const) {
-    const mode = CommandPolicy.resolveMessageDispatchIntent(
-      projection,
-      { type: "start_immediately" },
-      deliveryIntent,
-    );
-    assert.isFalse(
-      mode.type === "steer_active" && !GrokProviderCapabilitiesV2.turns.supportsActiveSteering,
-      `${deliveryIntent} follow-up resolved to ${mode.type} by interrupt-restart`,
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        projection,
+        { type: "start_immediately" },
+        deliveryIntent,
+      ),
+      { type: "steer_active", targetRunId: activeRunId },
     );
   }
+  assert.equal(GrokProviderCapabilitiesV2.turns.activeSteeringInterruptsTools, false);
 });
 
 it.each(["/compact", " /LOGOUT "])("queues a steer sent while %s runs", (text) => {

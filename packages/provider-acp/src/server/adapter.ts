@@ -320,6 +320,15 @@ export function acpPerTurnPromptUsage(
 }
 
 export interface AcpAdapterV2Flavor {
+  readonly steering?: {
+    readonly method: string;
+    readonly makeParams: (
+      sessionId: string,
+      text: string,
+      images: ReadonlyArray<EffectAcpSchema.ContentBlock>,
+    ) => unknown;
+    readonly acceptsResponse: (response: unknown) => boolean;
+  };
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -1354,6 +1363,7 @@ interface ActiveAcpTurn {
   promptSettledStatus: "completed" | "interrupted" | "failed" | "cancelled" | null;
   workAccepted: boolean;
   readonly promptWireSettled: Deferred.Deferred<void, never>;
+  readonly promptDispatched: Deferred.Deferred<void> | undefined;
   readonly foregroundIdle: Deferred.Deferred<void>;
   promptUsage: EffectAcpSchema.Usage | undefined;
   backgroundFinalizeGeneration: number;
@@ -7677,7 +7687,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         yield* Ref.set(activeSelection, input.modelSelection);
         yield* Ref.set(activeInteractionMode, input.runtimePolicy.interactionMode);
         const createdAt = yield* DateTime.now;
-        const providerSession: OrchestrationV2ProviderSession = {
+        let providerSession: OrchestrationV2ProviderSession = {
           id: input.providerSessionId,
           driver,
           providerInstanceId: options.instanceId,
@@ -7997,6 +8007,38 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
         });
 
+        const readImageAttachmentBlocks = Effect.fn("AcpAdapterV2.readImageAttachmentBlocks")(
+          function* (imageAttachments: ReadonlyArray<ChatAttachment>) {
+            const attachmentBlocks: Array<EffectAcpSchema.ContentBlock> = [];
+            for (const attachment of imageAttachments) {
+              const path = host.resolveAttachmentPath(attachment);
+              if (path === null) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver,
+                  detail: `Invalid attachment id '${attachment.id}'`,
+                });
+              }
+              const bytes = yield* fileSystem.readFile(path).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterProtocolError({
+                      driver,
+                      detail: `Failed to read attachment '${attachment.id}'`,
+                      reason: "attachment_unreadable",
+                      payload: cause,
+                    }),
+                ),
+              );
+              attachmentBlocks.push({
+                type: "image",
+                data: Buffer.from(bytes).toString("base64"),
+                mimeType: attachment.mimeType,
+              });
+            }
+            return attachmentBlocks;
+          },
+        );
+
         const resolvePromptParts = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           sessionId: string,
@@ -8034,32 +8076,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               detail: "ACP driver did not negotiate image prompt support",
             });
           }
-          const attachmentBlocks: Array<EffectAcpSchema.ContentBlock> = [];
-          for (const attachment of flavor.buildAttachmentPrompt ? [] : imageAttachments) {
-            const path = host.resolveAttachmentPath(attachment as ChatAttachment);
-            if (path === null) {
-              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                driver,
-                detail: `Invalid attachment id '${attachment.id}'`,
-              });
-            }
-            const bytes = yield* fileSystem.readFile(path).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterProtocolError({
-                    driver,
-                    detail: `Failed to read attachment '${attachment.id}'`,
-                    reason: "attachment_unreadable",
-                    payload: cause,
-                  }),
-              ),
-            );
-            attachmentBlocks.push({
-              type: "image",
-              data: Buffer.from(bytes).toString("base64"),
-              mimeType: attachment.mimeType,
-            });
-          }
+          const attachmentBlocks = flavor.buildAttachmentPrompt
+            ? []
+            : yield* readImageAttachmentBlocks(imageAttachments);
           if (flavor.buildAttachmentPrompt) {
             const setup = yield* Ref.get(activeSessionSetup);
             const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
@@ -8317,6 +8336,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               promptSettledStatus: null,
               workAccepted: false,
               promptWireSettled,
+              promptDispatched:
+                flavor.steering === undefined || promptParts === null
+                  ? undefined
+                  : yield* Deferred.make<void>(),
               foregroundIdle: yield* Deferred.make<void>(),
               promptUsage: undefined,
               backgroundFinalizeGeneration: 0,
@@ -8471,7 +8494,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 : yield* flavor.watchPromptOutcome(requestedSessionId);
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
             yield* sendPromptWhenIdle(context, () =>
-              runtime.prompt({ prompt: promptParts!.prompt }, { released: context.foregroundIdle }),
+              runtime.prompt(
+                { prompt: promptParts!.prompt },
+                {
+                  ...(context.promptDispatched === undefined
+                    ? {}
+                    : { dispatched: context.promptDispatched }),
+                  released: context.foregroundIdle,
+                },
+              ),
             ).pipe(
               // Settle the wire before the completion callback's permit so a settled-soft
               // Stop sees the native return. Capture usage only before finalize: a late
@@ -8715,7 +8746,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           instanceId: options.instanceId,
           driver,
           providerSessionId: input.providerSessionId,
-          providerSession,
+          get providerSession() {
+            return providerSession;
+          },
           canResumeAfterRestart: canLoadSession || canResumeSession,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           ...(flavor.getModelContextWindow === undefined
@@ -8906,13 +8939,117 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 }),
               }
             : {}),
-          steerTurn: (turnInput) =>
-            Effect.fail(
-              new ProviderAdapter.ProviderAdapterSteerRunUnsupportedError({
+          steerTurn: Effect.fn("AcpAdapterV2.steerTurn")(function* (steerInput) {
+            const steering = flavor.steering;
+            if (steering === undefined) {
+              return yield* new ProviderAdapter.ProviderAdapterSteerRunUnsupportedError({
                 driver,
-                providerThreadId: turnInput.providerThread.id,
+                providerThreadId: steerInput.providerThread.id,
+              });
+            }
+            const target = {
+              driver,
+              providerThreadId: steerInput.providerThread.id,
+              providerTurnId: steerInput.providerTurnId,
+            };
+            const declined = new ProviderAdapter.ProviderAdapterSteerDeclinedError(target);
+            const context = yield* Ref.get(activeTurn);
+            if (
+              context?.promptDispatched === undefined ||
+              context.input.threadId !== steerInput.threadId ||
+              context.input.runId !== steerInput.runId ||
+              context.input.providerThread.id !== target.providerThreadId ||
+              context.providerTurnId !== target.providerTurnId ||
+              !providerSession.capabilities.turns.supportsActiveSteering
+            ) {
+              return yield* declined;
+            }
+            const { attachments } = steerInput.message;
+            const text = yield* providerMessageTextWithAttachmentPaths({
+              text: steerInput.message.text,
+              attachments,
+              resolveAttachmentPath: host.resolveAttachmentPath,
+              resolveExtractedTextPath: host.resolveExtractedTextPath,
+            });
+            const images = yield* readImageAttachmentBlocks(
+              attachments.filter(isProviderNativeImageAttachment),
+            );
+            yield* Effect.raceFirst(
+              Deferred.await(context.promptDispatched),
+              Deferred.await(context.completed),
+            );
+
+            const { generation, response } = yield* runtimeTransitionPermit.withPermit(
+              Effect.gen(function* () {
+                if (
+                  (yield* Ref.get(activeSessionId)) !== context.nativeThreadId ||
+                  (yield* Ref.get(activeTurn)) !== context ||
+                  (yield* Deferred.isDone(context.promptWireSettled)) ||
+                  context.interrupted ||
+                  context.finalized ||
+                  !providerSession.capabilities.turns.supportsActiveSteering
+                ) {
+                  return yield* declined;
+                }
+                const generation = yield* Ref.get(runtimeCallbackGeneration);
+                const queued = yield* Deferred.make<void>();
+                const response = yield* runtime
+                  .request(
+                    steering.method,
+                    steering.makeParams(context.nativeThreadId, text, images),
+                    queued,
+                  )
+                  .pipe(Effect.timeoutOption("10 seconds"), Effect.forkChild);
+                yield* Effect.raceFirst(
+                  Deferred.await(queued),
+                  Fiber.await(response).pipe(Effect.asVoid),
+                );
+                return { generation, response };
               }),
-            ),
+            );
+
+            const reply = yield* Fiber.join(response).pipe(Effect.result);
+            if (Result.isFailure(reply)) {
+              const cause = reply.failure;
+              if (cause._tag === "AcpRequestError" && cause.code === -32601) {
+                yield* runRuntimeCallbackAtGeneration(
+                  generation,
+                  Effect.gen(function* () {
+                    const updatedAt = yield* DateTime.now;
+                    providerSession = {
+                      ...providerSession,
+                      updatedAt,
+                      capabilities: {
+                        ...providerSession.capabilities,
+                        turns: {
+                          ...providerSession.capabilities.turns,
+                          supportsActiveSteering: false,
+                        },
+                      },
+                    };
+                    yield* emitProviderEvent({
+                      type: "provider_session.updated",
+                      driver,
+                      providerSession,
+                    });
+                  }),
+                );
+                return yield* declined;
+              }
+              return yield* new ProviderAdapter.ProviderAdapterSteerRunError({
+                ...target,
+                deliveryUnconfirmed: true,
+                cause,
+              });
+            }
+            if (Option.isNone(reply.success) || !steering.acceptsResponse(reply.success.value)) {
+              return yield* new ProviderAdapter.ProviderAdapterSteerRunError({
+                ...target,
+                deliveryUnconfirmed: true,
+                cause: "The ACP agent did not confirm the interjection.",
+              });
+            }
+          }),
           interruptTurn: Effect.fn("AcpAdapterV2.interruptTurn")(
             function* (turnInput: ProviderAdapter.ProviderAdapterV2InterruptInput) {
               return yield* Effect.uninterruptibleMask((restore) =>
