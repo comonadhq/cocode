@@ -2003,6 +2003,11 @@ describe("orchestration v2 provider switching", () => {
       "inject",
     ],
     [
+      "refused image prompts and a lost native session",
+      new ClaudeBackgroundWorkBlocksQueryReplacementError(),
+      "lost-session",
+    ],
+    [
       "a lost acknowledgement while carrying a refused image",
       new ClaudeBackgroundWorkBlocksQueryReplacementError(),
       "unknown",
@@ -2016,6 +2021,7 @@ describe("orchestration v2 provider switching", () => {
         const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
         const refuseStarts = yield* Ref.make(0);
         const failStartOnce = yield* Ref.make(false);
+        const failResumeOnce = yield* Ref.make(false);
         const generation = yield* Ref.make(0);
         const registry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
@@ -2028,6 +2034,7 @@ describe("orchestration v2 provider switching", () => {
             refuseStarts,
             refusalCause,
             failStartOnce,
+            failResumeOnce,
             nativeThreadGeneration: generation,
             ...(mode === "inject" ? { injectedHistory } : {}),
           }),
@@ -2094,14 +2101,21 @@ describe("orchestration v2 provider switching", () => {
           assert.equal(yield* run(2), "failed");
           if (mode === "unknown") yield* Ref.set(failStartOnce, true);
           assert.equal(yield* run(3), "failed");
+          if (mode === "lost-session") yield* Ref.set(failResumeOnce, true);
           assert.equal(yield* run(4), "completed");
           assert.equal(yield* run(5), "completed");
 
           const turns = yield* Ref.get(capturedTurns);
           assert.equal(turns.length, 3);
           if (mode !== "unknown") {
-            assert.equal(yield* Ref.get(generation), 1);
-            assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
+            const recoveredSession = mode === "lost-session" ? 1 : 0;
+            assert.equal(yield* Ref.get(generation), recoveredSession + 1);
+            assert.deepEqual(
+              turns.map((turn) => turn.nativeThreadId),
+              [0, recoveredSession, recoveredSession].map(
+                (generation) => `${CLAUDE_DRIVER}:${threadId}:${generation}`,
+              ),
+            );
             const delivered = `${turns[1]?.text}${JSON.stringify(yield* Ref.get(injectedHistory))}`;
             assert.include(delivered, "Request 2");
             assert.include(delivered, "Request 3");
