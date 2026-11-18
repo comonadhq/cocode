@@ -27,6 +27,7 @@ import * as Deferred from "effect/Deferred";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -419,16 +420,18 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
 );
 
 it.effect.each([
-  { status: "failed", error: "Weekly usage limit reached" },
-  { status: "interrupted", error: "The run was stopped." },
-  { status: "cancelled", error: "The run was cancelled." },
-  { status: "completed" },
+  { name: "failed", status: "failed", error: "Weekly usage limit reached" },
+  { name: "interrupted", status: "interrupted", error: "The run was stopped." },
+  { name: "cancelled", status: "cancelled", error: "The run was cancelled." },
+  { name: "completed at its scheduled time", status: "completed" },
+  { name: "completed while paused before its time", status: "completed", pausedBeforeRun: true },
 ] as const)(
-  "[control:int-one-time-run-completion] records a scheduled run that ends $status after dispatch",
+  "[control:int-one-time-run-completion] records the run outcome after dispatch ($name)",
   (outcome) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
       const oneTime = outcome.status === "completed";
+      const pausedBeforeRun = "pausedBeforeRun" in outcome;
       const projectId = ProjectId.make("project:test");
       const ended = yield* Deferred.make<void>();
       const sent = yield* Ref.make("");
@@ -497,6 +500,41 @@ it.effect.each([
           runtimeMode: "full-access",
           interactionMode: "default",
         });
+        if (pausedBeforeRun) {
+          yield* service.setEnabled({ id: task.id, enabled: false });
+          const sql = yield* SqlClient.SqlClient;
+          const retainedSchedule = JSON.stringify({
+            type: "once",
+            runAt: "2026-11-01T05:01:00.000-02:00",
+          });
+          yield* sql`UPDATE scheduled_tasks SET schedule_json = ${retainedSchedule} WHERE task_id = ${task.id}`;
+          const outcomeRecorded = yield* Deferred.make<Exit.Exit<unknown, unknown>>();
+          class OutcomeSpan extends Tracer.NativeSpan {
+            override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>) {
+              super.end(endTime, exit);
+              Deferred.doneUnsafe(outcomeRecorded, Effect.succeed(exit));
+            }
+          }
+          const fixtureTracer = Tracer.make({
+            span: (options) =>
+              options.name === "ScheduledTaskService.recordRunOutcome"
+                ? new OutcomeSpan(options)
+                : new Tracer.NativeSpan(options),
+          });
+          const dispatched = yield* service
+            .runNow({ id: task.id })
+            .pipe(Effect.withTracer(fixtureTracer));
+          assert.isNull(dispatched.task.nextRunAt);
+          yield* Deferred.succeed(ended, undefined);
+          assert.isTrue(Exit.isSuccess(yield* Deferred.await(outcomeRecorded)));
+          const [kept] = (yield* service.list()).tasks;
+          assert.equal(kept?.id, task.id);
+          assert.equal(kept?.enabled, false);
+          assert.equal(kept?.runCount, 1);
+          const resumed = yield* service.setEnabled({ id: task.id, enabled: true });
+          assert.equal(resumed.task.nextRunAt, "2026-11-01T07:01:00.000Z");
+          return;
+        }
         if (oneTime) yield* TestClock.adjust("1 minute");
         const dispatched = yield* service.runNow({ id: task.id });
         if (oneTime) {
