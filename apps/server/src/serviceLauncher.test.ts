@@ -194,6 +194,258 @@ const fakeServiceUnit = (
   });
 
 it.layer(NodeServices.layer)("service state persistence", (it) => {
+  it.effect.each([
+    "boot",
+    "pending update",
+    "handoff",
+    "trial rollback",
+    "interrupted rollback",
+    "active exit",
+  ] as const)("pauses %s when the filesystem fills and resumes the selected service", (scenario) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-disk-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      const databasePath = path.join(root, "userdata", "statev2.sqlite");
+      const trialRollback = scenario === "trial rollback" || scenario === "interrupted rollback";
+      const pending = {
+        id: "disk-update",
+        fromVersion: "1.0.0",
+        targetVersion: "1.1.0",
+        dbPath: databasePath,
+        status: "pending" as const,
+      };
+      yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+      yield* fs.writeFileString(databasePath, "before trial");
+      const childSource = `
+const fs = require("node:fs");
+const context = JSON.parse(process.env.COCODE_SERVICE_LAUNCHER_CONTEXT);
+const scenario = ${JSON.stringify(scenario)};
+process.on("message", (value) => {
+  if (value === "exit") process.exit(12);
+  if (value.type === "update-accepted") process.send("accepted");
+  if (value.type === "committed") process.send("ready");
+});
+if (context.update?.status === "pending") {
+  if (${JSON.stringify(trialRollback)}) {
+    fs.writeFileSync(context.update.dbPath, "trial data");
+    process.send("trial started");
+  } else {
+    process.send({ type: "prepared", updateId: context.update.id });
+  }
+} else if (context.update === undefined && scenario === "handoff") {
+  process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: ${JSON.stringify(databasePath)} });
+} else {
+  process.send("ready");
+}
+setInterval(() => {}, 1000);
+`;
+      for (const version of ["1.0.0", "1.1.0"]) {
+        yield* writeFakeRuntime(
+          fs,
+          path,
+          path.join(root, "runtime", "versions", version),
+          childSource,
+        );
+      }
+      yield* Effect.promise(() =>
+        writeServiceState(statePath, {
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.0.0",
+          ...(scenario === "pending update" || trialRollback ? { update: pending } : {}),
+        }),
+      );
+      let full = scenario === "boot" || scenario === "pending update";
+      let recovered = false;
+      const paused = Promise.withResolvers<void>();
+      const ready = Promise.withResolvers<void>();
+      const accepted = Promise.withResolvers<void>();
+      const stats = yield* Effect.promise(() => NodeFSP.statfs(root));
+      const blockedPath =
+        scenario === "boot" ? root : yield* fs.realPath(path.dirname(databasePath));
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.useFakeTimers({
+            toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+          });
+          const disk = vi.spyOn(NodeFSP, "statfs").mockImplementation(async (directory) => ({
+            ...stats,
+            bavail: full && directory === blockedPath ? 0 : 1024 ** 4,
+            bsize: 1,
+          }));
+          const log = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+            if (String(chunk).includes("Waiting for free space")) {
+              paused.resolve();
+              if (scenario === "boot")
+                throw Object.assign(new Error("full log"), { code: "ENOSPC" });
+            }
+            return true;
+          });
+          spawnHook.current = (child) =>
+            child.on("message", (message) => {
+              if (message === "accepted") {
+                full = true;
+                accepted.resolve();
+              } else if (
+                message === "trial started" ||
+                (message === "ready" && scenario === "active exit" && !recovered)
+              ) {
+                full = !recovered;
+                child.send("exit");
+              } else if (message === "ready") {
+                ready.resolve();
+              }
+            });
+          return { disk, log };
+        }),
+        ({ disk, log }) =>
+          Effect.sync(() => {
+            disk.mockRestore();
+            log.mockRestore();
+            spawnHook.current = undefined;
+            vi.useRealTimers();
+          }),
+      );
+      const firstSpawn = spawnedChildren.length;
+      let launcher = new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)), {
+        backupSpaceProbe: { canClone: async () => true },
+      });
+      let running = launcher.run().catch(() => undefined);
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          await launcher.stop("SIGTERM");
+          await running;
+        }),
+      );
+      if (scenario === "handoff") {
+        yield* Effect.promise(() => Promise.race([accepted.promise, running]));
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+      }
+      const stateAtPause = yield* Effect.promise(() =>
+        Promise.race([
+          paused.promise.then(() => "paused"),
+          ready.promise.then(() => "ready"),
+          running.then(() => "finished"),
+        ]),
+      );
+      assert.equal(stateAtPause, "paused");
+      const spawnsAtPause = scenario === "boot" || scenario === "pending update" ? 0 : 1;
+      assert.equal(spawnedChildren.length - firstSpawn, spawnsAtPause);
+      const selected = yield* Effect.promise(() => readServiceState(statePath));
+      assert.equal(selected.activeVersion, "1.0.0");
+      const backup =
+        selected.update === undefined
+          ? null
+          : path.join(root, "runtime", "db-backup", selected.update.id);
+      if (scenario === "handoff") {
+        assert.isNull(spawnedChildren[firstSpawn]?.exitCode);
+        assert.isNull(spawnedChildren[firstSpawn]?.signalCode);
+      }
+      if (backup !== null) {
+        assert.equal(yield* fs.exists(backup), trialRollback);
+        assert.equal(
+          yield* fs.readFileString(databasePath),
+          trialRollback ? "trial data" : "before trial",
+        );
+      }
+      full = false;
+      recovered = true;
+      if (scenario === "interrupted rollback") {
+        yield* Effect.promise(() => launcher.stop("SIGTERM"));
+        yield* Effect.promise(() => running);
+        launcher = new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)));
+        running = launcher.run().catch(() => undefined);
+      } else {
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
+      }
+      const resumed = yield* Effect.promise(() =>
+        Promise.race([ready.promise.then(() => "ready"), running.then(() => "finished")]),
+      );
+      assert.equal(resumed, "ready");
+      assert.equal(spawnedChildren.length - firstSpawn, spawnsAtPause + 1);
+      const state = yield* Effect.promise(() => readServiceState(statePath));
+      const committed = scenario === "pending update" || scenario === "handoff";
+      assert.equal(state.activeVersion, committed ? "1.1.0" : "1.0.0");
+      assert.equal(
+        state.update?.status,
+        {
+          boot: undefined,
+          "pending update": "committed",
+          handoff: "committed",
+          "trial rollback": "rolled-back",
+          "interrupted rollback": "failed",
+          "active exit": undefined,
+        }[scenario],
+      );
+      if (backup !== null) assert.isFalse(yield* fs.exists(backup));
+      assert.equal(yield* fs.readFileString(databasePath), "before trial");
+    }),
+  );
+
+  it.effect("a stop during the free-space probe schedules no service restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-disk-stop-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", "1.0.0"),
+        'process.send("started"); setInterval(() => {}, 1000);',
+      );
+      const state = { protocol: SERVICE_LAUNCHER_PROTOCOL, activeVersion: "1.0.0" };
+      yield* Effect.promise(() => writeServiceState(statePath, state));
+      const checking = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const releaseCheck = Promise.withResolvers<void>();
+      const stats = yield* Effect.promise(() => NodeFSP.statfs(root));
+      const actual = NodeFSP.statfs;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          spawnHook.current = (child) => child.once("spawn", started.resolve);
+          return vi.spyOn(NodeFSP, "statfs").mockImplementation(async (directory) => {
+            if (directory !== root) return actual(directory);
+            checking.resolve();
+            await releaseCheck.promise;
+            return { ...stats, bavail: 0 };
+          });
+        }),
+        (probe) =>
+          Effect.sync(() => {
+            probe.mockRestore();
+            spawnHook.current = undefined;
+            vi.useRealTimers();
+          }),
+      );
+      const before = spawnedChildren.length;
+      const launcher = new Launcher(root, state);
+      const running = launcher.run();
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          releaseCheck.resolve();
+          await launcher.stop("SIGTERM");
+          await running;
+        }),
+      );
+      const next = yield* Effect.promise(() =>
+        Promise.race([
+          checking.promise.then(() => "checking"),
+          started.promise.then(() => "spawned"),
+        ]),
+      );
+      assert.equal(next, "checking");
+      const stopping = launcher.stop("SIGTERM");
+      releaseCheck.resolve();
+      yield* Effect.promise(() => stopping);
+      yield* Effect.promise(() => running);
+      assert.equal(spawnedChildren.length, before);
+      assert.equal(vi.getTimerCount(), 0);
+    }),
+  );
+
   it.effect(
     "loads optional service.env literally without changing inherited or managed variables",
     () =>
