@@ -1,4 +1,3 @@
-import "./intl-polyfills";
 import { resolveLocale } from "@cocode/client-runtime/locales";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -16,8 +15,6 @@ import ko from "./translations/ko.json";
 import ptBR from "./translations/pt-BR.json";
 import ru from "./translations/ru.json";
 import zh from "./translations/zh.json";
-
-export { useGT } from "gt-react-native";
 
 const TRANSLATIONS: Readonly<Record<string, Record<string, string>>> = {
   es,

@@ -28,7 +28,6 @@
   "cbf6a6bbc17e75e1": "Mostra um aviso quando outra conversa termina, falha ou precisa de uma resposta ou aprovação enquanto o app está em foco.",
   "83ca942c7163904f": "Combina repositórios correspondentes entre ambientes.",
   "609da998ca13521e": "Ordem dos projetos no seletor da barra lateral e na paleta de comandos.",
-  "b4c541137a76b351": "Agrupa as conversas em andamento e em monitoramento em uma seção Working. Elas voltam ao topo da caixa de entrada quando precisam de você. A boring sidebar do Labs não tem seção Working.",
   "e815f49e5abedcfd": "Pergunta antes de desafixar uma conversa da seção de fixadas.",
   "41210f99adeeba78": "Exige um segundo clique na ação de arquivar antes de arquivar uma conversa.",
   "84f3d2cefc8d2a74": "Pergunta antes de excluir uma conversa e o histórico do chat.",
@@ -53,7 +52,6 @@
   "795854feef8d2f52": "Navegador",
   "9cc48e5c9ee46026": "Dispositivos",
   "2ab325baee3ec9a3": "Tarefas agendadas",
-  "a4380762611c94e4": "Controle de versão",
   "4889f7885396c26b": "Worktrees",
   "b5adbf54cbefee38": "Ambientes",
   "1de0df2b8a4fb96e": "Compartilhamento e acesso",
@@ -70,5 +68,14 @@
   "7e4d81ca21a72019": "Confirmação ao desafixar",
   "1d5052cbe70d0b28": "Confirmação ao arquivar",
   "d5dd27a4eb853248": "Confirmação ao excluir",
-  "86b43caa9ff41ea2": "Atalho de saída"
+  "86b43caa9ff41ea2": "Atalho de saída",
+  "b210068e1f078ffa": "Confirmar ao fechar terminais",
+  "cdfd32ad4d328c61": "Agrupa as conversas em andamento e em monitoramento em uma seção Working. Elas voltam ao topo da caixa de entrada quando precisam de você.",
+  "ca169211b232a6c4": "Pergunta antes de fechar terminais e encerrar os processos em execução.",
+  "0a59e086514a62a9": "Versionamento e issues",
+  "5d80016c83170d81": "Contexto compartilhado",
+  "a4570b6ed3af9609": "Agentes externos",
+  "7cf24feddad00a5e": "Preferências",
+  "bda5af471ef547e0": "Mais",
+  "5503ef439beb8d42": "Confirmação ao fechar terminais"
 }

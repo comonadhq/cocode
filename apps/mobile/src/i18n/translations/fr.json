@@ -6,7 +6,6 @@
   "79e4d73c1bc8cf45": "Vérification…",
   "4681c4c9541539a4": "Se connecter",
   "9e8db85a88bbfa4a": "Connecté",
-  "bd7ace2d408d814b": "Compte CoCode",
   "b5adbf54cbefee38": "Environnements",
   "e1483914168d6b8e": "Notifications",
   "1a07e4d043f5df4e": "Connexions",
@@ -25,10 +24,11 @@
   "2ab325baee3ec9a3": "Tâches planifiées",
   "58058320796d28f6": "Code",
   "cc84bfe0ee5d0174": "Projets",
-  "a4380762611c94e4": "Gestion de versions",
   "4889f7885396c26b": "Worktrees",
   "79b768229c9ef672": "Maintenance",
   "54b188d65247e42f": "Labs",
   "f41ea186c275b56e": "À propos",
-  "2a546119bf3879ee": "Archives"
+  "2a546119bf3879ee": "Archives",
+  "c4b86f87bcd4c937": "Compte CoCode",
+  "0a59e086514a62a9": "Versions et tickets"
 }

@@ -28,7 +28,6 @@
   "cbf6a6bbc17e75e1": "Einen Hinweis anzeigen, wenn ein anderer Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet, während die App aktiv ist.",
   "83ca942c7163904f": "Gleiche Repositorys aus verschiedenen Umgebungen zusammenfassen.",
   "609da998ca13521e": "Reihenfolge der Projekte in der Projektauswahl der Seitenleiste und in der Befehlspalette.",
-  "b4c541137a76b351": "Laufende und überwachende Threads im Working-Bereich bündeln. Sie rücken im Posteingang wieder nach oben, sobald sie dich brauchen. Die boring sidebar unter Labs hat keinen Working-Bereich.",
   "e815f49e5abedcfd": "Vor dem Loslösen eines Threads aus dem Bereich „Angeheftet“ nachfragen.",
   "41210f99adeeba78": "Einen zweiten Klick auf die Archivieren-Aktion verlangen, bevor ein Thread archiviert wird.",
   "84f3d2cefc8d2a74": "Vor dem Löschen eines Threads samt Chatverlauf nachfragen.",
@@ -53,7 +52,6 @@
   "795854feef8d2f52": "Browser",
   "9cc48e5c9ee46026": "Geräte",
   "2ab325baee3ec9a3": "Geplante Aufgaben",
-  "a4380762611c94e4": "Versionskontrolle",
   "4889f7885396c26b": "Worktrees",
   "b5adbf54cbefee38": "Umgebungen",
   "1de0df2b8a4fb96e": "Freigabe & Zugriff",
@@ -70,5 +68,14 @@
   "7e4d81ca21a72019": "Loslösen bestätigen",
   "1d5052cbe70d0b28": "Archivieren bestätigen",
   "d5dd27a4eb853248": "Löschen bestätigen",
-  "86b43caa9ff41ea2": "Tastenkürzel zum Beenden"
+  "86b43caa9ff41ea2": "Tastenkürzel zum Beenden",
+  "b210068e1f078ffa": "Schließen von Terminals bestätigen",
+  "cdfd32ad4d328c61": "Laufende und überwachende Threads im Working-Bereich bündeln. Sie rücken im Posteingang wieder nach oben, sobald sie dich brauchen.",
+  "ca169211b232a6c4": "Vor dem Schließen von Terminals und dem Beenden ihrer laufenden Prozesse nachfragen.",
+  "0a59e086514a62a9": "Versionskontrolle & Issues",
+  "5d80016c83170d81": "Gemeinsamer Kontext",
+  "a4570b6ed3af9609": "Externe Agenten",
+  "7cf24feddad00a5e": "Präferenzen",
+  "bda5af471ef547e0": "Mehr",
+  "5503ef439beb8d42": "Bestätigung beim Schließen von Terminals"
 }
