@@ -1187,8 +1187,8 @@ const RawAwardEmojiPageSchema = Schema.Struct({
 
 const decodeAwardEmojiPage = decodeJsonResult(RawAwardEmojiPageSchema);
 
-function toReactions(
-  nodes: Schema.Schema.Type<typeof RawAwardEmojiNodesSchema>,
+export function toAwardReactions(
+  nodes: NonNullable<Schema.Schema.Type<typeof RawAwardEmojiNodesSchema>>["nodes"],
   viewer: string | null,
 ): ReadonlyArray<PullRequestReaction> {
   const normalizedViewer = viewer?.toLowerCase() ?? null;
@@ -1196,7 +1196,7 @@ function toReactions(
     PullRequestReactionContent,
     { count: number; actors: string[]; viewer: boolean }
   >();
-  for (const node of nodes?.nodes ?? []) {
+  for (const node of nodes ?? []) {
     const content = CONTENT_BY_GITLAB_AWARD[trimmed(node?.name)?.toLowerCase() ?? ""];
     if (content === undefined) continue;
     const username = trimmed(node?.user?.username);
@@ -1267,14 +1267,14 @@ export function decodeAwardEmojiJson(
     if (author !== null && node?.author?.bot === true) botLogins.add(author);
     const id = noteIdOf(node?.id);
     if (id === null) continue;
-    const reactions = toReactions(node?.awardEmoji, viewer);
+    const reactions = toAwardReactions(node?.awardEmoji?.nodes, viewer);
     if (reactions.length > 0) reactionsByNoteId.set(id, reactions);
     const editedAt = textEditedAt(node);
     if (editedAt !== null) editedAtByNoteId.set(id, editedAt);
   }
   const pageInfo = mergeRequest?.notes?.pageInfo;
   return Result.succeed({
-    reactions: toReactions(mergeRequest?.awardEmoji, viewer),
+    reactions: toAwardReactions(mergeRequest?.awardEmoji?.nodes, viewer),
     reactionsByNoteId,
     editedAtByNoteId,
     botLogins,
@@ -1292,24 +1292,36 @@ const RawAwardSchema = Schema.Struct({
 
 const decodeAward = Schema.decodeUnknownExit(RawAwardSchema);
 
+export type GitLabAward = typeof RawAwardSchema.Type;
+
+export function decodeAwardListJson(
+  raw: string,
+): Result.Result<
+  { readonly awards: ReadonlyArray<GitLabAward>; readonly rawCount: number },
+  DecodeFailure
+> {
+  return Result.map(decodeUnknownList(raw), (entries) => ({
+    awards: entries.flatMap((entry) => {
+      const award = decodeAward(entry);
+      return Exit.isSuccess(award) ? [award.value] : [];
+    }),
+    rawCount: entries.length,
+  }));
+}
+
 export function decodeOwnAwardIdJson(
   raw: string,
   input: { readonly content: PullRequestReactionContent; readonly viewer: string },
 ): Result.Result<{ readonly id: number | null; readonly empty: boolean }, DecodeFailure> {
-  const decoded = decodeUnknownList(raw);
-  if (!Result.isSuccess(decoded)) {
-    return Result.fail(decoded.failure);
-  }
-  const name = gitLabAwardName(input.content);
-  for (const entry of decoded.success) {
-    const award = decodeAward(entry);
-    if (Exit.isFailure(award)) continue;
-    const value = award.value;
-    if (trimmed(value.name)?.toLowerCase() !== name) continue;
-    if (trimmed(value.user?.username) !== input.viewer) continue;
-    return Result.succeed({ id: value.id, empty: false });
-  }
-  return Result.succeed({ id: null, empty: decoded.success.length === 0 });
+  return Result.map(decodeAwardListJson(raw), ({ awards, rawCount }) => {
+    const name = gitLabAwardName(input.content);
+    const own = awards.find(
+      (award) =>
+        trimmed(award.name)?.toLowerCase() === name &&
+        trimmed(award.user?.username) === input.viewer,
+    );
+    return { id: own?.id ?? null, empty: rawCount === 0 };
+  });
 }
 
 export const REPOSITORY_BLOBS_GRAPHQL_QUERY = `query($fullPath: ID!, $ref: String!, $paths: [String!]!) {

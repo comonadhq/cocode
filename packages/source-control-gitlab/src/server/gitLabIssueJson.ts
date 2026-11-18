@@ -401,15 +401,11 @@ export function decodeTemplateJson(
   }));
 }
 
-/**
- * Awards on the issue and on every note of it, in one read, shaped exactly like the merge request
- * query so its decoder answers for both: `mergeRequest` is an alias for the issue field.
- */
-export const ISSUE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!, $cursor: String) {
+/** GitLab GraphQL exposes note awards, while issue awards are available through REST. */
+export const ISSUE_NOTE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!, $cursor: String) {
   currentUser { username }
   project(fullPath: $fullPath) {
     mergeRequest: issue(iid: $iid) {
-      awardEmoji { nodes { name user { username } } }
       notes(first: ${PAGE_SIZE}, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes { id awardEmoji { nodes { name user { username } } } }

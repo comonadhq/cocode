@@ -2,12 +2,21 @@ import { describe, expect, it } from "@effect/vitest";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
 
 const encode = (value: unknown) => JSON.stringify(value);
+const decodeGraphql = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      query: Schema.String,
+      variables: Schema.Struct({ cursor: Schema.NullOr(Schema.String) }),
+    }),
+  ),
+);
 
 const ISSUE = {
   iid: 42,
@@ -93,13 +102,18 @@ function answer(path: string): string {
       },
     ]);
   }
+  if (path === "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1") {
+    return `HTTP/2 200 OK\r\nx-next-page: 2\r\n\r\n${encode([{ id: 11, name: "eyes", user: { username: "theo" } }])}`;
+  }
+  if (path === "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2") {
+    return `HTTP/2 200 OK\r\nx-next-page:\r\n\r\n${encode([{ id: 12, name: "eyes", user: { username: "julius" } }])}`;
+  }
   if (path === "graphql") {
     return encode({
       data: {
         currentUser: { username: "julius" },
         project: {
           mergeRequest: {
-            awardEmoji: { nodes: [{ name: "eyes", user: { username: "theo" } }] },
             notes: {
               pageInfo: { hasNextPage: false },
               nodes: [
@@ -142,12 +156,24 @@ describe("GitLabIssueTracker", () => {
   it.effect("joins the detail's endpoints into the neutral issue shape", () =>
     Effect.gen(function* () {
       const hosts = new Set<string | undefined>();
-      const awardCursors: unknown[] = [];
+      const awardCursors: Array<string | null> = [];
+      const issueAwardRequests: string[] = [];
       const api = yield* tracker((args, input) => {
         hosts.add(input.host);
-        if (args[1] === "graphql")
-          awardCursors.push(JSON.parse(requirePresent(input.stdin)).variables.cursor);
-        return answer(requirePresent(args[1]));
+        const path = requirePresent(args[1]);
+        if (path === "graphql") {
+          const request = decodeGraphql(requirePresent(input.stdin));
+          const issueFields = /issue\(iid: \$iid\) \{([\s\S]*?)notes\(/.exec(request.query)?.[1];
+          if (issueFields?.includes("awardEmoji"))
+            throw new Error("Field 'awardEmoji' does not exist on type 'Issue'");
+          awardCursors.push(request.variables.cursor);
+        }
+        if (path.includes("/award_emoji?")) {
+          expect(args).toContain("GET");
+          expect(args).toContain("--include");
+          issueAwardRequests.push(path);
+        }
+        return answer(path);
       });
       const target = { cwd: "/w", host: "gitlab.example.com", scope: "acme/web", key: "42" };
       const issue = yield* api.getIssue(target);
@@ -155,6 +181,10 @@ describe("GitLabIssueTracker", () => {
       const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
       expect(later.comments.map((comment) => comment.reactions?.[0]?.count)).toEqual([2]);
       expect(awardCursors).toEqual([null, "after-100"]);
+      expect(issueAwardRequests).toEqual([
+        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1",
+        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2",
+      ]);
       // Every request names the tracker's own host rather than leaving glab to pick one.
       expect([...hosts]).toEqual(["gitlab.example.com"]);
       expect(issue).toMatchObject({
@@ -172,7 +202,7 @@ describe("GitLabIssueTracker", () => {
         viewer: "julius",
         viewerPermissions: { setState: true, edit: true, labels: true, assignees: true },
         commentsCursor: null,
-        reactions: [{ content: "eyes", count: 1, actors: ["theo"], viewerHasReacted: false }],
+        reactions: [{ content: "eyes", count: 2, actors: ["theo"], viewerHasReacted: true }],
       });
       expect(issue.comments).toEqual([
         {

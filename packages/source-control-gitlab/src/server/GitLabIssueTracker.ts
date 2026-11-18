@@ -26,21 +26,23 @@ import {
   decodeProjectMembersJson,
   decodeTemplateEntriesJson,
   decodeTemplateJson,
-  ISSUE_AWARD_EMOJI_GRAPHQL_QUERY,
+  ISSUE_NOTE_AWARD_EMOJI_GRAPHQL_QUERY,
   ISSUE_STATES,
   PAGE_SIZE,
   type GitLabTemplateEntry,
 } from "./gitLabIssueJson.ts";
 import {
   decodeAwardEmojiJson,
+  decodeAwardListJson,
   decodeOwnAwardIdJson,
   decodeViewerJson,
   gitLabAwardName,
+  toAwardReactions,
+  type GitLabAward,
 } from "./gitLabMergeRequestJson.ts";
 
 const KIND = IssueTrackerKind.make("gitlab");
-/** How many pages of system notes the timeline reads before giving up on the rest. */
-const MAX_ACTIVITY_PAGES = 20;
+const MAX_DETAIL_PAGES = 20;
 
 const CAPABILITIES: IssueCapabilities = {
   create: true,
@@ -349,7 +351,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
     }) {
       const events: Array<IssueEvent> = [];
       let page = 1;
-      for (let count = 0; count < MAX_ACTIVITY_PAGES; count++) {
+      for (let count = 0; count < MAX_DETAIL_PAGES; count++) {
         const notes = yield* notesPage({
           ...input,
           page,
@@ -363,7 +365,40 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
       return events;
     });
 
-    const awards = (input: {
+    const issueAwards = Effect.fn("GitLabIssueTracker.issueAwards")(function* (input: {
+      readonly cwd: string;
+      readonly host: string;
+      readonly path: string;
+    }) {
+      const awards: Array<GitLabAward> = [];
+      let page = 1;
+      for (let count = 0; count < MAX_DETAIL_PAGES; count++) {
+        const result = yield* read({
+          ...input,
+          operation: "getIssue",
+          path: paged(`${input.path}/award_emoji`, page),
+          method: "GET",
+          includeHeaders: true,
+          decode: (raw) => {
+            const { body, nextPage } = splitPagedResponse(raw);
+            return Result.map(decodeAwardListJson(body), (decoded) => ({
+              ...decoded,
+              nextPage,
+            }));
+          },
+        });
+        awards.push(...result.awards);
+        const next =
+          result.nextPage === undefined && result.rawCount >= PAGE_SIZE
+            ? page + 1
+            : result.nextPage;
+        if (next == null || next <= page) break;
+        page = next;
+      }
+      return awards;
+    });
+
+    const noteAwards = (input: {
       readonly cwd: string;
       readonly host: string;
       readonly scope: string;
@@ -378,7 +413,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
         path: "graphql",
         method: "POST",
         body: {
-          query: ISSUE_AWARD_EMOJI_GRAPHQL_QUERY,
+          query: ISSUE_NOTE_AWARD_EMOJI_GRAPHQL_QUERY,
           variables: {
             fullPath: input.scope.trim(),
             iid: String(input.number),
@@ -500,7 +535,8 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                   path,
                   endpoint: "related_merge_requests",
                 }),
-                awards({
+                issueAwards({ cwd: input.cwd, host: input.host, path }),
+                noteAwards({
                   cwd: input.cwd,
                   host: input.host,
                   scope: input.scope,
@@ -520,6 +556,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
               labelEvents,
               closing,
               related,
+              awards,
               awardPage,
             ]) => {
               const closingKeys = new Set(
@@ -530,7 +567,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                 viewer: viewerLogin,
                 viewerPermissions: VIEWER_PERMISSIONS,
                 states: ISSUE_STATES,
-                reactions: awardPage.reactions,
+                reactions: toAwardReactions(awards, viewerLogin),
                 comments: notes.comments.map((comment) => ({
                   ...comment,
                   reactions: awardPage.reactionsByNoteId.get(comment.id) ?? [],
@@ -569,7 +606,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                     // Without its awards cursor a later page's awards cannot be found.
                     cursor.awards === null && cursor.page > 1
                       ? Effect.succeed(null)
-                      : awards({
+                      : noteAwards({
                           cwd: input.cwd,
                           host: input.host,
                           scope: input.scope,
