@@ -1176,8 +1176,10 @@ function PullRequestCodeTab({
         if (clear !== undefined) highlights.set(fileContainer, clear);
       }
     },
-    onItemCollapsedChange: (_previous, next) =>
-      setFoldChoices((current) => withFileDiffFold(current, next.id, next.collapsed === true)),
+    onItemCollapsedChange: (
+      _previous: CodeViewItem<ReviewAnnotationGroup>,
+      next: CodeViewItem<ReviewAnnotationGroup>,
+    ) => setFoldChoices((current) => withFileDiffFold(current, next.id, next.collapsed === true)),
   };
 
   const runThreadCommand = async (
