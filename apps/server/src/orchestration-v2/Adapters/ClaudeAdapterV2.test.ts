@@ -3805,6 +3805,101 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
   const makeWakeHarness = makeWakeHarnessWithOptions();
 
+  it.effect("offers changed MCP app notes until a Claude turn retains them", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        close: Queue.shutdown,
+        freshQueueOnReopen: true,
+      });
+      const prompt = "What did the app report?";
+      const nativePrompt = `Ultrathink:\n${prompt}`;
+      const key = "mcp_app_item-1";
+      const first = "Created issue PROJ-42";
+      const changed = "Created issue PROJ-43";
+      const attempt = (ordinal: number) => RunAttemptId.make(`mcp-app-context-${ordinal}`);
+      const start = Effect.fn("test.startClaudeAppContextTurn")(function* (
+        ordinal: number,
+        note: string,
+        text = prompt,
+      ) {
+        yield* harness.runtime.startTurn({
+          ...makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: attempt(ordinal),
+            providerTurnOrdinal: ordinal,
+            text,
+            attachments: [],
+          }),
+          appContext: [{ key, text: note }],
+        });
+        return requirePresent(harness.offeredMessages.at(-1)).message.content;
+      });
+      const finish = Effect.fn("test.finishClaudeAppContextTurn")(function* (ordinal: number) {
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: `mcp-app-context-result-${ordinal}`, result: "Done." }),
+        );
+        assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
+      });
+      const withNote = (note: string): SDKUserMessage["message"]["content"] => [
+        { type: "text", text: `<external_${key}>${note}</external_${key}>` },
+        { type: "text", text: nativePrompt },
+      ];
+
+      assert.equal(yield* start(0, first, "/help"), "/help");
+      yield* finish(0);
+      assert.deepEqual(yield* start(1, first), withNote(first));
+      yield* harness.runtime.interruptTurn({
+        providerThread: harness.providerThread,
+        providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${attempt(1)}`,
+        }),
+      });
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
+      assert.deepEqual(yield* start(2, first), withNote(first));
+      yield* finish(2);
+      assert.equal(yield* start(3, first), nativePrompt);
+      yield* finish(3);
+      assert.deepEqual(yield* start(4, changed), withNote(changed));
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "compact_boundary",
+          compact_metadata: { trigger: "auto", pre_tokens: 1500, post_tokens: 400 },
+          uuid: "00000000-0000-4000-8000-000000038284",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* finish(4);
+      assert.deepEqual(yield* start(5, changed), withNote(changed));
+      yield* finish(5);
+      assert.equal(yield* start(6, changed, "/clear"), "/clear");
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "conversation_reset",
+          trigger: "clear",
+          new_conversation_id: "00000000-0000-4000-8000-000000038285",
+          uuid: "00000000-0000-4000-8000-000000038286",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* finish(6);
+      assert.deepEqual(yield* start(7, changed), withNote(changed));
+      yield* finish(7);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("uses the selected model's provider-reported ID in the native Claude query", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -2949,6 +2949,36 @@ const reserveClaudePdfBudget = (
       }).pipe(Effect.andThen(persist)),
   );
 
+function withClaudeAppContext(
+  message: SDKUserMessage,
+  entries: NonNullable<ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]>,
+  reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
+): SDKUserMessage {
+  const { content } = message.message;
+  if (entries.length === 0 || (typeof content === "string" && content.startsWith("/"))) {
+    return message;
+  }
+  const appBlocks: Array<ClaudeUserContentBlock> = entries.map(({ key, text }) => ({
+    type: "text",
+    text: `<external_${key}>${text}</external_${key}>`,
+  }));
+  const bytes = Buffer.byteLength(encodeClaudeJson(appBlocks));
+  reservation.budget.pending.bytes += bytes;
+  reservation.bytes += bytes;
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content: [
+        ...appBlocks,
+        ...(typeof content === "string"
+          ? [{ type: "text", text: content } satisfies ClaudeUserContentBlock]
+          : content),
+      ],
+    },
+  };
+}
+
 const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -4955,6 +4985,7 @@ interface ActiveClaudeTurnContext {
   readonly subagentsByToolUseId: Map<string, ActiveClaudeSubagent>;
   readonly promptUuid: string | null;
   promptEcho: "pending" | "confirmed";
+  offeredAppContext?: ReadonlyMap<string, string> | undefined;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -5783,6 +5814,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const openedNativeThreads = yield* Ref.make(new Set<string>());
         const missingNativeThreads = new Map<string, ClaudeConversationNotFoundError>();
         const pdfBudgets = new Map<string, ReturnType<typeof makeClaudeAttachmentBudget>>();
+        const deliveredAppContext = new Map<string, ReadonlyMap<string, string>>();
         const appliedSessionTitles = new Map<string, string | null>();
         const latestPlanByKind = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact>());
         // Claude 5 task tools edit one list per native session, across turns.
@@ -9059,6 +9091,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           } else {
             yield* cutOffStreamedText(input.context);
           }
+          if (input.status === "completed" && input.context.offeredAppContext !== undefined) {
+            deliveredAppContext.set(input.context.nativeThreadId, input.context.offeredAppContext);
+          }
           const droppedSteers = [...input.context.pendingSteers];
           input.context.pendingSteers.clear();
           for (const [, { messageId }] of droppedSteers) {
@@ -10746,6 +10781,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           // Every trigger discards the conversation, so reset whatever the trigger is.
           if (message.type === "conversation_reset") {
+            deliveredAppContext.delete(context.nativeThreadId);
+            context.offeredAppContext = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             context.compactionTokens = 0;
             yield* emitContextUsage(context, 0);
@@ -10815,6 +10852,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               budget.compacting = null;
               yield* persistAttachmentBudget(context.nativeThreadId);
             }
+            deliveredAppContext.delete(context.nativeThreadId);
+            context.offeredAppContext = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -12959,6 +12998,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               turnInput.message.text,
               compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
             );
+            const appContext = turnInput.appContext ?? [];
+            const delivered = deliveredAppContext.get(nativeThreadId);
+            let offeredAppContext: ReadonlyMap<string, string> | undefined;
             const userMessage =
               promptUuid === null
                 ? null
@@ -12986,6 +13028,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       skills: yield* userInvocableSkills(turnInput.runtimePolicy.cwd),
                       uuid: promptUuid,
                     }).pipe(
+                      Effect.map((message) => {
+                        const pending = appContext.filter(
+                          ({ key, text }) => delivered?.get(key) !== text,
+                        );
+                        const withContext = withClaudeAppContext(message, pending, pdfReservation);
+                        if (withContext !== message) {
+                          offeredAppContext = new Map(
+                            appContext.map(({ key, text }) => [key, text]),
+                          );
+                        }
+                        return withContext;
+                      }),
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
@@ -13132,17 +13186,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }),
               });
             });
+            const commitUserMessage = () => {
+              if (pdfReservation.delivered) return;
+              pdfReservation.commit();
+              context.offeredAppContext = offeredAppContext;
+            };
             const offerUserMessage =
               userMessage === null
                 ? Effect.void
                 : startUserTurnForWakeReports(nativeThreadId).pipe(
                     Effect.andThen(
                       Effect.uninterruptibleMask((restore) =>
-                        restore(
-                          querySession.query.offer(userMessage, () => {
-                            pdfReservation.commit();
-                          }),
-                        ).pipe(Effect.tap(() => Effect.sync(() => pdfReservation.commit()))),
+                        restore(querySession.query.offer(userMessage, commitUserMessage)).pipe(
+                          Effect.tap(() => Effect.sync(commitUserMessage)),
+                        ),
                       ),
                     ),
                   );
@@ -14146,6 +14203,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               yield* closeLiveQueryForNativeThread(nativeThreadId);
               const now = yield* DateTime.now;
               const resumeSessionAt = yield* resolveClaudeRollbackResumeSessionAt(rollbackInput);
+              deliveredAppContext.delete(nativeThreadId);
 
               if (rollbackInput.target.type === "thread_start" && resumeSessionAt === null) {
                 const resetNativeThreadId = yield* queryRunner.allocateSessionId;
