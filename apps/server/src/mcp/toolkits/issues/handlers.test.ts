@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  IssueUnavailableError,
   IssueTrackerKind,
   ProjectId,
   ProviderInstanceId,
@@ -141,6 +142,27 @@ const detail: IssueDetail = {
   events: [],
   linkedPullRequests: [],
 };
+
+function linkedIssue(overrides: Partial<ThreadIssueLink> = {}): ThreadIssueLink {
+  return {
+    tracker: detail.tracker,
+    host: detail.host,
+    scope: detail.scope,
+    key: detail.key,
+    projectId: detail.projectId,
+    url: detail.url,
+    source: "manual",
+    linkedAt: "2026-08-10T00:00:00.000Z",
+    displayKey: detail.displayKey,
+    title: detail.title,
+    ...overrides,
+  };
+}
+
+const disconnectedTracker = Layer.mock(IssueService.IssueService)({
+  resolveUrl: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
+  projectScope: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
+});
 
 const projectLayer = Layer.mock(ProjectService.ProjectService)({
   getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
@@ -372,24 +394,96 @@ describe("issue toolkit handlers", () => {
 
   it.effect("lists linked issues from the thread shell as they were named when linked", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness([
-        {
-          tracker: GITHUB,
-          host: "github.com",
-          scope: "cocode/cocode",
-          key: "7",
-          projectId: PROJECT_ID,
-          url: detail.url,
-          source: "manual",
-          linkedAt: "2026-08-10T00:00:00.000Z",
-          displayKey: "#7",
-          title: "Seven",
-        },
-      ]);
+      const harness = yield* makeHarness([linkedIssue()]);
       const result = yield* harness.call("list_thread_issues", {});
       expect(result).toMatchObject({ issues: [{ key: "7", title: "Seven", displayKey: "#7" }] });
       const unlinked = yield* harness.call("unlink_issue", { url: detail.url });
       expect(unlinked).toMatchObject({ wasLinked: true });
+    }),
+  );
+
+  it.effect.each(["url", "key"] as const)(
+    "unlinks a stored issue by %s after its tracker disconnects",
+    (field) =>
+      Effect.gen(function* () {
+        const tracker = IssueTrackerKind.make("linear");
+        const key = "ENG-7";
+        const url = "https://linear.app/acme/issue/ENG-7/seven";
+        const saved = linkedIssue({
+          tracker,
+          host: "linear.app",
+          scope: "ENG",
+          key,
+          url,
+          displayKey: key,
+        });
+        const harness = yield* makeHarness([saved], disconnectedTracker);
+        const result = yield* harness.call("unlink_issue", { [field]: saved[field] });
+        expect(result).toEqual({
+          projectId: PROJECT_ID,
+          tracker,
+          host: "linear.app",
+          scope: "ENG",
+          key,
+          url,
+          wasLinked: true,
+        });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          {
+            type: "thread.issue.unlink",
+            threadId: THREAD_ID,
+            tracker,
+            host: "linear.app",
+            scope: "ENG",
+            key,
+          },
+        ]);
+      }),
+  );
+
+  it.effect("rejects an ambiguous issue key and honors an explicit project", () =>
+    Effect.gen(function* () {
+      const otherProject = ProjectId.make("other-project");
+      const other = linkedIssue({
+        projectId: otherProject,
+        scope: "cocode/other",
+        url: "https://github.com/cocode/other/issues/7",
+      });
+      const harness = yield* makeHarness(
+        [
+          linkedIssue(),
+          linkedIssue({ scope: "cocode/legacy", url: "https://github.com/cocode/legacy/issues/7" }),
+          other,
+        ],
+        disconnectedTracker,
+      );
+      const error = yield* harness.call("unlink_issue", { key: other.key }).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "IssueOperationError", operation: "unlinkIssue" });
+      const wrongProject = yield* harness
+        .call("unlink_issue", { url: other.url, projectId: PROJECT_ID })
+        .pipe(Effect.flip);
+      expect(wrongProject).toMatchObject({ _tag: "IssueUnavailableError" });
+      expect(yield* Ref.get(harness.commands)).toEqual([]);
+
+      const unlinked = yield* harness.call("unlink_issue", {
+        key: other.key,
+        projectId: otherProject,
+      });
+      expect(unlinked).toMatchObject({
+        projectId: otherProject,
+        scope: other.scope,
+        url: other.url,
+        wasLinked: true,
+      });
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        {
+          type: "thread.issue.unlink",
+          threadId: THREAD_ID,
+          tracker: GITHUB,
+          scope: other.scope,
+          key: other.key,
+        },
+      ]);
     }),
   );
 });

@@ -1,5 +1,6 @@
 import {
   CommandId,
+  IssueOperationError,
   threadIssueKeysEqual,
   type IssueError,
   type IssueRef,
@@ -159,8 +160,26 @@ const make = Effect.gen(function* () {
   const unlink: ThreadIssueService["Service"]["unlink"] = Effect.fn("ThreadIssueService.unlink")(
     function* (input) {
       const thread = yield* requireThread(input.threadId);
-      const target = yield* resolveTarget(input, thread.projectId);
-      const existing = thread.issues?.find((link) => threadIssueKeysEqual(link, target.ref));
+      const { issue } = input;
+      const projectId = input.projectId ?? (issue.kind === "key" ? thread.projectId : undefined);
+      const eligible = (thread.issues ?? []).filter(
+        (link) => projectId === undefined || link.projectId === projectId,
+      );
+      const matches = eligible.filter((link) =>
+        issue.kind === "url" ? link.url === issue.url : link.key === issue.key,
+      );
+      if (matches.length > 1) {
+        return yield* new IssueOperationError({
+          operation: "unlinkIssue",
+          detail: "More than one issue link matches. Pass its URL to specify which to remove.",
+        });
+      }
+      const stored = matches[0];
+      const target =
+        stored === undefined
+          ? yield* resolveTarget(input, thread.projectId)
+          : { ref: identityOf(stored), url: stored.url };
+      const existing = stored ?? eligible.find((link) => threadIssueKeysEqual(link, target.ref));
       if (existing === undefined) {
         return {
           ...target.ref,
@@ -170,7 +189,9 @@ const make = Effect.gen(function* () {
       }
       const latest = yield* requireThread(thread.id);
       const wasLinked =
-        latest.issues?.some((link) => threadIssueKeysEqual(link, existing)) === true;
+        latest.issues?.some(
+          (link) => link.projectId === existing.projectId && threadIssueKeysEqual(link, existing),
+        ) === true;
       if (wasLinked) {
         const { tracker, host, scope, key } = existing;
         yield* orchestrator
@@ -185,7 +206,7 @@ const make = Effect.gen(function* () {
           })
           .pipe(Effect.catchCause(linkFailure));
       }
-      return { ...target.ref, url: existing.url, wasLinked };
+      return { ...identityOf(existing), url: existing.url, wasLinked };
     },
   );
 
