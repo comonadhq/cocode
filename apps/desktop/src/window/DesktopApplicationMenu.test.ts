@@ -180,12 +180,10 @@ const configureMenu = (
             get:
               services.savedLanguage === undefined
                 ? Effect.succeedNone
-                : Effect.succeed(
-                    Option.some({
-                      ...DEFAULT_CLIENT_SETTINGS,
-                      language: services.savedLanguage,
-                    }),
-                  ),
+                : Effect.succeedSome({
+                    ...DEFAULT_CLIENT_SETTINGS,
+                    language: services.savedLanguage,
+                  }),
             set: () => Effect.void,
           }),
         ),
