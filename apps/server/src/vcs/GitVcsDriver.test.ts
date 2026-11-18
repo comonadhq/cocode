@@ -667,7 +667,7 @@ it.effect.each([
       git(["update-ref", "-d", checkpointRef]).pipe(Effect.andThen(git(["prune", "--expire=now"]))),
   },
 ])(
-  "checkpoint capture skips hashing an untracked file only while a fresh hash would match: $name",
+  "[control:int-checkpoint-blob-evidence] checkpoint capture skips hashing an untracked file only while a fresh hash would match: $name",
   ({ reuses, change, during, beforeStaging, failCacheInstall }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

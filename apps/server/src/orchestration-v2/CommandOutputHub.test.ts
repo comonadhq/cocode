@@ -296,7 +296,7 @@ layer("CommandOutputHub", (it) => {
     }),
   );
 
-  it.effect("preserves literal JSON in live, settled and reopened command output", () =>
+  it.effect("[control:int-literal-output] keeps literal JSON on capture and replay", () =>
     Effect.gen(function* () {
       const threadId = yield* seedThread;
       const hub = yield* CommandOutputHub.CommandOutputHub;

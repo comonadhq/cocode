@@ -83,7 +83,7 @@ describe("Process launch", () => {
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "times out stalled cwd checks without starting canceled work or holding unrelated launches",
+    "[control:int-native-cwd-isolation] times out stalled cwd checks without starting canceled work or holding unrelated launches",
     () =>
       Effect.gen(function* () {
         using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);

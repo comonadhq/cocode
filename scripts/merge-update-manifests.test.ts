@@ -210,7 +210,7 @@ it.effect.each([
     changeBytes: true,
     failure: "does not match the packaged bytes",
   },
-])("checks the updater manifest before release for $case", (fixture) =>
+])("[control:int-release-bytes] checks updater bytes for $case", (fixture) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

@@ -129,7 +129,17 @@
     "apps/web/src/terminal-links.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
     "packages/provider-pi/src/server/adapter.test.ts",
-    "scripts/linux-glibc.test.ts"
+    "scripts/linux-glibc.test.ts",
+    "apps/server/src/process/NonBlockingSpawner.test.ts",
+    "apps/server/src/process/SpawnWorker.test.ts",
+    "scripts/merge-update-manifests.test.ts",
+    "apps/server/src/provider/CodexMcpElicitation.test.ts",
+    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+    "packages/shared/src/terminalOutput.test.ts",
+    "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+    "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts"
   ],
   "links": [
     {
@@ -1437,6 +1447,58 @@
     {
       "criterion": "INT-LINUX-GLIBC-COMPATIBILITY",
       "controls": ["int-linux-weak-glibc"]
+    },
+    {
+      "criterion": "INT-NATIVE-CWD-ISOLATION",
+      "controls": ["int-native-cwd-isolation"]
+    },
+    {
+      "criterion": "INT-WINDOWS-NATIVE-PIPE-OWNERSHIP",
+      "controls": ["int-native-pipe-ownership"]
+    },
+    {
+      "criterion": "INT-UPDATE-MANIFEST-ARCHIVE",
+      "controls": ["int-release-bytes"]
+    },
+    {
+      "criterion": "INT-CODEX-ELICITATION-OWNER",
+      "controls": ["int-codex-elicitation-owner"]
+    },
+    {
+      "criterion": "INT-NATIVE-STEERING-ACK",
+      "controls": ["int-unknown-steer"]
+    },
+    {
+      "criterion": "INT-GROK-FOREGROUND-BOUNDARY",
+      "controls": ["int-grok-foreground-boundary"]
+    },
+    {
+      "criterion": "INT-OPENCODE-SCOPED-WAIT",
+      "controls": ["int-opencode-scoped-wait"]
+    },
+    {
+      "criterion": "INT-CLAUDE-MONITOR-BOUNDARY",
+      "controls": ["int-claude-monitor-wake"]
+    },
+    {
+      "criterion": "INT-CHECKPOINT-BLOB-EVIDENCE",
+      "controls": ["int-checkpoint-blob-evidence"]
+    },
+    {
+      "criterion": "INT-OUTPUT-LEGACY-SOURCE",
+      "controls": ["int-literal-output"]
+    },
+    {
+      "criterion": "INT-OUTPUT-UNICODE-CELL",
+      "controls": ["int-terminal-unicode-cell"]
+    },
+    {
+      "criterion": "INT-DEVICE-PUSH-READINESS",
+      "controls": ["int-device-ready"]
+    },
+    {
+      "criterion": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "controls": ["int-idle-sweep"]
     }
   ],
   "exemptions": [

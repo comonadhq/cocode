@@ -4,6 +4,221 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/orchestration-v2/noPullRequestRechecks.ts",
+      "obligation": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
+      "obligation": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.ts",
+      "obligation": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.test.ts",
+      "obligation": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner"]
+    },
+    {
+      "path": "infra/relay/src/agentActivity/Devices.ts",
+      "obligation": "INT-DEVICE-PUSH-READINESS",
+      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+    },
+    {
+      "path": "infra/relay/src/agentActivity/Devices.test.ts",
+      "obligation": "INT-DEVICE-PUSH-READINESS",
+      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
+      "obligation": "INT-DEVICE-PUSH-READINESS",
+      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.ts",
+      "obligation": "INT-DEVICE-PUSH-READINESS",
+      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+      "obligation": "INT-DEVICE-PUSH-READINESS",
+      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.ts",
+      "obligation": "INT-OUTPUT-UNICODE-CELL",
+      "modelRefs": ["OverwriteCoversWholeWideCell"]
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.test.ts",
+      "obligation": "INT-OUTPUT-UNICODE-CELL",
+      "modelRefs": ["OverwriteCoversWholeWideCell"]
+    },
+    {
+      "path": "packages/shared/src/commandOutput.ts",
+      "obligation": "INT-OUTPUT-LEGACY-SOURCE",
+      "modelRefs": ["LiteralOutputPreservesSource"]
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.ts",
+      "obligation": "INT-OUTPUT-LEGACY-SOURCE",
+      "modelRefs": ["LiteralOutputPreservesSource"]
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.test.ts",
+      "obligation": "INT-OUTPUT-LEGACY-SOURCE",
+      "modelRefs": ["LiteralOutputPreservesSource"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.ts",
+      "obligation": "INT-OUTPUT-LEGACY-SOURCE",
+      "modelRefs": ["LiteralOutputPreservesSource"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+      "obligation": "INT-OUTPUT-LEGACY-SOURCE",
+      "modelRefs": ["LiteralOutputPreservesSource"]
+    },
+    {
+      "path": "apps/server/src/vcs/worktreeCheckoutCache.ts",
+      "obligation": "INT-CHECKPOINT-BLOB-EVIDENCE",
+      "modelRefs": ["ReusedBlobHasCurrentEvidence"]
+    },
+    {
+      "path": "apps/server/src/vcs/checkpointUntrackedBlobs.ts",
+      "obligation": "INT-CHECKPOINT-BLOB-EVIDENCE",
+      "modelRefs": ["ReusedBlobHasCurrentEvidence"]
+    },
+    {
+      "path": "evals/mcp-tool-use/cases/background-wait.ndjson",
+      "obligation": "INT-OPENCODE-SCOPED-WAIT",
+      "modelRefs": ["ExplicitWaitTracksOwnedShell"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/grok_background_bash_fast_wake/input.ts",
+      "obligation": "INT-GROK-FOREGROUND-BOUNDARY",
+      "modelRefs": ["GrokTerminalFollowsForeground"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/grok_background_bash/output.ts",
+      "obligation": "INT-GROK-FOREGROUND-BOUNDARY",
+      "modelRefs": ["GrokTerminalFollowsForeground"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/grok_background_bash/input.ts",
+      "obligation": "INT-GROK-FOREGROUND-BOUNDARY",
+      "modelRefs": ["GrokTerminalFollowsForeground"]
+    },
+    {
+      "path": "packages/provider-grok/src/server/adapter.ts",
+      "obligation": "INT-NATIVE-STEERING-ACK",
+      "modelRefs": ["UnknownSteerNeverRetries"]
+    },
+    {
+      "path": "packages/provider-acp/src/server/AcpSessionRuntime.ts",
+      "obligation": "INT-NATIVE-STEERING-ACK",
+      "modelRefs": ["UnknownSteerNeverRetries"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+      "obligation": "INT-NATIVE-STEERING-ACK",
+      "modelRefs": ["UnknownSteerNeverRetries"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandPolicy.test.ts",
+      "obligation": "INT-NATIVE-STEERING-ACK",
+      "modelRefs": ["UnknownSteerNeverRetries"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/GrokAdapterV2.test.ts",
+      "obligation": "INT-NATIVE-STEERING-ACK",
+      "modelRefs": ["UnknownSteerNeverRetries"]
+    },
+    {
+      "path": "packages/effect-codex-app-server/src/replay.ts",
+      "obligation": "INT-CODEX-ELICITATION-OWNER",
+      "modelRefs": ["ElicitationRequiresCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/provider/CodexMcpElicitation.ts",
+      "obligation": "INT-CODEX-ELICITATION-OWNER",
+      "modelRefs": ["ElicitationRequiresCurrentOwner"]
+    },
+    {
+      "path": "apps/server/src/provider/CodexMcpElicitation.test.ts",
+      "obligation": "INT-CODEX-ELICITATION-OWNER",
+      "modelRefs": ["ElicitationRequiresCurrentOwner"]
+    },
+    {
+      "path": "scripts/merge-update-manifests.test.ts",
+      "obligation": "INT-UPDATE-MANIFEST-ARCHIVE",
+      "modelRefs": ["ReleaseUsesPlannedVerifiedArchive"]
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "obligation": "INT-UPDATE-MANIFEST-ARCHIVE",
+      "modelRefs": ["ReleaseUsesPlannedVerifiedArchive"]
+    },
+    {
+      "path": "apps/server/src/process/SpawnWorker.test.ts",
+      "obligation": "INT-WINDOWS-NATIVE-PIPE-OWNERSHIP",
+      "modelRefs": ["WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "patches/@effect__platform-node-shared@4.1.2.patch",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "packages/shared/src/envTrampoline.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller"]
+    },
+    {
+      "path": "packages/provider-muse/src/server/sdk.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller"]
+    },
+    {
+      "path": "packages/provider-muse/src/server/sdk.test.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeProvider.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "apps/server/src/process/SpawnWorker.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": "apps/server/src/process/NonBlockingSpawner.test.ts",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller", "WindowsLaunchOwnsNativePipes"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredRuntime.tla",
+      "obligation": "INT-NATIVE-CWD-ISOLATION",
+      "modelRefs": ["LaunchChecksStayOffCaller"]
+    },
+    {
       "path": "scripts/scenarios/terminal-hostname-file-link-opens-its-file.e2e.ts",
       "obligation": "INT-CLIENT-FILE-IDENTITY",
       "modelRefs": ["FilesChooseMatchingWorktree"]
@@ -806,12 +1021,12 @@
     {
       "path": "apps/server/src/vcs/GitVcsDriver.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["RestoreRequiresChildCheckpoint", "ReusedBlobHasCurrentEvidence"]
     },
     {
       "path": "apps/server/src/vcs/GitVcsDriver.test.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["RestoreRequiresChildCheckpoint", "ReusedBlobHasCurrentEvidence"]
     },
     {
       "path": "apps/server/src/storageCleanup.test.ts",
@@ -831,7 +1046,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
       "obligation": "INT-CHILD-CHECKPOINT-OWNERSHIP",
-      "modelRefs": ["RestoreRequiresChildCheckpoint"]
+      "modelRefs": ["IdleSweepUsesBoundAndCurrentOwner", "RestoreRequiresChildCheckpoint"]
     },
     {
       "path": "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts",
@@ -861,7 +1076,7 @@
     {
       "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
       "obligation": "INT-DELEGATED-RUN-WAIT",
-      "modelRefs": ["WaitUsesOwnActionableWork"]
+      "modelRefs": ["MonitorLineDoesNotWakeOwner", "WaitUsesOwnActionableWork"]
     },
     {
       "path": "apps/server/src/ws.test.ts",
@@ -916,7 +1131,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.ts",
       "obligation": "INT-PROVIDER-CURRENT-TITLE",
-      "modelRefs": ["TitleUsesCurrentLiveThread"]
+      "modelRefs": ["TitleUsesCurrentLiveThread", "UnknownSteerNeverRetries"]
     },
     {
       "path": "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
@@ -1121,7 +1336,11 @@
     {
       "path": "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
       "obligation": "INT-MCP-THREAD-DISCOVERY",
-      "modelRefs": ["DiscoveryRetainsCallerScope", "TaskViewsProtectWebhook"]
+      "modelRefs": [
+        "DiscoveryRetainsCallerScope",
+        "ExplicitWaitTracksOwnedShell",
+        "TaskViewsProtectWebhook"
+      ]
     },
     {
       "path": "apps/server/src/mcp/toolkits/html/tools.ts",
@@ -1868,9 +2087,10 @@
       "path": "packages/provider-opencode/src/server/v2/adapter.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ExplicitWaitTracksOwnedShell",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -1891,7 +2111,8 @@
         "RunChangesUseCurrentOwner",
         "StoppedPromptReplayNeedsRefusal",
         "TitleUsesCurrentLiveThread",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "UnknownSteerNeverRetries"
       ]
     },
     {
@@ -1984,9 +2205,10 @@
       "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "ExplicitWaitTracksOwnedShell",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -1994,6 +2216,7 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "LaunchChecksStayOffCaller",
         "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
@@ -2004,6 +2227,8 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "LaunchChecksStayOffCaller",
+        "MonitorLineDoesNotWakeOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
         "RunChangesUseCurrentOwner",
@@ -2011,7 +2236,8 @@
         "StoppedPromptReplayNeedsRefusal",
         "TextRoutingKeepsToolPolicy",
         "TitleUsesCurrentLiveThread",
-        "UnknownResumeStaysNative"
+        "UnknownResumeStaysNative",
+        "WindowsLaunchOwnsNativePipes"
       ]
     },
     {
@@ -2019,6 +2245,7 @@
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
+        "MonitorLineDoesNotWakeOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
         "RunChangesUseCurrentOwner",
@@ -2121,6 +2348,9 @@
       "obligation": "INT-PULL-REQUEST-FILE",
       "modelRefs": [
         "CapturesUseAuthorizedCompleteFrame",
+        "LaunchChecksStayOffCaller",
+        "LiteralOutputPreservesSource",
+        "OverwriteCoversWholeWideCell",
         "PatchMatchesBoundedRevision",
         "ShownWallpaperMatchesIdentity"
       ]
@@ -2407,6 +2637,7 @@
         "ForwardRetainsEnvironment",
         "KeyedWorkBoundedAndOrdered",
         "LiveOrReservedAttachmentExists",
+        "MonitorLineDoesNotWakeOwner",
         "ReplayFillsMissingKeptHistory",
         "RestoreRequiresChildCheckpoint",
         "RunChangesUseCurrentOwner",
@@ -2439,7 +2670,8 @@
         "LiveOrReservedAttachmentExists",
         "SettlementOwnsExecutedWork",
         "StartFailureMatchesAttempt",
-        "TitleUsesCurrentLiveThread"
+        "TitleUsesCurrentLiveThread",
+        "UnknownSteerNeverRetries"
       ]
     },
     {
@@ -2713,6 +2945,7 @@
         "CarriedFileHasRefusedOwner",
         "CompactionRequiresConversation",
         "DraftKeepsSupportedChoice",
+        "IdleSweepUsesBoundAndCurrentOwner",
         "LiveOrReservedAttachmentExists",
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
@@ -2943,6 +3176,7 @@
       "obligation": "SC-CAPTURE",
       "modelRefs": [
         "AuthorshipAuthority",
+        "GrokTerminalFollowsForeground",
         "IndependentEvidence",
         "PastSelection",
         "StoppedResponseBelongsToCaller"
@@ -2954,6 +3188,7 @@
       "modelRefs": [
         "AuthorshipAuthority",
         "CarriedFileHasRefusedOwner",
+        "ElicitationRequiresCurrentOwner",
         "IndependentEvidence",
         "PastSelection",
         "RetryDeadlineRespectsStop",
@@ -2968,6 +3203,7 @@
       "modelRefs": [
         "AuthorshipAuthority",
         "CarriedFileHasRefusedOwner",
+        "ElicitationRequiresCurrentOwner",
         "IndependentEvidence",
         "PastSelection",
         "RetryDeadlineRespectsStop",
@@ -2979,7 +3215,12 @@
     {
       "path": "apps/server/src/server.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["AtomicFreshView", "BindingAuthority", "ShownWallpaperMatchesIdentity"]
+      "modelRefs": [
+        "AtomicFreshView",
+        "BindingAuthority",
+        "LaunchChecksStayOffCaller",
+        "ShownWallpaperMatchesIdentity"
+      ]
     },
     {
       "path": "apps/server/src/ws.ts",
@@ -3013,11 +3254,13 @@
       "modelRefs": [
         "ApprovalStaysAnswerable",
         "AuthorshipAuthority",
+        "GrokTerminalFollowsForeground",
         "IndependentEvidence",
         "PastSelection",
+        "ReplayFillsMissingKeptHistory",
         "StoppedResponseBelongsToCaller",
-        "WorkspaceSettingsMatchPolicy",
-        "ReplayFillsMissingKeptHistory"
+        "UnknownSteerNeverRetries",
+        "WorkspaceSettingsMatchPolicy"
       ]
     },
     {
@@ -3176,12 +3419,24 @@
     {
       "path": "pnpm-lock.yaml",
       "obligation": "INT-RELEASE-PEERS",
-      "modelRefs": ["CursorResumeHasEvidence", "ExclusionsStayOut", "ReleasePeersCompatible"]
+      "modelRefs": [
+        "CursorResumeHasEvidence",
+        "ExclusionsStayOut",
+        "LaunchChecksStayOffCaller",
+        "OverwriteCoversWholeWideCell",
+        "ReleasePeersCompatible",
+        "WindowsLaunchOwnsNativePipes"
+      ]
     },
     {
       "path": "pnpm-workspace.yaml",
       "obligation": "INT-RELEASE-PEERS",
-      "modelRefs": ["CursorResumeHasEvidence", "ExclusionsStayOut", "ReleasePeersCompatible"]
+      "modelRefs": [
+        "CursorResumeHasEvidence",
+        "ExclusionsStayOut",
+        "LaunchChecksStayOffCaller",
+        "ReleasePeersCompatible"
+      ]
     },
     {
       "path": "scripts/**",
@@ -3652,6 +3907,58 @@
       {
         "name": "Linux package validation uses strong glibc requirements. Weak requirements do not raise the floor.",
         "modelRef": "LinuxPackageUsesStrongRequirements"
+      },
+      {
+        "name": "Process working directory checks use the child or launch worker.",
+        "modelRef": "LaunchChecksStayOffCaller"
+      },
+      {
+        "name": "Concurrent Windows worker pools reserve one native start until its pipes belong to that child.",
+        "modelRef": "WindowsLaunchOwnsNativePipes"
+      },
+      {
+        "name": "An updater manifest names the published archive and matches its exact signed bytes.",
+        "modelRef": "ReleaseUsesPlannedVerifiedArchive"
+      },
+      {
+        "name": "Supported Codex forms reach the current thread and require its recorded user choice.",
+        "modelRef": "ElicitationRequiresCurrentOwner"
+      },
+      {
+        "name": "An unknown Grok steering result stops automatic replay of that message.",
+        "modelRef": "UnknownSteerNeverRetries"
+      },
+      {
+        "name": "A Grok foreground turn reaches its terminal state while its owned background shell stays open.",
+        "modelRef": "GrokTerminalFollowsForeground"
+      },
+      {
+        "name": "An explicit OpenCode wait marks the owned running shell until that wait releases.",
+        "modelRef": "ExplicitWaitTracksOwnedShell"
+      },
+      {
+        "name": "A Claude Monitor line stays on its child. Completion and schedule events use their own routes.",
+        "modelRef": "MonitorLineDoesNotWakeOwner"
+      },
+      {
+        "name": "A reused checkpoint blob has current file and conversion evidence after staging.",
+        "modelRef": "ReusedBlobHasCurrentEvidence"
+      },
+      {
+        "name": "Command output decodes a legacy record only after the writer, interval, shape and settled state match.",
+        "modelRef": "LiteralOutputPreservesSource"
+      },
+      {
+        "name": "Terminal redraw consumes the full display cell when it replaces part of a wide character.",
+        "modelRef": "OverwriteCoversWholeWideCell"
+      },
+      {
+        "name": "Notification readiness requires permission and an accepted current push token.",
+        "modelRef": "NotificationReadyUsesAcceptedToken"
+      },
+      {
+        "name": "An idle pull request sweep checks up to four due branches and uses the current ownership.",
+        "modelRef": "IdleSweepUsesBoundAndCurrentOwner"
       }
     ],
     "adrs": [
@@ -3742,6 +4049,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D22"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D23"
       }
     ],
     "controls": {
@@ -3876,7 +4187,20 @@
         "INT-SCHEDULED-COMPLETION",
         "INT-PI-CONFIRMED-SESSION",
         "INT-SPARSE-GITLINK-IDENTITY",
-        "INT-LINUX-GLIBC-COMPATIBILITY"
+        "INT-LINUX-GLIBC-COMPATIBILITY",
+        "INT-NATIVE-CWD-ISOLATION",
+        "INT-WINDOWS-NATIVE-PIPE-OWNERSHIP",
+        "INT-UPDATE-MANIFEST-ARCHIVE",
+        "INT-CODEX-ELICITATION-OWNER",
+        "INT-NATIVE-STEERING-ACK",
+        "INT-GROK-FOREGROUND-BOUNDARY",
+        "INT-OPENCODE-SCOPED-WAIT",
+        "INT-CLAUDE-MONITOR-BOUNDARY",
+        "INT-CHECKPOINT-BLOB-EVIDENCE",
+        "INT-OUTPUT-LEGACY-SOURCE",
+        "INT-OUTPUT-UNICODE-CELL",
+        "INT-DEVICE-PUSH-READINESS",
+        "INT-IDLE-PULL-REQUEST-SWEEP"
       ]
     }
   },
@@ -3979,7 +4303,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration.",
     "laws": [
       {
         "law": "id-left",
@@ -4053,7 +4377,10 @@
       "A replaced ACP session may replay only retained history after the context boundary.",
       "An unanswered cancelled or expired question transfers ownership before its draft is pruned.",
       "A per-file review patch arrives only after both head checks agree and the limit holds.",
-      "An unknown provider acceptance permits native Resume only for the matching session."
+      "An unknown provider acceptance permits native Resume only for the matching session.",
+      "Native process launch returns a child handle without moving the caller's working directory.",
+      "An unknown steering reply cannot authorize automatic redelivery.",
+      "Device registration and notification readiness have independent inputs."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -4862,6 +5189,97 @@
           "symbol": "validateLinuxPackage"
         },
         "modelAction": "PackageLinux"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/process/NonBlockingSpawner.ts",
+          "symbol": "layer"
+        },
+        "modelAction": "PrepareLaunch"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/process/SpawnWorker.ts",
+          "symbol": "windowsSpawnLock"
+        },
+        "modelAction": "BeginNativeSpawn"
+      },
+      {
+        "concrete": {
+          "path": ".github/workflows/release.yml",
+          "symbol": "publishedAssets"
+        },
+        "modelAction": "PublishRelease"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/provider/CodexMcpElicitation.ts",
+          "symbol": "describeMcpElicitation"
+        },
+        "modelAction": "OfferElicitation"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/EffectWorker.ts",
+          "symbol": "runClaim"
+        },
+        "modelAction": "RetrySteer"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-grok/src/server/adapter.ts",
+          "symbol": "makeGrokAdapterV2"
+        },
+        "modelAction": "ObserveGrokTurn"
+      },
+      {
+        "concrete": {
+          "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+          "symbol": "awaitBackgroundTasks"
+        },
+        "modelAction": "ObserveWait"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+          "symbol": "isMonitorProgressWake"
+        },
+        "modelAction": "RouteMonitorEvent"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/checkpointUntrackedBlobs.ts",
+          "symbol": "matchesAfterStaging"
+        },
+        "modelAction": "CaptureTree"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/commandOutput.ts",
+          "symbol": "commandItemOutput"
+        },
+        "modelAction": "PresentOutput"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/terminalOutput.ts",
+          "symbol": "normalizeTerminalOutput"
+        },
+        "modelAction": "WriteCell"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.ts",
+          "symbol": "agentAwarenessNotificationsReady"
+        },
+        "modelAction": "AcknowledgeDevice"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/noPullRequestRechecks.ts",
+          "symbol": "makeNoPullRequestRechecks"
+        },
+        "modelAction": "CheckIdleBranch"
       }
     ],
     "omitted": [
@@ -4914,10 +5332,11 @@
       ".astack/models/IntegrationDeferredDelivery.tla",
       ".astack/models/IntegrationPromptAndRecovery.tla",
       ".astack/models/IntegrationDeferredServices.tla",
-      ".astack/models/IntegrationDeferredClientWork.tla"
+      ".astack/models/IntegrationDeferredClientWork.tla",
+      ".astack/models/IntegrationDeferredRuntime.tla"
     ],
     "bounds": [
-      "The root selects one of thirty independent branches.",
+      "The root selects one of thirty-one independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -4947,7 +5366,8 @@
       "The delivery branch uses a single code, two transfer holders and two scoped thread claims.",
       "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary.",
       "The deferred services branch selects one command, one provider response, or one Git recovery target.",
-      "The client and worktree branch models one foreground operation in a typed mode."
+      "The client and worktree branch models one foreground operation in a typed mode.",
+      "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks."
     ],
     "fairness": [],
     "invariants": [
@@ -5095,19 +5515,32 @@
       "OneTimeRemovalFollowsCompletion",
       "PiKeepsVerifiedSession",
       "SparseSubmoduleNeedsCommittedIdentity",
-      "LinuxPackageUsesStrongRequirements"
+      "LinuxPackageUsesStrongRequirements",
+      "LaunchChecksStayOffCaller",
+      "WindowsLaunchOwnsNativePipes",
+      "ReleaseUsesPlannedVerifiedArchive",
+      "ElicitationRequiresCurrentOwner",
+      "UnknownSteerNeverRetries",
+      "GrokTerminalFollowsForeground",
+      "ExplicitWaitTracksOwnedShell",
+      "MonitorLineDoesNotWakeOwner",
+      "ReusedBlobHasCurrentEvidence",
+      "LiteralOutputPreservesSource",
+      "OverwriteCoversWholeWideCell",
+      "NotificationReadyUsesAcceptedToken",
+      "IdleSweepUsesBoundAndCurrentOwner"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredClientWork.tla",
-    "action": "RestoreSubmodule",
-    "original": "state.mode = \"git\" /\\ state.checkpoint /\\ state.childExists",
-    "replacement": "state.mode = \"git\" /\\ state.childExists",
-    "defect": "Parent Git recursion changes a child that has no checkpoint.",
+    "file": ".astack/models/IntegrationDeferredRuntime.tla",
+    "action": "RetrySteer",
+    "original": "state.result = \"declined\"",
+    "replacement": "state.result \\in {\"declined\", \"unknown\"}",
+    "defect": "A reply with unknown delivery starts the same message again.",
     "expect": {
       "kind": "invariant",
-      "name": "RestoreRequiresChildCheckpoint"
+      "name": "UnknownSteerNeverRetries"
     }
   },
   "limits": [
@@ -5146,6 +5579,7 @@
     "Delivery abstracts transfer retry progress, pairing code expiry, and thread scheduling fairness.",
     "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls.",
     "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details.",
-    "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states."
+    "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states.",
+    "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations."
   ]
 }

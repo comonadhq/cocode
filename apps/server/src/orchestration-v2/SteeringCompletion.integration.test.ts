@@ -66,7 +66,7 @@ it.effect.each(
     label:
       kind === "question" ? "delegated task question" : kind ? "mailbox notification" : "steering",
   })),
-)("settles $label when completion wins $timing", ({ mailbox, question, timing }) =>
+)("[control:int-unknown-steer] settles $label at $timing", ({ mailbox, question, timing }) =>
   Effect.gen(function* () {
     const deliveryUnconfirmed = timing === "before an unconfirmed reply";
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);

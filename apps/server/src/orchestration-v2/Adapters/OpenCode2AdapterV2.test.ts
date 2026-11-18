@@ -963,7 +963,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       return { attached: Deferred.await(attached), terminal: Fiber.join(terminal) };
     });
   it.effect.each([false, true, "thread", "failed", "burst", "poll"] as const)(
-    "tracks native background shells through launch, retained output, stop=%s",
+    "[control:int-opencode-scoped-wait] tracks native background shells through launch, retained output, stop=%s",
     (stop) =>
       Effect.gen(function* () {
         const stopped = stop === true || stop === "thread" || stop === "poll";

@@ -1787,7 +1787,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
     }),
   );
 
-  it.effect("bounds idle branch reads and rechecks branches after activity", () =>
+  it.effect("[control:int-idle-sweep] checks due idle branches up to the sweep budget", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
       const threads = Array.from({ length: 10 }, (_, index) =>

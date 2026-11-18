@@ -32,8 +32,9 @@ DeferredDelivery == INSTANCE IntegrationDeferredDelivery WITH state <- state
 PromptAndRecovery == INSTANCE IntegrationPromptAndRecovery WITH state <- state
 DeferredServices == INSTANCE IntegrationDeferredServices WITH state <- state
 DeferredClientWork == INSTANCE IntegrationDeferredClientWork WITH state <- state
+DeferredRuntime == INSTANCE IntegrationDeferredRuntime WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -65,6 +66,7 @@ Init == branch \in Branches
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Init
              [] branch = "deferredServices" -> DeferredServices!Init
              [] branch = "deferredClientWork" -> DeferredClientWork!Init
+             [] branch = "deferredRuntime" -> DeferredRuntime!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -96,6 +98,7 @@ Next == UNCHANGED branch
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Next
              [] branch = "deferredServices" -> DeferredServices!Next
              [] branch = "deferredClientWork" -> DeferredClientWork!Next
+             [] branch = "deferredRuntime" -> DeferredRuntime!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -128,6 +131,7 @@ TypeOK == branch \in Branches
                [] branch = "promptAndRecovery" -> PromptAndRecovery!TypeOK
                [] branch = "deferredServices" -> DeferredServices!TypeOK
                [] branch = "deferredClientWork" -> DeferredClientWork!TypeOK
+               [] branch = "deferredRuntime" -> DeferredRuntime!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -278,4 +282,17 @@ OneTimeRemovalFollowsCompletion == IF branch = "deferredClientWork" THEN Deferre
 PiKeepsVerifiedSession == IF branch = "deferredClientWork" THEN DeferredClientWork!PiKeepsVerifiedSession ELSE TRUE
 SparseSubmoduleNeedsCommittedIdentity == IF branch = "deferredClientWork" THEN DeferredClientWork!SparseSubmoduleNeedsCommittedIdentity ELSE TRUE
 LinuxPackageUsesStrongRequirements == IF branch = "deferredClientWork" THEN DeferredClientWork!LinuxPackageUsesStrongRequirements ELSE TRUE
+LaunchChecksStayOffCaller == IF branch = "deferredRuntime" THEN DeferredRuntime!LaunchChecksStayOffCaller ELSE TRUE
+WindowsLaunchOwnsNativePipes == IF branch = "deferredRuntime" THEN DeferredRuntime!WindowsLaunchOwnsNativePipes ELSE TRUE
+ReleaseUsesPlannedVerifiedArchive == IF branch = "deferredRuntime" THEN DeferredRuntime!ReleaseUsesPlannedVerifiedArchive ELSE TRUE
+ElicitationRequiresCurrentOwner == IF branch = "deferredRuntime" THEN DeferredRuntime!ElicitationRequiresCurrentOwner ELSE TRUE
+UnknownSteerNeverRetries == IF branch = "deferredRuntime" THEN DeferredRuntime!UnknownSteerNeverRetries ELSE TRUE
+GrokTerminalFollowsForeground == IF branch = "deferredRuntime" THEN DeferredRuntime!GrokTerminalFollowsForeground ELSE TRUE
+ExplicitWaitTracksOwnedShell == IF branch = "deferredRuntime" THEN DeferredRuntime!ExplicitWaitTracksOwnedShell ELSE TRUE
+MonitorLineDoesNotWakeOwner == IF branch = "deferredRuntime" THEN DeferredRuntime!MonitorLineDoesNotWakeOwner ELSE TRUE
+ReusedBlobHasCurrentEvidence == IF branch = "deferredRuntime" THEN DeferredRuntime!ReusedBlobHasCurrentEvidence ELSE TRUE
+LiteralOutputPreservesSource == IF branch = "deferredRuntime" THEN DeferredRuntime!LiteralOutputPreservesSource ELSE TRUE
+OverwriteCoversWholeWideCell == IF branch = "deferredRuntime" THEN DeferredRuntime!OverwriteCoversWholeWideCell ELSE TRUE
+NotificationReadyUsesAcceptedToken == IF branch = "deferredRuntime" THEN DeferredRuntime!NotificationReadyUsesAcceptedToken ELSE TRUE
+IdleSweepUsesBoundAndCurrentOwner == IF branch = "deferredRuntime" THEN DeferredRuntime!IdleSweepUsesBoundAndCurrentOwner ELSE TRUE
 =============================================================================

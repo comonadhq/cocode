@@ -150,7 +150,7 @@ describe("Codex MCP elicitation approvals", () => {
     });
   });
 
-  it("does not approve URL elicitations without opening their requested URL", () => {
+  it("[control:int-codex-elicitation-owner] does not approve URL elicitations without opening their requested URL", () => {
     const urlRequest = {
       mode: "url",
       message: "Finish signing in to continue.",

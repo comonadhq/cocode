@@ -998,6 +998,47 @@ Equality observes the environment, session, checkpoint, host result, and package
 The [client and worktree model](../../.astack/models/IntegrationDeferredClientWork.tla) names the actions.
 The [control matrix](../../.astack/integration-controls.json) links the checked examples.
 
+### D23. Match runtime effects to the current input
+
+Linux process launch enters the working directory in the child or a launch worker.
+Windows workers serialize native starts across pools.
+The release workflow checks the signed archive for the architecture in the publication plan.
+
+[criterion:INT-NATIVE-CWD-ISOLATION] Working directory checks can proceed off the caller thread.
+[criterion:INT-WINDOWS-NATIVE-PIPE-OWNERSHIP] Concurrent worker pools cannot share one start's native pipes.
+[criterion:INT-UPDATE-MANIFEST-ARCHIVE] Updater metadata describes the published signed archive.
+
+Codex MCP forms keep the thread owner and the current user decision.
+Grok steering records whether native delivery failed or its outcome is unknown.
+Grok finishes the foreground turn while the owned shell continues.
+OpenCode records and releases explicit waits for owned background shells.
+Claude sends Monitor lines to the child and routes later completion and schedule events separately.
+
+[criterion:INT-CODEX-ELICITATION-OWNER] The accepted form uses the current thread's explicit choice.
+[criterion:INT-NATIVE-STEERING-ACK] Unknown delivery cannot start a duplicate send.
+[criterion:INT-GROK-FOREGROUND-BOUNDARY] Background work can continue after the foreground ends.
+[criterion:INT-OPENCODE-SCOPED-WAIT] An explicit wait covers owned running work.
+[criterion:INT-CLAUDE-MONITOR-BOUNDARY] A Monitor line cannot trigger delivery to the parent.
+
+Checkpoints reuse Git blobs only if the file and its conversion rules still match after staging.
+The command output reader checks the legacy writer and record shape before decoding it.
+Terminal redraw tracks display columns and UTF-16 storage separately.
+
+[criterion:INT-CHECKPOINT-BLOB-EVIDENCE] A checkpoint describes the latest recorded file state.
+[criterion:INT-OUTPUT-LEGACY-SOURCE] Literal command output survives live delivery and replay.
+[criterion:INT-OUTPUT-UNICODE-CELL] An overwrite covers both columns of a wide character.
+
+The mobile client separates notification readiness from background activity registration.
+The native token and current permission feed device registration.
+The relay reports the resulting delivery state without reading the token into the response.
+Idle branch discovery bounds each sweep. Direct refresh remains immediate.
+
+[criterion:INT-DEVICE-PUSH-READINESS] Notifications require permission and an accepted push token.
+[criterion:INT-IDLE-PULL-REQUEST-SWEEP] A sweep checks up to four due branches and keeps the latest ownership.
+
+The [runtime model](../../.astack/models/IntegrationDeferredRuntime.tla) describes these transitions.
+The [controls](../../.astack/integration-controls.json) link them to implementation fixtures.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

@@ -12499,7 +12499,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     providerThreadRosterEvents(harness.events).at(-1)?.providerThread.pendingBackgroundTasks ?? [];
 
   it.effect.each(["finish", "schedule"] as const)(
-    "keeps a Claude Monitor line wake separate from a later %s",
+    "[control:int-claude-monitor-wake] keeps a Claude Monitor line wake separate from a later %s",
     (later) =>
       Effect.gen(function* () {
         const harness = yield* makeWakeHarness;

@@ -10201,7 +10201,7 @@ describe("AcpAdapterV2", () => {
     { status: "completed" as const, exitCode: 0 },
     { status: "failed" as const, exitCode: 1 },
   ])(
-    "settles a Grok turn before its background shell and retains the $status result",
+    "[control:int-grok-foreground-boundary] settles a Grok turn before its background shell and retains the $status result",
     ({ status, exitCode }) =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;

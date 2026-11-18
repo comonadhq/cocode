@@ -582,7 +582,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     }).pipe(Effect.provide(layerRelayTest));
   });
 
-  it.effect("uses a rotated token while an older native lookup is in flight", () => {
+  it.effect("[control:int-device-ready] uses a rotated token over a stale reply", () => {
     const registrations: unknown[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);

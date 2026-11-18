@@ -46,7 +46,7 @@ describe("appendTerminalOutput", () => {
     }
   });
 
-  it("preserves both ANSI spans when overwriting after a wide character", () => {
+  it("[control:int-terminal-unicode-cell] preserves both ANSI spans when overwriting after a wide character", () => {
     const state = feed(["\u001b[31m界", "\u001b[32ma", "\u001b[3GZ"]);
     expect(terminalOutputSpans(state.text, TERMINAL_PALETTES.dark)).toEqual([
       { text: "界", style: { color: TERMINAL_PALETTES.dark[1] } },

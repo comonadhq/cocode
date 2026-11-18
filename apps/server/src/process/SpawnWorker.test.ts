@@ -123,7 +123,7 @@ async function readPipe(pipe: WorkerChild["stdout"]): Promise<string> {
 }
 
 it.each(["finish", "owner exits", "waiter canceled"] as const)(
-  "serializes Windows launches across worker pools when the %s fixture runs",
+  "[control:int-native-pipe-ownership] serializes Windows launches across worker pools when the %s fixture runs",
   async (scenario) => {
     const { Worker } = await vi.importActual<typeof NodeWorkerThreads>("node:worker_threads");
     const gate = new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT));
