@@ -4,6 +4,246 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.ts",
+      "obligation": "INT-PROVIDER-CURRENT-TITLE",
+      "modelRefs": ["TitleUsesCurrentLiveThread"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
+      "obligation": "INT-PROVIDER-CURRENT-TITLE",
+      "modelRefs": ["TitleUsesCurrentLiveThread"]
+    },
+    {
+      "path": "packages/provider-core/src/server/driver.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.test.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "packages/client-runtime/src/providerSkills.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "packages/client-runtime/src/providerSkills.test.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "docs/user/providers-claude.md",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.test.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkills.test.ts",
+      "obligation": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "modelRefs": ["SkillRepliesMatchWorkspaceAndRevision"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/thread/tools.ts",
+      "obligation": "INT-MCP-LIST-LIMITS",
+      "modelRefs": ["ListPagesKeepPositiveBounds"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/project/tools.ts",
+      "obligation": "INT-MCP-LIST-LIMITS",
+      "modelRefs": ["ListPagesKeepPositiveBounds"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/previewControls/handlers.test.ts",
+      "obligation": "INT-MCP-LIST-LIMITS",
+      "modelRefs": ["ListPagesKeepPositiveBounds"]
+    },
+    {
+      "path": "scripts/mobile-native-client.ts",
+      "obligation": "INT-ANDROID-SDK-SELECTION",
+      "modelRefs": ["SdkSelectsExecutableRoot"]
+    },
+    {
+      "path": "scripts/mobile-native-client.test.ts",
+      "obligation": "INT-ANDROID-SDK-SELECTION",
+      "modelRefs": ["SdkSelectsExecutableRoot"]
+    },
+    {
+      "path": "packages/shared/src/testing/pngFixture.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "packages/shared/src/png.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "packages/client-runtime/src/device/screenshot.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "packages/client-runtime/src/device/screenshot.test.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "evals/mcp-tool-use/run.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "evals/mcp-tool-use/devices.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "evals/mcp-tool-use/devices.test.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "evals/mcp-tool-use/README.md",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.test.ts",
+      "obligation": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "modelRefs": ["CapturesUseAuthorizedCompleteFrame"]
+    },
+    {
+      "path": "apps/server/src/auth/McpOAuth.test.ts",
+      "obligation": "INT-MCP-REGISTERED-CALLBACKS",
+      "modelRefs": ["RedirectsAreRegisteredAndBounded"]
+    },
+    {
+      "path": "packages/contracts/src/orchestratorMcp.ts",
+      "obligation": "INT-MCP-TASK-VIEWS",
+      "modelRefs": ["ListPagesKeepPositiveBounds", "TaskViewsProtectWebhook"]
+    },
+    {
+      "path": "apps/server/src/workspace/restoreMissingWorktree.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/storageCleanup.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/project/scratchFolderRoot.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/project/ProjectService.test.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/project/ProjectMutation.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/project/ManagedProjectFolders.ts",
+      "obligation": "INT-MCP-RESERVED-PROJECT",
+      "modelRefs": ["McpProtectsReservedProject"]
+    },
+    {
+      "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
+      "obligation": "INT-MCP-SCHEMA-PROFILES",
+      "modelRefs": ["ToolSchemaKeepsValidation"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/worktree/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/toolSearch/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/previewControls/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope", "ListPagesKeepPositiveBounds"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/preview/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope", "TaskViewsProtectWebhook"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/html/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/device/tools.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpToolAccess.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpToolAccess.test.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpInvocationContext.ts",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
+      "path": ".astack/models/IntegrationDeferredServices.tla",
+      "obligation": "INT-MCP-THREAD-DISCOVERY",
+      "modelRefs": ["DiscoveryRetainsCallerScope"]
+    },
+    {
       "path": "apps/web/src/components/ChatView.logic.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
       "modelRefs": ["CompactionRequiresConversation"]
@@ -321,7 +561,7 @@
     {
       "path": "apps/server/src/auth/McpOAuth.ts",
       "obligation": "INT-PEER-LINK-CODE",
-      "modelRefs": ["PeerCodeMatchesPurpose"]
+      "modelRefs": ["PeerCodeMatchesPurpose", "RedirectsAreRegisteredAndBounded"]
     },
     {
       "path": "apps/server/src/auth/EnvironmentAuth.ts",
@@ -346,7 +586,7 @@
     {
       "path": "apps/server/src/provider/Drivers/ClaudeDriver.ts",
       "obligation": "INT-CLAUDE-REPORTED-ROUTE",
-      "modelRefs": ["ProviderRouteMatchesSettings"]
+      "modelRefs": ["ProviderRouteMatchesSettings", "SkillRepliesMatchWorkspaceAndRevision"]
     },
     {
       "path": "apps/server/src/provider/ClaudeModelCatalog.ts",
@@ -381,12 +621,12 @@
     {
       "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
-      "modelRefs": ["SkippedUntrackedScanHasEvidence"]
+      "modelRefs": ["RecoveryPreservesOwnedCheckout", "SkippedUntrackedScanHasEvidence"]
     },
     {
       "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
       "obligation": "INT-GIT-ROOT-EVIDENCE",
-      "modelRefs": ["SkippedUntrackedScanHasEvidence"]
+      "modelRefs": ["RecoveryPreservesOwnedCheckout", "SkippedUntrackedScanHasEvidence"]
     },
     {
       "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
@@ -491,7 +731,7 @@
     {
       "path": "packages/contracts/src/server.ts",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["ShownWallpaperMatchesIdentity", "SkillRepliesMatchWorkspaceAndRevision"]
     },
     {
       "path": "packages/contracts/src/index.ts",
@@ -636,7 +876,7 @@
     {
       "path": "apps/server/src/project/ProjectService.ts",
       "obligation": "INT-ATTACHMENT-LIFETIME",
-      "modelRefs": ["LiveOrReservedAttachmentExists"]
+      "modelRefs": ["LiveOrReservedAttachmentExists", "McpProtectsReservedProject"]
     },
     {
       "path": "apps/server/src/project/AgentSessionImporter.test.ts",
@@ -721,9 +961,10 @@
       "path": "packages/provider-core/src/server/ProviderAdapter.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "TitleUsesCurrentLiveThread",
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -835,8 +1076,10 @@
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
+        "SkillRepliesMatchWorkspaceAndRevision",
         "StoppedPromptReplayNeedsRefusal",
         "TextRoutingKeepsToolPolicy",
+        "TitleUsesCurrentLiveThread",
         "UnknownResumeStaysNative"
       ]
     },
@@ -847,7 +1090,9 @@
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
         "RetryDeadlineRespectsStop",
+        "SkillRepliesMatchWorkspaceAndRevision",
         "StoppedPromptReplayNeedsRefusal",
+        "TitleUsesCurrentLiveThread",
         "UnknownResumeStaysNative"
       ]
     },
@@ -942,7 +1187,11 @@
     {
       "path": "packages/shared/package.json",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["PatchMatchesBoundedRevision", "ShownWallpaperMatchesIdentity"]
+      "modelRefs": [
+        "CapturesUseAuthorizedCompleteFrame",
+        "PatchMatchesBoundedRevision",
+        "ShownWallpaperMatchesIdentity"
+      ]
     },
     {
       "path": "packages/contracts/src/pullRequest.ts",
@@ -1213,7 +1462,7 @@
     {
       "path": "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.test.ts",
       "obligation": "INT-START-ATTEMPT",
-      "modelRefs": ["StartFailureMatchesAttempt"]
+      "modelRefs": ["StartFailureMatchesAttempt", "TitleUsesCurrentLiveThread"]
     },
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
@@ -1226,13 +1475,14 @@
         "ReplayFillsMissingKeptHistory",
         "StartFailureMatchesAttempt",
         "StoppedPromptReplayNeedsRefusal",
+        "TitleUsesCurrentLiveThread",
         "UnknownResumeStaysNative"
       ]
     },
     {
       "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
       "obligation": "INT-START-ATTEMPT",
-      "modelRefs": ["StartFailureMatchesAttempt"]
+      "modelRefs": ["StartFailureMatchesAttempt", "TitleUsesCurrentLiveThread"]
     },
     {
       "path": "packages/shared/src/nodeSqliteClient.ts",
@@ -1250,13 +1500,18 @@
       "modelRefs": [
         "LiveOrReservedAttachmentExists",
         "SettlementOwnsExecutedWork",
-        "StartFailureMatchesAttempt"
+        "StartFailureMatchesAttempt",
+        "TitleUsesCurrentLiveThread"
       ]
     },
     {
       "path": "apps/server/src/orchestration-v2/EffectWorker.test.ts",
       "obligation": "INT-EFFECT-SETTLEMENT",
-      "modelRefs": ["SettlementOwnsExecutedWork", "StartFailureMatchesAttempt"]
+      "modelRefs": [
+        "SettlementOwnsExecutedWork",
+        "StartFailureMatchesAttempt",
+        "TitleUsesCurrentLiveThread"
+      ]
     },
     {
       "path": "packages/shared/src/mcpResponsePayloads.ts",
@@ -1405,7 +1660,7 @@
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["McpProtectsReservedProject", "RetryMatchesAuthority"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/handlers.test.ts",
@@ -1415,12 +1670,16 @@
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["BoundedReadKeepsMatchingItems", "RetryMatchesAuthority"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "RetryMatchesAuthority",
+        "TaskViewsProtectWebhook"
+      ]
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
       "obligation": "INT-MCP-LAUNCH-RETRY",
-      "modelRefs": ["RetryMatchesAuthority"]
+      "modelRefs": ["RetryMatchesAuthority", "TaskViewsProtectWebhook"]
     },
     {
       "path": ".astack/models/IntegrationDeferredBoundaries.tla",
@@ -1430,7 +1689,12 @@
     {
       "path": "apps/server/src/mcp/McpHttpServer.test.ts",
       "obligation": "INT-MCP-ORIGIN",
-      "modelRefs": ["OriginAdmittedBeforeEffects"]
+      "modelRefs": [
+        "DiscoveryRetainsCallerScope",
+        "ListPagesKeepPositiveBounds",
+        "OriginAdmittedBeforeEffects",
+        "ToolSchemaKeepsValidation"
+      ]
     },
     {
       "path": "apps/server/src/httpCors.ts",
@@ -1726,7 +1990,7 @@
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["OriginAdmittedBeforeEffects", "TypeOK"]
+      "modelRefs": ["OriginAdmittedBeforeEffects", "ToolSchemaKeepsValidation", "TypeOK"]
     },
     {
       "path": "apps/server/src/observability/RpcInstrumentation.ts",
@@ -1837,7 +2101,12 @@
     {
       "path": "apps/server/src/mcp/toolkits/core.test.ts",
       "obligation": "SC-LOCALDELETE",
-      "modelRefs": ["BoundedReadKeepsMatchingItems", "RetentionUntilDelete"]
+      "modelRefs": [
+        "BoundedReadKeepsMatchingItems",
+        "DiscoveryRetainsCallerScope",
+        "ListPagesKeepPositiveBounds",
+        "RetentionUntilDelete"
+      ]
     },
     {
       "path": "apps/server/src/mcp/toolkits/project/*.ts",
@@ -2334,6 +2603,50 @@
       {
         "name": "Compaction requires evidence of stored or currently visible conversation.",
         "modelRef": "CompactionRequiresConversation"
+      },
+      {
+        "name": "A thread-bound tool requires the caller's own authenticated thread and its existing grant.",
+        "modelRef": "DiscoveryRetainsCallerScope"
+      },
+      {
+        "name": "Gemini discovery changes numeric enum advertising while preserving wire validation.",
+        "modelRef": "ToolSchemaKeepsValidation"
+      },
+      {
+        "name": "The reserved scratch workspace remains protected from an MCP delete even with force.",
+        "modelRef": "McpProtectsReservedProject"
+      },
+      {
+        "name": "Task lists and updates omit webhook credentials. An exact filter stays within its existing scope.",
+        "modelRef": "TaskViewsProtectWebhook"
+      },
+      {
+        "name": "Larger signed registrations use bounded size and count. An authorization redirect needs a registered callback.",
+        "modelRef": "RedirectsAreRegisteredAndBounded"
+      },
+      {
+        "name": "A granted device capture publishes a complete image from the exact thread and host session.",
+        "modelRef": "CapturesUseAuthorizedCompleteFrame"
+      },
+      {
+        "name": "The Android client builder selects installed platform tools when configured SDK roots are stale.",
+        "modelRef": "SdkSelectsExecutableRoot"
+      },
+      {
+        "name": "MCP list requests require positive limits. A large request uses the existing per-tool cap.",
+        "modelRef": "ListPagesKeepPositiveBounds"
+      },
+      {
+        "name": "A workspace's skill and command replies use its own latest observed revision.",
+        "modelRef": "SkillRepliesMatchWorkspaceAndRevision"
+      },
+      {
+        "name": "An accepted title update reaches the current live provider thread while the committed title still matches.",
+        "modelRef": "TitleUsesCurrentLiveThread"
+      },
+      {
+        "name": "Submodule clone recovery initializes blank healthy siblings while preserving existing checkout work and the original failure.",
+        "modelRef": "RecoveryPreservesOwnedCheckout"
       }
     ],
     "adrs": [
@@ -2416,6 +2729,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D20"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D21"
       }
     ],
     "controls": {
@@ -2525,7 +2842,18 @@
         "INT-LEGACY-MODEL-OPTIONS",
         "INT-PROVIDER-RETRY-RESULT",
         "INT-SCOPED-ANSWER-CONTEXT",
-        "INT-MARKUP-BOUNDARIES"
+        "INT-MARKUP-BOUNDARIES",
+        "INT-MCP-THREAD-DISCOVERY",
+        "INT-MCP-SCHEMA-PROFILES",
+        "INT-MCP-RESERVED-PROJECT",
+        "INT-MCP-TASK-VIEWS",
+        "INT-MCP-REGISTERED-CALLBACKS",
+        "INT-REMOTE-DEVICE-SCREENSHOT",
+        "INT-ANDROID-SDK-SELECTION",
+        "INT-MCP-LIST-LIMITS",
+        "INT-PROVIDER-WORKSPACE-SKILLS",
+        "INT-PROVIDER-CURRENT-TITLE",
+        "INT-GIT-OWNED-SUBMODULES"
       ]
     }
   },
@@ -3336,6 +3664,83 @@
           "symbol": "hasCompactableConversation"
         },
         "modelAction": "OfferCompaction"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/McpToolAccess.ts",
+          "symbol": "toLayer"
+        },
+        "modelAction": "Advertise"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/advertisedJsonSchema.ts",
+          "symbol": "withGeminiToolSchemas"
+        },
+        "modelAction": "AdvertiseSchema"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/project/ProjectService.ts",
+          "symbol": "deleteProject"
+        },
+        "modelAction": "DeleteProject"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+          "symbol": "listScheduledTasks"
+        },
+        "modelAction": "ReadTask"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/auth/McpOAuth.ts",
+          "symbol": "redirectMatches"
+        },
+        "modelAction": "Redirect"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/png.ts",
+          "symbol": "extractPng"
+        },
+        "modelAction": "PublishCapture"
+      },
+      {
+        "concrete": {
+          "path": "scripts/mobile-native-client.ts",
+          "symbol": "resolveAdb"
+        },
+        "modelAction": "SelectSdk"
+      },
+      {
+        "concrete": {
+          "path": "packages/contracts/src/orchestratorMcp.ts",
+          "symbol": "clampedPositiveInt"
+        },
+        "modelAction": "ServePage"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/provider/ProviderRegistry.ts",
+          "symbol": "refreshWorkspaceSnapshot"
+        },
+        "modelAction": "ApplySkillReply"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.ts",
+          "symbol": "applyThreadTitle"
+        },
+        "modelAction": "ApplyTitle"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+          "symbol": "recoverClonedSubmodules"
+        },
+        "modelAction": "RecoverCheckout"
       }
     ],
     "omitted": [
@@ -3386,10 +3791,11 @@
       ".astack/models/IntegrationDeferredProducts.tla",
       ".astack/models/IntegrationDeferredReads.tla",
       ".astack/models/IntegrationDeferredDelivery.tla",
-      ".astack/models/IntegrationPromptAndRecovery.tla"
+      ".astack/models/IntegrationPromptAndRecovery.tla",
+      ".astack/models/IntegrationDeferredServices.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-eight independent branches.",
+      "The root selects one of twenty-nine independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -3417,7 +3823,8 @@
       "One version and two installers represent concurrent publication.",
       "The deferred read branch abstracts one candidate each for transcript, navigation, projection, branch status and reported model routing.",
       "The delivery branch uses a single code, two transfer holders and two scoped thread claims.",
-      "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary."
+      "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary.",
+      "The deferred services branch selects one command, one provider response, or one Git recovery target."
     ],
     "fairness": [],
     "invariants": [
@@ -3540,19 +3947,30 @@
       "RetryDeadlineRespectsStop",
       "AnswerRetainsScopeAndAnnotation",
       "MarkupKeepsItsBoundaries",
-      "CompactionRequiresConversation"
+      "CompactionRequiresConversation",
+      "DiscoveryRetainsCallerScope",
+      "ToolSchemaKeepsValidation",
+      "McpProtectsReservedProject",
+      "TaskViewsProtectWebhook",
+      "RedirectsAreRegisteredAndBounded",
+      "CapturesUseAuthorizedCompleteFrame",
+      "SdkSelectsExecutableRoot",
+      "ListPagesKeepPositiveBounds",
+      "SkillRepliesMatchWorkspaceAndRevision",
+      "TitleUsesCurrentLiveThread",
+      "RecoveryPreservesOwnedCheckout"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationPromptAndRecovery.tla",
-    "action": "SettleRetryDeadline",
-    "original": "IF state.stopped THEN \"interrupted\" ELSE \"failed\"",
-    "replacement": "\"failed\"",
-    "defect": "A provider failure overwrites an earlier user Stop.",
+    "file": ".astack/models/IntegrationDeferredServices.tla",
+    "action": "ApplyTitle",
+    "original": "state.liveSession /\\ state.sameInstance /\\ state.sameThread",
+    "replacement": "state.liveSession /\\ state.sameInstance",
+    "defect": "A queued rename reaches another live native thread.",
     "expect": {
       "kind": "invariant",
-      "name": "RetryDeadlineRespectsStop"
+      "name": "TitleUsesCurrentLiveThread"
     }
   },
   "limits": [
@@ -3589,6 +4007,7 @@
     "The install model assumes a same-filesystem rename and abstracts shell differences, download validation, process interruption and incomplete-version lock recovery.",
     "The deferred read model abstracts SQLite planning and cost, Git path decoding, Chromium event delivery and provider probe freshness.",
     "Delivery abstracts transfer retry progress, pairing code expiry, and thread scheduling fairness.",
-    "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls."
+    "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls.",
+    "The deferred services model abstracts the live client protocol, media chunks, Git filesystem operations, and role admission. Scoped tests cover these details."
   ]
 }

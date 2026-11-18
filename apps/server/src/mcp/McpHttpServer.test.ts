@@ -595,24 +595,26 @@ it.effect("names the screenshot destination when saving it fails", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("does not expose a thread-bound preview tool to an outside client", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const readOnly = {
-      ...invocation,
-      thread: undefined,
-      requestNamespace: "client:session-1",
-      client: { sessionId: "session-1", label: "Claude Code", access: "read-only" as const },
-    };
-    const click = yield* server
-      .callTool({ name: "preview_act", arguments: { action: "click", locator: "text=Send" } })
-      .pipe(
-        Effect.flip,
-        Effect.provideService(McpInvocationContext.McpInvocationContext, readOnly),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
-    expect(click.message).toContain("Tool 'preview_act' not found");
-  }).pipe(Effect.provide(layerTest)),
+it.effect(
+  "[control:int-caller-tool-discovery] does not expose a thread-bound preview tool to an outside client",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const readOnly = {
+        ...invocation,
+        thread: undefined,
+        requestNamespace: "client:session-1",
+        client: { sessionId: "session-1", label: "Claude Code", access: "read-only" as const },
+      };
+      const click = yield* server
+        .callTool({ name: "preview_act", arguments: { action: "click", locator: "text=Send" } })
+        .pipe(
+          Effect.flip,
+          Effect.provideService(McpInvocationContext.McpInvocationContext, readOnly),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(click.message).toContain("Tool 'preview_act' not found");
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("advertises the compact input schema for every registered tool", () =>
@@ -1081,180 +1083,182 @@ it.effect("terminates HTTP MCP sessions with DELETE", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const token = "providerTokenWithoutDots";
-      const scope: McpInvocationContext.McpInvocationScope = {
-        environmentId,
-        requestNamespace: "provider-session",
-        thread: {
-          threadId: ThreadId.make("thread-provider"),
-          providerSessionId: "provider-session",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration"]),
-        issuedAt: 1,
-      };
-      const ProbeToolkit = Toolkit.make(
-        Tool.make("probe", {
-          description: "Reports success.",
-          parameters: Schema.Struct({
-            count: Schema.Literals([1, 2]),
-            format: Schema.Literals(["compact", "full"]),
+it.effect(
+  "[control:int-gemini-schema-selection] answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const token = "providerTokenWithoutDots";
+        const scope: McpInvocationContext.McpInvocationScope = {
+          environmentId,
+          requestNamespace: "provider-session",
+          thread: {
+            threadId: ThreadId.make("thread-provider"),
+            providerSessionId: "provider-session",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        const ProbeToolkit = Toolkit.make(
+          Tool.make("probe", {
+            description: "Reports success.",
+            parameters: Schema.Struct({
+              count: Schema.Literals([1, 2]),
+              format: Schema.Literals(["compact", "full"]),
+            }),
+            success: Schema.Struct({ ok: Schema.Boolean }),
           }),
-          success: Schema.Struct({ ok: Schema.Boolean }),
-        }),
-      );
-      const layerServer = McpHttpServer.layerMcpTransport(
-        McpHttpServer.toolkitRegistration(
-          ProbeToolkit,
-          McpToolAccess.toLayer(ProbeToolkit, {
-            probe: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
-          }),
-        ),
-      ).pipe(
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (presented) =>
-              Effect.succeed(
-                presented === token
-                  ? (scope as McpInvocationContext.McpThreadInvocationScope)
-                  : undefined,
+        );
+        const layerServer = McpHttpServer.layerMcpTransport(
+          McpHttpServer.toolkitRegistration(
+            ProbeToolkit,
+            McpToolAccess.toLayer(ProbeToolkit, {
+              probe: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
+            }),
+          ),
+        ).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (presented) =>
+                Effect.succeed(
+                  presented === token
+                    ? (scope as McpInvocationContext.McpThreadInvocationScope)
+                    : undefined,
+                ),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(layerServer, {
+          disableListenLog: true,
+          disableLogger: true,
+        }).pipe(Layer.build);
+        const httpClient = (yield* HttpClient.HttpClient).pipe(
+          HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
+        );
+
+        const discoverResponse = yield* httpClient.post("/mcp", {
+          headers: {
+            accept: "application/json, text/event-stream",
+            "mcp-method": "server/discover",
+            "mcp-protocol-version": "2026-07-28",
+          },
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"mcp-test","version":"1.0.0"}}}}`,
+            "application/json",
+          ),
+        });
+        expect(discoverResponse.status).toBe(200);
+        const discovered = (yield* discoverResponse.json) as {
+          result: { supportedVersions: ReadonlyArray<string> };
+        };
+        expect(discovered.result.supportedVersions).toEqual(
+          expect.arrayContaining(["2026-07-28", "2025-06-18"]),
+        );
+
+        const request = (
+          name: string,
+          method: "tools/list" | "tools/call",
+          params: Record<string, unknown> = {},
+        ) =>
+          httpClient
+            .post("/mcp", {
+              headers: {
+                accept: "application/json, text/event-stream",
+                "mcp-method": method,
+                ...(method === "tools/call" ? { "mcp-name": "probe" } : {}),
+                "mcp-protocol-version": "2026-07-28",
+              },
+              body: HttpBody.text(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 3,
+                  method,
+                  params: {
+                    ...params,
+                    _meta: {
+                      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                      "io.modelcontextprotocol/clientCapabilities": {},
+                      "io.modelcontextprotocol/clientInfo": { name, version: "1.0.0" },
+                    },
+                  },
+                }),
+                "application/json",
               ),
-          }),
-        ),
-      );
-      yield* HttpRouter.serve(layerServer, {
-        disableListenLog: true,
-        disableLogger: true,
-      }).pipe(Layer.build);
-      const httpClient = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
-      );
+            })
+            .pipe(Effect.flatMap((response) => response.json));
+        const checkAdvertisement = (
+          tools: unknown,
+          count: { readonly type: "number"; readonly enum?: ReadonlyArray<number> },
+        ) =>
+          expect(tools).toMatchObject({
+            result: {
+              tools: [
+                {
+                  name: "probe",
+                  inputSchema: {
+                    properties: { count, format: { type: "string", enum: ["compact", "full"] } },
+                  },
+                },
+              ],
+            },
+          });
 
-      const discoverResponse = yield* httpClient.post("/mcp", {
-        headers: {
-          accept: "application/json, text/event-stream",
-          "mcp-method": "server/discover",
-          "mcp-protocol-version": "2026-07-28",
-        },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"mcp-test","version":"1.0.0"}}}}`,
-          "application/json",
-        ),
-      });
-      expect(discoverResponse.status).toBe(200);
-      const discovered = (yield* discoverResponse.json) as {
-        result: { supportedVersions: ReadonlyArray<string> };
-      };
-      expect(discovered.result.supportedVersions).toEqual(
-        expect.arrayContaining(["2026-07-28", "2025-06-18"]),
-      );
+        checkAdvertisement(yield* request("mcp-test", "tools/list"), {
+          type: "number",
+          enum: [1, 2],
+        });
+        const geminiTools = yield* request("Gemini Spark", "tools/list");
+        checkAdvertisement(geminiTools, { type: "number" });
+        expect(geminiTools).not.toMatchObject({
+          result: { tools: [{ inputSchema: { properties: { count: { enum: [1, 2] } } } }] },
+        });
+        const call = (count: number) =>
+          request("Gemini Spark", "tools/call", {
+            name: "probe",
+            arguments: { count, format: "compact" },
+          });
+        expect(yield* call(1)).toMatchObject({ result: { structuredContent: { ok: true } } });
+        expect(yield* call(3)).toMatchObject({
+          result: {
+            isError: true,
+            content: [{ type: "text", text: expect.stringContaining("Expected 1 | 2") }],
+          },
+        });
 
-      const request = (
-        name: string,
-        method: "tools/list" | "tools/call",
-        params: Record<string, unknown> = {},
-      ) =>
-        httpClient
+        const initializeResponse = yield* httpClient.post("/mcp", {
+          headers: { accept: "application/json, text/event-stream" },
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{},"clientInfo":{"name":"Gemini Spark","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        expect(initializeResponse.status).toBe(200);
+        const initialized = (yield* initializeResponse.json) as {
+          result: { protocolVersion: string };
+        };
+        expect(initialized.result.protocolVersion).toBe("2025-06-18");
+        const legacyTools = yield* httpClient
           .post("/mcp", {
             headers: {
               accept: "application/json, text/event-stream",
-              "mcp-method": method,
-              ...(method === "tools/call" ? { "mcp-name": "probe" } : {}),
-              "mcp-protocol-version": "2026-07-28",
+              "mcp-session-id": requirePresent(initializeResponse.headers["mcp-session-id"]),
+              "mcp-protocol-version": "2025-06-18",
             },
             body: HttpBody.text(
-              JSON.stringify({
-                jsonrpc: "2.0",
-                id: 3,
-                method,
-                params: {
-                  ...params,
-                  _meta: {
-                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                    "io.modelcontextprotocol/clientCapabilities": {},
-                    "io.modelcontextprotocol/clientInfo": { name, version: "1.0.0" },
-                  },
-                },
-              }),
+              `{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`,
               "application/json",
             ),
           })
           .pipe(Effect.flatMap((response) => response.json));
-      const checkAdvertisement = (
-        tools: unknown,
-        count: { readonly type: "number"; readonly enum?: ReadonlyArray<number> },
-      ) =>
-        expect(tools).toMatchObject({
-          result: {
-            tools: [
-              {
-                name: "probe",
-                inputSchema: {
-                  properties: { count, format: { type: "string", enum: ["compact", "full"] } },
-                },
-              },
-            ],
-          },
+        checkAdvertisement(legacyTools, { type: "number" });
+        expect(legacyTools).not.toMatchObject({
+          result: { tools: [{ inputSchema: { properties: { count: { enum: [1, 2] } } } }] },
         });
-
-      checkAdvertisement(yield* request("mcp-test", "tools/list"), {
-        type: "number",
-        enum: [1, 2],
-      });
-      const geminiTools = yield* request("Gemini Spark", "tools/list");
-      checkAdvertisement(geminiTools, { type: "number" });
-      expect(geminiTools).not.toMatchObject({
-        result: { tools: [{ inputSchema: { properties: { count: { enum: [1, 2] } } } }] },
-      });
-      const call = (count: number) =>
-        request("Gemini Spark", "tools/call", {
-          name: "probe",
-          arguments: { count, format: "compact" },
-        });
-      expect(yield* call(1)).toMatchObject({ result: { structuredContent: { ok: true } } });
-      expect(yield* call(3)).toMatchObject({
-        result: {
-          isError: true,
-          content: [{ type: "text", text: expect.stringContaining("Expected 1 | 2") }],
-        },
-      });
-
-      const initializeResponse = yield* httpClient.post("/mcp", {
-        headers: { accept: "application/json, text/event-stream" },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{},"clientInfo":{"name":"Gemini Spark","version":"1.0.0"}}}`,
-          "application/json",
-        ),
-      });
-      expect(initializeResponse.status).toBe(200);
-      const initialized = (yield* initializeResponse.json) as {
-        result: { protocolVersion: string };
-      };
-      expect(initialized.result.protocolVersion).toBe("2025-06-18");
-      const legacyTools = yield* httpClient
-        .post("/mcp", {
-          headers: {
-            accept: "application/json, text/event-stream",
-            "mcp-session-id": requirePresent(initializeResponse.headers["mcp-session-id"]),
-            "mcp-protocol-version": "2025-06-18",
-          },
-          body: HttpBody.text(
-            `{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`,
-            "application/json",
-          ),
-        })
-        .pipe(Effect.flatMap((response) => response.json));
-      checkAdvertisement(legacyTools, { type: "number" });
-      expect(legacyTools).not.toMatchObject({
-        result: { tools: [{ inputSchema: { properties: { count: { enum: [1, 2] } } } }] },
-      });
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("admits provider and OAuth client credentials and points only clients at OAuth", () =>

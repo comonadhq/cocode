@@ -30,8 +30,9 @@ Products == INSTANCE IntegrationDeferredProducts WITH state <- state
 DeferredReads == INSTANCE IntegrationDeferredReads WITH state <- state
 DeferredDelivery == INSTANCE IntegrationDeferredDelivery WITH state <- state
 PromptAndRecovery == INSTANCE IntegrationPromptAndRecovery WITH state <- state
+DeferredServices == INSTANCE IntegrationDeferredServices WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -61,6 +62,7 @@ Init == branch \in Branches
              [] branch = "deferredReads" -> DeferredReads!Init
              [] branch = "deferredDelivery" -> DeferredDelivery!Init
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Init
+             [] branch = "deferredServices" -> DeferredServices!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -90,6 +92,7 @@ Next == UNCHANGED branch
              [] branch = "deferredReads" -> DeferredReads!Next
              [] branch = "deferredDelivery" -> DeferredDelivery!Next
              [] branch = "promptAndRecovery" -> PromptAndRecovery!Next
+             [] branch = "deferredServices" -> DeferredServices!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -120,6 +123,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredReads" -> DeferredReads!TypeOK
                [] branch = "deferredDelivery" -> DeferredDelivery!TypeOK
                [] branch = "promptAndRecovery" -> PromptAndRecovery!TypeOK
+               [] branch = "deferredServices" -> DeferredServices!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -245,4 +249,15 @@ RetryDeadlineRespectsStop == IF branch = "promptAndRecovery" THEN PromptAndRecov
 AnswerRetainsScopeAndAnnotation == IF branch = "promptAndRecovery" THEN PromptAndRecovery!AnswerRetainsScopeAndAnnotation ELSE TRUE
 MarkupKeepsItsBoundaries == IF branch = "promptAndRecovery" THEN PromptAndRecovery!MarkupKeepsItsBoundaries ELSE TRUE
 CompactionRequiresConversation == IF branch = "deferredReads" THEN DeferredReads!CompactionRequiresConversation ELSE TRUE
+DiscoveryRetainsCallerScope == IF branch = "deferredServices" THEN DeferredServices!DiscoveryRetainsCallerScope ELSE TRUE
+ToolSchemaKeepsValidation == IF branch = "deferredServices" THEN DeferredServices!ToolSchemaKeepsValidation ELSE TRUE
+McpProtectsReservedProject == IF branch = "deferredServices" THEN DeferredServices!McpProtectsReservedProject ELSE TRUE
+TaskViewsProtectWebhook == IF branch = "deferredServices" THEN DeferredServices!TaskViewsProtectWebhook ELSE TRUE
+RedirectsAreRegisteredAndBounded == IF branch = "deferredServices" THEN DeferredServices!RedirectsAreRegisteredAndBounded ELSE TRUE
+CapturesUseAuthorizedCompleteFrame == IF branch = "deferredServices" THEN DeferredServices!CapturesUseAuthorizedCompleteFrame ELSE TRUE
+SdkSelectsExecutableRoot == IF branch = "deferredServices" THEN DeferredServices!SdkSelectsExecutableRoot ELSE TRUE
+ListPagesKeepPositiveBounds == IF branch = "deferredServices" THEN DeferredServices!ListPagesKeepPositiveBounds ELSE TRUE
+SkillRepliesMatchWorkspaceAndRevision == IF branch = "deferredServices" THEN DeferredServices!SkillRepliesMatchWorkspaceAndRevision ELSE TRUE
+TitleUsesCurrentLiveThread == IF branch = "deferredServices" THEN DeferredServices!TitleUsesCurrentLiveThread ELSE TRUE
+RecoveryPreservesOwnedCheckout == IF branch = "deferredServices" THEN DeferredServices!RecoveryPreservesOwnedCheckout ELSE TRUE
 =============================================================================

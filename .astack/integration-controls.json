@@ -111,7 +111,13 @@
     "apps/web/src/components/composerAttachmentInsertion.test.ts",
     "apps/web/src/lib/composerContextRecords.test.ts",
     "apps/web/src/composer-rich-text-doc.test.ts",
-    "apps/web/src/components/chat/markdownStreamBlocks.test.tsx"
+    "apps/web/src/components/chat/markdownStreamBlocks.test.tsx",
+    "apps/server/src/project/ProjectService.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+    "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+    "scripts/mobile-native-client.test.ts",
+    "apps/server/src/provider/ProviderRegistry.test.ts",
+    "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts"
   ],
   "links": [
     {
@@ -1319,6 +1325,50 @@
         "int-rule-blank-line",
         "int-streamed-heading-anchors"
       ]
+    },
+    {
+      "criterion": "INT-MCP-THREAD-DISCOVERY",
+      "controls": ["int-caller-tool-discovery"]
+    },
+    {
+      "criterion": "INT-MCP-SCHEMA-PROFILES",
+      "controls": ["int-gemini-schema-selection"]
+    },
+    {
+      "criterion": "INT-MCP-RESERVED-PROJECT",
+      "controls": ["int-mcp-scratch-workspace"]
+    },
+    {
+      "criterion": "INT-MCP-TASK-VIEWS",
+      "controls": ["int-task-update-credentials"]
+    },
+    {
+      "criterion": "INT-MCP-REGISTERED-CALLBACKS",
+      "controls": ["int-mcp-callback-registry"]
+    },
+    {
+      "criterion": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "controls": ["int-device-complete-capture"]
+    },
+    {
+      "criterion": "INT-ANDROID-SDK-SELECTION",
+      "controls": ["int-device-installed-sdk"]
+    },
+    {
+      "criterion": "INT-MCP-LIST-LIMITS",
+      "controls": ["int-mcp-list-clamps"]
+    },
+    {
+      "criterion": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "controls": ["int-claude-skills-revision"]
+    },
+    {
+      "criterion": "INT-PROVIDER-CURRENT-TITLE",
+      "controls": ["int-claude-current-title"]
+    },
+    {
+      "criterion": "INT-GIT-OWNED-SUBMODULES",
+      "controls": ["int-git-submodule-siblings"]
     }
   ],
   "exemptions": [

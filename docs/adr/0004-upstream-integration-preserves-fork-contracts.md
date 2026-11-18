@@ -896,6 +896,63 @@ Streamed Markdown splitting and editor serialization map to `RenderMarkup`.
 [IntegrationPromptAndRecovery](../../.astack/models/IntegrationPromptAndRecovery.tla) records those invariants.
 The [control matrix](../../.astack/integration-controls.json) links migration, provider, and client tests.
 
+### D21. Keep the owner of each service operation
+
+MCP tool discovery uses the invocation's thread identity and grants.
+The schema sent to Gemini changes enum advertising.
+The checked handler decodes the original contract.
+The built-in scratch workspace has a reserved path.
+
+[criterion:INT-MCP-THREAD-DISCOVERY] Discovery requires the same caller identity as the tool.
+[criterion:INT-MCP-SCHEMA-PROFILES] The client profile preserves the original wire validation.
+[criterion:INT-MCP-RESERVED-PROJECT] The service protects the reserved project before deletion.
+
+Task views redact webhook credentials and keep exact project and task filters.
+Registrations sign the admitted callback set.
+List tools clamp positive limits to their page caps.
+
+[criterion:INT-MCP-TASK-VIEWS] A view stays within scope and never exposes a webhook URL.
+[criterion:INT-MCP-REGISTERED-CALLBACKS] Authorization uses a registered redirect.
+[criterion:INT-MCP-LIST-LIMITS] List sizes never exceed their positive request or the tool's cap.
+
+Device captures use the existing thread capability and exact session.
+The capture includes a complete framed image.
+Android native builds select an existing SDK root.
+
+[criterion:INT-REMOTE-DEVICE-SCREENSHOT] Only a complete frame from an authorized device session is published.
+[criterion:INT-ANDROID-SDK-SELECTION] A selected SDK provides executable platform tools.
+
+Claude workspace updates use the requested directory and its latest provider revision.
+A committed rename checks the current title, provider instance, and native session before it runs.
+The next turn reconciles a title when the live process was lost.
+
+[criterion:INT-PROVIDER-WORKSPACE-SKILLS] A skill reply belongs to its current workspace revision.
+[criterion:INT-PROVIDER-CURRENT-TITLE] A rename applies to the matching live native thread.
+
+Worktree recovery completes initialized blank submodules after another clone fails.
+An existing owned checkout keeps its index and files.
+The caller still receives the original clone failure.
+
+[criterion:INT-GIT-OWNED-SUBMODULES] Recovery may complete a blank clone and preserves an owned checkout.
+
+#### Formal claim
+
+The model checks scope, callback and page bounds, provider revision and native session identity, and ownership of Git checkouts.
+It covers one operation in one environment.
+
+#### Category composition
+
+An authenticated caller and scoped resource determine whether a checked effect may run.
+List arguments compose with their cap after decoding.
+Provider results compose with the current workspace revision or live session.
+Git recovery applies to the blank ownership state.
+Equality observes scope, file identity, page size, workspace revision, and destination session.
+
+#### Implementation correspondence
+
+The [service integration model](../../.astack/models/IntegrationDeferredServices.tla) names the operations.
+The [control matrix](../../.astack/integration-controls.json) links the code's checked examples.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

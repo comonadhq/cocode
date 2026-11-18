@@ -541,56 +541,58 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
-  it.effect("keeps the scratch project when MCP requests a forced deletion", () =>
-    Effect.gen(function* () {
-      const service = yield* ProjectService.ProjectService;
-      const config = yield* ServerConfig.ServerConfig;
-      const path = yield* Path.Path;
-      const projectId = ProjectId.make("project:protected-scratch");
-      yield* service.create({
-        commandId: CommandId.make("command:protected-scratch:create"),
-        projectId,
-        title: "No project",
-        workspaceRoot: path.resolve(config.baseDir, "scratch"),
-      });
-      const source: "mcp" = "mcp";
-      const request = {
-        commandId: CommandId.make("command:protected-scratch:mcp"),
-        projectId,
-        force: true,
-        source,
-      };
-      const refused = yield* service.delete(request).pipe(Effect.flip);
-      assert.instanceOf(refused, ProjectService.ProjectInvalidError);
-      assert.match(refused.message, /built-in scratch project/);
-      assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+  it.effect(
+    "[control:int-mcp-scratch-workspace] keeps the scratch project when MCP requests a forced deletion",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const config = yield* ServerConfig.ServerConfig;
+        const path = yield* Path.Path;
+        const projectId = ProjectId.make("project:protected-scratch");
+        yield* service.create({
+          commandId: CommandId.make("command:protected-scratch:create"),
+          projectId,
+          title: "No project",
+          workspaceRoot: path.resolve(config.baseDir, "scratch"),
+        });
+        const source: "mcp" = "mcp";
+        const request = {
+          commandId: CommandId.make("command:protected-scratch:mcp"),
+          projectId,
+          force: true,
+          source,
+        };
+        const refused = yield* service.delete(request).pipe(Effect.flip);
+        assert.instanceOf(refused, ProjectService.ProjectInvalidError);
+        assert.match(refused.message, /built-in scratch project/);
+        assert.isTrue(Option.isSome(yield* service.getById(projectId)));
 
-      const regularId = ProjectId.make("project:unprotected");
-      yield* service.create({
-        commandId: CommandId.make("command:unprotected:create"),
-        projectId: regularId,
-        title: "No project",
-        workspaceRoot: path.resolve(config.baseDir, "regular"),
-      });
-      const deleted = yield* service.delete({
-        ...request,
-        commandId: CommandId.make("command:unprotected:mcp"),
-        projectId: regularId,
-      });
-      assert.isNotNull(deleted.deletedAt);
+        const regularId = ProjectId.make("project:unprotected");
+        yield* service.create({
+          commandId: CommandId.make("command:unprotected:create"),
+          projectId: regularId,
+          title: "No project",
+          workspaceRoot: path.resolve(config.baseDir, "regular"),
+        });
+        const deleted = yield* service.delete({
+          ...request,
+          commandId: CommandId.make("command:unprotected:mcp"),
+          projectId: regularId,
+        });
+        assert.isNotNull(deleted.deletedAt);
 
-      const missing = { ...request, projectId: ProjectId.make("project:missing") };
-      assert.instanceOf(
-        yield* service.delete(missing).pipe(Effect.flip),
-        ProjectService.ProjectNotFoundError,
-      );
+        const missing = { ...request, projectId: ProjectId.make("project:missing") };
+        assert.instanceOf(
+          yield* service.delete(missing).pipe(Effect.flip),
+          ProjectService.ProjectNotFoundError,
+        );
 
-      const removedByUser = yield* service.delete({
-        commandId: CommandId.make("command:protected-scratch:user"),
-        projectId,
-      });
-      assert.isNotNull(removedByUser.deletedAt);
-    }),
+        const removedByUser = yield* service.delete({
+          commandId: CommandId.make("command:protected-scratch:user"),
+          projectId,
+        });
+        assert.isNotNull(removedByUser.deletedAt);
+      }),
   );
 
   it.effect("returns the deleted project when a completed delete is retried", () =>

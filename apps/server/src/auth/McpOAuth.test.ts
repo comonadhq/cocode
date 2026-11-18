@@ -480,22 +480,28 @@ it.live("accepts six redirect URIs in a signed OAuth registration", () =>
   ),
 );
 
-it.live("bounds additional registered redirect URIs by count and signed size", () =>
-  withRoutes((handler) =>
-    Effect.gen(function* () {
-      const responses = yield* Effect.forEach(
-        [
-          Array.from({ length: 11 }, (_, index) => `https://oauth.example.test/callback/${index}`),
-          Array.from({ length: 6 }, (_, index) => `https://a.test/${index}/${"界".repeat(490)}`),
-        ],
-        (redirectUris) => handler(postJson("/oauth/mcp/register", { redirect_uris: redirectUris })),
-      );
-      for (const response of responses) {
-        expect(response.status).toBe(400);
-        expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
-      }
-    }),
-  ),
+it.live(
+  "[control:int-mcp-callback-registry] bounds additional registered redirect URIs by count and signed size",
+  () =>
+    withRoutes((handler) =>
+      Effect.gen(function* () {
+        const responses = yield* Effect.forEach(
+          [
+            Array.from(
+              { length: 11 },
+              (_, index) => `https://oauth.example.test/callback/${index}`,
+            ),
+            Array.from({ length: 6 }, (_, index) => `https://a.test/${index}/${"界".repeat(490)}`),
+          ],
+          (redirectUris) =>
+            handler(postJson("/oauth/mcp/register", { redirect_uris: redirectUris })),
+        );
+        for (const response of responses) {
+          expect(response.status).toBe(400);
+          expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+        }
+      }),
+    ),
 );
 
 it.live("refreshes a grant only for the client and resource it was issued to", () =>

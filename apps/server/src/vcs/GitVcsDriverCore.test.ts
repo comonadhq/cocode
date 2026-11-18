@@ -6478,128 +6478,137 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }).pipe(withGitFileProtocol),
     );
 
-    it.effect("checks out healthy submodules when another clone fails", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const pathService = yield* Path.Path;
+    it.effect(
+      "[control:int-git-submodule-siblings] checks out healthy submodules when another clone fails",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const pathService = yield* Path.Path;
 
-        const submoduleRepo = yield* makeTmpDir("git-submodule-");
-        yield* initRepoWithCommit(submoduleRepo);
-        yield* writeTextFile(submoduleRepo, "SHARED.md", "# shared\n");
-        const nestedRepo = yield* makeTmpDir("git-submodule-nested-");
-        yield* initRepoWithCommit(nestedRepo);
-        yield* writeTextFile(nestedRepo, "NESTED.md", "# nested\n");
-        yield* git(nestedRepo, ["add", "NESTED.md"]);
-        yield* git(nestedRepo, ["commit", "-m", "nested"]);
-        yield* git(submoduleRepo, [
-          "submodule",
-          "add",
-          NodeURL.pathToFileURL(nestedRepo).href,
-          "nested",
-        ]);
-        yield* git(submoduleRepo, ["add", "SHARED.md"]);
-        yield* git(submoduleRepo, ["commit", "-m", "shared"]);
-        const gitlink = yield* git(submoduleRepo, ["rev-parse", "HEAD"]);
-        const missingRemote = pathService.join(yield* makeTmpDir(), "missing.git");
+          const submoduleRepo = yield* makeTmpDir("git-submodule-");
+          yield* initRepoWithCommit(submoduleRepo);
+          yield* writeTextFile(submoduleRepo, "SHARED.md", "# shared\n");
+          const nestedRepo = yield* makeTmpDir("git-submodule-nested-");
+          yield* initRepoWithCommit(nestedRepo);
+          yield* writeTextFile(nestedRepo, "NESTED.md", "# nested\n");
+          yield* git(nestedRepo, ["add", "NESTED.md"]);
+          yield* git(nestedRepo, ["commit", "-m", "nested"]);
+          yield* git(submoduleRepo, [
+            "submodule",
+            "add",
+            NodeURL.pathToFileURL(nestedRepo).href,
+            "nested",
+          ]);
+          yield* git(submoduleRepo, ["add", "SHARED.md"]);
+          yield* git(submoduleRepo, ["commit", "-m", "shared"]);
+          const gitlink = yield* git(submoduleRepo, ["rev-parse", "HEAD"]);
+          const missingRemote = pathService.join(yield* makeTmpDir(), "missing.git");
 
-        const cwd = yield* makeTmpDir();
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(cwd, ["submodule", "add", NodeURL.pathToFileURL(submoduleRepo).href, "shared"]);
-        yield* git(cwd, ["submodule", "add", NodeURL.pathToFileURL(submoduleRepo).href, "owned"]);
-        yield* git(cwd, ["config", "--file", ".gitmodules", "submodule.missing.path", "missing"]);
-        yield* git(cwd, [
-          "config",
-          "--file",
-          ".gitmodules",
-          "submodule.missing.url",
-          NodeURL.pathToFileURL(missingRemote).href,
-        ]);
-        yield* git(cwd, ["add", ".gitmodules"]);
-        yield* git(cwd, ["update-index", "--add", "--cacheinfo", `160000,${gitlink},missing`]);
-        yield* git(cwd, ["commit", "-m", "add unreachable submodule"]);
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* git(cwd, [
+            "submodule",
+            "add",
+            NodeURL.pathToFileURL(submoduleRepo).href,
+            "shared",
+          ]);
+          yield* git(cwd, ["submodule", "add", NodeURL.pathToFileURL(submoduleRepo).href, "owned"]);
+          yield* git(cwd, ["config", "--file", ".gitmodules", "submodule.missing.path", "missing"]);
+          yield* git(cwd, [
+            "config",
+            "--file",
+            ".gitmodules",
+            "submodule.missing.url",
+            NodeURL.pathToFileURL(missingRemote).href,
+          ]);
+          yield* git(cwd, ["add", ".gitmodules"]);
+          yield* git(cwd, ["update-index", "--add", "--cacheinfo", `160000,${gitlink},missing`]);
+          yield* git(cwd, ["commit", "-m", "add unreachable submodule"]);
 
-        const worktreePath = pathService.join(
-          yield* makeTmpDir("git-worktrees-"),
-          "broken-submodule-worktree",
-        );
-        const owned = pathService.join(worktreePath, "owned");
-        const ownedFile = pathService.join(owned, "SHARED.md");
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const progress = yield* Ref.make<readonly { ok: boolean; detail: string | null }[]>([]);
-        const created = yield* driver.createWorktree(
-          {
-            cwd,
-            path: worktreePath,
-            refName: initialBranch,
-            newRefName: "feature/broken-submodules",
-          },
-          {
-            progress: {
-              onSubmodulesStarted: () =>
-                driver
-                  .execute({
-                    operation: "test.checkoutOwnedSubmodule",
-                    cwd: worktreePath,
-                    args: ["submodule", "update", "--init", "--", "owned"],
-                  })
-                  .pipe(
-                    Effect.andThen(fileSystem.writeFileString(ownedFile, "staged\n")),
-                    Effect.andThen(
-                      driver.execute({
-                        operation: "test.stageOwnedEdit",
-                        cwd: owned,
-                        args: ["add", "SHARED.md"],
-                      }),
-                    ),
-                    Effect.andThen(fileSystem.writeFileString(ownedFile, "unstaged\n")),
-                    Effect.orDie,
-                  ),
-              onSubmodulesFinished: (result) =>
-                Ref.update(progress, (results) => [...results, result]),
+          const worktreePath = pathService.join(
+            yield* makeTmpDir("git-worktrees-"),
+            "broken-submodule-worktree",
+          );
+          const owned = pathService.join(worktreePath, "owned");
+          const ownedFile = pathService.join(owned, "SHARED.md");
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const progress = yield* Ref.make<readonly { ok: boolean; detail: string | null }[]>([]);
+          const created = yield* driver.createWorktree(
+            {
+              cwd,
+              path: worktreePath,
+              refName: initialBranch,
+              newRefName: "feature/broken-submodules",
             },
-          },
-        );
+            {
+              progress: {
+                onSubmodulesStarted: () =>
+                  driver
+                    .execute({
+                      operation: "test.checkoutOwnedSubmodule",
+                      cwd: worktreePath,
+                      args: ["submodule", "update", "--init", "--", "owned"],
+                    })
+                    .pipe(
+                      Effect.andThen(fileSystem.writeFileString(ownedFile, "staged\n")),
+                      Effect.andThen(
+                        driver.execute({
+                          operation: "test.stageOwnedEdit",
+                          cwd: owned,
+                          args: ["add", "SHARED.md"],
+                        }),
+                      ),
+                      Effect.andThen(fileSystem.writeFileString(ownedFile, "unstaged\n")),
+                      Effect.orDie,
+                    ),
+                onSubmodulesFinished: (result) =>
+                  Ref.update(progress, (results) => [...results, result]),
+              },
+            },
+          );
 
-        assert.equal(created.worktree.path, worktreePath);
-        const results = yield* Ref.get(progress);
-        assert.lengthOf(results, 1);
-        assert.equal(results[0]?.ok, false);
-        assert.include(results[0]?.detail, "GitVcsDriver.createWorktree.updateSubmodules");
-        assert.equal(
-          yield* fileSystem.readFileString(pathService.join(worktreePath, "shared", "SHARED.md")),
-          "# shared\n",
-        );
-        assert.equal(
-          yield* git(pathService.join(worktreePath, "shared"), ["rev-parse", "HEAD"]),
-          gitlink,
-        );
-        assert.equal(
-          yield* fileSystem.readFileString(
-            pathService.join(worktreePath, "shared", "nested", "NESTED.md"),
-          ),
-          "# nested\n",
-        );
-        assert.equal(yield* git(owned, ["show", ":SHARED.md"]), "staged");
-        assert.equal(yield* fileSystem.readFileString(ownedFile), "unstaged\n");
-        assert.equal(
-          yield* fileSystem.exists(pathService.join(worktreePath, "missing", ".git")),
-          false,
-        );
-        assert.equal(yield* git(worktreePath, ["status", "--porcelain", "--", "shared"]), "");
+          assert.equal(created.worktree.path, worktreePath);
+          const results = yield* Ref.get(progress);
+          assert.lengthOf(results, 1);
+          assert.equal(results[0]?.ok, false);
+          assert.include(results[0]?.detail, "GitVcsDriver.createWorktree.updateSubmodules");
+          assert.equal(
+            yield* fileSystem.readFileString(pathService.join(worktreePath, "shared", "SHARED.md")),
+            "# shared\n",
+          );
+          assert.equal(
+            yield* git(pathService.join(worktreePath, "shared"), ["rev-parse", "HEAD"]),
+            gitlink,
+          );
+          assert.equal(
+            yield* fileSystem.readFileString(
+              pathService.join(worktreePath, "shared", "nested", "NESTED.md"),
+            ),
+            "# nested\n",
+          );
+          assert.equal(yield* git(owned, ["show", ":SHARED.md"]), "staged");
+          assert.equal(yield* fileSystem.readFileString(ownedFile), "unstaged\n");
+          assert.equal(
+            yield* fileSystem.exists(pathService.join(worktreePath, "missing", ".git")),
+            false,
+          );
+          assert.equal(yield* git(worktreePath, ["status", "--porcelain", "--", "shared"]), "");
 
-        yield* git(cwd, ["clone", "--bare", submoduleRepo, missingRemote]);
-        yield* git(worktreePath, ["submodule", "update", "--init", "--recursive"]);
-        assert.equal(
-          yield* fileSystem.readFileString(pathService.join(worktreePath, "missing", "SHARED.md")),
-          "# shared\n",
-        );
-        assert.equal(
-          yield* git(worktreePath, ["status", "--porcelain", "--", "shared", "missing"]),
-          "",
-        );
-        assert.equal(yield* git(owned, ["show", ":SHARED.md"]), "staged");
-        assert.equal(yield* fileSystem.readFileString(ownedFile), "unstaged\n");
-      }).pipe(withGitFileProtocol),
+          yield* git(cwd, ["clone", "--bare", submoduleRepo, missingRemote]);
+          yield* git(worktreePath, ["submodule", "update", "--init", "--recursive"]);
+          assert.equal(
+            yield* fileSystem.readFileString(
+              pathService.join(worktreePath, "missing", "SHARED.md"),
+            ),
+            "# shared\n",
+          );
+          assert.equal(
+            yield* git(worktreePath, ["status", "--porcelain", "--", "shared", "missing"]),
+            "",
+          );
+          assert.equal(yield* git(owned, ["show", ":SHARED.md"]), "staged");
+          assert.equal(yield* fileSystem.readFileString(ownedFile), "unstaged\n");
+        }).pipe(withGitFileProtocol),
     );
 
     it.effect("creates worktrees under the configured worktrees directory", () =>

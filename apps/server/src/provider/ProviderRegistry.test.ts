@@ -2464,18 +2464,20 @@ it.layer(
         }),
     );
 
-    it.effect("keeps the workspace revision when a rescan finds the same skills", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        yield* h.seed("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
-        const complete = yield* h.nextScan("/workspace");
-        yield* complete("initial");
-        yield* h.drainRescans;
-        assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
-        assert.equal(yield* h.revision, undefined);
-      }),
+    it.effect(
+      "[control:int-claude-skills-revision] keeps the workspace revision when a rescan finds the same skills",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* makeWorkspaceRescanHarness;
+          yield* h.seed("/barrier");
+          yield* h.seed("/workspace");
+          yield* Queue.offer(h.first.rescans, "/workspace");
+          const complete = yield* h.nextScan("/workspace");
+          yield* complete("initial");
+          yield* h.drainRescans;
+          assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
+          assert.equal(yield* h.revision, undefined);
+        }),
     );
 
     it.effect("starts no scan for a reported cwd nobody requested", () =>

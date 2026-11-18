@@ -1427,7 +1427,7 @@ it.effect.each([
 });
 
 it.effect(
-  "cocode_thread_list clamps an oversized page after applying the settled and empty statuses filters",
+  "[control:int-mcp-list-clamps] cocode_thread_list clamps an oversized page after applying the settled and empty statuses filters",
   () => {
     const projectId = ProjectId.make("project:bounded-thread-list");
     const unsettled = Array.from({ length: 101 }, (_, index) => ({

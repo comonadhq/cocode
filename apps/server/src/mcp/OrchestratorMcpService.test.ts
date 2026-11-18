@@ -3490,21 +3490,23 @@ describe("OrchestratorMcpService provider resolution", () => {
         }),
     );
 
-    it.effect("updates a runnable webhook task without returning its URL", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const hook = task({});
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service([hook], null, upserted)),
-        );
-        const updated = yield* mcp.updateScheduledTask(supervisedClient, {
-          scheduledTaskId: hook.id,
-          prompt: "Check the repository",
-        });
-        assert.equal(yield* Ref.get(upserted), 1);
-        assert.equal(updated.scheduledTaskId, hook.id);
-        assert.equal(updated.webhookUrl, undefined);
-      }),
+    it.effect(
+      "[control:int-task-update-credentials] updates a runnable webhook task without returning its URL",
+      () =>
+        Effect.gen(function* () {
+          const upserted = yield* Ref.make(0);
+          const hook = task({});
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(service([hook], null, upserted)),
+          );
+          const updated = yield* mcp.updateScheduledTask(supervisedClient, {
+            scheduledTaskId: hook.id,
+            prompt: "Check the repository",
+          });
+          assert.equal(yield* Ref.get(upserted), 1);
+          assert.equal(updated.scheduledTaskId, hook.id);
+          assert.equal(updated.webhookUrl, undefined);
+        }),
     );
 
     it.effect("hides a webhook URL from a thread whose turn has ended", () =>

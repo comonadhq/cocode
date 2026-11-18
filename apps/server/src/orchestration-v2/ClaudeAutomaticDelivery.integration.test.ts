@@ -742,12 +742,14 @@ const renamedClaudeSessionTitles = (options: { readonly renameDuringStartup: boo
     ),
   );
 
-it.effect("sends only the latest queued title to a running Claude session", () =>
-  Effect.gen(function* () {
-    assert.deepEqual(yield* renamedClaudeSessionTitles({ renameDuringStartup: false }), [
-      { nativeSessionId: sessionId, title: "Renamed title" },
-    ]);
-  }),
+it.effect(
+  "[control:int-claude-current-title] sends only the latest queued title to a running Claude session",
+  () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* renamedClaudeSessionTitles({ renameDuringStartup: false }), [
+        { nativeSessionId: sessionId, title: "Renamed title" },
+      ]);
+    }),
 );
 
 it.effect("sends the latest title changed during Claude startup", () =>
