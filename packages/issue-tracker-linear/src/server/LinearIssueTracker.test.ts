@@ -134,6 +134,44 @@ function fakeLinear(
 const target = { cwd: "/w/web", host: "linear.app", scope: "ENG" };
 
 describe("LinearIssueTracker", () => {
+  it.effect("matches a numeric issue identifier in its named team", () =>
+    Effect.gen(function* () {
+      const filters: unknown[] = [];
+      const { tracker } = fakeLinear({
+        CoCodeIssues: (variables) => {
+          filters.push(variables.filter);
+          return { issues: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } };
+        },
+      });
+      const api = yield* tracker;
+      const cases = [
+        { scope: "ENG", query: "eng-42", matchNumber: true },
+        { scope: "DESIGN", query: "eng-42", matchNumber: false },
+        { scope: "DESIGN", query: "#42", matchNumber: true },
+      ];
+      for (const { scope, query } of cases) {
+        yield* api.listIssues({
+          ...target,
+          scope,
+          query,
+          state: "all",
+          involvement: "all",
+          limit: 10,
+        });
+      }
+      expect(filters).toEqual(
+        cases.map(({ scope, query, matchNumber }) => ({
+          team: { key: { eq: scope } },
+          or: [
+            { title: { containsIgnoreCase: query } },
+            { description: { containsIgnoreCase: query } },
+            ...(matchNumber ? [{ number: { eq: 42 } }] : []),
+          ],
+        })),
+      );
+    }),
+  );
+
   it.effect("parses Linear issue links with their workspace and team", () =>
     Effect.gen(function* () {
       const api = yield* fakeLinear({}).tracker;

@@ -427,10 +427,10 @@ export const make: Effect.Effect<
     getViewer: () => linear.viewer().pipe(Effect.map((data) => toActor(data.viewer).login)),
 
     listIssues: (input) => {
-      const reference =
-        input.query === undefined
-          ? null
-          : /^(?:[A-Za-z][A-Za-z0-9]*-|#)?(\d+)$/.exec(input.query.trim());
+      const team = input.scope.trim().toUpperCase();
+      const [, prefix, issueNumber] =
+        /^(?:([A-Za-z][A-Za-z0-9_]*)-|#)?(\d+)$/.exec(input.query?.trim() ?? "") ?? [];
+      const matchesTeam = prefix === undefined || prefix.toUpperCase() === team;
       // Each is its own clause: an assignee filter must narrow "assigned to me", not replace it.
       const clauses: LinearApi.IssueFilter[] = [
         ...(input.assignee === undefined
@@ -439,7 +439,7 @@ export const make: Effect.Effect<
         ...(input.labels ?? []).map((name) => ({ labels: { some: { name: { eq: name } } } })),
       ];
       const filter: LinearApi.IssueFilter = {
-        team: { key: { eq: input.scope.trim().toUpperCase() } },
+        team: { key: { eq: team } },
         ...involvementFilter(input),
         ...(input.state === "all"
           ? {}
@@ -458,7 +458,9 @@ export const make: Effect.Effect<
               or: [
                 { title: { containsIgnoreCase: input.query } },
                 { description: { containsIgnoreCase: input.query } },
-                ...(reference === null ? [] : [{ number: { eq: Number(reference[1]) } }]),
+                ...(issueNumber !== undefined && matchesTeam
+                  ? [{ number: { eq: Number(issueNumber) } }]
+                  : []),
               ],
             }),
       };
