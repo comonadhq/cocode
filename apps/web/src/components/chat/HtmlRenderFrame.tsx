@@ -19,6 +19,8 @@ import { HtmlRenderDialog } from "./HtmlRenderDialog";
 import { observeResize } from "~/lib/observeResize";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
+const MAX_RETAINED_HEIGHTS = 200;
+const frameMeasurements = new Map<string, { readonly width: number; readonly height: number }>();
 
 export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
@@ -27,7 +29,9 @@ export function HtmlRenderFrame(props: {
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const { attachmentId, title } = props.htmlRender;
-  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const frameKey = JSON.stringify([props.environmentId, attachmentId]);
+  const [initialMeasurement] = useState(() => frameMeasurements.get(frameKey));
+  const [width, setWidth] = useState(initialMeasurement?.width ?? HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
     return observeResize(box, ([entry]) => {
@@ -35,8 +39,16 @@ export function HtmlRenderFrame(props: {
     });
   };
   // Client fonts can exceed the server-measured height and cause nested scrolling.
-  const [contentHeight, setContentHeight] = useState<number>();
-  const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
+  const [measurement, setMeasurement] = useState(
+    initialMeasurement === undefined ? undefined : { ...initialMeasurement, frameKey },
+  );
+  const height = htmlRenderFrameHeight(
+    props.htmlRender,
+    width,
+    measurement?.frameKey === frameKey && measurement.width === width
+      ? measurement.height
+      : undefined,
+  );
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -75,7 +87,16 @@ export function HtmlRenderFrame(props: {
             title={title}
             threadRef={props.threadRef}
             className="block size-full"
-            onContentHeight={setContentHeight}
+            onContentHeight={(height) => {
+              const next = { width, height };
+              frameMeasurements.delete(frameKey);
+              frameMeasurements.set(frameKey, next);
+              if (frameMeasurements.size > MAX_RETAINED_HEIGHTS) {
+                const oldest = frameMeasurements.keys().next().value;
+                if (oldest !== undefined) frameMeasurements.delete(oldest);
+              }
+              setMeasurement({ ...next, frameKey });
+            }}
             onFullscreenChange={onFullscreenChange}
           />
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
