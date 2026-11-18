@@ -235,6 +235,7 @@ interface ThreadSwipeableProps {
   /** Omitted uses Delete only with the built-in Delete secondary action; otherwise it uses primary. */
   readonly fullSwipeAction?: "delete" | "primary";
   readonly fullSwipeWidth: number;
+  readonly listAnimatesLayout?: boolean;
   readonly onDelete: () => void;
   readonly onSwipeableClose?: (methods: SwipeableMethods) => void;
   readonly onSwipeableWillOpen?: (methods: SwipeableMethods) => void;
@@ -247,6 +248,8 @@ interface ThreadSwipeableProps {
   readonly simultaneousWith?: ComponentProps<typeof ReanimatedSwipeable>["simultaneousWith"];
   readonly threadTitle: string;
 }
+
+const COLLAPSED_ROW_STYLE = { height: 0, overflow: "hidden" } as const;
 
 export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const swipeableRef = useRef<SwipeableMethods | null>(null);
@@ -267,7 +270,8 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     [props.resetKey, props.threadKey],
   );
   const contentRef = useRef(content);
-  const [isDismissing, setIsDismissing] = useState(false);
+  const [rowState, setRowState] = useState<"visible" | "dismissing" | "collapsed">("visible");
+  const listAnimatesLayout = props.listAnimatesLayout === true;
   const dismissing = useSharedValue(false);
   const rowHeight = useSharedValue(0);
   const rowWidth = useSharedValue(props.fullSwipeWidth);
@@ -292,7 +296,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       actionOpacity.set(1);
       dismissing.set(false);
     })(swipeableRef.current);
-    setIsDismissing(false);
+    setRowState("visible");
   }, [actionOpacity, collapse, dismissing, fallbackTranslation]);
 
   const finishDismiss = useCallback((id?: number) => {
@@ -301,6 +305,14 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     pendingDismissRef.current = null;
     pending.resolve();
   }, []);
+  const collapseInList = useCallback(
+    (id: number) => {
+      if (!mountedRef.current || pendingDismissRef.current?.id !== id) return;
+      setRowState("collapsed");
+      finishDismiss(id);
+    },
+    [finishDismiss],
+  );
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- cancels the row's Reanimated animations and settles a pending dismissal on unmount
   useLayoutEffect(() => {
@@ -345,6 +357,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       translation.set(
         withTiming(Math.min(translation.value, -rowWidth.value), timing, (finished) => {
           if (!finished) return;
+          if (listAnimatesLayout) {
+            runOnJS(collapseInList)(id);
+            return;
+          }
           collapse.set(
             withTiming(1, { ...timing, duration: 180 }, (collapsed) => {
               if (collapsed) runOnJS(finishDismiss)(id);
@@ -353,7 +369,15 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
         }),
       );
     },
-    [actionOpacity, collapse, dismissing, finishDismiss, rowWidth],
+    [
+      actionOpacity,
+      collapse,
+      collapseInList,
+      dismissing,
+      finishDismiss,
+      listAnimatesLayout,
+      rowWidth,
+    ],
   );
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers this row's animated dismissal in the module-level thread dismissal registry
   useLayoutEffect(
@@ -366,7 +390,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             const finished = new Promise<void>((resolve) => {
               pendingDismissRef.current = { id, resolve };
             });
-            setIsDismissing(true);
+            setRowState("dismissing");
             if (swipeableRef.current) onSwipeableClose?.(swipeableRef.current);
             runOnUI(dismiss)(activeTranslationRef.current ?? fallbackTranslation, id);
             const dismissal = {
@@ -501,7 +525,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     [backgroundColor, containerStyle],
   );
 
-  return (
+  const row = (
     <Animated.View style={dismissStyle}>
       <View
         onLayout={({ nativeEvent: { layout } }) => {
@@ -516,7 +540,9 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
           childrenContainerStyle={childrenContainerStyle}
           containerStyle={swipeableContainerStyle}
           dragOffsetFromRight={-8}
-          enabled={!props.dormant && !isDismissing && props.enabled !== false && gateEnabled}
+          enabled={
+            !props.dormant && rowState === "visible" && props.enabled !== false && gateEnabled
+          }
           enableTrackpadTwoFingerGesture={props.enableTrackpadSwipe ?? true}
           // Reject vertical pans via patched RNGH failOffsetY; simultaneous trackpad scrolls otherwise open rows on horizontal drift.
           failOffsetY={FAIL_OFFSET_Y}
@@ -539,6 +565,19 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
         </ReanimatedSwipeable>
       </View>
     </Animated.View>
+  );
+  const collapsed = rowState === "collapsed";
+  return listAnimatesLayout ? (
+    <View
+      collapsable={false}
+      accessibilityElementsHidden={collapsed}
+      importantForAccessibility={collapsed ? "no-hide-descendants" : "auto"}
+      style={collapsed ? COLLAPSED_ROW_STYLE : undefined}
+    >
+      {row}
+    </View>
+  ) : (
+    row
   );
 }
 
