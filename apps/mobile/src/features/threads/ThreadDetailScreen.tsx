@@ -866,6 +866,16 @@ function ThreadDetailBody(
     return null;
   })();
   const showWorkingControl = floatingStatus !== null;
+  const preparingWorktree =
+    props.creationState?.kind === "preparing" &&
+    props.creationState.preparingWorktree &&
+    !props.worktreeSetup
+      ? props.creationState.serverOwned && props.selectedThread.worktreePath !== null
+        ? "reuse"
+        : "new"
+      : undefined;
+  const worktreeSetupInFeed =
+    props.worktreeSetup?.snapshot.phase === "running" || preparingWorktree !== undefined;
   const showFloatingStatus =
     showWorkingControl ||
     queuedCount > 0 ||
@@ -873,10 +883,11 @@ function ThreadDetailBody(
     devicePreviews.length > 0 ||
     browserTabs.tabs.length > 0 ||
     props.connectionStateLabel !== "connected" ||
-    props.queuedMessages.length > 0 ||
-    props.selectedThreadFeed.some(
-      (entry) => "acknowledged" in entry && entry.acknowledged === true,
-    );
+    (!worktreeSetupInFeed &&
+      (props.queuedMessages.length > 0 ||
+        props.selectedThreadFeed.some(
+          (entry) => "acknowledged" in entry && entry.acknowledged === true,
+        )));
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1451,11 +1462,7 @@ function ThreadDetailBody(
                   feed={props.selectedThreadFeed}
                   pendingHandoff={props.pendingHandoff}
                   worktreeSetup={props.worktreeSetup}
-                  preparingWorktree={
-                    props.creationState?.kind === "preparing" &&
-                    props.creationState.preparingWorktree &&
-                    !props.worktreeSetup
-                  }
+                  preparingWorktree={preparingWorktree}
                   queuedMessages={props.queuedMessages}
                   dispatchingMessageId={props.dispatchingMessageId}
                   onEditPendingMessage={

@@ -2,7 +2,7 @@ import { ThreadId, type WorktreeSetupSnapshot } from "@cocode/contracts";
 import { resolveVisibleWorktreeSetup } from "@cocode/client-runtime/worktree-setup";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
-import { resolveWorktreeSetupSnapshot } from "./worktree-setup-state";
+import { preparingWorktreeStages, resolveWorktreeSetupSnapshot } from "./worktree-setup-state";
 
 const threadId = ThreadId.make("setup-thread");
 const running: WorktreeSetupSnapshot = {
@@ -20,6 +20,16 @@ const running: WorktreeSetupSnapshot = {
 };
 
 describe("mobile worktree setup handoff", () => {
+  it("holds the visible rows of the first new or reused worktree snapshot", () => {
+    expect(preparingWorktreeStages("new").map((stage) => stage.id)).toEqual([
+      "fetch",
+      "checkout",
+      "submodules",
+      "setup-script",
+    ]);
+    expect(preparingWorktreeStages("reuse").map((stage) => stage.id)).toEqual(["setup-script"]);
+  });
+
   it("keeps the setup identity after its card retires so the working header can take over", () => {
     const done = { ...running, phase: "done" as const, sequence: 2 };
     const held = resolveWorktreeSetupSnapshot(threadId, done, running);

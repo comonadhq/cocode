@@ -33,12 +33,14 @@ export type PendingThreadFeedEntry = ThreadFeedEntry & {
 };
 
 export function messageMediaPreviewKey(
-  messageId: MessageId,
+  message: Pick<QueuedThreadMessage, "environmentId" | "threadId" | "messageId">,
   position: number,
   attachment: Pick<ChatAttachment, "name" | "mimeType" | "sizeBytes">,
 ): string {
   return JSON.stringify([
-    messageId,
+    message.environmentId,
+    message.threadId,
+    message.messageId,
     position,
     attachment.name,
     attachment.mimeType.toLowerCase(),

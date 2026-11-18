@@ -18,6 +18,7 @@ import {
   type DraftComposerImageAttachment,
 } from "../lib/composerImages";
 import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
+import { rememberDraftImageSize } from "../lib/sentImageHandoff";
 import { VideoAttachmentTile } from "./VideoAttachmentTile";
 import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { PresentationSource } from "./ui/NativePresentation";
@@ -161,6 +162,11 @@ function ComposerImageAttachment(
           style={style}
           className="bg-subtle"
           resizeMode="cover"
+          onLoad={({ nativeEvent: { source } }) => {
+            if (props.environmentId !== undefined) {
+              rememberDraftImageSize(props.environmentId, attachment.id, source);
+            }
+          }}
         />
       </Pressable>
     </PresentationSource>

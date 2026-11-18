@@ -15,6 +15,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { Sheet } from "../../components/ui/Sheet";
 import { ShimmeringWorkContent } from "./thread-work-log";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
+import { preparingWorktreeStages, type WorktreePreparationMode } from "./worktree-setup-state";
 
 export interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
@@ -140,11 +141,16 @@ export function WorktreeSetupCard(props: WorktreeSetupCardProps) {
 }
 
 /** Holds the card's place until the server publishes the first setup snapshot. */
-export function WorktreePreparingHeader() {
+export function WorktreePreparingHeader(props: { readonly mode: WorktreePreparationMode }) {
   return (
     <View className="py-1">
       <View className="min-h-11 flex-row items-center border-b border-border px-1">
         <HeaderLabel label="Setting up worktree…" active />
+      </View>
+      <View className="pt-1 pb-2">
+        {preparingWorktreeStages(props.mode).map((stage) => (
+          <StageRow key={stage.id} stage={stage} scriptName={null} now={0} compact />
+        ))}
       </View>
     </View>
   );

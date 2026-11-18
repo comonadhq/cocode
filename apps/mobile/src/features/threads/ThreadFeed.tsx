@@ -34,6 +34,7 @@ import {
   WorktreeSetupCard,
   type WorktreeSetupCardProps,
 } from "./worktree-setup-card";
+import type { WorktreePreparationMode } from "./worktree-setup-state";
 import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
@@ -151,6 +152,8 @@ import {
   type DraftComposerAttachment,
 } from "../../lib/composerImages";
 import { useLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
+import { isKnownImageSize, rememberSentImageSize, sentImageSize } from "../../lib/sentImageHandoff";
+import type { ImageDimensions } from "@cocode/shared/imageDimensions";
 import { messageImageGallery } from "./messageImageGallery";
 import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -337,7 +340,7 @@ export interface ThreadFeedHistoryControls {
 export interface ThreadFeedProps {
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
-  readonly preparingWorktree?: boolean;
+  readonly preparingWorktree?: WorktreePreparationMode | undefined;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
@@ -503,51 +506,63 @@ function AssistantForkButton(props: {
 function MessageImage(props: {
   readonly source: ComponentPropsWithRef<typeof ExpoImage>["source"];
   readonly placeholder?: ComponentPropsWithRef<typeof ExpoImage>["placeholder"];
+  readonly initialSize?: ImageDimensions | undefined;
   readonly className: string;
   readonly maxWidth?: number;
   readonly height?: number;
   readonly accessibilityLabel: string;
   readonly onPress: () => void;
-  readonly onLoad?: (url: string) => void;
+  readonly onLoad?: (source: ImageDimensions & { readonly url: string }) => void;
   readonly onError?: () => void;
 }) {
   const imageStyle = useResolveClassNames(props.className);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [loadedSize, setLoadedSize] = useState<ImageDimensions>();
+  const size = loadedSize ?? props.initialSize;
   const displaySize =
-    props.maxWidth !== undefined && size !== null
+    props.maxWidth !== undefined && size !== undefined
       ? resolveMarkdownImageDisplaySize({
           sourceWidth: size.width,
           sourceHeight: size.height,
           availableWidth: props.maxWidth,
         })
       : null;
+  const bounds =
+    props.maxWidth !== undefined
+      ? (displaySize ?? {
+          width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH),
+          aspectRatio: 1.3,
+        })
+      : props.height !== undefined
+        ? { height: props.height }
+        : undefined;
+  if (props.source === undefined) {
+    return (
+      <View className={`${props.className} items-center justify-center`} style={bounds}>
+        <AppActivityIndicator />
+      </View>
+    );
+  }
+  const contentFit = props.maxWidth === undefined ? "cover" : "contain";
   return (
     <ZoomableImagePressable
       accessibilityRole="imagebutton"
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      style={[
-        imageStyle,
-        { overflow: "hidden" },
-        props.maxWidth !== undefined
-          ? (displaySize ?? {
-              width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH),
-              aspectRatio: 1.3,
-            })
-          : props.height !== undefined
-            ? { height: props.height }
-            : undefined,
-      ]}
+      style={[imageStyle, { overflow: "hidden" }, bounds]}
     >
       <ExpoImage
         source={props.source}
         placeholder={props.placeholder}
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
-        contentFit={props.maxWidth === undefined ? "cover" : "contain"}
+        contentFit={contentFit}
+        placeholderContentFit={contentFit}
         onLoad={(event) => {
-          if (props.maxWidth !== undefined) setSize(event.source);
-          props.onLoad?.(event.source.url);
+          const { source } = event;
+          if (props.maxWidth !== undefined && isKnownImageSize(source)) {
+            setLoadedSize({ width: source.width, height: source.height });
+          }
+          props.onLoad?.(source);
         }}
         onError={props.onError}
       />
@@ -557,6 +572,7 @@ function MessageImage(props: {
 
 function MessageAttachmentImage(props: {
   readonly environmentId: EnvironmentId;
+  readonly mediaKey?: string;
   readonly attachmentId: string | null;
   readonly local?: DraftComposerAttachment | undefined;
   readonly name: string;
@@ -596,23 +612,7 @@ function MessageAttachmentImage(props: {
       : undefined;
   const usingLocal = localSource !== undefined && (props.local !== undefined || uri === null);
   const source = usingLocal ? localSource : remoteSource;
-
-  if (source === undefined) {
-    return (
-      <View
-        className={`${props.className} items-center justify-center`}
-        style={
-          props.maxWidth !== undefined
-            ? { width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH), aspectRatio: 1.3 }
-            : props.height !== undefined
-              ? { height: props.height }
-              : undefined
-        }
-      >
-        <AppActivityIndicator />
-      </View>
-    );
-  }
+  const sizeHint = sentImageSize(props.environmentId, props.mediaKey, retainedLocal?.id);
 
   return (
     <PresentationSource identifier={sourceIdentifier}>
@@ -620,6 +620,7 @@ function MessageAttachmentImage(props: {
         key={props.local?.id ?? retainedLocal?.id}
         source={source}
         placeholder={usingLocal ? undefined : localSource}
+        initialSize={sizeHint}
         className={props.className}
         maxWidth={props.maxWidth}
         height={props.height}
@@ -647,8 +648,15 @@ function MessageAttachmentImage(props: {
             }),
           );
         }}
-        onLoad={(loadedUri) => {
-          if (!usingLocal && loadedUri === uri) {
+        onLoad={(loaded) => {
+          if (
+            props.mediaKey !== undefined &&
+            retainedLocal !== undefined &&
+            loaded.url === (usingLocal ? localUri : uri)
+          ) {
+            rememberSentImageSize(props.environmentId, props.mediaKey, retainedLocal.id, loaded);
+          }
+          if (!usingLocal && loaded.url === uri) {
             retriedAttachmentId.current = null;
             setLoadedAttachmentId(props.attachmentId);
           }
@@ -892,6 +900,7 @@ function MessageAttachmentFile(props: {
 
 function UserMessageMedia(props: {
   readonly messageId: MessageId;
+  readonly threadId: ThreadId;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly pendingAttachments: QueuedThreadMessage["attachments"];
   readonly environmentId: EnvironmentId;
@@ -919,7 +928,7 @@ function UserMessageMedia(props: {
   const media = attachments.map((item, index) => {
     const { attachment } = item;
     const image = isImageAttachment(attachment);
-    const key = messageMediaPreviewKey(props.messageId, index, attachment);
+    const key = messageMediaPreviewKey(props, index, attachment);
     const local = item.pending ? item.attachment : undefined;
     const attachmentId = item.pending
       ? (item.attachment.uploadedAttachmentId ?? null)
@@ -930,6 +939,7 @@ function UserMessageMedia(props: {
       content: image ? (
         <MessageAttachmentImage
           environmentId={props.environmentId}
+          mediaKey={key}
           attachmentId={attachmentId}
           local={local}
           name={attachment.name}
@@ -2062,6 +2072,7 @@ function renderFeedEntry(
             >
               <UserMessageMedia
                 messageId={message.id}
+                threadId={props.threadId}
                 attachments={mediaAttachments}
                 pendingAttachments={pendingMedia}
                 environmentId={props.environmentId}
@@ -3832,7 +3843,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {props.worktreeSetup && info.index === setupAnchorIndex ? (
             <WorktreeSetupCard key={props.threadId} {...props.worktreeSetup} />
           ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
-            <WorktreePreparingHeader />
+            <WorktreePreparingHeader mode={props.preparingWorktree} />
           ) : null}
         </ThreadMediaVisibility>
       </MessageImageGalleryScope>
@@ -3934,7 +3945,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 {setupAnchorIndex < 0 && props.worktreeSetup ? (
                   <WorktreeSetupCard key={props.threadId} {...props.worktreeSetup} />
                 ) : setupAnchorIndex < 0 && props.preparingWorktree ? (
-                  <WorktreePreparingHeader />
+                  <WorktreePreparingHeader mode={props.preparingWorktree} />
                 ) : null}
                 {props.historyControls ? (
                   <ThreadFeedLoadEarlierControl {...props.historyControls} />

@@ -102,10 +102,21 @@ it("[control:compat-media-projection] keeps accepted media through projection", 
       id: `stored-${position}`,
       mimeType: attachment.mimeType.toUpperCase(),
     };
-    const key = messageMediaPreviewKey(creation.messageId, position, attachment);
-    expect(messageMediaPreviewKey(creation.messageId, position, stored)).toBe(key);
-    expect(messageMediaPreviewKey(creation.messageId, position + 1, stored)).not.toBe(key);
+    const key = messageMediaPreviewKey(creation, position, attachment);
+    expect(messageMediaPreviewKey(creation, position, stored)).toBe(key);
+    expect(messageMediaPreviewKey(creation, position + 1, stored)).not.toBe(key);
   }
+});
+
+it("keeps the same message's image separate across environments and threads", () => {
+  const message = pending("repeated-message");
+  const attachment = { name: "photo.png", mimeType: "image/png", sizeBytes: 3 };
+  const key = messageMediaPreviewKey(message, 0, attachment);
+  const otherEnvironment = { ...message, environmentId: EnvironmentId.make("another-env") };
+  const otherThread = { ...message, threadId: ThreadId.make("another-thread") };
+
+  expect(messageMediaPreviewKey(otherEnvironment, 0, attachment)).not.toBe(key);
+  expect(messageMediaPreviewKey(otherThread, 0, attachment)).not.toBe(key);
 });
 
 describe("question round gate", () => {
