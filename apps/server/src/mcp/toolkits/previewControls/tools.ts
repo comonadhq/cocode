@@ -4,6 +4,7 @@ import {
   PreviewAutomationError,
   PreviewListResult,
   PreviewTabId,
+  clampedPositiveInt,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -28,7 +29,7 @@ const PreviewListTool = Tool.make("cocode_preview_list", {
     "List this thread's preview tabs. Only `runtime:'server'` entries can be automated here. Others are in the user's local desktop app. Never pass a non-server `tabId` to a `preview_*` tool. Tell the user that tab is on their local desktop and this environment cannot reach it.",
   parameters: Schema.Struct({
     cursor: Schema.optional(NonNegativeInt),
-    limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    limit: Schema.optional(clampedPositiveInt(50)),
   }),
   success: Schema.Struct({
     ...PreviewListResult.fields,

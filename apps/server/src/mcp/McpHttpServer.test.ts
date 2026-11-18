@@ -1,5 +1,6 @@
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import * as PreviewManager from "../preview/Manager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { expect, it } from "@effect/vitest";
@@ -62,6 +63,8 @@ import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
+import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const threadId = ThreadId.make("thread-mcp-test");
@@ -297,8 +300,12 @@ const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
     OrchestratorToolkit.tools.delegate_task,
     OrchestratorToolkit.tools.cocode_thread_read,
+    OrchestratorToolkit.tools.cocode_thread_list,
     OrchestratorToolkit.tools.cocode_thread_wait,
     ProjectToolkit.tools.cocode_project_update,
+    ProjectToolkit.tools.cocode_project_list,
+    PreviewControlsToolkit.tools.cocode_preview_list,
+    ThreadToolkit.tools.cocode_queue,
     ProjectToolkit.tools.cocode_thread_launch,
   );
   const record = McpToolAccess.reads((params: unknown) =>
@@ -313,8 +320,12 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     McpToolAccess.toLayer(RecordingToolkit, {
       delegate_task: record,
       cocode_thread_read: record,
+      cocode_thread_list: record,
       cocode_thread_wait: record,
       cocode_project_update: record,
+      cocode_project_list: record,
+      cocode_preview_list: record,
+      cocode_queue: record,
       cocode_thread_launch: record,
     }),
   ).pipe(
@@ -324,6 +335,8 @@ const layerRecordingTools = (calls: Array<unknown>) => {
         McpToolAccessTestkit.liveThreadsLayer,
         Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
         Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(PreviewManager.PreviewManager)({}),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: process.cwd(),
@@ -750,6 +763,30 @@ it.effect.each(["limit", "runLimit", "maxCharsPerItem"])(
 
       expect(String(rejected)).toContain("greater than or equal to 1");
       expect(calls).toEqual([]);
+    }).pipe(Effect.provide(layerRecordingTools(calls)));
+  },
+);
+
+it.effect.each([
+  { tool: "cocode_thread_list", input: { allProjects: true }, cap: 100 },
+  { tool: "cocode_project_list", input: {}, cap: 100 },
+  { tool: "cocode_queue", input: { action: "list" }, cap: 100 },
+  { tool: "cocode_preview_list", input: {}, cap: 50 },
+])(
+  "accepts an oversized $tool page and keeps invalid limits out of the handler",
+  ({ tool, input, cap }) => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      yield* callTool(tool, { ...input, limit: cap * 2 });
+      yield* callTool(tool, { ...input, limit: 7 });
+      for (const limit of [0, 1.5]) {
+        const error = yield* callTool(tool, { ...input, limit }).pipe(Effect.flip);
+        expect(error.message).toContain("Invalid parameters");
+      }
+      expect(calls).toEqual([
+        { ...input, limit: cap },
+        { ...input, limit: 7 },
+      ]);
     }).pipe(Effect.provide(layerRecordingTools(calls)));
   },
 );

@@ -1427,11 +1427,16 @@ it.effect.each([
 });
 
 it.effect(
-  "cocode_thread_list settled:false with an empty statuses list lists the unsettled threads",
+  "cocode_thread_list clamps an oversized page after applying the settled and empty statuses filters",
   () => {
-    const unsettled = McpToolAccessTestkit.liveThreadShell(ThreadId.make("unsettled-thread"));
+    const projectId = ProjectId.make("project:bounded-thread-list");
+    const unsettled = Array.from({ length: 101 }, (_, index) => ({
+      ...McpToolAccessTestkit.liveThreadShell(ThreadId.make(`unsettled-thread-${index}`)),
+      projectId,
+    }));
     const settled = {
       ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("settled-thread")),
+      projectId,
       settledOverride: "settled",
     } as const;
     return Effect.gen(function* () {
@@ -1439,7 +1444,7 @@ it.effect(
       const result = yield* server
         .callTool({
           name: "cocode_thread_list",
-          arguments: { projectId: unsettled.projectId, settled: false, statuses: [] },
+          arguments: { projectId, settled: false, statuses: [], limit: 200 },
         })
         .pipe(
           Effect.provideService(
@@ -1450,8 +1455,10 @@ it.effect(
         );
       expect(result.isError).toBe(false);
       expect(result.structuredContent).toMatchObject({
-        threads: [{ threadId: unsettled.id, settled: false }],
-        total: 1,
+        threads: unsettled.slice(0, 100).map((thread) => ({ threadId: thread.id, settled: false })),
+        projectId,
+        total: 101,
+        nextCursor: 100,
       });
     }).pipe(
       Effect.provide(
@@ -1460,12 +1467,13 @@ it.effect(
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
-              listProjectThreads: () => Effect.succeed([unsettled, settled]),
+              listProjectThreads: (query) =>
+                Effect.succeed(query.projectId === projectId ? [...unsettled, settled] : []),
               getShellSnapshot: () =>
                 Effect.succeed({
                   schemaVersion: 1,
                   snapshotSequence: 0,
-                  threads: [unsettled, settled],
+                  threads: [...unsettled, settled],
                   archivedThreads: [],
                 }),
             }),
