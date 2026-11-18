@@ -20,10 +20,10 @@ export function useNativeFileDrag(
   const canOperate = useEnvironmentScope(environmentId ?? null, AuthOrchestrationOperateScope);
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const startFileDrag = bridge?.startFileDrag;
+  const platform = bridge?.getClientPlatform?.();
   if (
-    !bridge ||
     !startFileDrag ||
-    bridge.getClientPlatform() !== "darwin" ||
+    (platform !== "darwin" && platform !== "win32") ||
     !resolvePath ||
     !environmentId ||
     environmentId !== hostId ||
@@ -58,7 +58,7 @@ export function useNativeFileDrag(
             return;
           }
           if (!(await startFileDrag({ environmentId, path }))) {
-            throw new Error("The file is unavailable on this Mac.");
+            throw new Error("The file is unavailable on this computer.");
           }
         } catch (error) {
           if (!pending.signal.aborted) {

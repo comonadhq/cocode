@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -83,5 +85,47 @@ it.effect("drags a readable host file only from the current app frame", () =>
     icon.resolve("file-icon");
     assert.isFalse(yield* Fiber.join(pendingDrag));
     assert.strictEqual(startDrag.mock.calls.length, 1);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, desktop))),
+);
+
+it.effect("passes a drive-qualified Windows host file to Explorer", () =>
+  Effect.gen(function* () {
+    startDrag.mockClear();
+    getFileIcon.mockReset().mockResolvedValue("file-icon");
+    const fs = yield* FileSystem.FileSystem;
+    const desktopEnvironment = yield* DesktopEnvironment.DesktopEnvironment;
+    const path = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
+    const fixture = yield* fs.makeTempFileScoped();
+    const info = yield* fs.stat(fixture);
+    const stateDir = "C:\\fixture\\state";
+    const environment = { ...desktopEnvironment, platform: "win32", stateDir, path } as const;
+    const file = "C:\\work\\file with spaces.txt";
+    const main = new Electron.BrowserWindow({});
+    const windows = yield* ElectronWindow.make;
+    yield* windows.setMain(main);
+    const event = { sender: { id: main.webContents.id }, senderFrame: main.webContents.mainFrame };
+    const run = (target: string, environmentId = "host") =>
+      startFileDrag.handler({ path: target, environmentId }, event).pipe(
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+        Effect.provideService(ElectronWindow.ElectronWindow, windows),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readFileString: (requested) =>
+            requested === path.join(stateDir, "environment-id")
+              ? Effect.succeed("host")
+              : Effect.die("Unexpected Windows environment lookup"),
+          stat: () => Effect.succeed(info),
+          access: () => Effect.void,
+        }),
+      );
+
+    assert.isFalse(yield* run(file, "remote"));
+    assert.isFalse(yield* run("\\work\\file with spaces.txt"));
+    assert.isFalse(yield* run("\\\\remote\\share\\file.txt"));
+    assert.isFalse(yield* run("C:\\work\\file.txt:stream"));
+    assert.strictEqual(startDrag.mock.calls.length, 0);
+
+    assert.isTrue(yield* run(file));
+    assert.deepEqual(startDrag.mock.calls, [[{ file, icon: "file-icon" }]]);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, desktop))),
 );

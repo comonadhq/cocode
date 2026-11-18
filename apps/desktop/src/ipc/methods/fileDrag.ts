@@ -35,7 +35,10 @@ export const startFileDrag = makeIpcMethod({
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.fileDrag.start")(function* (input, event) {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    if (environment.platform !== "darwin" || !environment.path.isAbsolute(input.path)) return false;
+    const { platform, path } = environment;
+    if (platform !== "darwin" && platform !== "win32") return false;
+    if (!path.isAbsolute(input.path)) return false;
+    if (platform === "win32" && !/^[A-Za-z]:[\\/][^:]*$/u.test(input.path)) return false;
     const hostId = yield* getHostEnvironmentId.handler(undefined);
     if (hostId !== input.environmentId) return false;
 

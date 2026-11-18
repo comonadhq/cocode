@@ -332,40 +332,43 @@ it("preserves keyboard activation of a file-options button", async () => {
   await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
 });
 
-it("offers native file drag only on the permitted desktop host", async () => {
-  using _setup = setup();
-  const startFileDrag = vi.fn().mockResolvedValue(true);
-  using _bridge = stubGlobal("desktopBridge", {
-    getClientPlatform: () => "darwin",
-    startFileDrag,
-  });
-  const previousHost = appAtomRegistry.get(hostEnvironmentIdAtom);
-  using _host = {
-    [Symbol.dispose]: () => appAtomRegistry.set(hostEnvironmentIdAtom, previousHost),
-  };
-  appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <ChatMarkdown cwd="/work" threadRef={threadRef} text="[Readme](docs/readme.md)" />
-    </AppAtomRegistryProvider>,
-  );
-  const source = () => requirePresent(screen.container.querySelector(".chat-markdown-file-link"));
-  expect(source().getAttribute("draggable")).toBe("true");
-  await act(() => {
-    source().dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
-  });
-  expect(startFileDrag).not.toHaveBeenCalled();
+it.each(["darwin", "win32"] as const)(
+  "offers native file drag only on the permitted %s desktop host",
+  async (platform) => {
+    using _setup = setup();
+    const startFileDrag = vi.fn().mockResolvedValue(true);
+    using _bridge = stubGlobal("desktopBridge", {
+      getClientPlatform: () => platform,
+      startFileDrag,
+    });
+    const previousHost = appAtomRegistry.get(hostEnvironmentIdAtom);
+    using _host = {
+      [Symbol.dispose]: () => appAtomRegistry.set(hostEnvironmentIdAtom, previousHost),
+    };
+    appAtomRegistry.set(hostEnvironmentIdAtom, threadRef.environmentId);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ChatMarkdown cwd="/work" threadRef={threadRef} text="[Readme](docs/readme.md)" />
+      </AppAtomRegistryProvider>,
+    );
+    const source = () => requirePresent(screen.container.querySelector(".chat-markdown-file-link"));
+    expect(source().getAttribute("draggable")).toBe("true");
+    await act(() => {
+      source().dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+    });
+    expect(startFileDrag).not.toHaveBeenCalled();
 
-  await act(() => {
-    state.fileReadAllowed = false;
-    for (const listener of state.listeners) listener();
-  });
-  expect(source().hasAttribute("draggable")).toBe(false);
+    await act(() => {
+      state.fileReadAllowed = false;
+      for (const listener of state.listeners) listener();
+    });
+    expect(source().hasAttribute("draggable")).toBe(false);
 
-  await act(() => {
-    state.fileReadAllowed = true;
-    appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
-    for (const listener of state.listeners) listener();
-  });
-  expect(source().hasAttribute("draggable")).toBe(false);
-});
+    await act(() => {
+      state.fileReadAllowed = true;
+      appAtomRegistry.set(hostEnvironmentIdAtom, "different-desktop-host");
+      for (const listener of state.listeners) listener();
+    });
+    expect(source().hasAttribute("draggable")).toBe(false);
+  },
+);
