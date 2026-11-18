@@ -1,9 +1,32 @@
-import { IssueTrackerKind, type IssueRef, type SourceControlProviderKind } from "@cocode/contracts";
+import {
+  IssueTrackerKind,
+  type IssueLinkedPullRequest,
+  type IssueRef,
+  type PullRequestRef,
+  type SourceControlProviderKind,
+} from "@cocode/contracts";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
+
+export function linkedIssuePullRequestRef(
+  issue: Pick<IssueRef, "projectId" | "tracker" | "host">,
+  link: Pick<IssueLinkedPullRequest, "url" | "repository" | "number">,
+): PullRequestRef | null {
+  const definition = sourceControlClients.find(issue.tracker);
+  if (definition === undefined) return null;
+  const parsed = sourceControlClients.parseChangeRequestUrl(link.url);
+  const target = parsed?.definition.kind === definition.kind ? parsed.link : null;
+  const host = target?.authority ?? target?.host ?? issue.host;
+  return {
+    projectId: issue.projectId,
+    ...(host === undefined ? {} : { host }),
+    repository: target?.repository ?? link.repository,
+    number: target?.number ?? link.number,
+  };
+}
 
 /** The host and scope a project's git-host tracker is bound to, the way the server resolves it. */
 function projectIssueBinding(project: LinkProject): {

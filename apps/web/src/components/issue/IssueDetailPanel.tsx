@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { linkedIssuePullRequestRef } from "@cocode/client-runtime/issue-links";
 import { issueEventSentence, issueWriteAccess } from "@cocode/client-runtime/issue-presentation";
 import { prependIssueComments } from "@cocode/client-runtime/state/issues";
 import {
@@ -11,7 +12,6 @@ import {
   noIssuePicks,
 } from "@cocode/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@cocode/client-runtime/pull-request-selection";
-import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope, threadIssueKeysEqual } from "@cocode/contracts";
 import type {
@@ -504,8 +504,6 @@ export function IssueDetailPanel({
   const canReact = access.react;
   const otherStates = access.states;
   const tracker = issueTrackerPresentation(detail.tracker);
-  const selectLinkedPullRequest =
-    sourceControlClients.find(reference.tracker) === undefined ? undefined : onSelectPullRequest;
   const currentState = issueStatePresentation(detail.state);
 
   const loadOlder = async () => {
@@ -816,24 +814,21 @@ export function IssueDetailPanel({
         {detail.linkedPullRequests.length > 0 ? (
           <PullRequestSection key={`linked:${detail.url}`} title="Linked pull requests">
             <div className="flex flex-col gap-1">
-              {detail.linkedPullRequests.map((link) => (
-                <LinkedPullRequestRow
-                  key={`${link.repository}#${link.number}`}
-                  link={link}
-                  scope={detail.scope}
-                  onSelect={
-                    selectLinkedPullRequest
-                      ? () =>
-                          selectLinkedPullRequest({
-                            projectId: reference.projectId,
-                            ...(reference.host === undefined ? {} : { host: reference.host }),
-                            repository: link.repository,
-                            number: link.number,
-                          })
-                      : null
-                  }
-                />
-              ))}
+              {detail.linkedPullRequests.map((link) => {
+                const target = linkedIssuePullRequestRef(reference, link);
+                return (
+                  <LinkedPullRequestRow
+                    key={`${link.repository}#${link.number}`}
+                    link={link}
+                    scope={detail.scope}
+                    onSelect={
+                      target !== null && onSelectPullRequest !== undefined
+                        ? () => onSelectPullRequest(target)
+                        : null
+                    }
+                  />
+                );
+              })}
             </div>
           </PullRequestSection>
         ) : null}

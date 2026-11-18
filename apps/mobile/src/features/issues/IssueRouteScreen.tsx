@@ -1,6 +1,6 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { issueEventSentence } from "@cocode/client-runtime/issue-presentation";
-import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { linkedIssuePullRequestRef } from "@cocode/client-runtime/issue-links";
 import { prependIssueComments } from "@cocode/client-runtime/state/issues";
 import type {
   IssueComment,
@@ -220,27 +220,24 @@ function LinkedPullRequests(props: {
   readonly links: ReadonlyArray<IssueLinkedPullRequest>;
 }) {
   const navigation = useNavigation();
-  // Only a git host's tracker shares its host with the change request it links.
-  const sameHost = sourceControlClients.find(props.params.tracker) !== undefined;
+  const { environmentId, input } = issueTarget(props.params);
   return (
     <View className="gap-2">
       <PullRequestSectionHeading>Linked pull requests</PullRequestSectionHeading>
       {props.links.map((link) => {
         const status = pullRequestStatus(link);
+        const target = linkedIssuePullRequestRef(input, link);
         return (
           <Pressable
             key={`${link.repository}#${link.number}`}
             accessibilityRole="button"
             accessibilityLabel={`${status.label} pull request ${link.number}, ${link.title}`}
             onPress={() =>
-              sameHost
+              target !== null
                 ? navigation.dispatch(
                     StackActions.push("PullRequest", {
-                      environmentId: props.params.environmentId,
-                      projectId: props.params.projectId,
-                      repository: link.repository,
-                      number: link.number,
-                      ...(props.params.host ? { host: props.params.host } : {}),
+                      environmentId,
+                      ...target,
                     }),
                   )
                 : void Linking.openURL(link.url)

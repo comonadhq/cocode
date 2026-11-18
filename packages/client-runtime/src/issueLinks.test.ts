@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  IssueTrackerKind,
   ProjectId,
   RepositoryIdentity,
   SourceControlProviderKind,
@@ -7,7 +8,7 @@ import {
 import { normalizeGitRemoteUrl } from "@cocode/shared/git";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveIssueLinkTarget } from "./issueLinks.ts";
+import { linkedIssuePullRequestRef, resolveIssueLinkTarget } from "./issueLinks.ts";
 
 const project = (id: string, owner: string, name: string, host = "github.com") => ({
   id: ProjectId.make(id),
@@ -24,6 +25,25 @@ const project = (id: string, owner: string, name: string, host = "github.com") =
     owner,
     name,
   }),
+});
+
+it("uses the canonical Azure path and host when a legacy issue links a pull request", () => {
+  const projectId = ProjectId.make("project");
+  expect(
+    linkedIssuePullRequestRef(
+      { projectId, tracker: IssueTrackerKind.make("azure-devops"), host: "acme.visualstudio.com" },
+      {
+        repository: "Platform/Web",
+        url: "https://dev.azure.com/acme/Platform/_git/Web/pullrequest/42",
+        number: 42,
+      },
+    ),
+  ).toEqual({
+    projectId,
+    host: "dev.azure.com",
+    repository: "acme/platform/_git/web",
+    number: 42,
+  });
 });
 
 describe("resolveIssueLinkTarget", () => {
