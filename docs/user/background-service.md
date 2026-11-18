@@ -189,7 +189,8 @@ temporary copy, so it needs free space of about twice the data still in use
 directory (on Linux and macOS, `TMPDIR`, or `/var/tmp` when it is not set) and
 once next to the database for its write-ahead log.
 
-If you upgraded from a version before 0.1.0, its database (`state.sqlite`) is
-still kept next to the current one so you can roll back. `cocode doctor` offers to
-delete it, but never selects that repair for you and `--fix` skips it: once it
-is gone, a version before 0.1.0 starts with no threads or settings.
+CoCode keeps the database from before 0.1.0 (`state.sqlite`) beside the
+current database for rollback. `cocode doctor` checks that the current database
+contains the old database's active projects and threads before it offers to
+delete the old database. Choose this repair in the interactive prompt.
+Versions before 0.1.0 need the old database for their threads and settings.
