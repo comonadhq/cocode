@@ -188,6 +188,8 @@ Settings a repository can also declare in `cocode.json`, such as the workspace f
 resolve in one order: a project override, then the environment setting, then `cocode.json`, then the
 built-in default. Leave a setting on **Inherit** to let the next tier decide.
 Browser access changes apply when an agent session next starts.
+Select a device to change Browser preferences such as the default viewport or search engine.
+You can also see those preferences when you select a project or checkout.
 
 New worktrees initialize git submodules recursively. If that step is slow because the repository
 declares many nested submodules, set **Submodules** in **Settings → Worktrees** under Advanced (with the project

@@ -1,0 +1,154 @@
+import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
+import { EnvironmentId, ProjectId, ServerConfig } from "@cocode/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import { ensureClientSettingsHydrated, persistClientSettingsPatch } from "../../hooks/useSettings";
+import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import type { EnvironmentPresentation } from "../../state/environments";
+import type { Project } from "../../types";
+
+const environmentId = EnvironmentId.make("browser-settings");
+const config = Schema.decodeSync(ServerConfig)({
+  environment: {
+    environmentId,
+    label: "Desk",
+    platform: { os: "linux", arch: "x64" },
+    serverVersion: "1.0.0",
+    orchestrationProtocolVersion: 2,
+    capabilities: {},
+  },
+  auth: {
+    policy: "loopback-browser",
+    bootstrapMethods: ["one-time-token"],
+    sessionMethods: ["browser-session-cookie"],
+    sessionCookieName: "cocode_session",
+  },
+  cwd: "/workspace/browser",
+  keybindingsConfigPath: "/workspace/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [],
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "/workspace/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+  },
+  settings: {},
+});
+const environments: EnvironmentPresentation[] = [
+  {
+    environmentId,
+    label: "Desk",
+    displayUrl: "http://localhost:12345",
+    relayManaged: false,
+    entry: {
+      target: new PrimaryConnectionTarget({
+        environmentId,
+        label: "Desk",
+        httpBaseUrl: "http://localhost:12345",
+        wsBaseUrl: "ws://localhost:12345/ws",
+      }),
+      profile: Option.none(),
+      enabled: true,
+    },
+    connection: { phase: "connected", error: null, traceId: null },
+    serverConfig: config,
+  },
+];
+const projects: Project[] = [
+  {
+    id: ProjectId.make("browser-project"),
+    environmentId,
+    title: "Browser project",
+    workspaceRoot: "/workspace/browser",
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-11-14T00:00:00.000Z",
+    updatedAt: "2026-11-14T00:00:00.000Z",
+  },
+];
+
+vi.mock(import("../../env"), async (original) => ({ ...(await original()), isElectron: true }));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: () => ({
+    isReady: true,
+    networkStatus: "online" as const,
+    environments,
+    presentationById: new Map(),
+  }),
+  usePrimaryEnvironmentId: () => environmentId,
+  usePrimaryEnvironment: () => requirePresent(environments[0]),
+  readEnvironment: () => requirePresent(environments[0]),
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => true,
+  useEnvironmentsWithScope: () => new Set([environmentId]),
+}));
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: () => projects,
+  useServerConfigs: () => new Map([[environmentId, config]]),
+}));
+
+import { BrowserSettingsPanel } from "./IntegrationsSettings";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
+
+const group = requirePresent(
+  buildSidebarProjectSnapshots({
+    projects,
+    settings: DEFAULT_CLIENT_SETTINGS,
+    primaryEnvironmentId: environmentId,
+    resolveEnvironmentLabel: () => "Desk",
+  })[0],
+);
+const isInert = (element: Element) => element.closest("[inert]") !== null;
+
+it.each([
+  { scope: "a project", search: { project: group.projectKey }, readOnly: true },
+  {
+    scope: "a checkout",
+    search: {
+      project: group.projectKey,
+      checkout: requirePresent(group.memberProjects[0]).physicalProjectKey,
+    },
+    readOnly: true,
+  },
+  { scope: "a device", search: { machine: environmentId }, readOnly: false },
+])("uses the right device preference access for $scope", async ({ search, readOnly }) => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    { browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }] },
+    async () => {},
+  );
+  await using screen = await render(
+    <SettingsScopeProvider search={search} onChange={() => {}}>
+      <BrowserSettingsPanel />
+    </SettingsScopeProvider>,
+    { router: "/settings/browser" },
+  );
+
+  for (const name of ["Search engine", "Open links in"]) {
+    expect(isInert(screen.getByRole("combobox", { name, includeHidden: true }).element())).toBe(
+      readOnly,
+    );
+  }
+  expect(isInert(screen.getByRole("switch", { name: "Agent browser access" }).element())).toBe(
+    false,
+  );
+  await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Work options" }));
+  const defaultProfile = page.getByRole("menuitem", { name: "Set as default" });
+  if (readOnly) await expect.element(defaultProfile).toBeDisabled();
+  else await expect.element(defaultProfile).toBeEnabled();
+});
