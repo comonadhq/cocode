@@ -297,6 +297,36 @@ export function resolveThreadListV2Status(
   return "ready";
 }
 
+export function threadListV2RowAccessibilityLabel(input: {
+  readonly title: string;
+  readonly variant: "card" | "slim";
+  readonly woke: boolean;
+  readonly status: ThreadListV2Status;
+  readonly statusLabel: string | null | undefined;
+  readonly timeLabel: string;
+  readonly providerNameLabel: string | null;
+  readonly hasQueuedMessages: boolean;
+  readonly regeneratingTitle: boolean;
+}): string {
+  const runningStatus =
+    input.status === "working" ? "Working" : input.status === "waiting" ? "Waiting" : null;
+  const meta =
+    input.variant === "slim"
+      ? input.timeLabel
+      : input.woke
+        ? "Woke"
+        : (input.statusLabel ?? runningStatus ?? input.timeLabel);
+  return [
+    input.title,
+    meta,
+    input.providerNameLabel,
+    input.hasQueuedMessages ? "messages queued to send" : null,
+    input.regeneratingTitle ? "regenerating title" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 function parseTimestampMs(isoDate: string): number {
   const parsed = Date.parse(isoDate);
   return Number.isNaN(parsed) ? 0 : parsed;

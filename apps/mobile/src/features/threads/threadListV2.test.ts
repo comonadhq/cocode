@@ -43,6 +43,7 @@ import {
   resolveThreadListV2Status,
   resolveThreadListV2WokeAt,
   threadListV2ListItemsAreEqual,
+  threadListV2RowAccessibilityLabel,
   threadHasUnseenCompletion,
   type ThreadListV2ListItem,
 } from "./threadListV2";
@@ -207,6 +208,63 @@ describe("resolveThreadListV2Status", () => {
       expect(threadHasUnseenCompletion(thread)).toBe(true);
     },
   );
+});
+
+describe("thread row accessibility", () => {
+  const row = {
+    title: "Fix login",
+    variant: "card",
+    woke: false,
+    status: "ready",
+    statusLabel: null,
+    timeLabel: "5m",
+    providerNameLabel: "Codex",
+    hasQueuedMessages: false,
+    regeneratingTitle: false,
+  } as const;
+
+  it.each([
+    { detail: "elapsed time", row, expected: "Fix login, 5m, Codex" },
+    {
+      detail: "unseen completion",
+      row: { ...row, statusLabel: "Done", timeLabel: "" },
+      expected: "Fix login, Done, Codex",
+    },
+    {
+      detail: "failure",
+      row: { ...row, status: "failed", statusLabel: "Failed", timeLabel: "" },
+      expected: "Fix login, Failed, Codex",
+    },
+    {
+      detail: "wake notification",
+      row: { ...row, woke: true, statusLabel: "Done", timeLabel: "" },
+      expected: "Fix login, Woke, Codex",
+    },
+    {
+      detail: "snooze time on a slim row",
+      row: { ...row, variant: "slim", statusLabel: "Failed", timeLabel: "in 2h" },
+      expected: "Fix login, in 2h, Codex",
+    },
+    {
+      detail: "waiting glyph",
+      row: { ...row, status: "waiting", timeLabel: "" },
+      expected: "Fix login, Waiting, Codex",
+    },
+  ] as const)("speaks $detail in the row label", ({ row, expected }) => {
+    expect(threadListV2RowAccessibilityLabel(row)).toBe(expected);
+  });
+
+  it("keeps queued messages and title regeneration in the label when there is no time", () => {
+    expect(
+      threadListV2RowAccessibilityLabel({
+        ...row,
+        timeLabel: "",
+        providerNameLabel: null,
+        hasQueuedMessages: true,
+        regeneratingTitle: true,
+      }),
+    ).toBe("Fix login, messages queued to send, regenerating title");
+  });
 });
 
 describe("resolveThreadListV2SwipeActions", () => {
