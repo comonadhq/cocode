@@ -133,6 +133,15 @@ export function workspaceDockBottomClearance(input: {
   return 64 + Math.max(input.bottomInset, input.keyboardHeight) + 16;
 }
 
+export function duoSidebarBottomClearance(input: {
+  readonly bottomInset: number;
+  readonly keyboardHeight: number;
+  readonly sidebarPicker: boolean;
+}) {
+  const pickerHeight = input.sidebarPicker ? 64 : 0;
+  return Math.max(input.bottomInset + pickerHeight, input.keyboardHeight) + 16;
+}
+
 export function workspaceSearchBottomClearance(input: {
   readonly bottomInset: number;
   readonly bottomBarInset?: number;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  duoSidebarBottomClearance,
   initialWorkspaceTabsState,
   workspaceTabsReducer,
   shouldRestoreNativeSearch,
@@ -21,6 +22,15 @@ describe("compact list clearance", () => {
 });
 
 describe("Duo list clearance", () => {
+  it.each([
+    { sidebarPicker: true, keyboardHeight: 0, clearance: 114 },
+    { sidebarPicker: true, keyboardHeight: 70, clearance: 114 },
+    { sidebarPicker: true, keyboardHeight: 300, clearance: 316 },
+    { sidebarPicker: false, keyboardHeight: 0, clearance: 50 },
+  ])("clears a visible picker or the keyboard: %j", ({ clearance, ...input }) => {
+    expect(duoSidebarBottomClearance({ bottomInset: 34, ...input })).toBe(clearance);
+  });
+
   it.each([18, 60])(
     "scrolls the last row above search with a %s-point native bar inset",
     (bottomBarInset) => {
