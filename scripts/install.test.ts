@@ -75,7 +75,7 @@ it.effect("still sends the token to a plain-http release feed on localhost", () 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("runs the absolute executable with literal path and arguments", () =>
+it.effect("[control:compat-posix] keeps literal executable paths and arguments", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

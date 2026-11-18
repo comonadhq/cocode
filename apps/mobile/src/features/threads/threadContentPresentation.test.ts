@@ -34,7 +34,7 @@ describe("thread content presentation", () => {
 });
 
 describe("thread sync subtitle", () => {
-  it("distinguishes a first load from refreshing cached history", () => {
+  it("[control:compat-sync-header] identifies cached history refresh", () => {
     expect(
       threadSyncStatusLabel({
         status: "empty",

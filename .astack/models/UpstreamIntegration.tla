@@ -35,8 +35,9 @@ DeferredClientWork == INSTANCE IntegrationDeferredClientWork WITH state <- state
 DeferredRuntime == INSTANCE IntegrationDeferredRuntime WITH state <- state
 NightlySupplement == INSTANCE IntegrationNightlySupplement WITH state <- state
 DeferredQuality == INSTANCE IntegrationDeferredQuality WITH state <- state
+Compatibility == INSTANCE IntegrationCompatibility WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -71,6 +72,7 @@ Init == branch \in Branches
              [] branch = "deferredRuntime" -> DeferredRuntime!Init
              [] branch = "nightlySupplement" -> NightlySupplement!Init
              [] branch = "deferredQuality" -> DeferredQuality!Init
+             [] branch = "compatibility" -> Compatibility!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -105,6 +107,7 @@ Next == UNCHANGED branch
              [] branch = "deferredRuntime" -> DeferredRuntime!Next
              [] branch = "nightlySupplement" -> NightlySupplement!Next
              [] branch = "deferredQuality" -> DeferredQuality!Next
+             [] branch = "compatibility" -> Compatibility!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -140,6 +143,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredRuntime" -> DeferredRuntime!TypeOK
                [] branch = "nightlySupplement" -> NightlySupplement!TypeOK
                [] branch = "deferredQuality" -> DeferredQuality!TypeOK
+               [] branch = "compatibility" -> Compatibility!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -331,4 +335,14 @@ GuestCopyRespectsAdmission == IF branch = "deferredQuality" THEN DeferredQuality
 CompactChoiceUsesOrdinaryComposer == IF branch = "deferredQuality" THEN DeferredQuality!CompactChoiceUsesOrdinaryComposer ELSE TRUE
 PreviewCopyUsesRetainedOffsets == IF branch = "deferredQuality" THEN DeferredQuality!PreviewCopyUsesRetainedOffsets ELSE TRUE
 DiffFoldUsesBlockIdentity == IF branch = "deferredQuality" THEN DeferredQuality!DiffFoldUsesBlockIdentity ELSE TRUE
+LauncherKeepsExecutableAndSlot == IF branch = "compatibility" THEN Compatibility!LauncherKeepsExecutableAndSlot ELSE TRUE
+PathObservationFollowsPublication == IF branch = "compatibility" THEN Compatibility!PathObservationFollowsPublication ELSE TRUE
+OnlyRoutineToastsAreOmitted == IF branch = "compatibility" THEN Compatibility!OnlyRoutineToastsAreOmitted ELSE TRUE
+ThreadPresentationKeepsScope == IF branch = "compatibility" THEN Compatibility!ThreadPresentationKeepsScope ELSE TRUE
+ListActionsRespectClaim == IF branch = "compatibility" THEN Compatibility!ListActionsRespectClaim ELSE TRUE
+SelectionTraitsMatchModel == IF branch = "compatibility" THEN Compatibility!SelectionTraitsMatchModel ELSE TRUE
+UploadsKeepDraftAndMedia == IF branch = "compatibility" THEN Compatibility!UploadsKeepDraftAndMedia ELSE TRUE
+ComposerKeepsListAndProse == IF branch = "compatibility" THEN Compatibility!ComposerKeepsListAndProse ELSE TRUE
+IssueReturnsOneVerifiedRead == IF branch = "compatibility" THEN Compatibility!IssueReturnsOneVerifiedRead ELSE TRUE
+UsageKeepsKnownIdentity == IF branch = "compatibility" THEN Compatibility!UsageKeepsKnownIdentity ELSE TRUE
 =============================================================================

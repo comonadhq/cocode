@@ -211,7 +211,7 @@ describe("attachmentUploadQueue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("refreshes one expired upload once while sharing the valid attachments", async () => {
+  it("[control:compat-upload-expiry] refreshes one expired upload across sends", async () => {
     const images = [makeImage("expired-ready"), makeImage("valid-ready")];
     useAttachmentUploadStore.setState({
       uploadsByImageId: Object.fromEntries(

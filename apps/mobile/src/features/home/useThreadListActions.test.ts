@@ -439,7 +439,7 @@ describe("thread action undo", () => {
     expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
   });
 
-  it("keeps Settle Undo through a denied archive and replaces it on success", async () => {
+  it("[control:compat-undo] keeps Settle Undo after a denied archive", async () => {
     const actions = useThreadListActions();
     const thread = makeThread();
     expect(await actions.settleThread(thread)).toBe(true);

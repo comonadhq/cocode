@@ -1889,7 +1889,7 @@ describe("composerDraftStore modelSelection", () => {
       return { model: state.selectedModel, options: state.modelOptions?.[CODEX_INSTANCE] ?? [] };
     };
 
-    it("uses a seeded model only until the thread starts", () => {
+    it("[control:compat-started-model] uses the seed until the thread starts", () => {
       const store = useComposerDraftStore.getState();
       const seed = modelSelection(CODEX_DRIVER, "gpt-5.4", { reasoningEffort: "high" });
       store.setModelSelection(threadRef, seed);

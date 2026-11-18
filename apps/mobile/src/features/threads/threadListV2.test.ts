@@ -250,7 +250,7 @@ describe("thread row accessibility", () => {
       row: { ...row, status: "waiting", timeLabel: "" },
       expected: "Fix login, Waiting, Codex",
     },
-  ] as const)("speaks $detail in the row label", ({ row, expected }) => {
+  ] as const)("[control:compat-spoken-status] speaks $detail", ({ row, expected }) => {
     expect(threadListV2RowAccessibilityLabel(row)).toBe(expected);
   });
 

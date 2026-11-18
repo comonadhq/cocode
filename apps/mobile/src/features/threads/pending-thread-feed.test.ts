@@ -58,7 +58,7 @@ const delivered = (
   },
 });
 
-it("keeps an accepted first message's local media until its stored copy appears", () => {
+it("[control:compat-media-projection] keeps accepted media through projection", () => {
   const attachments = [
     {
       id: "video",

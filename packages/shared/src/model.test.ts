@@ -101,7 +101,7 @@ describe("descriptor helpers", () => {
     expect(modelSelectionsEqual(left, { ...reordered, model: "gpt-5.5" })).toBe(false);
   });
 
-  it("keeps the options when the current model is picked again", () => {
+  it("[control:compat-settings-traits] keeps options on the exact re-pick", () => {
     const codex = ProviderInstanceId.make("codex");
     const current = createModelSelection(codex, "gpt-5.4", [
       { id: "reasoningEffort", value: "high" },

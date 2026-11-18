@@ -174,7 +174,7 @@ it.effect("reads a management key from its secret provider", () => {
   );
 });
 
-it.effect("keeps quota after a refused read only for the same known hub login", () => {
+it.effect("[control:compat-usage-identity] keeps quota for the same known login", () => {
   const sourceId = UsageLimitSourceId.make("usage-cache");
   const hubConfig = {
     kind: "cliproxy" as const,

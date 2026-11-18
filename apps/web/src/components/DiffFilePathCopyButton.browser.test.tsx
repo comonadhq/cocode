@@ -5,7 +5,7 @@ import { render } from "../../test/render";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { anchoredToastManager, AnchoredToastProvider } from "./ui/toast";
 
-it("explains a denied clipboard write and lets the same path be copied again", async () => {
+it("[control:compat-feedback] copies silently after a visible failure", async () => {
   await using screen = await render(
     <AnchoredToastProvider timeout={0}>
       <DiffFilePathCopyButton filePath="apps/web/src/index.ts" workspaceRoot="/repo" />

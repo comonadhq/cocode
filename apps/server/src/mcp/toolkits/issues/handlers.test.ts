@@ -208,7 +208,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
 });
 
 describe("issue toolkit handlers", () => {
-  it.effect("reads a Linear link once under the connected workspace", () =>
+  it.effect("[control:compat-linear-read] reads a verified Linear link once", () =>
     Effect.gen(function* () {
       const tracker = IssueTrackerKind.make("linear");
       const host = "linear.app";

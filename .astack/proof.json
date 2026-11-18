@@ -4,6 +4,416 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/server/src/usage/UsageLimitSources.ts",
+      "obligation": "INT-COMPAT-STORED-USAGE",
+      "modelRefs": ["UsageKeepsKnownIdentity"]
+    },
+    {
+      "path": "apps/server/src/usage/UsageLimitSources.test.ts",
+      "obligation": "INT-COMPAT-STORED-USAGE",
+      "modelRefs": ["UsageKeepsKnownIdentity"]
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListAnimations.ts",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-swipe-actions.test.tsx",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
+      "obligation": "INT-COMPAT-LIST-TRANSITION",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+      "obligation": "INT-COMPAT-LINEAR-READ",
+      "modelRefs": ["IssueReturnsOneVerifiedRead"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+      "obligation": "INT-COMPAT-LINEAR-READ",
+      "modelRefs": ["IssueReturnsOneVerifiedRead"]
+    },
+    {
+      "path": "apps/web/src/composer-list-split.browser.test.ts",
+      "obligation": "INT-COMPAT-COMPOSER-LIST",
+      "modelRefs": ["ComposerKeepsListAndProse"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
+      "obligation": "INT-COMPAT-MEDIA-PROJECTION",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownVideo.tsx",
+      "obligation": "INT-COMPAT-MEDIA-PROJECTION",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/lib/attachmentUploadQueue.test.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useQueuedRunEdit.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useMultipleModelSend.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useMultipleModelSend.browser.test.tsx",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSend.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/composerSend.logic.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/components/chat/chatViewSend.ts",
+      "obligation": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "modelRefs": ["UploadsKeepDraftAndMedia"]
+    },
+    {
+      "path": "apps/web/src/modelSelection.test.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/lib/chatThreadActions.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/hooks/useHandleNewThread.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSelection.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSelection.browser.test.tsx",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerProviderModel.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/CommandPalette.tsx",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/mobile/src/lib/modelOptions.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/mobile/src/lib/modelOptions.test.ts",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "INT-COMPAT-COMPOSER-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "packages/shared/src/model.ts",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "packages/shared/src/model.test.ts",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/settings/VoiceSettingsPanel.tsx",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/settings/TextGeneratorsSettings.tsx",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SourceControlWritingSettings.tsx",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.tsx",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectDefaultsSettings.tsx",
+      "obligation": "INT-COMPAT-SETTINGS-TRAITS",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/state/environments.ts",
+      "obligation": "INT-COMPAT-DRAFT-DESTINATION",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/lib/seedDraftModelSelection.ts",
+      "obligation": "INT-COMPAT-DRAFT-DESTINATION",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/AddProjectToMachineDialog.tsx",
+      "obligation": "INT-COMPAT-DRAFT-DESTINATION",
+      "modelRefs": ["SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.ts",
+      "obligation": "INT-COMPAT-ROW-LABEL",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.test.ts",
+      "obligation": "INT-COMPAT-ROW-LABEL",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+      "obligation": "INT-COMPAT-ROW-LABEL",
+      "modelRefs": ["ListActionsRespectClaim", "ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "INT-COMPAT-UNDO-CLAIM",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
+      "obligation": "INT-COMPAT-UNDO-CLAIM",
+      "modelRefs": ["ListActionsRespectClaim"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadContentPresentation.ts",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadContentPresentation.test.ts",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-inspector-preview.tsx",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/floating-working-status.ts",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/floating-working-control.tsx",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+      "obligation": "INT-COMPAT-THREAD-SYNC",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
+      "obligation": "INT-COMPAT-QUESTION-STOP",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/PendingUserInputCard.test.tsx",
+      "obligation": "INT-COMPAT-QUESTION-STOP",
+      "modelRefs": ["ThreadPresentationKeepsScope"]
+    },
+    {
+      "path": "apps/web/src/lib/copyThreadReference.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActionMenu.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/ui/anchoredCopyToast.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/settings/AcpSessionManagementSection.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/settings/AboutVersionTitle.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/settings/AboutVersionTitle.browser.test.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/promptLinks/copyPromptLink.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted", "SelectionTraitsMatchModel"]
+    },
+    {
+      "path": "apps/web/src/components/media/MediaActions.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/files/FileBrowserPanel.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/chat/useRightPanelActions.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessageCopyButton.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MessageCopyButton.browser.test.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/chat/MarkdownFileLink.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/KeybindingsUpdateToast.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/KeybindingsUpdateToast.test.ts",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/DiffFilePathCopyButton.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/DiffFilePathCopyButton.browser.test.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbarBranchSelector.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/web/src/components/BranchToolbar.tsx",
+      "obligation": "INT-COMPAT-FEEDBACK",
+      "modelRefs": ["OnlyRoutineToastsAreOmitted"]
+    },
+    {
+      "path": "apps/server/src/cloud/serviceLauncherClient.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": "apps/server/src/cloud/serviceLauncherClient.test.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": "apps/server/src/cloud/pinnedRuntime.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": "apps/server/src/cli/invocation.test.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": "apps/server/src/cli/install.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": "apps/server/src/cli/install.test.ts",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
+      "path": ".astack/models/IntegrationCompatibility.tla",
+      "obligation": "INT-COMPAT-POSIX-LAUNCHER",
+      "modelRefs": ["LauncherKeepsExecutableAndSlot"]
+    },
+    {
       "path": "apps/web/src/lib/diffRendering.ts",
       "obligation": "INT-DIFF-BLOCK-IDENTITY",
       "modelRefs": ["DiffFoldUsesBlockIdentity"]
@@ -236,7 +646,7 @@
     {
       "path": "apps/mobile/src/features/threads/pending-thread-feed.ts",
       "obligation": "INT-DELIVERED-MIDTURN-MESSAGE",
-      "modelRefs": ["VisibleMessageUsesSuccess"]
+      "modelRefs": ["UploadsKeepDraftAndMedia", "VisibleMessageUsesSuccess"]
     },
     {
       "path": "packages/client-runtime/src/state/runtime.ts",
@@ -336,7 +746,7 @@
     {
       "path": "apps/server/src/cli/invocation.ts",
       "obligation": "INT-CLI-HINT-ENVIRONMENT",
-      "modelRefs": ["CliHintsKeepSelectedHome"]
+      "modelRefs": ["CliHintsKeepSelectedHome", "LauncherKeepsExecutableAndSlot"]
     },
     {
       "path": "apps/server/src/cli/connect.ts",
@@ -506,7 +916,7 @@
     {
       "path": "apps/server/src/issue/IssueService.ts",
       "obligation": "INT-BOUND-NIGHTLY-ISSUE-READ",
-      "modelRefs": ["IssueReadsUseBoundDestination"]
+      "modelRefs": ["IssueReadsUseBoundDestination", "IssueReturnsOneVerifiedRead"]
     },
     {
       "path": "apps/server/src/issue/IssueService.test.ts",
@@ -616,7 +1026,7 @@
     {
       "path": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
       "obligation": "INT-DEVICE-PUSH-READINESS",
-      "modelRefs": ["NotificationReadyUsesAcceptedToken"]
+      "modelRefs": ["NotificationReadyUsesAcceptedToken", "OnlyRoutineToastsAreOmitted"]
     },
     {
       "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.ts",
@@ -1039,7 +1449,7 @@
     {
       "path": "apps/web/src/composerDraftStore.test.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/web/src/components/sidebar/routeReveal.ts",
@@ -1089,12 +1499,12 @@
     {
       "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/web/src/components/chat/useComposerStash.ts",
@@ -1119,7 +1529,7 @@
     {
       "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
       "obligation": "INT-CLIENT-DRAFT-SELECTION",
-      "modelRefs": ["DraftKeepsSupportedChoice"]
+      "modelRefs": ["DraftKeepsSupportedChoice", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/web/src/components/Sidebar.logic.test.ts",
@@ -1301,6 +1711,7 @@
       "obligation": "INT-NATIVE-VIEWER-REVISION",
       "modelRefs": [
         "FilesChooseMatchingWorktree",
+        "UploadsKeepDraftAndMedia",
         "ViewerReopensAfterNativeClose",
         "VisibleMessageUsesSuccess"
       ]
@@ -1503,7 +1914,7 @@
     {
       "path": "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
       "obligation": "INT-REMOTE-ENVIRONMENT-BINDING",
-      "modelRefs": ["ForwardRetainsEnvironment"]
+      "modelRefs": ["ForwardRetainsEnvironment", "PathObservationFollowsPublication"]
     },
     {
       "path": "packages/shared/src/pullRequestAnchor.ts",
@@ -1543,7 +1954,7 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
       "obligation": "INT-PR-EDIT-SETTLEMENT",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "OnlyRoutineToastsAreOmitted"]
     },
     {
       "path": "apps/web/src/components/pullRequest/PullRequestTitleEditor.tsx",
@@ -1558,7 +1969,7 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
       "obligation": "INT-PR-EDIT-SETTLEMENT",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer"]
+      "modelRefs": ["FailedPrEditKeepsHostAnswer", "OnlyRoutineToastsAreOmitted"]
     },
     {
       "path": "apps/web/src/components/diffs/useReviewFilePatches.ts",
@@ -1973,7 +2384,11 @@
     {
       "path": "apps/web/src/components/ChatView.logic.ts",
       "obligation": "INT-BOUNDED-PROJECTION-READS",
-      "modelRefs": ["CompactionRequiresConversation", "DraftKeepsSupportedChoice"]
+      "modelRefs": [
+        "CompactionRequiresConversation",
+        "DraftKeepsSupportedChoice",
+        "SelectionTraitsMatchModel"
+      ]
     },
     {
       "path": "apps/web/src/components/ChatView.logic.test.ts",
@@ -1993,12 +2408,12 @@
     {
       "path": "apps/web/src/composer-rich-text-doc.ts",
       "obligation": "INT-MARKUP-BOUNDARIES",
-      "modelRefs": ["MarkupKeepsItsBoundaries"]
+      "modelRefs": ["ComposerKeepsListAndProse", "MarkupKeepsItsBoundaries"]
     },
     {
       "path": "apps/web/src/composer-rich-text-doc.test.ts",
       "obligation": "INT-MARKUP-BOUNDARIES",
-      "modelRefs": ["MarkupKeepsItsBoundaries"]
+      "modelRefs": ["ComposerKeepsListAndProse", "MarkupKeepsItsBoundaries"]
     },
     {
       "path": "apps/web/src/components/chat/markdownStreamBlocks.ts",
@@ -2058,7 +2473,7 @@
     {
       "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
       "obligation": "INT-SCOPED-ANSWER-CONTEXT",
-      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/server/src/orchestration-v2/EventSink.ts",
@@ -2118,7 +2533,7 @@
     {
       "path": "apps/web/src/components/chat/ChatComposer.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["OneSendClaimPerThread", "SelectionTraitsMatchModel"]
     },
     {
       "path": "apps/mobile/src/state/use-thread-outbox.ts",
@@ -2128,12 +2543,12 @@
     {
       "path": "apps/mobile/src/state/use-thread-composer-state.ts",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["OneSendClaimPerThread", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/mobile/src/state/threadOutboxDelivery.ts",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["OneSendClaimPerThread", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/mobile/src/state/threadOutboxDelivery.test.ts",
@@ -2143,7 +2558,7 @@
     {
       "path": "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["OneSendClaimPerThread"]
+      "modelRefs": ["OneSendClaimPerThread", "UploadsKeepDraftAndMedia"]
     },
     {
       "path": "apps/mobile/src/state/edit-pending-thread-message.ts",
@@ -2178,7 +2593,11 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
-      "modelRefs": ["CompactChoiceUsesOrdinaryComposer", "OneSendClaimPerThread"]
+      "modelRefs": [
+        "CompactChoiceUsesOrdinaryComposer",
+        "OneSendClaimPerThread",
+        "ThreadPresentationKeepsScope"
+      ]
     },
     {
       "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
@@ -2212,7 +2631,11 @@
     {
       "path": "apps/web/src/lib/attachmentUploadQueue.ts",
       "obligation": "INT-ATTACHMENT-UPLOADS",
-      "modelRefs": ["AnswerRetainsScopeAndAnnotation", "TransferKeepsLiveHolder"]
+      "modelRefs": [
+        "AnswerRetainsScopeAndAnnotation",
+        "TransferKeepsLiveHolder",
+        "UploadsKeepDraftAndMedia"
+      ]
     },
     {
       "path": "apps/mobile/src/state/thread-outbox.test.ts",
@@ -2457,12 +2880,12 @@
     {
       "path": "scripts/install.sh",
       "obligation": "INT-INSTALL-PUBLICATION",
-      "modelRefs": ["InstalledVersionKeepsPublisher"]
+      "modelRefs": ["InstalledVersionKeepsPublisher", "LauncherKeepsExecutableAndSlot"]
     },
     {
       "path": "scripts/install.test.ts",
       "obligation": "INT-INSTALL-PUBLICATION",
-      "modelRefs": ["InstalledVersionKeepsPublisher"]
+      "modelRefs": ["InstalledVersionKeepsPublisher", "LauncherKeepsExecutableAndSlot"]
     },
     {
       "path": "packages/shared/src/themeWallpaperImage.ts",
@@ -2542,7 +2965,7 @@
     {
       "path": "apps/web/src/components/settings/ThemeEditorHost.tsx",
       "obligation": "INT-WALLPAPER-IDENTITY",
-      "modelRefs": ["ShownWallpaperMatchesIdentity"]
+      "modelRefs": ["OnlyRoutineToastsAreOmitted", "ShownWallpaperMatchesIdentity"]
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
@@ -2550,6 +2973,7 @@
       "modelRefs": [
         "CompactionRequiresConversation",
         "DraftKeepsSupportedChoice",
+        "SelectionTraitsMatchModel",
         "ShownWallpaperMatchesIdentity"
       ]
     },
@@ -3152,7 +3576,11 @@
     {
       "path": "apps/web/src/composerDraftStore.ts",
       "obligation": "INT-QUESTION-ATTACHMENTS",
-      "modelRefs": ["DraftKeepsSupportedChoice", "UnansweredAttachmentRetained"]
+      "modelRefs": [
+        "DraftKeepsSupportedChoice",
+        "SelectionTraitsMatchModel",
+        "UnansweredAttachmentRetained"
+      ]
     },
     {
       "path": "docs/user/providers-antigravity.md",
@@ -3525,12 +3953,12 @@
     {
       "path": "apps/server/src/cli/uninstall.test.ts",
       "obligation": "INT-UNINSTALL-SPAWN",
-      "modelRefs": ["UninstallRequiresSpawn"]
+      "modelRefs": ["LauncherKeepsExecutableAndSlot", "UninstallRequiresSpawn"]
     },
     {
       "path": "apps/server/src/cli/uninstall.ts",
       "obligation": "INT-UNINSTALL-SPAWN",
-      "modelRefs": ["UninstallRequiresSpawn"]
+      "modelRefs": ["LauncherKeepsExecutableAndSlot", "UninstallRequiresSpawn"]
     },
     {
       "path": "apps/server/src/cloud/selfUpdate.ts",
@@ -3545,12 +3973,12 @@
     {
       "path": "apps/server/src/cli/update.ts",
       "obligation": "INT-CLI-UPDATE-PREFLIGHT",
-      "modelRefs": ["LauncherRequiresPreflight"]
+      "modelRefs": ["LauncherKeepsExecutableAndSlot", "LauncherRequiresPreflight"]
     },
     {
       "path": "apps/server/src/cli/update.test.ts",
       "obligation": "INT-CLI-UPDATE-PREFLIGHT",
-      "modelRefs": ["LauncherRequiresPreflight"]
+      "modelRefs": ["LauncherKeepsExecutableAndSlot", "LauncherRequiresPreflight"]
     },
     {
       "path": ".astack/models/IntegrationRuntimeRecovery.tla",
@@ -3925,7 +4353,12 @@
     {
       "path": "apps/web/src/components/Sidebar.tsx",
       "obligation": "SC-ROLLOUT",
-      "modelRefs": ["BindingAuthority", "DraftKeepsSupportedChoice", "TypeOK"]
+      "modelRefs": [
+        "BindingAuthority",
+        "DraftKeepsSupportedChoice",
+        "OnlyRoutineToastsAreOmitted",
+        "TypeOK"
+      ]
     },
     {
       "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
@@ -4731,6 +5164,70 @@
       {
         "name": "Folding one repeated diff block changes only that occurrence.",
         "modelRef": "DiffFoldUsesBlockIdentity"
+      },
+      {
+        "name": "An owned or empty command slot can launch the exact absolute executable.",
+        "modelRef": "LauncherKeepsExecutableAndSlot"
+      },
+      {
+        "name": "The shell test observes publication before asserting the new PATH.",
+        "modelRef": "PathObservationFollowsPublication"
+      },
+      {
+        "name": "A copy retains its completion signal and a failure retains its explanation.",
+        "modelRef": "OnlyRoutineToastsAreOmitted"
+      },
+      {
+        "name": "An interruptible scoped run keeps its permitted Stop action while the card expands.",
+        "modelRef": "ThreadPresentationKeepsScope"
+      },
+      {
+        "name": "The header and inspector derive the status from the same scoped thread snapshot.",
+        "modelRef": "ThreadPresentationKeepsScope"
+      },
+      {
+        "name": "A denied operation preserves the exact previous Undo claim.",
+        "modelRef": "ListActionsRespectClaim"
+      },
+      {
+        "name": "A spoken row label uses the thread's own status and time display.",
+        "modelRef": "ThreadPresentationKeepsScope"
+      },
+      {
+        "name": "A moved draft without an explicit pick uses the destination default.",
+        "modelRef": "SelectionTraitsMatchModel"
+      },
+      {
+        "name": "A settings pick keeps options only with their exact model and provider instance.",
+        "modelRef": "SelectionTraitsMatchModel"
+      },
+      {
+        "name": "A started thread uses the saved model unless a current explicit choice supersedes it.",
+        "modelRef": "SelectionTraitsMatchModel"
+      },
+      {
+        "name": "A stale upload can refresh without submitting against a replaced draft.",
+        "modelRef": "UploadsKeepDraftAndMedia"
+      },
+      {
+        "name": "The stored message replaces the pending anchor without dropping its local preview.",
+        "modelRef": "UploadsKeepDraftAndMedia"
+      },
+      {
+        "name": "The Markdown separator keeps prose outside the list and preserves explicit empty paragraphs.",
+        "modelRef": "ComposerKeepsListAndProse"
+      },
+      {
+        "name": "A verified Linear link returns its admitted read under the same invocation.",
+        "modelRef": "IssueReturnsOneVerifiedRead"
+      },
+      {
+        "name": "An old slide completion cannot change a recycled list row.",
+        "modelRef": "ListActionsRespectClaim"
+      },
+      {
+        "name": "A refused usage read reuses an earlier value only after exact identity matches.",
+        "modelRef": "UsageKeepsKnownIdentity"
       }
     ],
     "adrs": [
@@ -4833,6 +5330,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D25"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D26"
       }
     ],
     "controls": {
@@ -5009,7 +5510,23 @@
         "INT-GUEST-DOCUMENT-OWNERSHIP",
         "INT-MOBILE-OSC-COMPACT",
         "INT-PREVIEW-SELECTION-OFFSETS",
-        "INT-DIFF-BLOCK-IDENTITY"
+        "INT-DIFF-BLOCK-IDENTITY",
+        "INT-COMPAT-POSIX-LAUNCHER",
+        "INT-COMPAT-SHELL-PUBLICATION",
+        "INT-COMPAT-FEEDBACK",
+        "INT-COMPAT-QUESTION-STOP",
+        "INT-COMPAT-THREAD-SYNC",
+        "INT-COMPAT-UNDO-CLAIM",
+        "INT-COMPAT-ROW-LABEL",
+        "INT-COMPAT-DRAFT-DESTINATION",
+        "INT-COMPAT-SETTINGS-TRAITS",
+        "INT-COMPAT-COMPOSER-TRAITS",
+        "INT-COMPAT-UPLOAD-OWNERSHIP",
+        "INT-COMPAT-MEDIA-PROJECTION",
+        "INT-COMPAT-COMPOSER-LIST",
+        "INT-COMPAT-LINEAR-READ",
+        "INT-COMPAT-LIST-TRANSITION",
+        "INT-COMPAT-STORED-USAGE"
       ]
     }
   },
@@ -5112,7 +5629,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities.",
     "laws": [
       {
         "law": "id-left",
@@ -5195,7 +5712,10 @@
       "Doctor requires evidence that the current database contains the older records before it offers removal.",
       "The search count includes all matches while painting only the active and visible ranges.",
       "A blocked native subscription does not own another workspace's search.",
-      "A native history operation proves the stored boundary before it mutates a session."
+      "A native history operation proves the stored boundary before it mutates a session.",
+      "An exact generated launcher gives its executable and preserves literal arguments.",
+      "Only the known current hub login may receive its previous good quota after a failed read.",
+      "An already validated Linear issue is available for the rest of this invocation."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -6298,6 +6818,118 @@
           "symbol": "buildFileDiffEntries"
         },
         "modelAction": "FoldBlock"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/cloud/pinnedRuntime.ts",
+          "symbol": "writePosixLauncher"
+        },
+        "modelAction": "PublishLauncher"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+          "symbol": "updates"
+        },
+        "modelAction": "ObservePath"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/DiffFilePathCopyButton.tsx",
+          "symbol": "DiffFilePathCopyButton"
+        },
+        "modelAction": "ActWithFeedback"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
+          "symbol": "PendingUserInputCard"
+        },
+        "modelAction": "ProjectThreadState"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/threadContentPresentation.ts",
+          "symbol": "threadSyncStatusLabel"
+        },
+        "modelAction": "ProjectThreadState"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+          "symbol": "useThreadListActions"
+        },
+        "modelAction": "RefuseListAction"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/threadListV2.ts",
+          "symbol": "threadListV2RowAccessibilityLabel"
+        },
+        "modelAction": "ProjectThreadState"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/lib/seedDraftModelSelection.ts",
+          "symbol": "seedDraftModelSelection"
+        },
+        "modelAction": "ChooseModel"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/model.ts",
+          "symbol": "pickModelSelection"
+        },
+        "modelAction": "ChooseModel"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/useComposerSelection.ts",
+          "symbol": "useComposerSelection"
+        },
+        "modelAction": "ChooseModel"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/lib/attachmentUploadQueue.ts",
+          "symbol": "getUploadedAttachments"
+        },
+        "modelAction": "SendUpload"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/pending-thread-feed.ts",
+          "symbol": "appendAcceptedThreadMessages"
+        },
+        "modelAction": "ProjectUpload"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/composer-rich-text-doc.ts",
+          "symbol": "needsBlankLineBetween"
+        },
+        "modelAction": "SerializeComposer"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/issue/IssueService.ts",
+          "symbol": "resolveUrl"
+        },
+        "modelAction": "ReturnVerifiedIssue"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
+          "symbol": "ThreadSwipeActions"
+        },
+        "modelAction": "SlideRow"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/usage/UsageLimitSources.ts",
+          "symbol": "keepLastGoodReadings"
+        },
+        "modelAction": "ResolveUsageReading"
       }
     ],
     "omitted": [
@@ -6353,10 +6985,11 @@
       ".astack/models/IntegrationDeferredClientWork.tla",
       ".astack/models/IntegrationDeferredRuntime.tla",
       ".astack/models/IntegrationNightlySupplement.tla",
-      ".astack/models/IntegrationDeferredQuality.tla"
+      ".astack/models/IntegrationDeferredQuality.tla",
+      ".astack/models/IntegrationCompatibility.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-three independent branches.",
+      "The root selects one of thirty-four independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -6389,7 +7022,8 @@
       "The client and worktree branch models one foreground operation in a typed mode.",
       "The deferred runtime branch selects one operation, two Windows launches or five idle branch checks.",
       "The supplemental model handles one target and at most five new reader chunks.",
-      "The deferred quality model uses two scopes and up to three source offsets."
+      "The deferred quality model uses two scopes and up to three source offsets.",
+      "The compatibility model uses two identities, two source rows, and at most two issue reads."
     ],
     "fairness": [],
     "invariants": [
@@ -6578,19 +7212,29 @@
       "GuestCopyRespectsAdmission",
       "CompactChoiceUsesOrdinaryComposer",
       "PreviewCopyUsesRetainedOffsets",
-      "DiffFoldUsesBlockIdentity"
+      "DiffFoldUsesBlockIdentity",
+      "LauncherKeepsExecutableAndSlot",
+      "PathObservationFollowsPublication",
+      "OnlyRoutineToastsAreOmitted",
+      "ThreadPresentationKeepsScope",
+      "ListActionsRespectClaim",
+      "SelectionTraitsMatchModel",
+      "UploadsKeepDraftAndMedia",
+      "ComposerKeepsListAndProse",
+      "IssueReturnsOneVerifiedRead",
+      "UsageKeepsKnownIdentity"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredQuality.tla",
-    "action": "AdmitService",
-    "original": "state.free /\\ state.owner",
-    "replacement": "state.owner",
-    "defect": "A service launches again while its disk remains full.",
+    "file": ".astack/models/IntegrationCompatibility.tla",
+    "action": "ReturnVerifiedIssue",
+    "original": "!.reads = state.reads",
+    "replacement": "!.reads = state.reads + 1",
+    "defect": "Returning a verified issue consumes a second issue read.",
     "expect": {
       "kind": "invariant",
-      "name": "ServiceNeedsFreeDiskAndOwner"
+      "name": "IssueReturnsOneVerifiedRead"
     }
   },
   "limits": [
@@ -6632,6 +7276,7 @@
     "The client and worktree branch abstracts provider protocol frames, Git process ordering, native view rendering, and patch numbers. Runtime fixtures cover these states.",
     "The deferred runtime model abstracts native handle inheritance, APNs and FCM delivery, Git process races, terminal escape decoding and queue fairness. Isolated runtime fixtures cover selected observations.",
     "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact.",
-    "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label."
+    "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label.",
+    "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage."
   ]
 }

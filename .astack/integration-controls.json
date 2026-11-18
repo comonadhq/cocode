@@ -161,7 +161,18 @@
     "apps/server/src/guest/GuestShareService.test.ts",
     "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
     "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
-    "apps/web/src/components/DiffPanel.browser.test.tsx"
+    "apps/web/src/components/DiffPanel.browser.test.tsx",
+    "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+    "apps/web/src/components/DiffFilePathCopyButton.browser.test.tsx",
+    "apps/mobile/src/features/threads/PendingUserInputCard.test.tsx",
+    "apps/mobile/src/features/threads/threadContentPresentation.test.ts",
+    "apps/mobile/src/features/threads/threadListV2.test.ts",
+    "packages/shared/src/model.test.ts",
+    "apps/web/src/composerDraftStore.test.ts",
+    "apps/web/src/lib/attachmentUploadQueue.test.ts",
+    "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+    "apps/mobile/src/features/home/thread-swipe-actions.test.tsx",
+    "apps/server/src/usage/UsageLimitSources.test.ts"
   ],
   "links": [
     {
@@ -1637,6 +1648,70 @@
     {
       "criterion": "INT-DIFF-BLOCK-IDENTITY",
       "controls": ["quality-diff-block"]
+    },
+    {
+      "criterion": "INT-COMPAT-POSIX-LAUNCHER",
+      "controls": ["compat-posix"]
+    },
+    {
+      "criterion": "INT-COMPAT-SHELL-PUBLICATION",
+      "controls": ["compat-path"]
+    },
+    {
+      "criterion": "INT-COMPAT-FEEDBACK",
+      "controls": ["compat-feedback"]
+    },
+    {
+      "criterion": "INT-COMPAT-QUESTION-STOP",
+      "controls": ["compat-stop"]
+    },
+    {
+      "criterion": "INT-COMPAT-THREAD-SYNC",
+      "controls": ["compat-sync-header"]
+    },
+    {
+      "criterion": "INT-COMPAT-UNDO-CLAIM",
+      "controls": ["compat-undo"]
+    },
+    {
+      "criterion": "INT-COMPAT-ROW-LABEL",
+      "controls": ["compat-spoken-status"]
+    },
+    {
+      "criterion": "INT-COMPAT-DRAFT-DESTINATION",
+      "controls": ["compat-draft-model"]
+    },
+    {
+      "criterion": "INT-COMPAT-SETTINGS-TRAITS",
+      "controls": ["compat-settings-traits"]
+    },
+    {
+      "criterion": "INT-COMPAT-COMPOSER-TRAITS",
+      "controls": ["compat-started-model"]
+    },
+    {
+      "criterion": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "controls": ["compat-upload-expiry"]
+    },
+    {
+      "criterion": "INT-COMPAT-MEDIA-PROJECTION",
+      "controls": ["compat-media-projection"]
+    },
+    {
+      "criterion": "INT-COMPAT-COMPOSER-LIST",
+      "controls": ["compat-composer-list"]
+    },
+    {
+      "criterion": "INT-COMPAT-LINEAR-READ",
+      "controls": ["compat-linear-read"]
+    },
+    {
+      "criterion": "INT-COMPAT-LIST-TRANSITION",
+      "controls": ["compat-recycled-row"]
+    },
+    {
+      "criterion": "INT-COMPAT-STORED-USAGE",
+      "controls": ["compat-usage-identity"]
     }
   ],
   "exemptions": [

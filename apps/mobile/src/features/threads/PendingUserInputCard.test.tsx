@@ -181,7 +181,7 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
 it.each([
   { state: "collapsed", collapsed: true },
   { state: "expanded", collapsed: false },
-])("routes Stop in the $state question card and keeps its state", async ({ collapsed }) => {
+])("[control:compat-stop] routes Stop in the $state question card", async ({ collapsed }) => {
   const onStopThread = vi.fn();
   const onToggleCollapsed = vi.fn();
   using screen = setup("Which files should I keep?", {

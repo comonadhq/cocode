@@ -692,7 +692,7 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("retries the user's shell when only the fallback shell answered", () =>
+  it.effect("[control:compat-path] waits for the retried shell's PATH", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { SHELL: "/usr/bin/fish", PATH: "/usr/bin" };
       const commands: string[] = [];

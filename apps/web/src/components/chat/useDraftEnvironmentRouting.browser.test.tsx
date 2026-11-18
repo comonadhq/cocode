@@ -354,7 +354,7 @@ it.each([
     model: "sol",
   },
 ])(
-  "$name when the draft switches machine by hand",
+  "[control:compat-draft-model] $name on a manual machine change",
   async ({ explicit, remoteDefault, createCheckout, sourceOnlyProvider, model }) => {
     const { b, draftId, input, store } = fanoutSetup();
     const codex = ProviderInstanceId.make("codex");

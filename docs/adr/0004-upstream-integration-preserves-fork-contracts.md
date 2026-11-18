@@ -1124,6 +1124,40 @@ A diff occurrence has one fold identity and retains its original file path.
 The [quality model](../../.astack/models/IntegrationDeferredQuality.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D26. Preserve the current destination and the result of admitted work
+
+The POSIX installer publishes an absolute command and can recognize a legacy owned symlink.
+Routine copies keep their completion icon and error path.
+The mobile composer and list derive status, permissions and Undo from the same scoped thread.
+
+An explicit model selection takes precedence over a seed.
+Matching traits belong to the provider instance and model that supplied them.
+Composer uploads use a current snapshot. The message retains its media during projection.
+
+Prose after a list gets the Markdown separator.
+A Linear reference retains the one issue read that verified its workspace.
+A failed usage read can keep the earlier same-login value and timestamp.
+
+[criterion:INT-COMPAT-POSIX-LAUNCHER] An owned or empty command slot can launch the exact absolute executable.
+[criterion:INT-COMPAT-SHELL-PUBLICATION] The shell test observes publication before asserting the new PATH.
+[criterion:INT-COMPAT-FEEDBACK] A copy retains its completion signal and a failure retains its explanation.
+[criterion:INT-COMPAT-QUESTION-STOP] An interruptible scoped run keeps its permitted Stop action while the card expands.
+[criterion:INT-COMPAT-THREAD-SYNC] The header and inspector derive the status from the same scoped thread snapshot.
+[criterion:INT-COMPAT-UNDO-CLAIM] A denied operation preserves the exact previous Undo claim.
+[criterion:INT-COMPAT-ROW-LABEL] A spoken row label uses the thread's own status and time display.
+[criterion:INT-COMPAT-DRAFT-DESTINATION] A moved draft without an explicit pick uses the destination default.
+[criterion:INT-COMPAT-SETTINGS-TRAITS] A settings pick keeps options only with their exact model and provider instance.
+[criterion:INT-COMPAT-COMPOSER-TRAITS] A started thread uses the saved model unless a current explicit choice supersedes it.
+[criterion:INT-COMPAT-UPLOAD-OWNERSHIP] A stale upload can refresh without submitting against a replaced draft.
+[criterion:INT-COMPAT-MEDIA-PROJECTION] The stored message replaces the pending anchor without dropping its local preview.
+[criterion:INT-COMPAT-COMPOSER-LIST] The Markdown separator keeps prose outside the list and preserves explicit empty paragraphs.
+[criterion:INT-COMPAT-LINEAR-READ] A verified Linear link returns its admitted read under the same invocation.
+[criterion:INT-COMPAT-LIST-TRANSITION] An old slide completion cannot change a recycled list row.
+[criterion:INT-COMPAT-STORED-USAGE] A refused usage read reuses an earlier value only after exact identity matches.
+
+The [compatibility model](../../.astack/models/IntegrationCompatibility.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

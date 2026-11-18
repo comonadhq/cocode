@@ -161,7 +161,7 @@ it("keeps the row's own height animation when its container has no list transiti
   expect(screen.collapsedHeight()).toBeNull();
 });
 
-it("ignores the previous slide completion when an animated-list row is recycled", async () => {
+it("[control:compat-recycled-row] ignores an earlier slide on a recycled row", async () => {
   using screen = setup();
   const previous = "first-env:thread";
   const current = "second-env:thread";
