@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import ts from "typescript-legacy";
 
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
@@ -142,6 +143,35 @@ function assertPackageVersion(path: string, version: string): void {
 const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-release-smoke-"));
 
 try {
+  const releaseHandler = NodePath.resolve(repoRoot, "apps/web/api/releases.ts");
+  const configPath = ts.findConfigFile(NodePath.dirname(releaseHandler), ts.sys.fileExists);
+  if (configPath === undefined) {
+    throw new Error("The hosted release handler has no TypeScript project.");
+  }
+  const project = ts.getParsedCommandLineOfConfigFile(
+    configPath,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic(diagnostic) {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+      },
+    },
+  );
+  if (
+    project === undefined ||
+    project.errors.length > 0 ||
+    project.fileNames.length !== 1 ||
+    NodePath.normalize(project.fileNames[0] ?? "") !== releaseHandler
+  ) {
+    throw new Error(
+      `The hosted release handler must be the only compiler root. Found ${project?.fileNames.length ?? 0} roots in ${configPath}.`,
+    );
+  }
+  Effect.runSync(
+    Console.log("[control:release-feed-compiler-root] Hosted release handler selected."),
+  );
+
   copyWorkspaceManifestFixture(tempRoot);
 
   NodeChildProcess.execFileSync(
