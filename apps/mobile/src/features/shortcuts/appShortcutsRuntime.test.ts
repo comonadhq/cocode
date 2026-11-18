@@ -69,7 +69,7 @@ describe("createRecentThreadShortcuts", () => {
     ]);
   });
 
-  it("removes saved and active shortcuts when an environment leaves the catalog", async () => {
+  it("[control:native-shortcut-scope] clears shortcut data when its environment leaves", async () => {
     const removed = { ...thread("removed"), environmentId: "gone" };
     const kept = { ...thread("remaining"), environmentId: "kept" };
     const { save, publish, recents } = setup(() => Promise.resolve([thread("old"), removed, kept]));

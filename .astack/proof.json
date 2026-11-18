@@ -4,6 +4,171 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/mobile/src/features/layout/workspace-content-width.ts",
+      "obligation": "INT-NATIVE-VIEWPORT",
+      "modelRefs": ["FeedGeometryRequiresTheSameScope"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx",
+      "obligation": "INT-NATIVE-VIEWPORT",
+      "modelRefs": ["FeedGeometryRequiresTheSameScope"]
+    },
+    {
+      "path": "patches/expo-widgets@58.0.27.patch",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageSnapshot.ts",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/widgets/SubscriptionUsageCoordinator.tsx",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/widgets/SubscriptionUsage.android.tsx",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/features/usage/usageProviders.ts",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/mobile/src/features/usage/providerColors.ts",
+      "obligation": "INT-NATIVE-WIDGET",
+      "modelRefs": ["WidgetSlotsOwnNoIdentity"]
+    },
+    {
+      "path": "apps/web/src/timestampFormat.ts",
+      "obligation": "INT-NATIVE-TIME",
+      "modelRefs": ["ClockFollowsDevice"]
+    },
+    {
+      "path": "apps/web/src/timestampFormat.test.ts",
+      "obligation": "INT-NATIVE-TIME",
+      "modelRefs": ["ClockFollowsDevice"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useMessageTimeFormatter.ts",
+      "obligation": "INT-NATIVE-TIME",
+      "modelRefs": ["ClockFollowsDevice"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/messageTimestamp.ts",
+      "obligation": "INT-NATIVE-TIME",
+      "modelRefs": ["ClockFollowsDevice"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/messageTimestamp.test.ts",
+      "obligation": "INT-NATIVE-TIME",
+      "modelRefs": ["ClockFollowsDevice"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/git/GitOverviewSheet.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/features/shortcuts/appShortcutsRuntime.ts",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/features/shortcuts/appShortcutsRuntime.test.ts",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.test.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/ConnectOnboardingRouteScreen.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.test.tsx",
+      "obligation": "INT-NATIVE-ANDROID-CONTROLS",
+      "modelRefs": ["AndroidControlsKeepTheirOwners"]
+    },
+    {
+      "path": "packages/client-runtime/src/mediaSource.ts",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "packages/client-runtime/src/mediaSource.test.ts",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "docs/internals/mobile-navigation.md",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/src/lib/filePreviewGallery.ts",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadMarkdownImage.tsx",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/NativePresentation.tsx",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/NativePresentation.android.tsx",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativePresentation.swift",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeImageViewer.swift",
+      "obligation": "INT-NATIVE-GALLERY",
+      "modelRefs": ["GalleryFailureKeepsSibling"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-worktree-setup.ts",
+      "obligation": "INT-NATIVE-SETUP",
+      "modelRefs": ["SetupTracksItsLaunch"]
+    },
+    {
+      "path": ".astack/models/IntegrationNativeUse.tla",
+      "obligation": "INT-NATIVE-SETUP",
+      "modelRefs": ["SetupTracksItsLaunch"]
+    },
+    {
       "path": "packages/client-runtime/src/locales.ts",
       "obligation": "INT-ROUTE-ENGLISH",
       "modelRefs": ["UserInterfaceStaysEnglish"]
@@ -206,7 +371,7 @@
     {
       "path": "apps/mobile/src/components/ui/AppSymbol.android.tsx",
       "obligation": "INT-SELECTED-PENDING-FEED",
-      "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
+      "modelRefs": ["AndroidControlsKeepTheirOwners", "ThreadStatusFollowsDispatchAndConnection"]
     },
     {
       "path": "packages/source-control-github/src/server/GitHubIssueTracker.ts",
@@ -530,17 +695,17 @@
     {
       "path": "apps/mobile/src/features/threads/worktree-setup-state.ts",
       "obligation": "INT-SELECTED-IMAGE-SIZE",
-      "modelRefs": ["MediaRetainsScopedSize"]
+      "modelRefs": ["MediaRetainsScopedSize", "SetupTracksItsLaunch"]
     },
     {
       "path": "apps/mobile/src/features/threads/worktree-setup-state.test.ts",
       "obligation": "INT-SELECTED-IMAGE-SIZE",
-      "modelRefs": ["MediaRetainsScopedSize"]
+      "modelRefs": ["MediaRetainsScopedSize", "SetupTracksItsLaunch"]
     },
     {
       "path": "apps/mobile/src/features/threads/worktree-setup-card.tsx",
       "obligation": "INT-SELECTED-IMAGE-SIZE",
-      "modelRefs": ["MediaRetainsScopedSize"]
+      "modelRefs": ["MediaRetainsScopedSize", "SetupTracksItsLaunch"]
     },
     {
       "path": "apps/mobile/src/components/ComposerAttachmentStrip.tsx",
@@ -650,7 +815,7 @@
     {
       "path": "apps/mobile/vite.config.ts",
       "obligation": "INT-COMPAT-LIST-TRANSITION",
-      "modelRefs": ["ListActionsRespectClaim"]
+      "modelRefs": ["AndroidControlsKeepTheirOwners", "ListActionsRespectClaim"]
     },
     {
       "path": "apps/mobile/src/features/threads/threadListAnimations.ts",
@@ -665,7 +830,7 @@
     {
       "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
       "obligation": "INT-COMPAT-LIST-TRANSITION",
-      "modelRefs": ["ListActionsRespectClaim"]
+      "modelRefs": ["AndroidControlsKeepTheirOwners", "ListActionsRespectClaim"]
     },
     {
       "path": "apps/mobile/src/features/home/thread-swipe-actions.test.tsx",
@@ -884,7 +1049,7 @@
     {
       "path": "apps/mobile/src/features/threads/thread-inspector-preview.tsx",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope"]
+      "modelRefs": ["FeedGeometryRequiresTheSameScope", "ThreadPresentationKeepsScope"]
     },
     {
       "path": "apps/mobile/src/features/threads/floating-working-status.ts",
@@ -899,7 +1064,11 @@
     {
       "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
       "obligation": "INT-COMPAT-THREAD-SYNC",
-      "modelRefs": ["ThreadPresentationKeepsScope", "ThreadStatusFollowsDispatchAndConnection"]
+      "modelRefs": [
+        "SetupTracksItsLaunch",
+        "ThreadPresentationKeepsScope",
+        "ThreadStatusFollowsDispatchAndConnection"
+      ]
     },
     {
       "path": "apps/mobile/src/features/threads/PendingUserInputCard.tsx",
@@ -2367,14 +2536,18 @@
     {
       "path": "apps/mobile/src/lib/filePreview.test.ts",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["ViewerReopensAfterNativeClose"]
+      "modelRefs": ["FeedGeometryRequiresTheSameScope", "ViewerReopensAfterNativeClose"]
     },
     {
       "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
       "modelRefs": [
+        "ClockFollowsDevice",
+        "FeedGeometryRequiresTheSameScope",
         "FilesChooseMatchingWorktree",
+        "GalleryFailureKeepsSibling",
         "MediaRetainsScopedSize",
+        "SetupTracksItsLaunch",
         "ThreadStatusFollowsDispatchAndConnection",
         "UploadsKeepDraftAndMedia",
         "ViewerReopensAfterNativeClose",
@@ -2394,12 +2567,12 @@
     {
       "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["ViewerReopensAfterNativeClose"]
+      "modelRefs": ["GalleryFailureKeepsSibling", "ViewerReopensAfterNativeClose"]
     },
     {
       "path": "apps/mobile/src/components/ui/FilePreviewSession.test.tsx",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["ViewerReopensAfterNativeClose"]
+      "modelRefs": ["GalleryFailureKeepsSibling", "ViewerReopensAfterNativeClose"]
     },
     {
       "path": "apps/mobile/src/components/ui/FilePreviewModal.types.ts",
@@ -2414,12 +2587,12 @@
     {
       "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["ViewerReopensAfterNativeClose"]
+      "modelRefs": ["GalleryFailureKeepsSibling", "ViewerReopensAfterNativeClose"]
     },
     {
       "path": "apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeControlsModule.swift",
       "obligation": "INT-NATIVE-VIEWER-REVISION",
-      "modelRefs": ["ViewerReopensAfterNativeClose"]
+      "modelRefs": ["GalleryFailureKeepsSibling", "ViewerReopensAfterNativeClose"]
     },
     {
       "path": "packages/contracts/src/ipc.ts",
@@ -3269,6 +3442,7 @@
       "obligation": "INT-MOBILE-OUTBOX-CLAIMS",
       "modelRefs": [
         "CompactChoiceUsesOrdinaryComposer",
+        "FeedGeometryRequiresTheSameScope",
         "MediaRetainsScopedSize",
         "OneSendClaimPerThread",
         "ThreadPresentationKeepsScope",
@@ -5208,6 +5382,7 @@
         "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
         "ReleasePeersCompatible",
+        "WidgetSlotsOwnNoIdentity",
         "WindowsLaunchOwnsNativePipes"
       ]
     },
@@ -6032,6 +6207,34 @@
       {
         "name": "The interface resolves English source text when preferences contain a previous language.",
         "modelRef": "UserInterfaceStaysEnglish"
+      },
+      {
+        "name": "Worktree setup follows its recorded launch and retains one recovery action.",
+        "modelRef": "SetupTracksItsLaunch"
+      },
+      {
+        "name": "A gallery page failure leaves the other pages available.",
+        "modelRef": "GalleryFailureKeepsSibling"
+      },
+      {
+        "name": "Android controls follow their owning environment and input surface.",
+        "modelRef": "AndroidControlsKeepTheirOwners"
+      },
+      {
+        "name": "Message time uses the current zone and supported device hour cycle.",
+        "modelRef": "ClockFollowsDevice"
+      },
+      {
+        "name": "The Android widget keeps anonymous account positions.",
+        "modelRef": "WidgetSlotsOwnNoIdentity"
+      },
+      {
+        "name": "A reopened thread reuses measured geometry only within the same split layout and environment.",
+        "modelRef": "FeedGeometryRequiresTheSameScope"
+      },
+      {
+        "name": "Android closes a menu when its keyboard hides.",
+        "modelRef": "AndroidControlsKeepTheirOwners"
       }
     ],
     "adrs": [
@@ -6150,6 +6353,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D29"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D30"
       }
     ],
     "controls": {
@@ -6368,7 +6575,14 @@
         "INT-ROUTE-SIDEBAR-TITLE",
         "INT-ROUTE-LOCAL-SOCKET",
         "INT-ROUTE-ICON-BROWSE",
-        "INT-ROUTE-ENGLISH"
+        "INT-ROUTE-ENGLISH",
+        "INT-NATIVE-SETUP",
+        "INT-NATIVE-GALLERY",
+        "INT-NATIVE-ANDROID-CONTROLS",
+        "INT-NATIVE-TIME",
+        "INT-NATIVE-WIDGET",
+        "INT-NATIVE-VIEWPORT",
+        "INT-NATIVE-KEYBOARD"
       ]
     }
   },
@@ -6471,7 +6685,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads. These paths compare link destinations, admitted retries, displayed sidebar text, the negotiated transport and English source messages. Native changes compare the scoped launch, selected gallery page, OS input state, clock and viewport geometry.",
     "laws": [
       {
         "law": "id-left",
@@ -6566,7 +6780,10 @@
       "An Android-only or idle iOS delivery can omit its activity aggregate.",
       "The fallback pairing origin can be opened by another client.",
       "A retry preserves successful or pending repository candidates.",
-      "The UI resolves its English source while reading legacy settings."
+      "The UI resolves its English source while reading legacy settings.",
+      "A gallery sibling stays available after one page fails.",
+      "Android rejects shortcut routes to environments that left its catalog.",
+      "Retained feed geometry belongs to the measured pane."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -7963,6 +8180,55 @@
           "symbol": "I18nProvider"
         },
         "modelAction": "ConfigureEnglish"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/worktree-setup-state.ts",
+          "symbol": "resolveWorktreeSetupPlacement"
+        },
+        "modelAction": "PlaceSetup"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+          "symbol": "FilePreviewSession"
+        },
+        "modelAction": "OpenGallery"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/shortcuts/appShortcutsRuntime.ts",
+          "symbol": "createRecentThreadShortcuts"
+        },
+        "modelAction": "UpdateAndroidControls"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/messageTimestamp.ts",
+          "symbol": "formatMessageTimestamp"
+        },
+        "modelAction": "ReadSystemClock"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/widgets/subscriptionUsageSnapshot.ts",
+          "symbol": "buildSubscriptionUsageSnapshot"
+        },
+        "modelAction": "BuildWidget"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/threads/ThreadFeed.tsx",
+          "symbol": "ThreadFeed"
+        },
+        "modelAction": "ReopenFeed"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.tsx",
+          "symbol": "AndroidAnchoredMenu"
+        },
+        "modelAction": "UpdateAndroidControls"
       }
     ],
     "omitted": [
@@ -8022,10 +8288,11 @@
       ".astack/models/IntegrationCompatibility.tla",
       ".astack/models/IntegrationSelectedFollowup.tla",
       ".astack/models/IntegrationViewerBoundaries.tla",
-      ".astack/models/IntegrationScopedRoutes.tla"
+      ".astack/models/IntegrationScopedRoutes.tla",
+      ".astack/models/IntegrationNativeUse.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-seven independent branches.",
+      "The root selects one of thirty-eight independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -8062,7 +8329,8 @@
       "The compatibility model uses two identities, two source rows, and at most two issue reads.",
       "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation.",
       "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read.",
-      "The scoped route model uses two repositories, four pairing schemes, and one interface locale."
+      "The scoped route model uses two repositories, four pairing schemes, and one interface locale.",
+      "The native model bounds the gallery to two pages and the widget to three anonymous slots."
     ],
     "fairness": [],
     "invariants": [
@@ -8284,19 +8552,25 @@
       "TitleUsesDrawnText",
       "OnlyOwnedLocalSocketCanUsePlainFrames",
       "TypedIconSearchKeepsRanking",
-      "UserInterfaceStaysEnglish"
+      "UserInterfaceStaysEnglish",
+      "SetupTracksItsLaunch",
+      "GalleryFailureKeepsSibling",
+      "AndroidControlsKeepTheirOwners",
+      "ClockFollowsDevice",
+      "WidgetSlotsOwnNoIdentity",
+      "FeedGeometryRequiresTheSameScope"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationScopedRoutes.tla",
-    "action": "ConfigureEnglish",
-    "original": "!.visible = \"en\"",
-    "replacement": "!.visible = IF state.saved = \"foreign\" THEN \"foreign\" ELSE \"en\"",
-    "defect": "A legacy language choice replaces English interface copy.",
+    "file": ".astack/models/IntegrationNativeUse.tla",
+    "action": "OpenGallery",
+    "original": "!.siblingAvailable = TRUE",
+    "replacement": "!.siblingAvailable = ~state.failedFirst",
+    "defect": "Failure of the selected image removes its sibling from the gallery.",
     "expect": {
       "kind": "invariant",
-      "name": "UserInterfaceStaysEnglish"
+      "name": "GalleryFailureKeepsSibling"
     }
   },
   "limits": [
@@ -8342,6 +8616,7 @@
     "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage.",
     "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries.",
     "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set.",
-    "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results."
+    "The scoped routes model abstracts the browser and native view tree, address parsing, frame bytes and catalog extraction. The concrete controls exercise prior settings, reachable URLs, loopback and forwarded sockets, and icon results.",
+    "The native model abstracts UIKit rendering, Android input and layout, clock formatting and React scheduling. The image pages were exercised on iPhone Simulator. Android behavior uses component, snapshot and compiler checks."
   ]
 }

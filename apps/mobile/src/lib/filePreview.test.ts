@@ -1534,7 +1534,7 @@ describe("ThreadFeed previews", () => {
   });
 });
 
-it("commits measured geometry once when returning to a thread in the same split pane", async () => {
+it("[control:native-feed-geometry] commits retained split geometry once", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);

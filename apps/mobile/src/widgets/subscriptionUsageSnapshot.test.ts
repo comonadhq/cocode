@@ -50,7 +50,7 @@ function presentations(providers: readonly ServerProvider[] = [provider()]) {
 }
 
 describe("subscription widget snapshots", () => {
-  it("keeps anonymous account positions for Android without exposing provider identities", () => {
+  it("[control:native-widget-identity] keeps anonymous Android account slots", () => {
     const snapshots = presentations([
       provider({
         displayName: "Private personal account",

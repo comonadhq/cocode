@@ -39,8 +39,9 @@ Compatibility == INSTANCE IntegrationCompatibility WITH state <- state
 SelectedFollowup == INSTANCE IntegrationSelectedFollowup WITH state <- state
 ViewerBoundaries == INSTANCE IntegrationViewerBoundaries WITH state <- state
 ScopedRoutes == INSTANCE IntegrationScopedRoutes WITH state <- state
+NativeUse == INSTANCE IntegrationNativeUse WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries", "scopedRoutes", "nativeUse"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -79,6 +80,7 @@ Init == branch \in Branches
              [] branch = "selectedFollowup" -> SelectedFollowup!Init
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Init
              [] branch = "scopedRoutes" -> ScopedRoutes!Init
+             [] branch = "nativeUse" -> NativeUse!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -117,6 +119,7 @@ Next == UNCHANGED branch
              [] branch = "selectedFollowup" -> SelectedFollowup!Next
              [] branch = "viewerBoundaries" -> ViewerBoundaries!Next
              [] branch = "scopedRoutes" -> ScopedRoutes!Next
+             [] branch = "nativeUse" -> NativeUse!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -156,6 +159,7 @@ TypeOK == branch \in Branches
                [] branch = "selectedFollowup" -> SelectedFollowup!TypeOK
                [] branch = "viewerBoundaries" -> ViewerBoundaries!TypeOK
                [] branch = "scopedRoutes" -> ScopedRoutes!TypeOK
+               [] branch = "nativeUse" -> NativeUse!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -380,4 +384,10 @@ TitleUsesDrawnText == IF branch = "scopedRoutes" THEN ScopedRoutes!TitleUsesDraw
 OnlyOwnedLocalSocketCanUsePlainFrames == IF branch = "scopedRoutes" THEN ScopedRoutes!OnlyOwnedLocalSocketCanUsePlainFrames ELSE TRUE
 TypedIconSearchKeepsRanking == IF branch = "scopedRoutes" THEN ScopedRoutes!TypedIconSearchKeepsRanking ELSE TRUE
 UserInterfaceStaysEnglish == IF branch = "scopedRoutes" THEN ScopedRoutes!UserInterfaceStaysEnglish ELSE TRUE
+SetupTracksItsLaunch == IF branch = "nativeUse" THEN NativeUse!SetupTracksItsLaunch ELSE TRUE
+GalleryFailureKeepsSibling == IF branch = "nativeUse" THEN NativeUse!GalleryFailureKeepsSibling ELSE TRUE
+AndroidControlsKeepTheirOwners == IF branch = "nativeUse" THEN NativeUse!AndroidControlsKeepTheirOwners ELSE TRUE
+ClockFollowsDevice == IF branch = "nativeUse" THEN NativeUse!ClockFollowsDevice ELSE TRUE
+WidgetSlotsOwnNoIdentity == IF branch = "nativeUse" THEN NativeUse!WidgetSlotsOwnNoIdentity ELSE TRUE
+FeedGeometryRequiresTheSameScope == IF branch = "nativeUse" THEN NativeUse!FeedGeometryRequiresTheSameScope ELSE TRUE
 =============================================================================

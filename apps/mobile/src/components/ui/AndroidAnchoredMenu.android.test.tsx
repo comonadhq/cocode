@@ -49,7 +49,7 @@ vi.mock("./MenuPopup", () => ({ MenuPopup: () => null }));
 
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 
-it("closes a keyboard-anchored menu on keyboard hide and can reopen without the keyboard", async () => {
+it("[control:native-keyboard-menu] closes a keyboard-anchored menu on keyboard hide and can reopen without the keyboard", async () => {
   keyboard.visible = true;
   using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

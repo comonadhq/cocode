@@ -139,7 +139,7 @@ it.each([true, false])(
   },
 );
 
-it("keeps a failed selected page open while its sibling remains available", async () => {
+it("[control:native-image-pages] keeps a failed page open with its sibling available", async () => {
   harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
     if (resource.url.endsWith("missing.png")) throw new Error("not found");
     return `https://signed.test/${resource.url.split("/").pop()}`;

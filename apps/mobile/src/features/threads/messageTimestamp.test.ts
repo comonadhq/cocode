@@ -30,7 +30,7 @@ describe("formatMessageTimestamp", () => {
     expect(format12(afternoon, now)).toMatch(/^3:07\s*pm$/i);
   });
 
-  it("follows a changed zone without losing either device hour cycle", () => {
+  it("[control:native-display-clock] preserves the device hour cycle after a zone change", () => {
     using _reset = {
       [Symbol.dispose]: () => {
         vi.useRealTimers();

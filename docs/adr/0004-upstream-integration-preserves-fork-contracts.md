@@ -1232,6 +1232,24 @@ Icon browsing filters image candidates before the result limit.
 The [scoped routes model](../../.astack/models/IntegrationScopedRoutes.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D30. Keep native presentation scoped to its owner
+
+Worktree setup follows its launch. The image preview keeps a sibling accessible when one page fails.
+Android follows its keyboard, navigation area and environment state.
+The clock uses the current device settings. The Android widget keeps anonymous account positions.
+A thread feed reuses live pane measurements when its layout and environment match.
+
+[criterion:INT-NATIVE-SETUP] Worktree setup follows its recorded launch and retains one recovery action.
+[criterion:INT-NATIVE-GALLERY] A gallery page failure leaves the other pages available.
+[criterion:INT-NATIVE-ANDROID-CONTROLS] Android controls follow their owning environment and input surface.
+[criterion:INT-NATIVE-TIME] Message time uses the current zone and supported device hour cycle.
+[criterion:INT-NATIVE-WIDGET] The Android widget keeps anonymous account positions.
+[criterion:INT-NATIVE-VIEWPORT] A reopened thread reuses measured geometry only within the same split layout and environment.
+[criterion:INT-NATIVE-KEYBOARD] Android closes a menu when its keyboard hides.
+
+The [native use model](../../.astack/models/IntegrationNativeUse.tla) checks the bounded states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

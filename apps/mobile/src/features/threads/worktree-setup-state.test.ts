@@ -99,7 +99,7 @@ describe("mobile worktree setup handoff", () => {
     expect(resolveWorktreeSetupSnapshot(otherId, other, running)).toBe(other);
   });
 
-  it("moves to its launch fold, then shows one failure action or retires", () => {
+  it("[control:native-setup-placement] moves to its own fold and later shows one failure action", () => {
     const runId = RunId.make("launch");
     const followUpRunId = RunId.make("follow-up");
     const run = {
