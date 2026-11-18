@@ -1,0 +1,26 @@
+{
+  "specs": ["docs/adr/0016-cli-and-hosted-release-build-inputs.md"],
+  "tests": ["scripts/release-smoke.ts", "scripts/lib/tagged-source-version.test.ts"],
+  "links": [
+    {
+      "criterion": "RELEASE-CLI-CSS-DATA",
+      "controls": ["release-cli-executable"]
+    },
+    {
+      "criterion": "RELEASE-FEED-COMPILER-ROOT",
+      "controls": ["release-feed-compiler-root"]
+    },
+    {
+      "criterion": "RELEASE-CLI-VERSION",
+      "controls": ["release-cli-executable", "release-cli-build-version"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-release-peers",
+      "kind": "regression",
+      "reason": "The existing smoke check covers lockfile and update manifest preparation."
+    }
+  ],
+  "version": 1
+}

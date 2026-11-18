@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -6,6 +7,10 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import ts from "typescript-legacy";
+
+import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
@@ -139,6 +144,35 @@ function assertPackageVersion(path: string, version: string): void {
 const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-release-smoke-"));
 
 try {
+  const releaseHandler = NodePath.resolve(repoRoot, "apps/web/api/releases.ts");
+  const configPath = ts.findConfigFile(NodePath.dirname(releaseHandler), ts.sys.fileExists);
+  if (configPath === undefined) {
+    throw new Error("The hosted release handler has no TypeScript project.");
+  }
+  const project = ts.getParsedCommandLineOfConfigFile(
+    configPath,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic(diagnostic) {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+      },
+    },
+  );
+  if (
+    project === undefined ||
+    project.errors.length > 0 ||
+    project.fileNames.length !== 1 ||
+    NodePath.normalize(project.fileNames[0] ?? "") !== releaseHandler
+  ) {
+    throw new Error(
+      `The hosted release handler must be the only compiler root. Found ${project?.fileNames.length ?? 0} roots in ${configPath}.`,
+    );
+  }
+  Effect.runSync(
+    Console.log("[control:release-feed-compiler-root] Hosted release handler selected."),
+  );
+
   copyWorkspaceManifestFixture(tempRoot);
 
   NodeChildProcess.execFileSync(
@@ -201,6 +235,30 @@ try {
     "CoCode-9.9.9-smoke.0-x64.zip",
     "Merged manifest is missing the x64 asset.",
   );
+
+  NodeChildProcess.execFileSync(
+    process.execPath,
+    [NodePath.resolve(repoRoot, "apps/server/scripts/cli.ts"), "build-exe"],
+    { cwd: repoRoot, stdio: "inherit" },
+  );
+  const executable = NodePath.resolve(
+    repoRoot,
+    "apps/server/dist-exe",
+    Effect.runSync(HostProcess.Platform) === "win32" ? "cocode.exe" : "cocode",
+  );
+  const version = NodeChildProcess.execFileSync(executable, ["--version"], {
+    cwd: tempRoot,
+    encoding: "utf8",
+  }).trim();
+  const expectedVersion = resolveTaggedSourceVersion(
+    repoRoot,
+    serverPackageJson.version,
+    Effect.runSync(HostProcess.Environment).APP_VERSION,
+  );
+  if (version !== `cocode v${expectedVersion}`) {
+    throw new Error(`Expected the CLI executable to report v${expectedVersion}, got ${version}.`);
+  }
+  Effect.runSync(Console.log(`[control:release-cli-executable] ${version}`));
 
   Effect.runSync(Console.log("[control:int-release-peers] Release smoke checks passed."));
 } finally {

@@ -17,3 +17,4 @@
 | [0013](./0013-shared-context-relay-calls-read-and-write-bounded-rows.md)                  | Shared context relay calls read and write bounded rows                                    | Accepted |
 | [0014](./0014-idle-shared-context-sync-follows-change.md)                                 | Idle shared context sync follows change, and the relay records each machine's sync cursor | Accepted |
 | [0015](./0015-day-dream-works-through-recent-captures-in-bounded-passes.md)               | Day dream works through recent captures in bounded passes                                 | Accepted |
+| [0016](./0016-cli-and-hosted-release-build-inputs.md)                                     | Release build inputs follow the artifact boundaries                                       | Accepted |
